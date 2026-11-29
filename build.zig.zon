@@ -1,6 +1,6 @@
 .{
     .name = .lasp,
-    .version = "0.5.0",
+    .version = "0.6.0",
     .dependencies = .{
         .minish = .{
             .url = "https://github.com/CogitatorTech/minish/archive/dc49fbe5de746c4562379e31d752c31cb804f1d1.tar.gz",

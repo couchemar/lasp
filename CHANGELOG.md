@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-11-29
 ### Added
 - `tests/scripts/scale_check.sh <old-binary> <new-binary>`: times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). Human-facing; timing is noisy and it is not a test gate. (Spec: engine-linear-candidate-scan)
 - `zig build lint -Dlint=true` step: runs zlinter's `no_unused` rule (only) over `src/`; findings fail the step. zlinter is a lazy, lint-only dependency pinned to an immutable commit archive, so `zig build`, `zig build test`, and `nix build` never fetch it. The `-Dlint` option guards the lazy dependency (plain `zig build lint` fails and names the right command). The first run needs `git` and network because zlinter's transitive `zls` dependency is pinned via `git+https`. (Spec: dead-code-removal)
