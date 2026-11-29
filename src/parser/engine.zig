@@ -134,8 +134,162 @@ const CandidateEvent = struct {
     event: StructuralEvent,
     match_length: usize,
     pattern_index: usize,
+    /// Token index of the first token of the match that produced this
+    /// candidate (`MatchOrigin.token_index`). All candidates of a region share it.
+    origin_index: usize,
     source: events_mod.CandidateSource = .grammar,
 };
+
+/// Work counter for the per-candidate and per-region token lookups (not the
+/// bounded forward scans). Only incremented when `parseImpl` runs with
+/// `comptime count = true`; the production `parse` compiles the increments out.
+const ScanStats = struct {
+    /// Tokens examined by `lineOfMatch`.
+    line_visits: usize = 0,
+    /// Tokens examined by `scanStartIndex`.
+    scan_start_visits: usize = 0,
+    /// Tokens examined by `regionTokenRange`.
+    resemble_visits: usize = 0,
+};
+
+/// Facts about the first token of the current match, recorded once.
+const MatchOrigin = struct {
+    token_index: usize,
+    start: usize,
+    line: usize,
+    col: usize,
+};
+
+/// The only constructor of `MatchOrigin`: reads the facts off `tokens[i]`.
+fn originAt(tokens: []const Token, i: usize) MatchOrigin {
+    const t = tokens[i];
+    return .{ .token_index = i, .start = t.start, .line = t.line, .col = t.col };
+}
+
+/// The last token consumed by the match: its end offset and its index.
+const MatchTail = struct {
+    end: usize,
+    index: usize,
+};
+
+/// The only constructor of `MatchTail`. `i` is the index of the token just
+/// matched; after a span capture the tail is the span's end and the last token
+/// inside the span (`span.next_index - 1`).
+fn tailAfter(tokens: []const Token, i: usize, span: ?SpanResult) MatchTail {
+    if (span) |s| return .{ .end = s.span_end, .index = s.next_index - 1 };
+    return .{ .end = tokens[i].end, .index = i };
+}
+
+/// Read-only snapshot of one match, built once per terminal state.
+const MatchView = struct {
+    origin: MatchOrigin,
+    tail: MatchTail,
+    prev_token: ?[]const u8,
+    kinds: []const TokenKind,
+    texts: []const []const u8,
+    qualities: []const MatchResult,
+    captures: []const CaptureEntry,
+};
+
+fn matchView(
+    origin: MatchOrigin,
+    tail: MatchTail,
+    prev_token: ?[]const u8,
+    kinds: []const TokenKind,
+    texts: []const []const u8,
+    qualities: []const MatchResult,
+    captures: []const CaptureEntry,
+) MatchView {
+    return .{
+        .origin = origin,
+        .tail = tail,
+        .prev_token = prev_token,
+        .kinds = kinds,
+        .texts = texts,
+        .qualities = qualities,
+        .captures = captures,
+    };
+}
+
+/// Per-run, read-only context of the buffering code, built once per loop body.
+const BufferEnv = struct {
+    patterns: []const loader.Pattern,
+    tokens: []const Token,
+    source: []const u8,
+    weights: loader.EvidenceWeights,
+    lookback: LookbackBuffer,
+    block_stack: BlockStack,
+    allocator: std.mem.Allocator,
+    stats: *ScanStats,
+};
+
+/// Token range `[begin, end)` that may overlap a region.
+const TokenRange = struct { begin: usize, end: usize };
+
+/// Byte extent of a region of buffered candidates.
+const Region = struct { start: usize, end: usize };
+
+/// Line of the match's first token: the tokenizer stamped it, and token starts
+/// strictly increase, so the origin token is the one the old search found.
+/// Under `count` the result is compared with the old search from token 0.
+fn lineOfMatch(comptime count: bool, tokens: []const Token, origin: MatchOrigin, stats: *ScanStats) usize {
+    if (comptime count) stats.line_visits += 1;
+    const line = origin.line;
+    if (comptime count) std.debug.assert(line == referenceLine(tokens, origin.start));
+    return line;
+}
+
+/// Index of the first token starting at or after the match tail's end (or
+/// `tokens.len`). Walks forward from the last matched token; one counted
+/// visit per token examined.
+fn scanStartIndex(comptime count: bool, tokens: []const Token, tail: MatchTail, stats: *ScanStats) usize {
+    var j: usize = tail.index;
+    while (j < tokens.len) : (j += 1) {
+        if (comptime count) stats.scan_start_visits += 1;
+        if (tokens[j].start >= tail.end) break;
+    }
+    if (comptime count) std.debug.assert(j == referenceSearchFrom(tokens, tail.end));
+    return j;
+}
+
+/// Token range holding every token that overlaps `region`. Starts at the
+/// region's origin token and stops at the first token starting at or after
+/// the region's end; one counted visit per token examined. Callers still test
+/// each token for overlap.
+fn regionTokenRange(comptime count: bool, tokens: []const Token, origin_index: usize, region: Region, stats: *ScanStats) TokenRange {
+    var begin: usize = tokens.len;
+    var end: usize = 0;
+    var j: usize = origin_index;
+    while (j < tokens.len) : (j += 1) {
+        const tok = tokens[j];
+        if (comptime count) stats.resemble_visits += 1;
+        if (tok.start >= region.end) break;
+        if (tok.end <= region.start) continue;
+        if (j < begin) begin = j;
+        end = j + 1;
+    }
+    if (comptime count) {
+        // Old whole-file walk: nothing before the origin overlaps.
+        var ob: usize = tokens.len;
+        var oe: usize = 0;
+        for (tokens, 0..) |tok, k| {
+            if (tok.end <= region.start or tok.start >= region.end) continue;
+            if (k < ob) ob = k;
+            oe = k + 1;
+        }
+        std.debug.assert(ob == begin and oe == end);
+    }
+    if (begin > end) return .{ .begin = 0, .end = 0 };
+    return .{ .begin = begin, .end = end };
+}
+
+fn regionSharesOrigin(candidates: []const CandidateEvent) bool {
+    if (candidates.len == 0) return true;
+    for (candidates[1..]) |c| {
+        if (c.origin_index != candidates[0].origin_index) return false;
+    }
+    return true;
+}
 
 /// Selects the best candidate from a list of competing pattern matches.
 /// Tiebreaker order: highest confidence → longest match → lowest pattern_index (grammar order).
@@ -261,11 +415,13 @@ fn candidateLessThan(_: void, a: CandidateEvent, b: CandidateEvent) bool {
 /// augmentation: nothing is emitted here (candidates still flow through the
 /// normal selection path), and only char-class kinds can be resembled.
 fn appendResemblanceCandidates(
+    comptime count: bool,
     candidates: *std.ArrayList(CandidateEvent),
     tokens: []const Token,
     source: []const u8,
     vocab: tokenizer.KindVocabulary,
     allocator: std.mem.Allocator,
+    stats: *ScanStats,
 ) !void {
     var region_start: usize = std.math.maxInt(usize);
     var region_end: usize = 0;
@@ -275,7 +431,9 @@ fn appendResemblanceCandidates(
     }
     if (region_end <= region_start) return;
 
-    for (tokens) |tok| {
+    const origin_index = candidates.items[0].origin_index;
+    const range = regionTokenRange(count, tokens, origin_index, .{ .start = region_start, .end = region_end }, stats);
+    for (tokens[range.begin..range.end]) |tok| {
         if (tok.end <= region_start or tok.start >= region_end) continue;
         const hit = resemblance.resembledKind(source[tok.start..tok.end], vocab) orelse continue;
         try candidates.append(allocator, .{
@@ -290,6 +448,7 @@ fn appendResemblanceCandidates(
             },
             .match_length = tok.end - tok.start,
             .pattern_index = std.math.maxInt(usize),
+            .origin_index = origin_index,
             .source = .resemblance,
         });
     }
@@ -300,6 +459,7 @@ fn appendResemblanceCandidates(
 /// Tiebreak_Order) to the winner as alternatives before appending.
 /// Clears the candidates list. No-op when the list is empty.
 fn flushCandidates(
+    comptime count: bool,
     result: *std.ArrayList(StructuralEvent),
     candidates: *std.ArrayList(CandidateEvent),
     tokens: []const Token,
@@ -308,12 +468,14 @@ fn flushCandidates(
     resemble: bool,
     collect_alternatives: bool,
     allocator: std.mem.Allocator,
+    stats: *ScanStats,
 ) !void {
     if (candidates.items.len == 0) return;
+    if (comptime count) std.debug.assert(regionSharesOrigin(candidates.items));
 
     if (resemble) {
         if (vocab) |v| {
-            try appendResemblanceCandidates(candidates, tokens, source, v, allocator);
+            try appendResemblanceCandidates(count, candidates, tokens, source, v, allocator, stats);
         }
     }
 
@@ -374,6 +536,27 @@ pub fn parse(
     collect_alternatives: bool,
     allocator: std.mem.Allocator,
 ) ![]StructuralEvent {
+    var throwaway: ScanStats = .{};
+    return parseImpl(false, automaton, tokens, source, patterns, vocab, blocks, weights, resemble, collect_alternatives, allocator, &throwaway);
+}
+
+/// `parse` with an optional work counter: with `count == true` the per-candidate
+/// and per-region lookups add to `stats`; with `false` the increments are
+/// compiled out.
+fn parseImpl(
+    comptime count: bool,
+    automaton: Automaton,
+    tokens: []const Token,
+    source: []const u8,
+    patterns: []const loader.Pattern,
+    vocab: ?tokenizer.KindVocabulary,
+    blocks: loader.BlockConfig,
+    weights: loader.EvidenceWeights,
+    resemble: bool,
+    collect_alternatives: bool,
+    allocator: std.mem.Allocator,
+    stats: *ScanStats,
+) ![]StructuralEvent {
     var result: std.ArrayList(StructuralEvent) = .empty;
     var pending_captures: std.ArrayList(CaptureEntry) = .empty;
     var matched_kinds: std.ArrayList(TokenKind) = .empty;
@@ -388,13 +571,12 @@ pub fn parse(
     var match_start_prev_token: ?[]const u8 = null;
 
     var state: usize = 0;
-    var pattern_start: usize = 0;
-    var pattern_col: usize = 0;
-    // End offset (exclusive) of the most recently matched sequence token.
+    var origin: MatchOrigin = .{ .token_index = 0, .start = 0, .line = 1, .col = 0 };
+    // End offset (exclusive) and index of the most recently matched sequence token.
     // A region spans the matched tokens only: a candidate buffered at a terminal
     // reached by skipping optionals ends here, not at the non-matching token
     // that triggered the skip (keeps optional-tail and union forms equivalent).
-    var last_matched_end: usize = 0;
+    var tail: MatchTail = .{ .end = 0, .index = 0 };
 
     var i: usize = 0;
     const include_strings = grammarUsesString(patterns);
@@ -423,21 +605,33 @@ pub fn parse(
         const saved_prev = prev_token_text;
         prev_token_text = text;
 
+        // Read-only buffering context for this token (lookback and block stack
+        // do not change again before the end of this loop body).
+        const env = BufferEnv{
+            .patterns = patterns,
+            .tokens = tokens,
+            .source = source,
+            .weights = weights,
+            .lookback = lookback,
+            .block_stack = block_stack,
+            .allocator = allocator,
+            .stats = stats,
+        };
+
         if (automaton.step(state, token, source)) |step_result| {
             if (state == 0) {
                 // Starting a new match — flush any buffered candidates from previous region
                 if (candidates.items.len > 0) {
-                    try flushCandidates(&result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator);
+                    try flushCandidates(count, &result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator, stats);
                 }
-                pattern_start = token.start;
-                pattern_col = token.col;
+                origin = originAt(tokens, i);
                 match_start_prev_token = saved_prev;
             }
             state = step_result.next;
             try matched_kinds.append(allocator, token.kind);
             try matched_texts.append(allocator, text);
             try matched_qualities.append(allocator, step_result.match_quality);
-            last_matched_end = token.end;
+            tail = tailAfter(tokens, i, null);
 
             if (step_result.capture) |cap| {
                 try pending_captures.append(allocator, .{
@@ -447,7 +641,7 @@ pub fn parse(
                 if (cap.separator != null or cap.suffix_set != null) {
                     const span = spanScan(tokens, source, i, cap.separator, cap.suffix_set);
                     matched_texts.items[matched_texts.items.len - 1] = span.value;
-                    last_matched_end = span.span_end;
+                    tail = tailAfter(tokens, i, span);
                     i = span.next_index - 1;
                 }
             }
@@ -455,33 +649,16 @@ pub fn parse(
             // Check terminal state
             if (automaton.states[state].events.len > 0) {
                 var any_buffered = false;
+                const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items);
                 for (automaton.states[state].events) |event_info| {
-                    const buffered = try bufferCandidate(
-                        &candidates,
-                        event_info,
-                        patterns,
-                        &pending_captures,
-                        &matched_kinds,
-                        &matched_texts,
-                        &matched_qualities,
-                        pattern_start,
-                        pattern_col,
-                        match_start_prev_token,
-                        lookback,
-                        block_stack,
-                        tokens,
-                        source,
-                        last_matched_end,
-                        weights,
-                        allocator,
-                    );
+                    const buffered = try bufferCandidate(count, env, &candidates, event_info, view);
                     if (buffered) any_buffered = true;
                 }
 
                 if (!any_buffered) {
                     // Constraint check failed — flush any existing candidates and reset
                     if (candidates.items.len > 0) {
-                        try flushCandidates(&result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator);
+                        try flushCandidates(count, &result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator, stats);
                     }
                     state = 0;
                     pending_captures.clearRetainingCapacity();
@@ -534,7 +711,7 @@ pub fn parse(
                         try matched_kinds.append(allocator, token.kind);
                         try matched_texts.append(allocator, text);
                         try matched_qualities.append(allocator, skip_step_result.match_quality);
-                        last_matched_end = token.end;
+                        tail = tailAfter(tokens, i, null);
 
                         if (skip_step_result.capture) |cap| {
                             try pending_captures.append(allocator, .{
@@ -544,7 +721,7 @@ pub fn parse(
                             if (cap.separator != null or cap.suffix_set != null) {
                                 const span = spanScan(tokens, source, i, cap.separator, cap.suffix_set);
                                 matched_texts.items[matched_texts.items.len - 1] = span.value;
-                                last_matched_end = span.span_end;
+                                tail = tailAfter(tokens, i, span);
                                 i = span.next_index - 1;
                             }
                         }
@@ -558,7 +735,7 @@ pub fn parse(
             if (!skipped) {
                 // Automaton truly resets — flush any buffered candidates
                 if (candidates.items.len > 0) {
-                    try flushCandidates(&result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator);
+                    try flushCandidates(count, &result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator, stats);
                 }
                 state = 0;
                 pending_captures.clearRetainingCapacity();
@@ -568,14 +745,13 @@ pub fn parse(
 
                 // Re-try the current token from state 0 — it might start a new match
                 if (automaton.step(0, token, source)) |retry_result| {
-                    pattern_start = token.start;
-                    pattern_col = token.col;
+                    origin = originAt(tokens, i);
                     match_start_prev_token = saved_prev;
                     state = retry_result.next;
                     try matched_kinds.append(allocator, token.kind);
                     try matched_texts.append(allocator, text);
                     try matched_qualities.append(allocator, retry_result.match_quality);
-                    last_matched_end = token.end;
+                    tail = tailAfter(tokens, i, null);
 
                     if (retry_result.capture) |cap| {
                         try pending_captures.append(allocator, .{
@@ -585,7 +761,7 @@ pub fn parse(
                         if (cap.separator != null or cap.suffix_set != null) {
                             const span = spanScan(tokens, source, i, cap.separator, cap.suffix_set);
                             matched_texts.items[matched_texts.items.len - 1] = span.value;
-                            last_matched_end = span.span_end;
+                            tail = tailAfter(tokens, i, span);
                             i = span.next_index - 1;
                         }
                     }
@@ -593,26 +769,9 @@ pub fn parse(
                     // Check if this immediately reaches a terminal state
                     if (automaton.states[state].events.len > 0) {
                         var any_buffered = false;
+                        const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items);
                         for (automaton.states[state].events) |event_info| {
-                            const buffered = try bufferCandidate(
-                                &candidates,
-                                event_info,
-                                patterns,
-                                &pending_captures,
-                                &matched_kinds,
-                                &matched_texts,
-                                &matched_qualities,
-                                pattern_start,
-                                pattern_col,
-                                match_start_prev_token,
-                                lookback,
-                                block_stack,
-                                tokens,
-                                source,
-                                last_matched_end,
-                                weights,
-                                allocator,
-                            );
+                            const buffered = try bufferCandidate(count, env, &candidates, event_info, view);
                             if (buffered) any_buffered = true;
                         }
 
@@ -629,33 +788,16 @@ pub fn parse(
                 // After skipping, check if we landed on a terminal state
                 if (automaton.states[state].events.len > 0) {
                     var any_buffered = false;
+                    const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items);
                     for (automaton.states[state].events) |event_info| {
-                        const buffered = try bufferCandidateWithMinEvidence(
-                            &candidates,
-                            event_info,
-                            patterns,
-                            &pending_captures,
-                            &matched_kinds,
-                            &matched_texts,
-                            &matched_qualities,
-                            pattern_start,
-                            pattern_col,
-                            match_start_prev_token,
-                            lookback,
-                            block_stack,
-                            tokens,
-                            source,
-                            last_matched_end,
-                            weights,
-                            allocator,
-                        );
+                        const buffered = try bufferCandidateWithMinEvidence(count, env, &candidates, event_info, view);
                         if (buffered) any_buffered = true;
                     }
 
                     if (!any_buffered) {
                         // Constraint or minimum evidence check failed — flush and reset
                         if (candidates.items.len > 0) {
-                            try flushCandidates(&result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator);
+                            try flushCandidates(count, &result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator, stats);
                         }
                         state = 0;
                         pending_captures.clearRetainingCapacity();
@@ -676,7 +818,7 @@ pub fn parse(
 
     // Flush any remaining candidates at end of token stream
     if (candidates.items.len > 0) {
-        try flushCandidates(&result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator);
+        try flushCandidates(count, &result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator, stats);
     }
 
     return result.toOwnedSlice(allocator);
@@ -870,15 +1012,16 @@ fn computeExtent(
 /// fields first, then the optional extent field (when `pattern.extent` is
 /// non-null). Empty when the pattern declares neither (byte-identical path).
 fn buildIntFields(
+    comptime count: bool,
     pattern: loader.Pattern,
     tokens: []const Token,
     source: []const u8,
-    last_matched_end: usize,
+    tail: MatchTail,
     allocator: std.mem.Allocator,
+    stats: *ScanStats,
 ) ![]const events_mod.IntegerField {
     if (pattern.count_specs.len == 0 and pattern.extent == null) return &.{};
-    var search_from: usize = 0;
-    while (search_from < tokens.len and tokens[search_from].start < last_matched_end) : (search_from += 1) {}
+    const search_from = scanStartIndex(count, tokens, tail, stats);
 
     var fields: std.ArrayList(events_mod.IntegerField) = .empty;
     for (pattern.count_specs) |spec| {
@@ -896,35 +1039,25 @@ fn buildIntFields(
 /// (non-optional-skip) code path.
 /// Returns true if the candidate was buffered, false if rejected.
 fn bufferCandidate(
+    comptime count: bool,
+    env: BufferEnv,
     candidates: *std.ArrayList(CandidateEvent),
     event_info: compiler.EventInfo,
-    patterns: []const loader.Pattern,
-    pending_captures: *std.ArrayList(CaptureEntry),
-    matched_kinds: *std.ArrayList(TokenKind),
-    matched_texts: *std.ArrayList([]const u8),
-    matched_qualities: *std.ArrayList(MatchResult),
-    pattern_start: usize,
-    pattern_col: usize,
-    match_start_prev_token: ?[]const u8,
-    lookback: LookbackBuffer,
-    block_stack: BlockStack,
-    tokens: []const Token,
-    source: []const u8,
-    last_matched_end: usize,
-    weights: loader.EvidenceWeights,
-    allocator: std.mem.Allocator,
+    view: MatchView,
 ) !bool {
-    const pattern: ?loader.Pattern = if (event_info.pattern_index < patterns.len)
-        patterns[event_info.pattern_index]
+    const allocator = env.allocator;
+    const weights = env.weights;
+    const pattern: ?loader.Pattern = if (event_info.pattern_index < env.patterns.len)
+        env.patterns[event_info.pattern_index]
     else
-        findPattern(patterns, event_info.type_name);
+        findPattern(env.patterns, event_info.type_name);
 
     // Position constraint check
     if (pattern) |p| {
         if (p.position) |pos| {
             switch (pos) {
                 .start => {
-                    if (pattern_col != 0) return false;
+                    if (view.origin.col != 0) return false;
                 },
             }
         }
@@ -934,22 +1067,22 @@ fn bufferCandidate(
     var event_captures: std.ArrayList(CaptureEntry) = .empty;
     if (pattern) |p| {
         for (p.captures) |cap| {
-            if (cap.position < matched_texts.items.len) {
+            if (cap.position < view.texts.len) {
                 try event_captures.append(allocator, .{
                     .field_name = cap.field_name,
-                    .value = matched_texts.items[cap.position],
+                    .value = view.texts[cap.position],
                 });
             }
         }
     } else {
-        for (pending_captures.items) |cap| {
+        for (view.captures) |cap| {
             try event_captures.append(allocator, cap);
         }
     }
 
     // Unified constraint evaluation (replaces exclude + not_preceded_by)
     if (pattern) |p| {
-        if (!evaluateConstraints(p, event_captures.items, match_start_prev_token, lookback)) {
+        if (!evaluateConstraints(p, event_captures.items, view.prev_token, env.lookback)) {
             return false;
         }
     }
@@ -957,7 +1090,7 @@ fn bufferCandidate(
     // Compute confidence
     const max_score = if (pattern) |p| patternMaxScore(p.sequence, weights) else 1.0;
     var matched_weights: f32 = 0.0;
-    for (matched_kinds.items, matched_qualities.items) |kind, quality| {
+    for (view.kinds, view.qualities) |kind, quality| {
         if (quality == .relaxed_match) {
             matched_weights += weights.relaxed_keyword;
         } else {
@@ -982,17 +1115,11 @@ fn bufferCandidate(
         return false;
     }
 
-    // Find the line number from the first token in the pattern
-    var pattern_line: usize = 1;
-    for (tokens) |t| {
-        if (t.start == pattern_start) {
-            pattern_line = t.line;
-            break;
-        }
-    }
+    // Line number of the first token in the pattern
+    const pattern_line = lineOfMatch(count, env.tokens, view.origin, env.stats);
 
     const int_fields = if (pattern) |p|
-        try buildIntFields(p, tokens, source, last_matched_end, allocator)
+        try buildIntFields(count, p, env.tokens, env.source, view.tail, allocator, env.stats)
     else
         &.{};
 
@@ -1000,18 +1127,19 @@ fn bufferCandidate(
         .type_name = event_info.type_name,
         .captures = try event_captures.toOwnedSlice(allocator),
         .int_fields = int_fields,
-        .start = pattern_start,
-        .end = last_matched_end,
+        .start = view.origin.start,
+        .end = view.tail.end,
         .line = pattern_line,
-        .col = pattern_col,
+        .col = view.origin.col,
         .confidence = confidence,
-        .block_start = block_stack.top(),
+        .block_start = env.block_stack.top(),
     };
 
     try candidates.append(allocator, .{
         .event = event,
-        .match_length = matched_kinds.items.len,
+        .match_length = view.kinds.len,
         .pattern_index = event_info.pattern_index,
+        .origin_index = view.origin.token_index,
     });
 
     return true;
@@ -1020,65 +1148,35 @@ fn bufferCandidate(
 /// Like bufferCandidate but also checks Minimum_Evidence rule (at least one
 /// required element must have matched). Used for the optional-skip code path.
 fn bufferCandidateWithMinEvidence(
+    comptime count: bool,
+    env: BufferEnv,
     candidates: *std.ArrayList(CandidateEvent),
     event_info: compiler.EventInfo,
-    patterns: []const loader.Pattern,
-    pending_captures: *std.ArrayList(CaptureEntry),
-    matched_kinds: *std.ArrayList(TokenKind),
-    matched_texts: *std.ArrayList([]const u8),
-    matched_qualities: *std.ArrayList(MatchResult),
-    pattern_start: usize,
-    pattern_col: usize,
-    match_start_prev_token: ?[]const u8,
-    lookback: LookbackBuffer,
-    block_stack: BlockStack,
-    tokens: []const Token,
-    source: []const u8,
-    last_matched_end: usize,
-    weights: loader.EvidenceWeights,
-    allocator: std.mem.Allocator,
+    view: MatchView,
 ) !bool {
-    const pattern = if (event_info.pattern_index < patterns.len)
-        patterns[event_info.pattern_index]
+    const pattern = if (event_info.pattern_index < env.patterns.len)
+        env.patterns[event_info.pattern_index]
     else
-        findPattern(patterns, event_info.type_name);
+        findPattern(env.patterns, event_info.type_name);
 
     // Minimum_Evidence: at least one required element must have matched
     var has_required_match = false;
     if (pattern) |p| {
-        if (matched_kinds.items.len > 0) {
+        if (view.kinds.len > 0) {
             for (p.sequence) |seq_elem| {
                 if (!seq_elem.is_optional) {
-                    has_required_match = matched_kinds.items.len > 0;
+                    has_required_match = view.kinds.len > 0;
                     break;
                 }
             }
         }
     } else {
-        has_required_match = matched_kinds.items.len > 0;
+        has_required_match = view.kinds.len > 0;
     }
 
     if (!has_required_match) return false;
 
-    return bufferCandidate(
-        candidates,
-        event_info,
-        patterns,
-        pending_captures,
-        matched_kinds,
-        matched_texts,
-        matched_qualities,
-        pattern_start,
-        pattern_col,
-        match_start_prev_token,
-        lookback,
-        block_stack,
-        tokens,
-        source,
-        last_matched_end,
-        weights,
-        allocator,
-    );
+    return bufferCandidate(count, env, candidates, event_info, view);
 }
 
 fn findPattern(patterns: []const loader.Pattern, type_name: []const u8) ?loader.Pattern {
@@ -2604,6 +2702,7 @@ test "selectBestCandidate: single candidate returned" {
         },
         .match_length = 2,
         .pattern_index = 0,
+        .origin_index = 0,
     }};
     const best = selectBestCandidate(candidates);
     try testing.expect(best != null);
@@ -2624,6 +2723,7 @@ test "selectBestCandidate: higher confidence wins" {
             },
             .match_length = 2,
             .pattern_index = 0,
+            .origin_index = 0,
         },
         .{
             .event = .{
@@ -2637,6 +2737,7 @@ test "selectBestCandidate: higher confidence wins" {
             },
             .match_length = 3,
             .pattern_index = 1,
+            .origin_index = 0,
         },
     };
     const best = selectBestCandidate(candidates);
@@ -2659,6 +2760,7 @@ test "selectBestCandidate: equal confidence, longer match wins" {
             },
             .match_length = 2,
             .pattern_index = 0,
+            .origin_index = 0,
         },
         .{
             .event = .{
@@ -2672,6 +2774,7 @@ test "selectBestCandidate: equal confidence, longer match wins" {
             },
             .match_length = 3,
             .pattern_index = 1,
+            .origin_index = 0,
         },
     };
     const best = selectBestCandidate(candidates);
@@ -2693,6 +2796,7 @@ test "selectBestCandidate: equal confidence and length, grammar order wins" {
             },
             .match_length = 2,
             .pattern_index = 1,
+            .origin_index = 0,
         },
         .{
             .event = .{
@@ -2706,6 +2810,7 @@ test "selectBestCandidate: equal confidence and length, grammar order wins" {
             },
             .match_length = 2,
             .pattern_index = 0,
+            .origin_index = 0,
         },
     };
     const best = selectBestCandidate(candidates);
@@ -2900,6 +3005,7 @@ test "property: competing patterns — highest confidence wins" {
                     },
                     .match_length = 2,
                     .pattern_index = 0,
+                    .origin_index = 0,
                 },
                 .{
                     .event = .{
@@ -2913,6 +3019,7 @@ test "property: competing patterns — highest confidence wins" {
                     },
                     .match_length = 2,
                     .pattern_index = 1,
+                    .origin_index = 0,
                 },
             };
 
@@ -5970,9 +6077,19 @@ fn makeCandidate(type_name: []const u8, confidence: f32, length: usize, index: u
         },
         .match_length = length,
         .pattern_index = index,
+        .origin_index = 0,
     };
 }
 
+fn flushForTest(
+    result: *std.ArrayList(StructuralEvent),
+    candidates: *std.ArrayList(CandidateEvent),
+    collect_alternatives: bool,
+    alloc: std.mem.Allocator,
+) !void {
+    var stats: ScanStats = .{};
+    try flushCandidates(false, result, candidates, &.{}, "", null, false, collect_alternatives, alloc, &stats);
+}
 test "flushCandidates: not collecting emits winner with no alternatives" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -5982,7 +6099,7 @@ test "flushCandidates: not collecting emits winner with no alternatives" {
     var candidates: std.ArrayList(CandidateEvent) = .empty;
     try candidates.append(alloc, makeCandidate("a", 0.6, 2, 0));
     try candidates.append(alloc, makeCandidate("b", 0.9, 3, 1));
-    try flushCandidates(&result, &candidates, &.{}, "", null, false, false, alloc);
+    try flushForTest(&result, &candidates, false, alloc);
     try testing.expectEqual(@as(usize, 1), result.items.len);
     try testing.expectEqualStrings("b", result.items[0].type_name);
     try testing.expectEqual(@as(usize, 0), result.items[0].alternatives.len);
@@ -5998,7 +6115,7 @@ test "flushCandidates: collecting emits winner with ranked alternatives" {
     try candidates.append(alloc, makeCandidate("a", 0.6, 2, 0));
     try candidates.append(alloc, makeCandidate("b", 0.9, 3, 1));
     try candidates.append(alloc, makeCandidate("c", 0.9, 2, 2));
-    try flushCandidates(&result, &candidates, &.{}, "", null, false, true, alloc);
+    try flushForTest(&result, &candidates, true, alloc);
     try testing.expectEqual(@as(usize, 1), result.items.len);
     try testing.expectEqualStrings("b", result.items[0].type_name);
     try testing.expectEqual(@as(usize, 2), result.items[0].alternatives.len);
@@ -6031,7 +6148,7 @@ test "property: winner unchanged by the flag" {
 
             const expected = selectBestCandidate(candidates.items).?;
             var result: std.ArrayList(StructuralEvent) = .empty;
-            try flushCandidates(&result, &candidates, &.{}, "", null, false, true, alloc);
+            try flushForTest(&result, &candidates, true, alloc);
             try testing.expectEqual(@as(usize, 1), result.items.len);
             try testing.expectEqualStrings(expected.event.type_name, result.items[0].type_name);
             try testing.expectApproxEqRel(expected.event.confidence, result.items[0].confidence, 0.001);
@@ -6063,7 +6180,7 @@ test "property: alternatives completeness" {
             try candidates.append(alloc, makeCandidate("z", 0.8, 4, 5));
 
             var result: std.ArrayList(StructuralEvent) = .empty;
-            try flushCandidates(&result, &candidates, &.{}, "", null, false, true, alloc);
+            try flushForTest(&result, &candidates, true, alloc);
             try testing.expectEqual(@as(usize, 1), result.items.len);
             const ev = &result.items[0];
             try testing.expectEqual(@as(usize, 2), ev.alternatives.len);
@@ -6098,7 +6215,7 @@ test "property: alternatives ordering" {
             try candidates.append(alloc, makeCandidate("z", 0.8, 4, 5));
 
             var result: std.ArrayList(StructuralEvent) = .empty;
-            try flushCandidates(&result, &candidates, &.{}, "", null, false, true, alloc);
+            try flushForTest(&result, &candidates, true, alloc);
             const ev = result.items[0];
             // Winner ranks ahead of every alternative.
             for (ev.alternatives) |alt| {
@@ -6754,4 +6871,738 @@ test "property: parsing with extent is deterministic across runs" {
             }
         }
     }.prop, .{ .num_runs = 100 });
+}
+// --- engine-linear-candidate-scan: characterization tests (Property 2) ---
+// These pin the output of the engine as observed BEFORE the linear-scan fix.
+// Literals were captured by parsing the sources below with `parse` on the
+// unchanged engine and printing every event field (type, start, end, line,
+// col, confidence, captures, int fields, alternatives). They must keep
+// passing, unedited, after the refactor and the fix.
+const CharRun = struct {
+    tokens: []const Token,
+    events: []const StructuralEvent,
+};
+fn charParse(alloc: std.mem.Allocator, grammar_source: []const u8, src: []const u8, resemble: bool, collect_alternatives: bool) !CharRun {
+    const grammar = try loader.parseGrammar(grammar_source, alloc);
+    const automaton = try compiler.compile(grammar.patterns, alloc);
+    const tokens = if (grammar.tokens) |v|
+        try tokenizer.tokenizeWithVocab(src, v, grammar.keyword_table, grammar.comments, alloc)
+    else
+        try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
+    const events = try parse(automaton, tokens, src, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, resemble, collect_alternatives, alloc);
+    return .{ .tokens = tokens, .events = events };
+}
+fn expectCharEvent(ev: StructuralEvent, type_name: []const u8, start: usize, end: usize, line: usize, col: usize) !void {
+    try testing.expectEqualStrings(type_name, ev.type_name);
+    try testing.expectEqual(start, ev.start);
+    try testing.expectEqual(end, ev.end);
+    try testing.expectEqual(line, ev.line);
+    try testing.expectEqual(col, ev.col);
+    try testing.expectEqual(@as(?usize, null), ev.block_start);
+}
+fn expectCharInt(ev: StructuralEvent, k: usize, field: []const u8, value: u32) !void {
+    try testing.expectEqualStrings(field, ev.int_fields[k].field_name);
+    try testing.expectEqual(value, ev.int_fields[k].value);
+}
+/// The line the tokenizer stamped on the token that starts at `start`.
+fn charTokenLine(tokens: []const Token, start: usize) !usize {
+    for (tokens) |t| if (t.start == start) return t.line;
+    return error.TestUnexpectedResult;
+}
+// Count tables scan for the next `(`..`)` group after the matched name, so
+// the pattern stops before the paren.
+const char_fn_grammar =
+    \\[[patterns]]
+    \\type = "fn"
+    \\sequence = ["identifier", "$n:IDENTIFIER"]
+    \\
+    \\[[patterns.count]]
+    \\field = "args"
+    \\open = "("
+    \\close = ")"
+    \\separator = ","
+    \\
+    \\[[patterns.extent]]
+    \\field = "body"
+    \\open = "{"
+    \\close = "}"
+;
+test "characterize: many matches keep exact line, col, offsets and integer fields" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var buf: [1024]u8 = undefined;
+    var w: usize = 0;
+    var i: usize = 0;
+    while (i < 50) : (i += 1) {
+        const line = try std.fmt.bufPrint(buf[w..], "fn f{d:0>2}(a, b) {{}}\n", .{i});
+        w += line.len;
+    }
+    const run = try charParse(alloc, char_fn_grammar, buf[0..w], false, false);
+    try testing.expectEqual(@as(usize, 50), run.events.len);
+    // First, middle and last events, as literals (captured from the unchanged engine).
+    try expectCharEvent(run.events[0], "fn", 0, 6, 1, 0);
+    try testing.expectEqualStrings("f00", run.events[0].captures[0].value);
+    try testing.expectEqual(@as(usize, 2), run.events[0].int_fields.len);
+    try expectCharInt(run.events[0], 0, "args", 2);
+    try expectCharInt(run.events[0], 1, "body", 15);
+    try expectCharEvent(run.events[25], "fn", 400, 406, 26, 0);
+    try testing.expectEqualStrings("f25", run.events[25].captures[0].value);
+    try expectCharInt(run.events[25], 0, "args", 2);
+    try expectCharInt(run.events[25], 1, "body", 415);
+    try expectCharEvent(run.events[49], "fn", 784, 790, 50, 0);
+    try testing.expectEqualStrings("f49", run.events[49].captures[0].value);
+    try expectCharInt(run.events[49], 0, "args", 2);
+    try expectCharInt(run.events[49], 1, "body", 799);
+    // Every event follows the observed 16-byte line stride.
+    for (run.events, 0..) |ev, k| {
+        try expectCharEvent(ev, "fn", 16 * k, 16 * k + 6, k + 1, 0);
+        try expectCharInt(ev, 0, "args", 2);
+        try expectCharInt(ev, 1, "body", @intCast(16 * k + 15));
+        try testing.expectEqual(@as(f32, 1.0), ev.confidence);
+    }
+}
+test "characterize: multi-line tokens before a match leave line equal to the tokenizer stamp" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const src = "/* a\nb\nc */\nfn f1(x) {}\n\"s1\ns2\"\nfn f2(y, z) {}\n/* q\n*/ fn f3() {}";
+    const run = try charParse(alloc, char_fn_grammar, src, false, false);
+    try testing.expectEqual(@as(usize, 3), run.events.len);
+    try expectCharEvent(run.events[0], "fn", 12, 17, 4, 0);
+    try expectCharInt(run.events[0], 0, "args", 1);
+    try expectCharInt(run.events[0], 1, "body", 23);
+    try expectCharEvent(run.events[1], "fn", 32, 37, 7, 0);
+    try expectCharInt(run.events[1], 0, "args", 2);
+    try expectCharInt(run.events[1], 1, "body", 46);
+    try expectCharEvent(run.events[2], "fn", 55, 60, 9, 3);
+    try expectCharInt(run.events[2], 0, "args", 0);
+    try expectCharInt(run.events[2], 1, "body", 65);
+    for (run.events) |ev| try testing.expectEqual(try charTokenLine(run.tokens, ev.start), ev.line);
+}
+test "characterize: match at EOF without trailing newline; unclosed extent is source.len" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    // Unclosed `{` runs to the end of the source (length 20).
+    const unclosed = "fn a(x) {}\nfn b(y) {";
+    const r1 = try charParse(alloc, char_fn_grammar, unclosed, false, false);
+    try testing.expectEqual(@as(usize, 2), r1.events.len);
+    try expectCharEvent(r1.events[0], "fn", 0, 4, 1, 0);
+    try expectCharInt(r1.events[0], 0, "args", 1);
+    try expectCharInt(r1.events[0], 1, "body", 10);
+    try expectCharEvent(r1.events[1], "fn", 11, 15, 2, 0);
+    try expectCharInt(r1.events[1], 0, "args", 1);
+    try expectCharInt(r1.events[1], 1, "body", unclosed.len);
+    // The match itself ends at EOF.
+    const r2 = try charParse(alloc, char_fn_grammar, "fn e", false, false);
+    try testing.expectEqual(@as(usize, 1), r2.events.len);
+    try expectCharEvent(r2.events[0], "fn", 0, 4, 1, 0);
+    try expectCharInt(r2.events[0], 0, "args", 0);
+    try expectCharInt(r2.events[0], 1, "body", 4);
+    // The last matched token is followed by one more token at EOF.
+    const r3 = try charParse(alloc, char_fn_grammar, "fn d(", false, false);
+    try testing.expectEqual(@as(usize, 1), r3.events.len);
+    try expectCharEvent(r3.events[0], "fn", 0, 4, 1, 0);
+    try expectCharInt(r3.events[0], 0, "args", 0);
+    try expectCharInt(r3.events[0], 1, "body", 5);
+}
+test "characterize: optional-skip path computes integer fields via bufferCandidateWithMinEvidence" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const grammar_source =
+        \\[keywords]
+        \\function = ["fn"]
+        \\
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["fn", "$n:IDENTIFIER", "(?"]
+        \\
+        \\[[patterns.count]]
+        \\field = "args"
+        \\open = "("
+        \\close = ")"
+        \\separator = ","
+        \\
+        \\[[patterns.extent]]
+        \\field = "body"
+        \\open = "{"
+        \\close = "}"
+    ;
+    const run = try charParse(alloc, grammar_source, "fn add + 1\nfn sub(a, b) { x }\nfn mul\n", false, false);
+    try testing.expectEqual(@as(usize, 2), run.events.len);
+    // `fn add` followed by `+`: the optional `(` is absent (skip path).
+    try expectCharEvent(run.events[0], "fn", 0, 6, 1, 0);
+    try testing.expectApproxEqAbs(@as(f32, 0.7778), run.events[0].confidence, 0.0001);
+    try testing.expectEqualStrings("add", run.events[0].captures[0].value);
+    try expectCharInt(run.events[0], 0, "args", 2);
+    try expectCharInt(run.events[0], 1, "body", 29);
+    try expectCharEvent(run.events[1], "fn", 11, 18, 2, 0);
+    try testing.expectEqual(@as(f32, 1.0), run.events[1].confidence);
+    try testing.expectEqualStrings("sub", run.events[1].captures[0].value);
+    try expectCharInt(run.events[1], 0, "args", 0);
+    try expectCharInt(run.events[1], 1, "body", 29);
+}
+test "characterize: suffix span capture followed by a straddling literal token keeps the start >= end scan rule" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const grammar_source =
+        \\[keywords]
+        \\function = ["def"]
+        \\
+        \\[tokens]
+        \\ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
+        \\ne = { literal_set = ["!="] }
+        \\semi = { literal_set = [";"] }
+        \\
+        \\[[patterns]]
+        \\type = "def"
+        \\sequence = ["def", "$n:ident"]
+        \\
+        \\[[patterns.capture]]
+        \\field = "n"
+        \\suffix = "!"
+        \\
+        \\[[patterns.extent]]
+        \\field = "stop"
+        \\terminator = ";"
+    ;
+    // In `foo!=bar` the suffix `!` is absorbed into the capture (end 8) while
+    // the `!=` token (7..9) straddles that end; the scan starts at `bar`.
+    const run = try charParse(alloc, grammar_source, "def foo!=bar; def baz!; def q!=z", false, false);
+    try testing.expectEqual(@as(usize, 3), run.events.len);
+    try expectCharEvent(run.events[0], "def", 0, 8, 1, 0);
+    try testing.expectEqualStrings("foo!", run.events[0].captures[0].value);
+    try expectCharInt(run.events[0], 0, "stop", 13);
+    try expectCharEvent(run.events[1], "def", 14, 22, 1, 14);
+    try testing.expectEqualStrings("baz!", run.events[1].captures[0].value);
+    try expectCharInt(run.events[1], 0, "stop", 23);
+    try expectCharEvent(run.events[2], "def", 24, 30, 1, 24);
+    try testing.expectEqualStrings("q!", run.events[2].captures[0].value);
+    try expectCharInt(run.events[2], 0, "stop", 32);
+}
+test "characterize: --resemble alternatives across several regions" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const grammar_source =
+        \\[[patterns]]
+        \\type = "literal"
+        \\sequence = ["hexlit"]
+        \\
+        \\[[patterns]]
+        \\type = "num"
+        \\sequence = ["number"]
+        \\
+        \\[tokens]
+        \\hexlit = { literal_set = ["0x01", "0b10", "0x02", "0x03"] }
+        \\number = { char_class_run = { start = "0-9", continue = "0-9" } }
+    ;
+    const run = try charParse(alloc, grammar_source, "0x01 0b10 42\n0x02\n\n0x03 7 0x01", true, true);
+    try testing.expectEqual(@as(usize, 7), run.events.len);
+    const Exp = struct { type_name: []const u8, start: usize, end: usize, line: usize, col: usize, alt_conf: f32 };
+    const expected = [_]Exp{
+        .{ .type_name = "literal", .start = 0, .end = 4, .line = 1, .col = 0, .alt_conf = 0.8333 },
+        .{ .type_name = "literal", .start = 5, .end = 9, .line = 1, .col = 5, .alt_conf = 0.8333 },
+        .{ .type_name = "num", .start = 10, .end = 12, .line = 1, .col = 10, .alt_conf = 1.0 },
+        .{ .type_name = "literal", .start = 13, .end = 17, .line = 2, .col = 0, .alt_conf = 0.8333 },
+        .{ .type_name = "literal", .start = 19, .end = 23, .line = 4, .col = 0, .alt_conf = 0.8333 },
+        .{ .type_name = "num", .start = 24, .end = 25, .line = 4, .col = 5, .alt_conf = 1.0 },
+        .{ .type_name = "literal", .start = 26, .end = 30, .line = 4, .col = 7, .alt_conf = 0.8333 },
+    };
+    for (expected, 0..) |x, k| {
+        const ev = run.events[k];
+        try expectCharEvent(ev, x.type_name, x.start, x.end, x.line, x.col);
+        try testing.expectEqual(@as(f32, 1.0), ev.confidence);
+        try testing.expectEqual(@as(usize, 1), ev.alternatives.len);
+        try testing.expectEqualStrings("number", ev.alternatives[0].type_name);
+        try testing.expectEqual(events_mod.CandidateSource.resemblance, ev.alternatives[0].source);
+        try testing.expectApproxEqAbs(x.alt_conf, ev.alternatives[0].confidence, 0.0001);
+    }
+}
+// Test-only copy of the old line lookup in `bufferCandidate`: the line of the
+// first token whose start equals `pattern_start`, searching from index 0,
+// defaulting to 1. The fix replaces that search with the recorded
+// `MatchOrigin.line`; this copy stays as the "old versus new" reference.
+fn referenceLine(tokens: []const Token, pattern_start: usize) usize {
+    var pattern_line: usize = 1;
+    for (tokens) |t| {
+        if (t.start == pattern_start) {
+            pattern_line = t.line;
+            break;
+        }
+    }
+    return pattern_line;
+}
+// Test-only copy of the old scan-start search in `buildIntFields`: the least
+// token index whose start is at or after `last_matched_end`, searching from
+// index 0 (`tokens.len` when none). Stays as the "old versus new" reference.
+fn referenceSearchFrom(tokens: []const Token, last_matched_end: usize) usize {
+    var search_from: usize = 0;
+    while (search_from < tokens.len and tokens[search_from].start < last_matched_end) : (search_from += 1) {}
+    return search_from;
+}
+const unit_tokens = [_]Token{
+    .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+    .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
+    .{ .kind = .operator, .start = 6, .end = 8, .line = 1, .col = 6 },
+    .{ .kind = .identifier, .start = 9, .end = 10, .line = 1, .col = 9 },
+};
+test "originAt: first, middle, last token and after a multi-line string" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const o0 = originAt(&unit_tokens, 0);
+    try testing.expectEqual(MatchOrigin{ .token_index = 0, .start = 0, .line = 1, .col = 0 }, o0);
+    const o2 = originAt(&unit_tokens, 2);
+    try testing.expectEqual(MatchOrigin{ .token_index = 2, .start = 6, .line = 1, .col = 6 }, o2);
+    const o3 = originAt(&unit_tokens, 3);
+    try testing.expectEqual(MatchOrigin{ .token_index = 3, .start = 9, .line = 1, .col = 9 }, o3);
+
+    const src = "fn a\n\"p\nq\" b\nc";
+    const toks = try tokenizer.tokenize(src, null, loader.CommentConfig.default, alloc);
+    var seen_b = false;
+    var seen_c = false;
+    for (toks, 0..) |t, i| {
+        const o = originAt(toks, i);
+        try testing.expectEqual(i, o.token_index);
+        try testing.expectEqual(t.start, o.start);
+        try testing.expectEqual(t.line, o.line);
+        try testing.expectEqual(t.col, o.col);
+        if (std.mem.eql(u8, src[t.start..t.end], "b")) {
+            try testing.expectEqual(@as(usize, 3), o.line);
+            seen_b = true;
+        }
+        if (std.mem.eql(u8, src[t.start..t.end], "c")) {
+            try testing.expectEqual(@as(usize, 4), o.line);
+            seen_c = true;
+        }
+    }
+    try testing.expect(seen_b and seen_c);
+}
+test "scanStartIndex: next token, straddler and end of stream" {
+    var stats: ScanStats = .{};
+    // Next token directly after the last matched token (tail = token 1).
+    try testing.expectEqual(@as(usize, 2), scanStartIndex(true, &unit_tokens, .{ .end = 6, .index = 1 }, &stats));
+    // Tail ends inside token 2 (straddler): the walk lands on the token after it.
+    try testing.expectEqual(@as(usize, 3), scanStartIndex(true, &unit_tokens, .{ .end = 7, .index = 1 }, &stats));
+    // Tail is the last token: nothing starts at or after its end.
+    try testing.expectEqual(unit_tokens.len, scanStartIndex(true, &unit_tokens, .{ .end = 10, .index = 3 }, &stats));
+    // The forward walk counts only the tokens from the tail index on.
+    try testing.expectEqual(@as(usize, 2 + 3 + 1), stats.scan_start_visits);
+    try testing.expectEqual(@as(usize, 0), scanStartIndex(true, &.{}, .{ .end = 0, .index = 0 }, &stats));
+}
+test "regionTokenRange: start, EOF, single-token and straddling regions" {
+    var stats: ScanStats = .{};
+    const at_start = regionTokenRange(true, &unit_tokens, 0, .{ .start = 0, .end = 2 }, &stats);
+    try testing.expectEqual(TokenRange{ .begin = 0, .end = 1 }, at_start);
+    const at_eof = regionTokenRange(true, &unit_tokens, 3, .{ .start = 9, .end = 10 }, &stats);
+    try testing.expectEqual(TokenRange{ .begin = 3, .end = 4 }, at_eof);
+    const single = regionTokenRange(true, &unit_tokens, 1, .{ .start = 3, .end = 6 }, &stats);
+    try testing.expectEqual(TokenRange{ .begin = 1, .end = 2 }, single);
+    const straddle = regionTokenRange(true, &unit_tokens, 2, .{ .start = 7, .end = 9 }, &stats);
+    try testing.expectEqual(TokenRange{ .begin = 2, .end = 3 }, straddle);
+    const none = regionTokenRange(true, &unit_tokens, 0, .{ .start = 20, .end = 30 }, &stats);
+    try testing.expectEqual(TokenRange{ .begin = 0, .end = 0 }, none);
+    // The walk starts at the origin token and stops at the first token past the region.
+    try testing.expectEqual(@as(usize, 2 + 1 + 2 + 2 + 4), stats.resemble_visits);
+}
+test "bufferCandidateWithMinEvidence: rejects no required element, otherwise forwards" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const patterns = &[_]loader.Pattern{
+        .{
+            .type_name = "only_optional",
+            .sequence = &.{
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } }, .is_optional = true },
+            },
+            .captures = &.{},
+        },
+        .{
+            .type_name = "required",
+            .sequence = &.{
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
+            },
+            .captures = &.{},
+        },
+    };
+    const source = "fn add !! x";
+    var stats: ScanStats = .{};
+    const env = BufferEnv{
+        .patterns = patterns,
+        .tokens = &unit_tokens,
+        .source = source,
+        .weights = .{},
+        .lookback = try LookbackBuffer.init(alloc, 0),
+        .block_stack = .{},
+        .allocator = alloc,
+        .stats = &stats,
+    };
+    const kinds = [_]TokenKind{.keyword};
+    const texts = [_][]const u8{"fn"};
+    const qualities = [_]MatchResult{.full_match};
+    const view = matchView(originAt(&unit_tokens, 0), tailAfter(&unit_tokens, 0, null), null, &kinds, &texts, &qualities, &.{});
+    var candidates: std.ArrayList(CandidateEvent) = .empty;
+
+    try testing.expect(!try bufferCandidateWithMinEvidence(true, env, &candidates, .{ .type_name = "only_optional", .pattern_index = 0 }, view));
+    try testing.expectEqual(@as(usize, 0), candidates.items.len);
+
+    try testing.expect(try bufferCandidateWithMinEvidence(true, env, &candidates, .{ .type_name = "required", .pattern_index = 1 }, view));
+    try testing.expectEqual(@as(usize, 1), candidates.items.len);
+    const got = candidates.items[0];
+    try testing.expectEqualStrings("required", got.event.type_name);
+    try testing.expectEqual(@as(usize, 0), got.event.start);
+    try testing.expectEqual(@as(usize, 2), got.event.end);
+    try testing.expectEqual(@as(usize, 1), got.event.line);
+    try testing.expectEqual(@as(usize, 0), got.origin_index);
+    try testing.expectEqual(@as(usize, 1), got.pattern_index);
+    // bufferCandidate itself accepts the match the wrapper rejected.
+    try testing.expect(try bufferCandidate(true, env, &candidates, .{ .type_name = "only_optional", .pattern_index = 0 }, view));
+}
+fn expectStartsStrictlyIncreasing(source: []const u8, tokens: []const Token) !void {
+    var prev_start: ?usize = null;
+    for (tokens) |t| {
+        try testing.expect(t.start < t.end);
+        try testing.expect(t.end <= source.len);
+        if (prev_start) |p| try testing.expect(t.start > p);
+        prev_start = t.start;
+        // Design requirement 2.7: the first token starting at `start` is the
+        // token itself, so the recorded line equals the old search result.
+        try testing.expectEqual(referenceLine(tokens, t.start), t.line);
+    }
+}
+const char_token_grammar =
+    \\[tokens]
+    \\word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
+    \\q = { delimited_span = { open = "'", close = "'", escape = "\\" } }
+    \\dq = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
+    \\
+    \\[[patterns]]
+    \\type = "word"
+    \\sequence = ["$name:word"]
+;
+test "characterize: token starts strictly increase and referenceLine equals the stamped line" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const sources = [_][]const u8{
+        "",
+        "fn a(x) {}\n",
+        "/* a\nb */ fn x\n\"s\ns\" y\n\n  z",
+        "'a\nb' 'c' \"d\\\"e\nf\" g\r\nh\n\n\n",
+        "a\n\n\nb\n  c\n\t\td",
+        "// c\n# d\nx // e\n/* f\n\n*/ y",
+    };
+    const grammar = try loader.parseGrammar(char_token_grammar, alloc);
+    for (sources) |src| {
+        const default_tokens = try tokenizer.tokenize(src, null, loader.CommentConfig.default, alloc);
+        try expectStartsStrictlyIncreasing(src, default_tokens);
+        const vocab_tokens = try tokenizer.tokenizeWithVocab(src, grammar.tokens.?, null, loader.CommentConfig.default, alloc);
+        try expectStartsStrictlyIncreasing(src, vocab_tokens);
+    }
+}
+test "property: characterize token-start invariant over generated sources" {
+    const src_gen = gen.string(.{ .min_len = 0, .max_len = 64, .charset = .custom, .custom_chars = "\"\"''\\\n\nab (x/*/*//#_9 \t" });
+    try minish.check(testing.allocator, src_gen, struct {
+        fn prop(source: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const alloc = arena.allocator();
+            const grammar = try loader.parseGrammar(char_token_grammar, alloc);
+            const default_tokens = try tokenizer.tokenize(source, null, loader.CommentConfig.default, alloc);
+            try expectStartsStrictlyIncreasing(source, default_tokens);
+            const block = loader.CommentConfig{ .line_prefixes = &.{"//"}, .block_open = "/*", .block_close = "*/" };
+            const vocab_tokens = try tokenizer.tokenizeWithVocab(source, grammar.tokens.?, null, block, alloc);
+            try expectStartsStrictlyIncreasing(source, vocab_tokens);
+        }
+    }.prop, .{ .num_runs = 500 });
+}
+// Property 1 (bug condition) work-counter tests. They assert that the per-candidate and
+// per-region lookups do not start before the match, so each counter grows at most
+// linearly: at most 2.5x per doubling of the input. Deterministic (counts, not time).
+const CountRun = struct {
+    stats: ScanStats,
+    candidates: usize,
+    tokens: usize,
+};
+fn countParse(alloc: std.mem.Allocator, grammar_source: []const u8, src: []const u8, resemble: bool) !CountRun {
+    const grammar = try loader.parseGrammar(grammar_source, alloc);
+    const automaton = try compiler.compile(grammar.patterns, alloc);
+    const tokens = if (grammar.tokens) |v|
+        try tokenizer.tokenizeWithVocab(src, v, grammar.keyword_table, grammar.comments, alloc)
+    else
+        try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
+    var stats: ScanStats = .{};
+    const events = try parseImpl(true, automaton, tokens, src, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, resemble, resemble, alloc, &stats);
+    return .{ .stats = stats, .candidates = events.len, .tokens = tokens.len };
+}
+fn repeatLines(alloc: std.mem.Allocator, comptime line_fmt: []const u8, n: usize) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < n) : (i += 1) try out.print(alloc, line_fmt, .{i});
+    return out.items;
+}
+const count_n = 200;
+const count_grammar_plain =
+    \\[[patterns]]
+    \\type = "fn"
+    \\sequence = ["identifier", "$n:IDENTIFIER"]
+;
+const count_grammar_resemble =
+    \\[[patterns]]
+    \\type = "literal"
+    \\sequence = ["hexlit"]
+    \\
+    \\[tokens]
+    \\hexlit = { literal_set = ["0x01"] }
+    \\number = { char_class_run = { start = "0-9", continue = "0-9" } }
+;
+test "work counter: line lookup visits stay linear in the number of matches" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var runs: [3]CountRun = undefined;
+    for (&runs, 0..) |*r, k| {
+        const src = try repeatLines(alloc, "fn f_{d}() void {{}}\n", @as(usize, count_n) << @intCast(k));
+        r.* = try countParse(alloc, count_grammar_plain, src, false);
+    }
+    std.debug.print("\nline_visits: n={d} 2n={d} 4n={d} candidates={d}/{d}/{d}\n", .{ runs[0].stats.line_visits, runs[1].stats.line_visits, runs[2].stats.line_visits, runs[0].candidates, runs[1].candidates, runs[2].candidates });
+    for (runs) |r| try testing.expect(r.stats.line_visits <= r.candidates);
+    try testing.expect(@as(f64, @floatFromInt(runs[1].stats.line_visits)) <= 2.5 * @as(f64, @floatFromInt(runs[0].stats.line_visits)));
+    try testing.expect(@as(f64, @floatFromInt(runs[2].stats.line_visits)) <= 2.5 * @as(f64, @floatFromInt(runs[1].stats.line_visits)));
+}
+test "work counter: scan start visits stay linear with count and extent tables" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var runs: [3]CountRun = undefined;
+    for (&runs, 0..) |*r, k| {
+        const src = try repeatLines(alloc, "fn f_{d}() void {{}}\n", @as(usize, count_n) << @intCast(k));
+        r.* = try countParse(alloc, char_fn_grammar, src, false);
+    }
+    std.debug.print("\nscan_start_visits: n={d} 2n={d} 4n={d} candidates={d}/{d}/{d}\n", .{ runs[0].stats.scan_start_visits, runs[1].stats.scan_start_visits, runs[2].stats.scan_start_visits, runs[0].candidates, runs[1].candidates, runs[2].candidates });
+    for (runs) |r| try testing.expect(r.stats.scan_start_visits <= r.candidates * 4);
+    try testing.expect(@as(f64, @floatFromInt(runs[1].stats.scan_start_visits)) <= 2.5 * @as(f64, @floatFromInt(runs[0].stats.scan_start_visits)));
+    try testing.expect(@as(f64, @floatFromInt(runs[2].stats.scan_start_visits)) <= 2.5 * @as(f64, @floatFromInt(runs[1].stats.scan_start_visits)));
+}
+test "work counter: resemblance region visits stay linear with --resemble" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var runs: [3]CountRun = undefined;
+    for (&runs, 0..) |*r, k| {
+        const src = try repeatLines(alloc, "0x01 {d}\n", @as(usize, count_n) << @intCast(k));
+        r.* = try countParse(alloc, count_grammar_resemble, src, true);
+    }
+    std.debug.print("\nresemble_visits: n={d} 2n={d} 4n={d} tokens={d}/{d}/{d}\n", .{ runs[0].stats.resemble_visits, runs[1].stats.resemble_visits, runs[2].stats.resemble_visits, runs[0].tokens, runs[1].tokens, runs[2].tokens });
+    for (runs) |r| try testing.expect(r.stats.resemble_visits <= r.tokens + 1);
+    try testing.expect(@as(f64, @floatFromInt(runs[1].stats.resemble_visits)) <= 2.5 * @as(f64, @floatFromInt(runs[0].stats.resemble_visits)));
+    try testing.expect(@as(f64, @floatFromInt(runs[2].stats.resemble_visits)) <= 2.5 * @as(f64, @floatFromInt(runs[1].stats.resemble_visits)));
+}
+test "work counter: counters are non-zero on match-bearing input" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const src = try repeatLines(alloc, "fn f_{d}() void {{}}\n", count_n);
+    const a = try countParse(alloc, char_fn_grammar, src, false);
+    try testing.expect(a.candidates > 0);
+    try testing.expect(a.stats.line_visits >= a.candidates);
+    try testing.expect(a.stats.scan_start_visits > 0);
+    const rsrc = try repeatLines(alloc, "0x01 {d}\n", count_n);
+    const b = try countParse(alloc, count_grammar_resemble, rsrc, true);
+    try testing.expect(b.candidates > 0);
+    try testing.expect(b.stats.resemble_visits > 0);
+}
+// --- engine-linear-candidate-scan: task 6 property tests ---
+// Fix checking: the work counters stay within the linear bound on generated
+// inputs. Preservation: the counting path (reference comparisons live) and the
+// production path agree on generated sources over every fixture grammar.
+const prop_shape_count = 7;
+const prop_grammar_optional =
+    \\[[patterns]]
+    \\type = "fn"
+    \\sequence = ["identifier", "$n:IDENTIFIER", "(?"]
+    \\
+    \\[[patterns.count]]
+    \\field = "args"
+    \\open = "("
+    \\close = ")"
+    \\separator = ","
+    \\
+    \\[[patterns.extent]]
+    \\field = "body"
+    \\open = "{"
+    \\close = "}"
+;
+const prop_grammar_span =
+    \\[[patterns]]
+    \\type = "fn"
+    \\sequence = ["identifier", "$n:IDENTIFIER"]
+    \\
+    \\[[patterns.capture]]
+    \\field = "n"
+    \\separator = "."
+    \\suffix = "!?"
+    \\
+    \\[[patterns.count]]
+    \\field = "args"
+    \\open = "("
+    \\close = ")"
+    \\separator = ","
+;
+const prop_grammar_count_only =
+    \\[[patterns]]
+    \\type = "fn"
+    \\sequence = ["identifier", "$n:IDENTIFIER"]
+    \\
+    \\[[patterns.count]]
+    \\field = "args"
+    \\open = "("
+    \\close = ")"
+    \\separator = ","
+;
+const prop_grammar_extent_only =
+    \\[[patterns]]
+    \\type = "fn"
+    \\sequence = ["identifier", "$n:IDENTIFIER"]
+    \\
+    \\[[patterns.extent]]
+    \\field = "body"
+    \\open = "{"
+    \\close = "}"
+;
+fn propShapeGrammar(shape: usize) []const u8 {
+    return switch (shape) {
+        0 => count_grammar_plain,
+        1 => char_fn_grammar,
+        2 => prop_grammar_count_only,
+        3 => prop_grammar_extent_only,
+        4 => prop_grammar_optional,
+        5 => prop_grammar_span,
+        else => count_grammar_resemble,
+    };
+}
+fn propShapeSource(alloc: std.mem.Allocator, shape: usize, k: usize) ![]const u8 {
+    return switch (shape) {
+        4 => repeatLines(alloc, "fn f_{0d}(a, b) {{ x }}\nfn g_{0d}\n", k),
+        5 => repeatLines(alloc, "def a.b_{d}!(x, y) {{}}\n", k),
+        6 => repeatLines(alloc, "0x01 {d}\n", k),
+        else => repeatLines(alloc, "fn f_{d}(a, b) {{}}\n", k),
+    };
+}
+fn propVisits(r: CountRun) usize {
+    return r.stats.line_visits + r.stats.scan_start_visits + r.stats.resemble_visits;
+}
+test "property: work counters stay within the linear bound on generated many-match inputs" {
+    const shape_gen = comptime gen.tuple2(
+        u8,
+        u8,
+        gen.intRange(u8, 1, 40),
+        gen.intRange(u8, 0, prop_shape_count - 1),
+    );
+    try minish.check(testing.allocator, shape_gen, struct {
+        fn prop(vals: struct { u8, u8 }) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const alloc = arena.allocator();
+            const k: usize = vals[0];
+            const shape: usize = vals[1];
+            const grammar_source = propShapeGrammar(shape);
+            const resemble = shape == 6;
+            const one = try countParse(alloc, grammar_source, try propShapeSource(alloc, shape, k), resemble);
+            const two = try countParse(alloc, grammar_source, try propShapeSource(alloc, shape, 2 * k), resemble);
+            for ([_]CountRun{ one, two }) |r| {
+                try testing.expect(r.candidates > 0);
+                try testing.expect(r.stats.line_visits <= r.candidates);
+                try testing.expect(r.stats.scan_start_visits <= r.candidates * 4);
+                try testing.expect(r.stats.resemble_visits <= r.tokens + 1);
+            }
+            const slack: f64 = 8;
+            try testing.expect(@as(f64, @floatFromInt(propVisits(two))) <= 2.5 * @as(f64, @floatFromInt(propVisits(one))) + slack);
+        }
+    }.prop, .{ .num_runs = 150 });
+}
+const prop_fixture_grammars = [_][]const u8{
+    "charset_escape",    "colliding_function_call", "counts",                  "extent_brace",
+    "extent_terminator", "multiline_span",          "multiline_span_position", "number",
+    "resemblance",       "typed",                   "union",                   "zig",
+    "zig_test_blocks",   "zig_union_reads",
+};
+const prop_pieces = [_][]const u8{
+    "fn ",             "foo ",      "bar",   "x",   "(",    ")",    "{",       "}",    ",",     "\n", " ", ".", "!", "=",
+    "\"two\nlines\" ", "// note\n", "0x01 ", "12 ", "key ", "use ", "struct ", "pub ", "test ",
+};
+fn expectCapturesEqual(a: []const CaptureEntry, b: []const CaptureEntry) !void {
+    try testing.expectEqual(a.len, b.len);
+    for (a, b) |x, y| {
+        try testing.expectEqualStrings(x.field_name, y.field_name);
+        try testing.expectEqualStrings(x.value, y.value);
+    }
+}
+fn expectEventsEqual(a: []const StructuralEvent, b: []const StructuralEvent) !void {
+    try testing.expectEqual(a.len, b.len);
+    for (a, b) |x, y| {
+        try testing.expectEqualStrings(x.type_name, y.type_name);
+        try testing.expectEqual(x.start, y.start);
+        try testing.expectEqual(x.end, y.end);
+        try testing.expectEqual(x.line, y.line);
+        try testing.expectEqual(x.col, y.col);
+        try testing.expectEqual(x.confidence, y.confidence);
+        try testing.expectEqual(x.block_start, y.block_start);
+        try testing.expectEqual(x.block_end, y.block_end);
+        try expectCapturesEqual(x.captures, y.captures);
+        try testing.expectEqual(x.int_fields.len, y.int_fields.len);
+        for (x.int_fields, y.int_fields) |p, q| {
+            try testing.expectEqualStrings(p.field_name, q.field_name);
+            try testing.expectEqual(p.value, q.value);
+        }
+        try testing.expectEqual(x.alternatives.len, y.alternatives.len);
+        for (x.alternatives, y.alternatives) |p, q| {
+            try testing.expectEqualStrings(p.type_name, q.type_name);
+            try testing.expectEqual(p.confidence, q.confidence);
+            try testing.expectEqual(p.source, q.source);
+            try expectCapturesEqual(p.captures, q.captures);
+        }
+    }
+}
+test "property: counting parse path with reference asserts equals the production parse" {
+    const seed_gen = comptime gen.tuple2(
+        u16,
+        u8,
+        gen.intRange(u16, 0, 65535),
+        gen.intRange(u8, 0, 60),
+    );
+    try minish.check(testing.allocator, seed_gen, struct {
+        fn prop(vals: struct { u16, u8 }) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const alloc = arena.allocator();
+            var prng = std.Random.DefaultPrng.init(vals[0]);
+            const rnd = prng.random();
+            var src: std.ArrayList(u8) = .empty;
+            var p: usize = 0;
+            while (p < vals[1]) : (p += 1) {
+                try src.appendSlice(alloc, prop_pieces[rnd.uintLessThan(usize, prop_pieces.len)]);
+            }
+            for (prop_fixture_grammars) |name| {
+                const path = try std.fmt.allocPrint(alloc, "tests/fixtures/grammars/{s}.toml", .{name});
+                const text = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, alloc, .limited(1 << 20));
+                const grammar = loader.parseGrammar(text, alloc) catch continue;
+                const automaton = try compiler.compile(grammar.patterns, alloc);
+                const tokens = if (grammar.tokens) |v|
+                    try tokenizer.tokenizeWithVocab(src.items, v, grammar.keyword_table, grammar.comments, alloc)
+                else
+                    try tokenizer.tokenize(src.items, grammar.keyword_table, grammar.comments, alloc);
+                for ([_][2]bool{ .{ false, false }, .{ false, true }, .{ true, false }, .{ true, true } }) |flags| {
+                    var stats: ScanStats = .{};
+                    const counted = try parseImpl(true, automaton, tokens, src.items, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, flags[0], flags[1], alloc, &stats);
+                    const plain = try parse(automaton, tokens, src.items, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, flags[0], flags[1], alloc);
+                    try expectEventsEqual(plain, counted);
+                }
+            }
+        }
+    }.prop, .{ .num_runs = 120 });
 }

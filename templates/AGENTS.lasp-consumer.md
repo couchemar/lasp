@@ -362,13 +362,13 @@ prior = 0.8
 ### Confidence
 | Score | Meaning |
 |-------|---------|
-| 1.0 | All elements matched with expected token kinds |
-| 0.7–0.9 | Strong — relaxed keyword match or an optional element absent |
-| 0.5–0.7 | Plausible — partial structure |
-| 0.3–0.5 | Weak |
+| 1.0 | Every element matched with its expected token kind, no `prior` below 1.0 |
+| about 0.8 | One absent `?` optional element (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]`) |
+| about 0.4–0.7 | One relaxed keyword (a pattern literal not declared in `[keywords]`). The value depends on pattern length: 0.56 for a three-element pattern, 0.69 for a five-element one |
+| lower | More relaxed keywords or absent optionals, or a `prior` below 1.0 |
 | < 0.3 | Filtered out (not emitted) |
 
-Use `[confidence>0.8]` in queries to separate solid matches from relaxed guesses.
+`confidence` is a weighted evidence ratio (matched element weights divided by the pattern's maximum score, times `prior`, clamped to [0, 1]), not a calibrated probability. On a grammar that declares its keywords and has no `?` optionals or `prior`, every match scores 1.00, so a score below 1.0 usually says something about the grammar, not the source: declare the keyword, reconsider the optional, check `prior`. `[confidence>0.9]` in a query filters out relaxed and partial matches; it does not measure whether a match is correct.
 
 ## Recording feedback
 

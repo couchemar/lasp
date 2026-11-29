@@ -2111,3 +2111,21 @@ test "carriage return is not a line break" {
     try testing.expectEqual(@as(usize, 2), c.col);
     try checkGroundTruth(src, tokens);
 }
+test "property: token starts strictly increase with start < end for both tokenizers" {
+    const src_gen = gen.string(.{ .min_len = 0, .max_len = 64, .charset = .custom, .custom_chars = "\"\"''\\\\\n\nab (x/*/*\t" });
+    try minish.check(testing.allocator, src_gen, struct {
+        fn prop(source: []const u8) !void {
+            const d = try tokenize(source, null, block_comment_config, testing.allocator);
+            defer testing.allocator.free(d);
+            const v = try tokenizeWithVocab(source, groundTruthVocab(), null, block_comment_config, testing.allocator);
+            defer testing.allocator.free(v);
+            for ([_][]const Token{ d, v }) |tokens| {
+                for (tokens, 0..) |t, i| {
+                    try testing.expect(t.start < t.end);
+                    try testing.expect(t.end <= source.len);
+                    if (i > 0) try testing.expect(t.start > tokens[i - 1].start);
+                }
+            }
+        }
+    }.prop, .{ .num_runs = 500 });
+}

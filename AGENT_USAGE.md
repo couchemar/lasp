@@ -644,22 +644,28 @@ Use it to disambiguate identical-sequence interpretations (e.g. a column-0 `func
 
 ## Confidence Scoring
 
-Confidence reflects how certain the parser is about a match:
+`confidence` is a weighted evidence ratio: the weights of the matched pattern elements divided by the pattern's maximum score, multiplied by the pattern's `prior`, clamped to [0, 1]. Matches below 0.3 are dropped. It is not a calibrated probability.
 
-| Score | Meaning |
-|-------|---------|
-| 1.0 | All elements matched with expected token kinds |
-| 0.7–0.9 | Strong match — some elements matched via relaxed matching or optional elements absent |
-| 0.5–0.7 | Plausible — partial structure, missing signals |
-| 0.3–0.5 | Weak guess — minimal evidence |
+On a grammar that declares its keywords and has no `?` optional elements and no `prior`, every match scores 1.00. A value below 1.0 comes only from:
+- A relaxed keyword: a pattern literal that is not declared in `[keywords]` matched an identifier token (for example `fn` not in `[keywords]`)
+- An absent optional element (`?` suffix)
+- A `prior` below 1.0
+
+A low score therefore usually says something about the grammar, not about the source.
+
+| Score | Typical cause |
+|-------|---------------|
+| 1.0 | Every element matched with its expected token kind, no `prior` below 1.0 |
+| about 0.8 | One absent `?` optional element (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]`) |
+| about 0.4–0.7 | One relaxed keyword. The value depends on pattern length: 0.56 for a three-element `fn name (` pattern, 0.69 for a five-element one, 0.64 for `module_attr` in `erlang.toml`, 0.43 for `pub_function` in a Zig grammar without keywords |
+| lower | More relaxed keywords or absent optionals, or a `prior` below 1.0 (`prior = 0.5` halves the score) |
 | < 0.3 | Filtered out (not emitted) |
 
-Confidence < 1.0 happens when:
-- A keyword in the pattern matched an identifier token (relaxed match, e.g., `fn` not in `[keywords]`)
-- Optional elements (`?` suffix) were absent
-- Competing patterns resolved to a lower-scoring match
+These values are measured on small grammars and are not fixed bands. Competing patterns appear as `alternatives`, not as lower-scored winners.
 
-Agents can use confidence to decide whether to trust a match, refine the grammar, or ask an LLM for disambiguation.
+When a score is below 1.0, check the grammar: declare the keyword in `[keywords]`, reconsider whether the `?` element should be required, and check whether a `prior` is lowering it on purpose. `[confidence>N]` in a query filters out relaxed and partial matches. Do not treat the number as the chance that a match is correct.
+
+Not implemented yet: the noise penalty is not wired into the engine, and a score breakdown and context scoring (extent closed, ambiguity margin) are planned, after a study of how agents use the score.
 
 ## Error Cases
 

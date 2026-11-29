@@ -63,6 +63,12 @@ bash tests/scripts/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig
 ```
 Lists direct TOML union reads outside test blocks, using `tests/fixtures/grammars/zig_union_reads.toml` and the test-block grammar. Exit 0 means none (every typed read goes through `src/grammar/toml_access.zig`), exit 1 means some were found, exit 2 is a usage or tool failure.
 
+**Scaling check (LASP on generated Zig files):**
+```bash
+tests/scripts/scale_check.sh .bin/lasp zig-out/bin/lasp
+```
+Times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines for an old and a new binary and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). Run it after engine changes that touch per-candidate bookkeeping. Timing is noisy, so it is a human check, not a gate; the `ScanStats` counter tests in `src/parser/engine.zig` are the gate.
+
 **After changing tokenizer, engine, loader, compiler, or query modules:** don't stop at `zig build test`. Smoke-test observable behavior end-to-end:
 
 ```bash

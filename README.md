@@ -383,16 +383,16 @@ To ensure deterministic execution and prevent runaway states:
 
 ---
 
-## 🎯 Probabilistic Parsing
-LASP implements probabilistic confidence scoring — each structural match carries a confidence score from 0.0 to 1.0 reflecting how certain the parser is about the match.
+## 🎯 Confidence Scoring
+Each structural match carries a `confidence` between 0.0 and 1.0. It is a weighted evidence ratio: the weights of the pattern elements that matched, divided by the pattern's maximum score, multiplied by the pattern's `prior`, and clamped to [0, 1]. Matches below 0.3 are dropped. It is not a calibrated probability, and the same value on two different grammars does not mean the same thing.
 
-Instead of asking *"Is this definitely a function?"*, the parser asks: *"How likely is this structure to represent a function?"*
+On a grammar that declares its keywords and has no `?` optional elements and no `prior`, every match scores 1.00. A value below 1.0 comes only from a relaxed keyword (a pattern literal not declared in `[keywords]`), an absent `?` optional element, or a `prior` below 1.0. A low score therefore usually says something about the grammar, not about the source.
 
 ### How Confidence Works (Implemented)
 
 **Relaxed keyword matching**: When a keyword in a pattern (e.g., `"fn"`) encounters an identifier token with matching text (because `fn` isn't in the `[keywords]` section), it matches with reduced weight (0.1 instead of 0.5). This produces confidence < 1.0.
 
-**Optional elements**: Sequence elements suffixed with `?` boost confidence when present but don't prevent matching when absent. Pattern `["fn", "$name:IDENTIFIER", "(?"]` matches `fn add` with confidence ~0.78 and `fn add(` with confidence 1.0.
+**Optional elements**: Sequence elements suffixed with `?` boost confidence when present but don't prevent matching when absent. Pattern `["fn", "$name:IDENTIFIER", "(?"]` matches `fn add` (followed by a token that is not `(`) with confidence 0.78 and `fn add(` with confidence 1.0, when `fn` is declared in `[keywords]`.
 
 **Competing patterns**: When multiple patterns share a prefix and reach terminal states for overlapping token ranges, the engine buffers candidates and emits only the best match (highest confidence → longest match → grammar order).
 
@@ -408,25 +408,30 @@ Instead of asking *"Is this definitely a function?"*, the parser asks: *"How lik
 | block            | +0.3   |
 | relaxed_keyword  | +0.1   |
 
-### Confidence Thresholds
-| Confidence   | Interpretation |
-|--------------|----------------|
-| 1.0          | Perfect match — all elements matched with expected token kinds |
-| 0.7 – 0.9   | Strong match — relaxed keywords or missing optional elements |
-| 0.5 – 0.7   | Probable match — partial structure |
-| 0.3 – 0.5   | Weak match |
-| < 0.3       | Ignored (filtered out) |
+### Typical Scores
+| Confidence | Typical cause |
+|------------|---------------|
+| 1.0 | Every pattern element matched with its expected token kind, no `prior` below 1.0 |
+| about 0.8 | One absent `?` optional element: 0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]` |
+| about 0.4 – 0.7 | One relaxed keyword. The value depends on pattern length: 0.56 for a three-element `fn name (` pattern, 0.69 for a five-element one, 0.64 for `module_attr` in `erlang.toml`, 0.43 for `pub_function` in a Zig grammar without keywords |
+| lower | More relaxed keywords or absent optionals, or a `prior` below 1.0 (`prior = 0.5` halves the score) |
+| < 0.3 | Dropped, never emitted |
 
-### AI Integration Advantages
-Confidence scores allow agents operating autonomously over massive unknown dependencies to:
-1. Systematically choose the most statistically likely interpretation
-2. Request deeper language model analysis exclusively on nodes where `confidence < 0.8`
-3. Refine grammars iteratively — low confidence signals missing keywords or patterns
+These values are measured on small grammars. The same cause gives different values on patterns of different length, so there are no fixed bands.
+
+### Using Confidence
+A score below 1.0 is a hint to check the grammar, not a verdict on the source:
+1. Relaxed keyword: declare the keyword in `[keywords]`.
+2. Absent optional: check whether the `?` element should be required.
+3. `prior`: check whether a `prior` below 1.0 is lowering the score on purpose.
+
+`[confidence>N]` in a query filters out relaxed and partial matches; for example `*[confidence>0.9]` keeps matches with no relaxed keyword and no absent optional element. Do not read the number as the chance that a match is correct.
 
 ### Future Scoring Enhancements (Planned)
-- **Noise penalty** (planned): unexpected tokens between matched elements would reduce confidence; `computeConfidence` accepts a capped noise input, but the engine does not supply it yet
-- **Context evaluation**: Framework-aware scoring (e.g., `router.get("/users")` → endpoint detection)
-- **Frequency-based thresholds**: Repeated similar structures build dynamic confidence over a repository
+- **Noise penalty** (not wired): `computeConfidence` accepts a capped noise input, but the engine does not supply it, so no match is penalized for skipped tokens today
+- **Score breakdown output** (planned): an opt-in view of the evidence, `prior`, and relaxed and absent-optional counts behind a score, without changing `confidence`
+- **Context scoring** (planned): extent closed versus ran to EOF, and the margin over the runner-up candidate
+- Any change to the `confidence` value itself waits for an actionability study of how agents use the score. Frequency-based scoring across files is rejected for the core path, because it would make one file's output depend on other files
 
 ### Alternatives output (`--alternatives`)
 
@@ -597,7 +602,7 @@ zig build lint -Dlint=true   # zlinter no_unused over src/ (findings fail the st
 
 `zig build lint -Dlint=true` runs only the zlinter `no_unused` rule over `src/`. The flag is required: plain `zig build lint` fails with a message naming the right command. zlinter is a lazy, lint-only dependency, so ordinary builds never fetch it; the first lint run needs `git` and network access (zlinter's transitive `zls` dependency is pinned via `git+https`).
 
-A dead-code report built on LASP itself: `tests/scripts/dead_code.sh [LASP_BINARY]` (see `AGENTS.md`). `tests/scripts/union_reads.sh` lists direct TOML union reads in the grammar loader.
+A dead-code report built on LASP itself: `tests/scripts/dead_code.sh [LASP_BINARY]` (see `AGENTS.md`). `tests/scripts/union_reads.sh` lists direct TOML union reads in the grammar loader. `tests/scripts/scale_check.sh <old> <new>` times parsing on 20k, 40k and 80k-line generated files and prints the ratio per doubling (a human check, not a test gate).
 
 Note: tests must run through `zig build test`. Plain `zig test src/*.zig` fails because module imports (`minish`, `toml`, `build_options`) are wired by `build.zig`, not discoverable standalone.
 
