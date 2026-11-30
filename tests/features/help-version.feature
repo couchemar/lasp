@@ -1,0 +1,156 @@
+Feature: help and usage output
+  Scenario: help command prints general help
+    When I run "help"
+    Then the exit code is 0
+    And stdout contains "Usage:"
+    And stdout contains "lasp - Language-Agnostic Structural Parser"
+    And stderr is empty
+  Scenario: --help prints general help
+    When I run "--help"
+    Then the exit code is 0
+    And stdout contains "Usage:"
+    And stdout contains "lasp - Language-Agnostic Structural Parser"
+    And stderr is empty
+  Scenario: -h prints general help
+    When I run "-h"
+    Then the exit code is 0
+    And stdout contains "Usage:"
+    And stdout contains "lasp - Language-Agnostic Structural Parser"
+    And stderr is empty
+  Scenario: parse --help prints parse help
+    When I run "parse --help"
+    Then the exit code is 0
+    And stdout contains "lasp parse - parse a single file"
+    And stdout contains "<file|->"
+    And stderr is empty
+  Scenario: parse -h prints parse help
+    When I run "parse -h"
+    Then the exit code is 0
+    And stdout contains "lasp parse - parse a single file"
+    And stdout contains "<file|->"
+    And stderr is empty
+  Scenario: query --help prints query help
+    When I run "query --help"
+    Then the exit code is 0
+    And stdout contains "lasp query - filter structural events"
+    And stdout contains "<selector>"
+    And stderr is empty
+  Scenario: query -h prints query help
+    When I run "query -h"
+    Then the exit code is 0
+    And stdout contains "lasp query - filter structural events"
+    And stdout contains "<selector>"
+    And stderr is empty
+  Scenario: parse-dir --help prints parse-dir help
+    When I run "parse-dir --help"
+    Then the exit code is 0
+    And stdout contains "lasp parse-dir - parse all files in a directory"
+    And stdout contains "<dir>"
+    And stderr is empty
+  Scenario: parse-dir -h prints parse-dir help
+    When I run "parse-dir -h"
+    Then the exit code is 0
+    And stdout contains "lasp parse-dir - parse all files in a directory"
+    And stdout contains "<dir>"
+    And stderr is empty
+  Scenario: help wins over missing file and grammar
+    When I run "parse nonexistent.zig -g nope.toml --help"
+    Then the exit code is 0
+    And stdout is:
+      """
+      lasp parse - parse a single file into structural or token events
+
+      Usage:
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
+
+      Arguments:
+        <file|->   Source file path, or '-' to read from standard input
+
+      Flags:
+        -g, --grammar <path>   Grammar TOML file; omit for raw token output
+        -n, --node <type>      Emit only events of this type (case-insensitive)
+            --jsonl          Emit NDJSON (one JSON value per line)
+            --resemble         Annotate alternatives with grammar-projected token resemblance
+      """
+    And stderr is empty
+  Scenario: help wins over version when --help comes first
+    When I run "--help --version"
+    Then the exit code is 0
+    And stdout is:
+      """
+      lasp - Language-Agnostic Structural Parser
+
+      Usage:
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
+        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
+        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
+        lasp version
+        lasp help
+
+      Flags:
+        -g, --grammar <path>   Grammar TOML file (structural parsing)
+            --grammar-dir <d>  Grammar directory (parse-dir)
+        -n, --node <type>      Emit only events of this type (case-insensitive)
+            --jsonl          Emit NDJSON (one JSON value per line)
+            --resemble         Annotate alternatives with grammar-projected token resemblance
+        -V, --version          Print the version and exit
+        -h, --help             Print help and exit
+
+      Stdin: use '-' as the file path to read source from standard input.
+
+      Grammars are TOML files with sections [language], [keywords], [[patterns]],
+      [blocks], [weights], [comments], and [[patterns.constraints]].
+      """
+    And stderr is empty
+  Scenario: help wins over version when --version comes first
+    When I run "--version --help"
+    Then the exit code is 0
+    And stdout is:
+      """
+      lasp - Language-Agnostic Structural Parser
+
+      Usage:
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
+        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
+        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
+        lasp version
+        lasp help
+
+      Flags:
+        -g, --grammar <path>   Grammar TOML file (structural parsing)
+            --grammar-dir <d>  Grammar directory (parse-dir)
+        -n, --node <type>      Emit only events of this type (case-insensitive)
+            --jsonl          Emit NDJSON (one JSON value per line)
+            --resemble         Annotate alternatives with grammar-projected token resemblance
+        -V, --version          Print the version and exit
+        -h, --help             Print help and exit
+
+      Stdin: use '-' as the file path to read source from standard input.
+
+      Grammars are TOML files with sections [language], [keywords], [[patterns]],
+      [blocks], [weights], [comments], and [[patterns.constraints]].
+      """
+    And stderr is empty
+  Scenario: help short-circuits before reading stdin
+    When I run "parse - --help" with stdin:
+      """
+      fn add() void {}
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      lasp parse - parse a single file into structural or token events
+
+      Usage:
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
+
+      Arguments:
+        <file|->   Source file path, or '-' to read from standard input
+
+      Flags:
+        -g, --grammar <path>   Grammar TOML file; omit for raw token output
+        -n, --node <type>      Emit only events of this type (case-insensitive)
+            --jsonl          Emit NDJSON (one JSON value per line)
+            --resemble         Annotate alternatives with grammar-projected token resemblance
+      """
+    And stderr is empty

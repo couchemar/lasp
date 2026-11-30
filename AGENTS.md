@@ -78,8 +78,12 @@ $L parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml | head    # 
 
 **When adding grammar-DSL features** (captures, constraints, weights): extend `examples/grammars/*.toml` if applicable, then prove the feature with a real `parse`/`query` invocation, not just unit tests.
 
+## Scenarios for CLI behavior
+
+CLI behavior is pinned by `.feature` scenarios in `tests/features/`, one file per command, and `zig build test` runs them. When you fix a bug or change CLI behavior, add or update a Scenario in the file for that command; write a bug-fix Scenario first and see it fail. Scenarios use a closed vocabulary of eleven step forms and observe only argv, stdin, exit code, stdout and stderr. The vocabulary, quoting rules and load errors are in [AGENT_USAGE.md](AGENT_USAGE.md#executable-contract-feature-scenarios). `zig build test` installs a fresh `zig-out/bin/lasp` first, because the scenarios run that binary.
+
 ## Conventions
 
-- Full CLI reference: [AGENT_USAGE.md](AGENT_USAGE.md); architecture: `.kiro/steering/`; specs: `.kiro/specs/`.
+- Full CLI reference and the executable contract's step vocabulary: [AGENT_USAGE.md](AGENT_USAGE.md). Architecture overview and project structure: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md).
 - Version releases: bump `version` in `build.zig.zon` + add a `CHANGELOG.md` section ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, [semver](https://semver.org/spec/v2.0.0.html)).
 - Dependencies are pinned to immutable commit archives in `build.zig.zon`; when updating one, find the commit whose tree hashes to the target package hash (`git archive <sha> | tar -x -C dir && zig fetch dir`) and re-verify with a clean `ZIG_GLOBAL_CACHE_DIR`.

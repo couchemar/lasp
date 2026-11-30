@@ -72,180 +72,6 @@ test "property: file read round trip" {
     }.prop, .{ .num_runs = 100 });
 }
 
-// Feature: plain-toml-capture-tables, Integration
-// **Validates: Requirements 4.1, 5.1, 7.1, 8.1, 8.2, 12.1**
-test "integration: count tables emit integer fields in JSON" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/counts_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/counts.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 3), events_arr.len);
-
-    const args0 = events_arr[0].object.get("args").?;
-    try std.testing.expect(args0 == .integer);
-    try std.testing.expectEqual(@as(i64, 3), args0.integer);
-
-    const args1 = events_arr[1].object.get("args").?;
-    try std.testing.expectEqual(@as(i64, 0), args1.integer);
-
-    const args2 = events_arr[2].object.get("args").?;
-    try std.testing.expectEqual(@as(i64, 1), args2.integer);
-}
-
-test "integration: query on count field + names-only renders name, not count" {
-    const allocator = std.testing.allocator;
-
-    const q = try runLasp(allocator, &.{
-        "query",
-        "fn[args>1]",
-        "tests/fixtures/counts_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/counts.toml",
-    });
-    defer {
-        allocator.free(q.stdout);
-        allocator.free(q.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, q.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, q.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 1), events_arr.len);
-    try std.testing.expectEqual(@as(i64, 3), events_arr[0].object.get("args").?.integer);
-
-    const n = try runLasp(allocator, &.{
-        "query",
-        "fn[args>0]",
-        "tests/fixtures/counts_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/counts.toml",
-        "--names-only",
-    });
-    defer {
-        allocator.free(n.stdout);
-        allocator.free(n.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, n.term);
-    // String capture is preferred over the integer field → names, not counts.
-    var lines: usize = 0;
-    var all_digit: bool = false;
-    var rest: []const u8 = n.stdout;
-    while (std.mem.indexOfScalar(u8, rest, '\n')) |nl| {
-        const line = rest[0..nl];
-        lines += 1;
-        if (std.mem.eql(u8, line, "add") or std.mem.eql(u8, line, "one")) {} else if (std.mem.eql(u8, line, "3") or std.mem.eql(u8, line, "1")) all_digit = true;
-        rest = rest[nl + 1 ..];
-    }
-    try std.testing.expectEqual(@as(usize, 2), lines);
-    try std.testing.expectEqual(false, all_digit);
-}
-
-// Feature: region-extent, Integration
-// **Validates: Requirements 4.1, 4.2, 4.3, 5.3, 9.4**
-test "integration: brace extent emits bare-integer body field" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/extent_brace_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/extent_brace.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 2), events_arr.len);
-
-    const src = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, "tests/fixtures/extent_brace_sample.txt", allocator, .limited(1 << 20));
-    defer allocator.free(src);
-    // Independent nested scan: foo's outer close is the '}' that balances the
-    {
-        var depth: u32 = 1;
-        var i: usize = 17;
-        while (i < src.len) : (i += 1) {
-            if (src[i] == '{') {
-                depth += 1;
-            } else if (src[i] == '}') {
-                depth -= 1;
-                if (depth == 0) break;
-            }
-        }
-        const first_close = i + 1;
-        const body0 = events_arr[0].object.get("body").?;
-        try std.testing.expect(body0 == .integer);
-        try std.testing.expectEqual(@as(i64, @intCast(first_close)), body0.integer);
-    }
-
-    const second_close = std.mem.lastIndexOfScalar(u8, src, '}').? + 1; // bar's brace end
-    const body1 = events_arr[1].object.get("body").?;
-    try std.testing.expectEqual(@as(i64, @intCast(second_close)), body1.integer);
-}
-
-test "integration: terminator extent with at_column=0" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/extent_terminator_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/extent_terminator.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 2), events_arr.len);
-
-    const src = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, "tests/fixtures/extent_terminator_sample.txt", allocator, .limited(1 << 20));
-    defer allocator.free(src);
-    const dot_end = std.mem.indexOf(u8, src, ".\n").? + 1;
-    const region0 = events_arr[0].object.get("region").?;
-    try std.testing.expect(region0 == .integer);
-    try std.testing.expectEqual(@as(i64, @intCast(dot_end)), region0.integer);
-}
-
-test "integration: numeric query on extent field" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "query",
-        "function[body>50]",
-        "tests/fixtures/extent_brace_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/extent_brace.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 1), events_arr.len);
-    try std.testing.expectEqualStrings("function", events_arr[0].object.get("type").?.string);
-}
-
 test "integration: no extent table ⇒ no extent field (P9 at CLI level)" {
     const allocator = std.testing.allocator;
     const result = try runLasp(allocator, &.{
@@ -1020,45 +846,6 @@ test "property: full-read parse preserves complete output and exit 0" {
     }.prop, .{ .num_runs = 100 });
 }
 
-test "integration: parse produces valid JSON with expected token types" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-
-    // Verify it's valid JSON with "events" array
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-    try std.testing.expect(json_events.array.items.len > 0);
-
-    // Check that we get identifier tokens (sample.zig has identifiers)
-    var has_identifier = false;
-    for (json_events.array.items) |event| {
-        const typ = event.object.get("type").?.string;
-        if (std.mem.eql(u8, typ, "identifier")) has_identifier = true;
-    }
-    try std.testing.expect(has_identifier);
-}
-
-test "integration: parse nonexistent file exits non-zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "nonexistent.zig" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    // Should exit with non-zero
-    switch (result.term) {
-        .exited => |code| try std.testing.expect(code != 0),
-        else => {}, // Signal/other termination is also non-zero
-    }
-    // Stderr should contain error message
-    try std.testing.expect(result.stderr.len > 0);
-}
-
 test "integration: no args prints usage and exits non-zero" {
     const allocator = std.testing.allocator;
     const result = try runLasp(allocator, &.{});
@@ -1096,316 +883,7 @@ test "integration: --version prints version and exits zero" {
     }
 }
 
-// --- Integration Tests for CLI Help Text Feature ---
-test "integration: help command prints usage and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{"help"});
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should contain basic help text
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "Usage:"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp - Language-Agnostic Structural Parser"));
-}
-
-test "integration: --help flag prints usage and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{"--help"});
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "Usage:"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp - Language-Agnostic Structural Parser"));
-}
-
-test "integration: -h flag prints usage and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{"-h"});
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "Usage:"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp - Language-Agnostic Structural Parser"));
-}
-
-test "integration: parse --help prints parse-specific help and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "--help" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should contain parse-specific help
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp parse - parse a single file"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "<file|->"));
-}
-
-test "integration: parse -h prints parse-specific help and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "-h" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp parse - parse a single file"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "<file|->"));
-}
-
-test "integration: query --help prints query-specific help and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "--help" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should contain query-specific help
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp query - filter structural events"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "<selector>"));
-}
-
-test "integration: parse-dir --help prints parse-dir-specific help and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse-dir", "--help" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should contain parse-dir-specific help
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp parse-dir - parse all files in a directory"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "<dir>"));
-}
-
-test "integration: query -h prints query-specific help and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "-h" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should contain query-specific help
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp query - filter structural events"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "<selector>"));
-}
-
-test "integration: parse-dir -h prints parse-dir-specific help and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse-dir", "-h" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should contain parse-dir-specific help
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp parse-dir - parse all files in a directory"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "<dir>"));
-}
-
-test "integration: help with invalid files/grammar prints usage and exits zero (no file error)" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "nonexistent.zig", "-g", "nope.toml", "--help" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should contain help text
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "Usage:"));
-    // Should NOT contain file/grammar error messages on stderr
-    try std.testing.expect(result.stderr.len == 0);
-}
-
-test "integration: help takes precedence over version (--help --version)" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "--help", "--version" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should be help text, not version
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "Usage:"));
-    // Help text starts with "lasp - Language-Agnostic Structural Parser", not "lasp 0.2.0"
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp - Language-Agnostic Structural Parser"));
-    try std.testing.expect(!std.mem.containsAtLeast(u8, result.stdout, 1, "lasp 0.2.0"));
-}
-
-test "integration: help takes precedence over version (--version --help)" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "--version", "--help" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should be help text, not version
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "Usage:"));
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "lasp - Language-Agnostic Structural Parser"));
-    try std.testing.expect(!std.mem.containsAtLeast(u8, result.stdout, 1, "lasp 0.2.0"));
-}
-
-test "integration: help with stdin short-circuits before reading stdin" {
-    const allocator = std.testing.allocator;
-    const source = "fn add() void {}\n"; // Some valid code
-
-    const result = try runLaspWithStdin(allocator, &.{ "parse", "-", "--help" }, source);
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(result.stdout.len > 0);
-    // Should contain help text, not parse output
-    try std.testing.expect(std.mem.containsAtLeast(u8, result.stdout, 1, "Usage:"));
-    try std.testing.expect(!std.mem.containsAtLeast(u8, result.stdout, 1, "\"type\": \"function\""));
-}
-
-test "integration: parse with TOML grammar produces structural events" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "tests/fixtures/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-    try std.testing.expect(json_events.array.items.len > 0);
-
-    // Should have structural events with "confidence" field
-    var has_function = false;
-    for (json_events.array.items) |event| {
-        const typ = event.object.get("type").?.string;
-        try std.testing.expect(event.object.get("confidence") != null);
-        if (std.mem.eql(u8, typ, "function")) has_function = true;
-    }
-    try std.testing.expect(has_function);
-}
-
-test "integration: parse without grammar produces raw tokens" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-    try std.testing.expect(json_events.array.items.len > 0);
-
-    // Raw tokens have "type" but no "confidence"
-    const first = json_events.array.items[0].object;
-    try std.testing.expect(first.get("type") != null);
-    try std.testing.expect(first.get("confidence") == null);
-}
-
-test "integration: nonexistent grammar file exits non-zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "nonexistent.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    switch (result.term) {
-        .exited => |code| try std.testing.expect(code != 0),
-        else => {},
-    }
-    try std.testing.expect(result.stderr.len > 0);
-}
-
-test "integration: malformed grammar file exits non-zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "tests/fixtures/grammars/malformed.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    switch (result.term) {
-        .exited => |code| try std.testing.expect(code != 0),
-        else => {},
-    }
-    try std.testing.expect(result.stderr.len > 0);
-}
-
 // --- Phase 3 Integration Tests ---
-test "integration: structural events include col field" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "tests/fixtures/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    for (json_events.array.items) |event| {
-        // Every structural event must have a "col" field
-        try std.testing.expect(event.object.get("col") != null);
-    }
-}
-
-test "integration: raw token events include col field" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    for (json_events.array.items) |event| {
-        try std.testing.expect(event.object.get("col") != null);
-    }
-}
-
-test "integration: Erlang grammar with position filtering" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.erl", "--grammar", "examples/grammars/erlang.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-    try std.testing.expect(json_events.array.items.len > 0);
-
-    // All events should have col field
-    for (json_events.array.items) |event| {
-        try std.testing.expect(event.object.get("col") != null);
-    }
-}
-
-test "integration: invalid position value exits non-zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "tests/fixtures/grammars/invalid_position.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    switch (result.term) {
-        .exited => |code| try std.testing.expect(code != 0),
-        else => {},
-    }
-    try std.testing.expect(result.stderr.len > 0);
-}
 
 // Feature: composable-cli-primitives, Property 3: Node filter correctness
 test "property: node filter correctness" {
@@ -1688,51 +1166,6 @@ test "property: names-only output correctness" {
     }.prop, .{ .num_runs = 100 });
 }
 
-fn allLinesNonDigit(text: []const u8) bool {
-    var it = std.mem.splitScalar(u8, text, '\n');
-    while (it.next()) |line| {
-        if (line.len == 0) continue;
-        var digits = true;
-        for (line) |c| {
-            if (c < '0' or c > '9') digits = false;
-        }
-        if (digits) return false;
-    }
-    return true;
-}
-
-test "integration: names-only extent_brace prints function names, not offsets" {
-    const allocator = std.testing.allocator;
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "tests/fixtures/grammars/extent_brace.toml", "--names-only" }, "fn alpha() { x }\nfn beta() { y }\n");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expectEqualStrings("alpha\nbeta\n", r.stdout);
-    try std.testing.expect(allLinesNonDigit(r.stdout));
-}
-
-test "integration: names-only extent_terminator (no captures) prints offsets as digits" {
-    const allocator = std.testing.allocator;
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "tests/fixtures/grammars/extent_terminator.toml", "--names-only" }, "foo()\nbody.\nbar()\nx.\n");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expect(r.stdout.len > 0);
-    var it = std.mem.splitScalar(u8, r.stdout, '\n');
-    var lines: usize = 0;
-    while (it.next()) |line| {
-        if (line.len == 0) continue;
-        lines += 1;
-        _ = try std.fmt.parseInt(u32, line, 10);
-    }
-    try std.testing.expect(lines >= 1);
-    try std.testing.expect(!std.mem.endsWith(u8, r.stdout, "\n\n"));
-}
-
 test "integration: names-only default-grammar sites print names (parse and query)" {
     const allocator = std.testing.allocator;
     const counts_toml =
@@ -1774,253 +1207,10 @@ test "integration: names-only default-grammar sites print names (parse and query
     try std.testing.expectEqualStrings("add\none\n", q.stdout);
 }
 
-test "integration: names-only --node nosuchtype is zero bytes; JSON and --jsonl guard preserved" {
-    const allocator = std.testing.allocator;
-    const none = try runLasp(allocator, &.{ "parse", "tests/fixtures/counts_sample.txt", "-g", "tests/fixtures/grammars/counts.toml", "--node", "nosuchtype", "--names-only" });
-    defer {
-        allocator.free(none.stdout);
-        allocator.free(none.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, none.term);
-    try std.testing.expectEqual(@as(usize, 0), none.stdout.len);
-
-    const names = try runLasp(allocator, &.{ "parse", "tests/fixtures/counts_sample.txt", "-g", "tests/fixtures/grammars/counts.toml", "--names-only" });
-    defer {
-        allocator.free(names.stdout);
-        allocator.free(names.stderr);
-    }
-    try std.testing.expect(!std.mem.endsWith(u8, names.stdout, "\n\n"));
-
-    const plain = try runLasp(allocator, &.{ "parse", "tests/fixtures/counts_sample.txt", "-g", "tests/fixtures/grammars/counts.toml" });
-    defer {
-        allocator.free(plain.stdout);
-        allocator.free(plain.stderr);
-    }
-    try std.testing.expect(std.mem.indexOf(u8, plain.stdout, "\"args\": 3") != null);
-
-    const bad = try runLasp(allocator, &.{ "parse", "tests/fixtures/counts_sample.txt", "-g", "tests/fixtures/grammars/counts.toml", "--jsonl", "--names-only" });
-    defer {
-        allocator.free(bad.stdout);
-        allocator.free(bad.stderr);
-    }
-    try std.testing.expect(!std.meta.eql(bad.term, std.process.Child.Term{ .exited = 0 }));
-    try std.testing.expect(std.mem.indexOf(u8, bad.stderr, "mutually exclusive") != null);
-}
-
 // Helper: run lasp with data piped to stdin
 // --- Integration Tests for Composable CLI Primitives ---
-test "integration: stdin pipe support" {
-    const allocator = std.testing.allocator;
-    const source = "const std = @import(\"std\");\n\npub fn add(a: i32, b: i32) i32 {\n    return a + b;\n}\n";
-
-    const result = try runLaspWithStdin(allocator, &.{ "parse", "-", "--grammar", "tests/fixtures/grammars/zig.toml" }, source);
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-    try std.testing.expect(json_events.array.items.len > 0);
-
-    // Should have at least one function event
-    var has_function = false;
-    for (json_events.array.items) |event| {
-        const typ = event.object.get("type").?.string;
-        if (std.mem.eql(u8, typ, "function")) has_function = true;
-    }
-    try std.testing.expect(has_function);
-}
-
-test "integration: stdin pipe with empty input" {
-    const allocator = std.testing.allocator;
-
-    const result = try runLaspWithStdin(allocator, &.{ "parse", "-", "--grammar", "tests/fixtures/grammars/zig.toml" }, "");
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-    try std.testing.expectEqual(@as(usize, 0), json_events.array.items.len);
-}
-
-test "integration: --node filter with grammar" {
-    const allocator = std.testing.allocator;
-
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "tests/fixtures/grammars/zig.toml", "--node", "function" });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    // All events should be of type "function"
-    for (json_events.array.items) |event| {
-        const typ = event.object.get("type").?.string;
-        try std.testing.expect(std.mem.eql(u8, typ, "function"));
-    }
-
-    // Should have at least one function event
-    try std.testing.expect(json_events.array.items.len > 0);
-}
-
-test "integration: --node filter with no grammar (flag ignored)" {
-    const allocator = std.testing.allocator;
-
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--node", "function" });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    // Should have raw token events (not filtered)
-    try std.testing.expect(json_events.array.items.len > 0);
-
-    // Raw tokens don't have "confidence" field
-    const first = json_events.array.items[0].object;
-    try std.testing.expect(first.get("confidence") == null);
-}
-
-test "integration: --names-only with grammar" {
-    const allocator = std.testing.allocator;
-
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "tests/fixtures/grammars/zig.toml", "--names-only" });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    // Should be plain text output, not JSON (should not start with '{')
-    try std.testing.expect(result.stdout.len > 0);
-    try std.testing.expect(result.stdout[0] != '{');
-
-    // Collect non-empty lines
-    var line_count: usize = 0;
-    var has_add = false;
-    var lines = std.mem.splitScalar(u8, result.stdout, '\n');
-    while (lines.next()) |line| {
-        if (line.len > 0) {
-            line_count += 1;
-            if (std.mem.eql(u8, line, "add")) has_add = true;
-        }
-    }
-
-    // Should have at least one line and include "add" from the function event
-    try std.testing.expect(line_count > 0);
-    try std.testing.expect(has_add);
-}
-
-test "integration: --names-only with no grammar (flag ignored)" {
-    const allocator = std.testing.allocator;
-
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--names-only" });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    // Should be JSON output (flag ignored)
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    // Should have raw token events
-    try std.testing.expect(json_events.array.items.len > 0);
-}
-
-test "integration: combined stdin + --node + --names-only" {
-    const allocator = std.testing.allocator;
-    const source = "const std = @import(\"std\");\n\npub fn add(a: i32, b: i32) i32 {\n    return a + b;\n}\n\npub fn sub(x: i32, y: i32) i32 {\n    return x - y;\n}\n";
-
-    const result = try runLaspWithStdin(allocator, &.{ "parse", "-", "--grammar", "tests/fixtures/grammars/zig.toml", "--node", "function", "--names-only" }, source);
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    // Should be plain text output with function names
-    try std.testing.expect(result.stdout.len > 0);
-
-    // Count lines and verify they contain function names
-    var line_count: usize = 0;
-    var lines = std.mem.splitScalar(u8, result.stdout, '\n');
-    while (lines.next()) |line| {
-        if (line.len > 0) {
-            line_count += 1;
-            // Should be either "add" or "sub"
-            try std.testing.expect(std.mem.eql(u8, line, "add") or std.mem.eql(u8, line, "sub"));
-        }
-    }
-
-    // Should have 2 function names
-    try std.testing.expectEqual(@as(usize, 2), line_count);
-}
-
-test "integration: --node filter matching zero events" {
-    const allocator = std.testing.allocator;
-
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "tests/fixtures/grammars/zig.toml", "--node", "nonexistent" });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    // Should have empty events array
-    try std.testing.expectEqual(@as(usize, 0), json_events.array.items.len);
-}
 
 // --- Integration Tests for Structural Query Command ---
-test "integration: query type-only filter returns only function events" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "function", "tests/fixtures/sample.zig", "-g", "tests/fixtures/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    // sample.zig has 1 function (add) and 1 call (import) — only function should appear
-    try std.testing.expect(json_events.array.items.len > 0);
-    for (json_events.array.items) |event| {
-        const typ = event.object.get("type").?.string;
-        try std.testing.expectEqualStrings("function", typ);
-    }
-}
-
 test "integration: query type + equality returns matching event" {
     const allocator = std.testing.allocator;
     const result = try runLasp(allocator, &.{ "query", "function[name=\"add\"]", "tests/fixtures/sample.zig", "-g", "tests/fixtures/grammars/zig.toml" });
@@ -2039,93 +1229,6 @@ test "integration: query type + equality returns matching event" {
     try std.testing.expectEqualStrings("add", event.get("name").?.string);
 }
 
-test "integration: query wildcard + confidence threshold" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "*[confidence>0.5]", "tests/fixtures/sample.zig", "-g", "tests/fixtures/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    // All events in sample.zig have confidence 1.0, so all should pass >0.5
-    try std.testing.expect(json_events.array.items.len > 0);
-    for (json_events.array.items) |event| {
-        // Verify confidence field exists
-        try std.testing.expect(event.object.get("confidence") != null);
-    }
-}
-
-test "integration: query with --names-only output" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "function", "tests/fixtures/sample.zig", "-g", "tests/fixtures/grammars/zig.toml", "--names-only" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    // Should be plain text, not JSON
-    try std.testing.expect(result.stdout.len > 0);
-    try std.testing.expect(result.stdout[0] != '{');
-
-    // Should contain "add" as a line
-    var has_add = false;
-    var lines = std.mem.splitScalar(u8, result.stdout, '\n');
-    while (lines.next()) |line| {
-        if (std.mem.eql(u8, line, "add")) has_add = true;
-    }
-    try std.testing.expect(has_add);
-}
-
-test "integration: query stdin pipe support" {
-    const allocator = std.testing.allocator;
-    const source = "fn add(a: i32, b: i32) i32 {\n    return a + b;\n}\n";
-
-    const result = try runLaspWithStdin(allocator, &.{ "query", "function", "-", "-g", "tests/fixtures/grammars/zig.toml" }, source);
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    try std.testing.expect(json_events.array.items.len > 0);
-    const event = json_events.array.items[0].object;
-    try std.testing.expectEqualStrings("function", event.get("type").?.string);
-    try std.testing.expectEqualStrings("add", event.get("name").?.string);
-}
-
-test "integration: query with no args exits non-zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{"query"});
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    switch (result.term) {
-        .exited => |code| try std.testing.expect(code != 0),
-        else => {},
-    }
-    try std.testing.expect(result.stderr.len > 0);
-}
-
-test "integration: query without grammar exits non-zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "function", "tests/fixtures/sample.zig" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    switch (result.term) {
-        .exited => |code| try std.testing.expect(code != 0),
-        else => {},
-    }
-    try std.testing.expect(result.stderr.len > 0);
-}
-
 test "integration: query nonexistent name returns empty valid JSON" {
     const allocator = std.testing.allocator;
     const result = try runLasp(allocator, &.{ "query", "function[name=\"nonexistent\"]", "tests/fixtures/sample.zig", "-g", "tests/fixtures/grammars/zig.toml" });
@@ -2141,31 +1244,6 @@ test "integration: query nonexistent name returns empty valid JSON" {
     try std.testing.expectEqual(@as(usize, 0), json_events.array.items.len);
 }
 
-// --- Bug Condition Exploration Test (names-only-trailing-newline) ---
-// Count lines terminated by '\n' in `out`.
-fn newlineTerminatedLineCount(out: []const u8) usize {
-    var count: usize = 0;
-    for (out) |c| {
-        if (c == '\n') count += 1;
-    }
-    return count;
-}
-
-// Count non-empty lines in `out` (the `grep -c .` equivalent).
-fn nonEmptyLineCount(out: []const u8) usize {
-    var count: usize = 0;
-    var lines = std.mem.splitScalar(u8, out, '\n');
-    while (lines.next()) |line| {
-        if (line.len > 0) count += 1;
-    }
-    return count;
-}
-
-// Feature: names-only-trailing-newline, Property 1: Bug Condition
-// Names-Only Has No Trailing Blank Line.
-// CRITICAL: This test MUST FAIL on the current unfixed code — its failure confirms
-// the bug (an unconditional end-of-main `writeAll("\n")` adds one extra newline in
-// names-only mode). DO NOT fix the code to make it pass; the fix lands in a later task.
 test "names-only on a multi-line string capture is plain unescaped text" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
@@ -2180,58 +1258,6 @@ test "names-only on a multi-line string capture is plain unescaped text" {
     }
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
     try std.testing.expectEqualStrings(input ++ "\n", r.stdout);
-}
-
-test "exploration: names-only output has no trailing blank line" {
-    const allocator = std.testing.allocator;
-
-    // A deterministic two-function source: names-only should emit exactly `a\nb\n`.
-    const source = "fn a() void {}\nfn b() void {}\n";
-
-    // Case 1: parse ... --node function --names-only — wc -l == grep -c .
-    {
-        const result = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "examples/grammars/zig.toml", "--node", "function", "--names-only" }, source);
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-        const out = result.stdout;
-        try std.testing.expectEqual(nonEmptyLineCount(out), newlineTerminatedLineCount(out));
-        // Non-empty names-only output must end with exactly one '\n', never "\n\n".
-        try std.testing.expect(out.len > 0);
-        try std.testing.expect(!std.mem.endsWith(u8, out, "\n\n"));
-        try std.testing.expect(std.mem.endsWith(u8, out, "\n"));
-    }
-
-    // Case 2: query 'function' ... --names-only — wc -l == grep -c .
-    {
-        const result = try runLaspWithStdin(allocator, &.{ "query", "function", "-", "-g", "examples/grammars/zig.toml", "--names-only" }, source);
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-        const out = result.stdout;
-        try std.testing.expectEqual(nonEmptyLineCount(out), newlineTerminatedLineCount(out));
-        try std.testing.expect(out.len > 0);
-        try std.testing.expect(!std.mem.endsWith(u8, out, "\n\n"));
-        try std.testing.expect(std.mem.endsWith(u8, out, "\n"));
-    }
-
-    // Case 3: zero-match edge case — a nonexistent node type yields zero names, so
-    // names-only output must be exactly 0 bytes (today it is 1 byte: a stray '\n').
-    {
-        const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", "examples/grammars/zig.toml", "--node", "nosuchtype", "--names-only" });
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-        try std.testing.expectEqual(@as(usize, 0), result.stdout.len);
-    }
 }
 
 // Helper: assert `out` parses as valid JSON and ends with exactly one trailing '\n'.
@@ -2249,35 +1275,6 @@ fn expectValidJsonSingleTrailingNewline(allocator: std.mem.Allocator, out: []con
 // paths on the current (unfixed) binary. The later fix guards the end-of-main newline
 // on `!parsed.names_only`, so every one of these paths must keep its single trailing
 // '\n' byte-for-byte. These MUST PASS on the unfixed code.
-test "preservation: parse with grammar emits valid JSON ending in one newline" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", "examples/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try expectValidJsonSingleTrailingNewline(allocator, result.stdout);
-}
-
-test "preservation: parse without grammar emits valid raw-token JSON ending in one newline" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try expectValidJsonSingleTrailingNewline(allocator, result.stdout);
-}
-
-test "preservation: query without names-only emits valid JSON ending in one newline" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "function", "tests/fixtures/sample.zig", "-g", "examples/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try expectValidJsonSingleTrailingNewline(allocator, result.stdout);
-}
 
 test "preservation: --version prints 'lasp ' prefix ending in exactly one newline" {
     const allocator = std.testing.allocator;
@@ -2367,20 +1364,6 @@ test "integration: Zig grammar (no [comments]) does not treat % as a comment" {
     }
 }
 
-test "integration: Zig grammar still parses sample.zig (no regression)" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--grammar", "examples/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-    try std.testing.expect(json_events.array.items.len > 0);
-}
-
 test "integration: Erlang % comment via stdin tokenizes as single comment token" {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
@@ -2396,52 +1379,6 @@ test "integration: Erlang % comment via stdin tokenizes as single comment token"
         if (tok.kind == .comment) comment_count += 1;
     }
     try std.testing.expectEqual(@as(usize, 1), comment_count);
-}
-
-test "integration: Erlang % comment via CLI stdin pipe does not break parsing" {
-    // Complementary CLI-level assertion for the actual `echo '...' | lasp parse -`
-    // pipe. With a grammar set the CLI emits structural events, so we assert the
-    // end-to-end effect: a leading `%` comment line is consumed (not mis-parsed)
-    // and the following column-0 function head is still detected.
-    const allocator = std.testing.allocator;
-    const source = "% hello\nfoo() -> ok.\n";
-
-    const result = try runLaspWithStdin(allocator, &.{ "parse", "-", "--grammar", "examples/grammars/erlang.toml", "--node", "function", "--names-only" }, source);
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    // Exactly one function head (`foo`) survives the comment line.
-    var count: usize = 0;
-    var it = std.mem.tokenizeScalar(u8, result.stdout, '\n');
-    while (it.next()) |line| {
-        if (line.len > 0) count += 1;
-    }
-    try std.testing.expectEqual(@as(usize, 1), count);
-}
-
-test "integration: apostrophe-in-comment does not swallow Erlang function heads" {
-    // CORE REGRESSION (TODO Issues #9/#18): comments containing apostrophes
-    // must not open a string that swallows the following code. With the
-    // `%`-comment erlang.toml, ALL column-0 function heads must be detected.
-    // The fixture authors exactly 6 function definitions at column 0.
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "parse", "tests/fixtures/comments.erl", "--grammar", "examples/grammars/erlang.toml", "--node", "function", "--names-only" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    // Count non-empty lines (one function name per line).
-    var count: usize = 0;
-    var it = std.mem.tokenizeScalar(u8, result.stdout, '\n');
-    while (it.next()) |line| {
-        if (line.len > 0) count += 1;
-    }
-    try std.testing.expectEqual(@as(usize, 6), count);
 }
 
 test "integration: colliding identical-sequence patterns emit both functions and calls" {
@@ -2541,406 +1478,6 @@ test "integration: colliding identical-sequence patterns emit both functions and
     }
 }
 
-// Feature: same-type-pattern-union, Integration: a union/prefix grammar emits one primary
-// per construct (Requirement 7.2). The `--alternatives` flag belongs to the separate
-// competing-candidate-emission feature and is not part of this spec.
-test "integration: same-type pattern union emits one primary per construct" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/union_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/union.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    // "fn alpha (" matches both decl alternatives; longest-match collapses to one decl.
-    // "fn beta ;" matches only the short decl. "use gamma" is a call.
-    try std.testing.expectEqual(@as(usize, 3), json_events.array.items.len);
-
-    const expected_types = [_][]const u8{ "decl", "decl", "call" };
-    const expected_values = [_][]const u8{ "alpha", "beta", "gamma" };
-    for (json_events.array.items, expected_types, expected_values) |ev, exp_type, exp_value| {
-        try std.testing.expectEqualStrings(exp_type, ev.object.get("type").?.string);
-        // No losers exposed without --alternatives: no "alternatives" key in the JSON.
-        try std.testing.expect(ev.object.get("alternatives") == null);
-        const cap_key = if (std.mem.eql(u8, exp_type, "call")) "callee" else "name";
-        try std.testing.expectEqualStrings(exp_value, ev.object.get(cap_key).?.string);
-    }
-}
-
-// Feature: number-token-primitive, Integration: the number primitive emits events with
-// confidence 1.0 end-to-end (Requirements 4.1, 6.3).
-test "integration: number primitive emits events end-to-end" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/number_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/number.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    // "42" → num event; "x 7" → decl event (name=x, optional number present).
-    try std.testing.expectEqual(@as(usize, 2), json_events.array.items.len);
-    try std.testing.expectEqualStrings("num", json_events.array.items[0].object.get("type").?.string);
-    try std.testing.expectEqual(@as(f64, 1.0), json_events.array.items[0].object.get("confidence").?.float);
-    try std.testing.expectEqualStrings("decl", json_events.array.items[1].object.get("type").?.string);
-    try std.testing.expectEqual(@as(f64, 1.0), json_events.array.items[1].object.get("confidence").?.float);
-    try std.testing.expectEqualStrings("x", json_events.array.items[1].object.get("name").?.string);
-}
-
-// Feature: per-pattern-priors, Integration: out-of-range prior is rejected with a
-// descriptive message for both parse and query (Requirement 2.5).
-test "integration: invalid prior value rejected with descriptive message" {
-    const allocator = std.testing.allocator;
-
-    {
-        const result = try runLasp(allocator, &.{
-            "parse",
-            "tests/fixtures/sample.zig",
-            "--grammar",
-            "tests/fixtures/grammars/bad_prior.toml",
-        });
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-        switch (result.term) {
-            .exited => |code| try std.testing.expect(code != 0),
-            else => {},
-        }
-        try std.testing.expect(std.mem.containsAtLeast(u8, result.stderr, 1, "prior must be greater than 0.0 and at most 2.0"));
-    }
-
-    {
-        const result = try runLasp(allocator, &.{
-            "query",
-            "function",
-            "tests/fixtures/sample.zig",
-            "-g",
-            "tests/fixtures/grammars/bad_prior.toml",
-        });
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-        switch (result.term) {
-            .exited => |code| try std.testing.expect(code != 0),
-            else => {},
-        }
-        try std.testing.expect(std.mem.containsAtLeast(u8, result.stderr, 1, "prior must be greater than 0.0 and at most 2.0"));
-    }
-}
-
-// Feature: competing-candidate-emission, Integration
-// **Validates: Requirements 2.1, 7.1, 8.2, 9.2**
-test "integration: --alternatives emits alternatives array; off emits none" {
-    const allocator = std.testing.allocator;
-    const src = "tests/fixtures/union_sample.txt";
-    const grammar = "tests/fixtures/grammars/union.toml";
-
-    {
-        const result = try runLasp(allocator, &.{ "parse", src, "-g", grammar, "--alternatives" });
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-        const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-        defer parsed.deinit();
-        const events_arr = parsed.value.object.get("events").?.array.items;
-        var saw_key = false;
-        for (events_arr) |ev| {
-            if (ev.object.get("alternatives") != null) saw_key = true;
-        }
-        try std.testing.expect(saw_key);
-    }
-
-    {
-        const result = try runLasp(allocator, &.{ "parse", src, "-g", grammar });
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-        try std.testing.expect(std.mem.indexOf(u8, result.stdout, "alternatives") == null);
-    }
-
-    {
-        const result = try runLasp(allocator, &.{ "query", "decl", src, "-g", grammar, "--alternatives" });
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-        switch (result.term) {
-            .exited => |code| try std.testing.expect(code != 0),
-            else => {},
-        }
-        try std.testing.expect(std.mem.containsAtLeast(u8, result.stderr, 1, "--alternatives is supported on the parse command only"));
-    }
-}
-
-test "integration: --alternatives leaves names-only output unchanged" {
-    const allocator = std.testing.allocator;
-    const src = "tests/fixtures/union_sample.txt";
-    const grammar = "tests/fixtures/grammars/union.toml";
-
-    const plain = try runLasp(allocator, &.{ "parse", src, "-g", grammar, "--names-only" });
-    defer {
-        allocator.free(plain.stdout);
-        allocator.free(plain.stderr);
-    }
-    const with_flag = try runLasp(allocator, &.{ "parse", src, "-g", grammar, "--names-only", "--alternatives" });
-    defer {
-        allocator.free(with_flag.stdout);
-        allocator.free(with_flag.stderr);
-    }
-    try std.testing.expectEqualStrings(plain.stdout, with_flag.stdout);
-}
-
-// Feature: composable-matcher-model, Integration: typed captures emit values
-// **Validates: Requirements 3.5, 4.1, 8.2**
-test "integration: typed captures and string wildcard emit values" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/typed_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/typed.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 3), events_arr.len);
-    try std.testing.expectEqualStrings("msg", events_arr[0].object.get("type").?.string);
-    try std.testing.expectEqualStrings("\"hello\"", events_arr[0].object.get("s").?.string);
-    try std.testing.expectEqualStrings("num", events_arr[1].object.get("type").?.string);
-    try std.testing.expectEqualStrings("42", events_arr[1].object.get("n").?.string);
-    try std.testing.expectEqualStrings("msg", events_arr[2].object.get("type").?.string);
-    try std.testing.expectEqualStrings("\"key\"", events_arr[2].object.get("s").?.string);
-}
-
-// Feature: configurable-token-kinds, Integration: Erlang vocabulary
-// **Validates: Requirements 6.2, 6.5, 10.1**
-test "integration: Erlang tokens grammar detects calls and quoted atoms" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/sample.erl",
-        "--grammar",
-        "examples/grammars/erlang_tokens.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-
-    // sample.erl contains at least one function head `foo() -> ok.`; the call
-    // pattern is atom "(" atom ")" and the head contains atom "(" ")" only.
-    var call_count: usize = 0;
-    for (events_arr) |ev| {
-        if (std.mem.eql(u8, ev.object.get("type").?.string, "call")) call_count += 1;
-    }
-    try std.testing.expect(call_count >= 1);
-}
-
-test "integration: Erlang tokens grammar treats 'atom' as quoted atom, not string" {
-    const allocator = std.testing.allocator;
-    const result = try runLaspWithStdin(allocator, &.{
-        "parse",
-        "-",
-        "--grammar",
-        "examples/grammars/erlang_tokens.toml",
-    }, "'hello'\n");
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 1), events_arr.len);
-    try std.testing.expectEqualStrings("quoted", events_arr[0].object.get("type").?.string);
-}
-
-test "integration: Forth tokens grammar detects : name ; definition" {
-    const allocator = std.testing.allocator;
-    const result = try runLaspWithStdin(allocator, &.{
-        "parse",
-        "-",
-        "--grammar",
-        "examples/grammars/forth_tokens.toml",
-    }, ": double ;\n");
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 1), events_arr.len);
-    try std.testing.expectEqualStrings("definition", events_arr[0].object.get("type").?.string);
-}
-
-test "integration: existing zig grammar output unchanged (no [tokens])" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/sample.zig",
-        "--grammar",
-        "examples/grammars/zig.toml",
-        "--node",
-        "pub_function",
-        "--names-only",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(std.mem.indexOf(u8, result.stdout, "add") != null);
-}
-
-// Feature: grammar-projected-resemblance, Integration
-// **Validates: Requirements 4.1, 5.1, 6.1**
-test "integration: --resemble surfaces number resemblance alternatives end-to-end" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/resemblance_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/resemblance.toml",
-        "--resemble",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 3), events_arr.len);
-
-    // Hex/bin literals → grammar `literal` primary with a `number` resemblance alternative.
-    for (events_arr[0..2]) |ev| {
-        try std.testing.expectEqualStrings("literal", ev.object.get("type").?.string);
-        const alts = ev.object.get("alternatives").?.array.items;
-        var saw_number = false;
-        for (alts) |alt| {
-            if (std.mem.eql(u8, alt.object.get("type").?.string, "number") and
-                std.mem.eql(u8, alt.object.get("source").?.string, "resemblance"))
-            {
-                saw_number = true;
-                try std.testing.expect(alt.object.get("membership").?.float < 1.0);
-            }
-        }
-        try std.testing.expect(saw_number);
-    }
-
-    // "42" → exact `num` primary.
-    const num_ev = events_arr[2].object;
-    try std.testing.expectEqualStrings("num", num_ev.get("type").?.string);
-}
-
-test "integration: parse without --resemble is unchanged for resemblance fixture" {
-    const allocator = std.testing.allocator;
-    const plain = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/resemblance_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/resemblance.toml",
-    });
-    defer {
-        allocator.free(plain.stdout);
-        allocator.free(plain.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, plain.term);
-    try std.testing.expect(std.mem.indexOf(u8, plain.stdout, "alternatives") == null);
-    try std.testing.expect(std.mem.indexOf(u8, plain.stdout, "source") == null);
-}
-
-// --- tokenizer-line-tracking regressions (spec: tokenizer-line-tracking, task 4.4) ---
-/// Independent ground truth for a byte offset: 1-based line and 0-based col.
-fn truthLineCol(source: []const u8, start: usize) struct { line: i64, col: i64 } {
-    var line: i64 = 1;
-    var line_start: usize = 0;
-    for (source[0..start], 0..) |b, k| {
-        if (b == '\n') {
-            line += 1;
-            line_start = k + 1;
-        }
-    }
-    return .{ .line = line, .col = @intCast(start - line_start) };
-}
-
-fn expectEventsGroundTruth(source: []const u8, evs: []const std.json.Value) !void {
-    for (evs) |ev| {
-        const o = ev.object;
-        const start: usize = @intCast(o.get("start").?.integer);
-        const t = truthLineCol(source, start);
-        try std.testing.expectEqual(t.line, o.get("line").?.integer);
-        try std.testing.expectEqual(t.col, o.get("col").?.integer);
-    }
-}
-
-test "integration: default tokenizer reports true line after multi-line string (Repro 1)" {
-    const allocator = std.testing.allocator;
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "--jsonl" }, "\"a\nb\nc\"\nx\n");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    var found = false;
-    var it = std.mem.splitScalar(u8, r.stdout, '\n');
-    while (it.next()) |line| {
-        if (line.len == 0) continue;
-        const parsed = try std.json.parseFromSlice(std.json.Value, allocator, line, .{});
-        defer parsed.deinit();
-        const o = parsed.value.object;
-        if (std.mem.eql(u8, o.get("type").?.string, "identifier")) {
-            found = true;
-            try std.testing.expectEqual(@as(i64, 4), o.get("line").?.integer);
-        }
-    }
-    try std.testing.expect(found);
-}
-
 test "integration: trailing backslash with a grammar does not abort" {
     const allocator = std.testing.allocator;
     const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "examples/grammars/zig.toml" }, "\"abc\\");
@@ -2950,46 +1487,6 @@ test "integration: trailing backslash with a grammar does not abort" {
     }
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
     try std.testing.expect(std.mem.indexOf(u8, r.stderr, "index out of bounds") == null);
-}
-
-test "integration: events after a multi-line delimited_span have ground-truth line/col" {
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-    const source = try std.Io.Dir.cwd().readFileAlloc(io, "tests/fixtures/multiline_span.txt", allocator, .limited(1 << 20));
-    defer allocator.free(source);
-
-    // Wrapped JSON.
-    const w = try runLasp(allocator, &.{ "parse", "tests/fixtures/multiline_span.txt", "-g", "tests/fixtures/grammars/multiline_span.toml" });
-    defer {
-        allocator.free(w.stdout);
-        allocator.free(w.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, w.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, w.stdout, .{});
-    defer parsed.deinit();
-    const evs = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 5), evs.len);
-    try expectEventsGroundTruth(source, evs);
-    // "delta" follows a two-line span on the line it ends.
-    try std.testing.expectEqual(@as(i64, 5), evs[3].object.get("line").?.integer);
-
-    // NDJSON.
-    const j = try runLasp(allocator, &.{ "parse", "tests/fixtures/multiline_span.txt", "-g", "tests/fixtures/grammars/multiline_span.toml", "--jsonl" });
-    defer {
-        allocator.free(j.stdout);
-        allocator.free(j.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, j.term);
-    var n: usize = 0;
-    var it = std.mem.splitScalar(u8, j.stdout, '\n');
-    while (it.next()) |line| {
-        if (line.len == 0) continue;
-        const p = try std.json.parseFromSlice(std.json.Value, allocator, line, .{});
-        defer p.deinit();
-        try expectEventsGroundTruth(source, &.{p.value});
-        n += 1;
-    }
-    try std.testing.expectEqual(@as(usize, 5), n);
 }
 
 // charset-escape-and-nonascii-ranges E6 (Property 1). Encodes the FIXED behavior.
@@ -3088,73 +1585,6 @@ test "charset I3: example and valid fixture grammars still load" {
         }
         try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
     }
-}
-
-// Regression guard: passes before AND after the fix. markdown_tasks.toml has no
-// string kind, so a stray quote is an unknown byte and never swallows lines.
-test "integration: markdown_tasks reports true lines with stray quotes in prose" {
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-    const path = "tests/fixtures/markdown_stray_quotes.md";
-    const source = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1 << 20));
-    defer allocator.free(source);
-
-    const r = try runLasp(allocator, &.{ "parse", path, "-g", "examples/grammars/markdown_tasks.toml" });
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r.stdout, .{});
-    defer parsed.deinit();
-    const evs = parsed.value.object.get("events").?.array.items;
-    try expectEventsGroundTruth(source, evs);
-
-    // Expected open-task lines come from the fixture bytes, not from lasp.
-    var want: std.ArrayList(i64) = .empty;
-    defer want.deinit(allocator);
-    var line_no: i64 = 0;
-    var lines = std.mem.splitScalar(u8, source, '\n');
-    while (lines.next()) |l| {
-        line_no += 1;
-        if (std.mem.indexOf(u8, l, "- [ ]") != null) try want.append(allocator, line_no);
-    }
-    var got: std.ArrayList(i64) = .empty;
-    defer got.deinit(allocator);
-    for (evs) |ev| {
-        if (std.mem.eql(u8, ev.object.get("type").?.string, "task_open"))
-            try got.append(allocator, ev.object.get("line").?.integer);
-    }
-    try std.testing.expectEqualSlices(i64, want.items, got.items);
-    try std.testing.expectEqual(@as(usize, 3), got.items.len);
-}
-
-test "integration: position=start and extent at_column see true columns after a multi-line span" {
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-    const path = "tests/fixtures/multiline_span_position.txt";
-    const source = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1 << 20));
-    defer allocator.free(source);
-
-    const r = try runLasp(allocator, &.{ "parse", path, "-g", "tests/fixtures/grammars/multiline_span_position.toml" });
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r.stdout, .{});
-    defer parsed.deinit();
-    const evs = parsed.value.object.get("events").?.array.items;
-
-    // `bar` and `qux` start at true column 0; `baz` (col 8) is rejected.
-    try std.testing.expectEqual(@as(usize, 2), evs.len);
-    try std.testing.expectEqualStrings("bar", evs[0].object.get("name").?.string);
-    try std.testing.expectEqualStrings("qux", evs[1].object.get("name").?.string);
-    try expectEventsGroundTruth(source, evs);
-
-    // The extent stops at the column-0 `.` on its own line, not the mid-line one.
-    const dot_line = std.mem.indexOf(u8, source, "\n.\n").? + 2;
-    try std.testing.expectEqual(@as(i64, @intCast(dot_line)), evs[0].object.get("region").?.integer);
 }
 
 // --- grammar-error-prefix-fix: Task 1, bug condition exploration (Property 1) ---
@@ -3491,16 +1921,6 @@ test "framing: query wrapped stdout is one literal line ending in exactly one ne
         r.stdout,
     );
 }
-test "framing: query with zero matches is an empty events object ending in one newline" {
-    const allocator = std.testing.allocator;
-    const r = try runLasp(allocator, &.{ "query", "nosuchtype", "tests/fixtures/sample.zig", "-g", "examples/grammars/zig.toml" });
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expectEqualStrings("{ \"events\": [] }\n", r.stdout);
-}
 test "framing: parse-dir wrapped output is a JSON array ending in exactly one newline" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
@@ -3539,45 +1959,6 @@ test "framing: parse-dir --jsonl output is one newline-terminated line per event
         try std.testing.expect(parsed.value.object.get("file") != null);
     }
     try std.testing.expectEqual(@as(usize, 3), n);
-}
-test "framing: parse --jsonl and query --jsonl emit no trailing document newline beyond the record newline" {
-    const allocator = std.testing.allocator;
-    const args = [_][]const []const u8{
-        &.{ "parse", "tests/fixtures/sample.zig", "-g", "examples/grammars/zig.toml", "--jsonl" },
-        &.{ "query", "*", "tests/fixtures/sample.zig", "-g", "examples/grammars/zig.toml", "--jsonl" },
-        &.{ "parse", "tests/fixtures/sample.zig", "--jsonl" },
-    };
-    for (args) |a| {
-        const r = try runLasp(allocator, a);
-        defer {
-            allocator.free(r.stdout);
-            allocator.free(r.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-        try std.testing.expect(r.stdout.len > 0);
-        try std.testing.expect(std.mem.endsWith(u8, r.stdout, "}\n"));
-        try std.testing.expect(!std.mem.endsWith(u8, r.stdout, "\n\n"));
-        try std.testing.expect(r.stdout[0] == '{' and std.mem.startsWith(u8, r.stdout, "{ \"type\""));
-    }
-}
-test "framing: names-only on a grammar parse and on a query ends in exactly one newline, no JSON" {
-    const allocator = std.testing.allocator;
-    const args = [_][]const []const u8{
-        &.{ "parse", "tests/fixtures/sample.zig", "-g", "examples/grammars/zig.toml", "--names-only" },
-        &.{ "query", "*", "tests/fixtures/sample.zig", "-g", "examples/grammars/zig.toml", "--names-only" },
-    };
-    for (args) |a| {
-        const r = try runLasp(allocator, a);
-        defer {
-            allocator.free(r.stdout);
-            allocator.free(r.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-        try std.testing.expect(r.stdout.len > 0);
-        try std.testing.expect(std.mem.endsWith(u8, r.stdout, "\n"));
-        try std.testing.expect(!std.mem.endsWith(u8, r.stdout, "\n\n"));
-        try std.testing.expect(std.mem.indexOfScalar(u8, r.stdout, '{') == null);
-    }
 }
 // --- Bug condition exploration tests (spec: json-string-escaping, task 1) ---
 // Encode the EXPECTED (fixed) behavior; MUST FAIL on unfixed code.
@@ -3880,20 +2261,6 @@ test "parse-dir --names-only is rejected with one error line and empty stdout" {
 test "parse-dir --jsonl --names-only still reports the mutual-exclusion error" {
     const allocator = std.testing.allocator;
     try expectFatalOnePrefix(allocator, &.{ "parse-dir", "tests/fixtures", "--grammar-dir", "examples/grammars", "--jsonl", "--names-only" }, "error: --jsonl and --names-only are mutually exclusive\n");
-}
-test "framing: parse --names-only with no grammar is raw-token JSON ending in one newline" {
-    const allocator = std.testing.allocator;
-    const r = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--names-only" });
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expect(std.mem.endsWith(u8, r.stdout, "\n"));
-    try std.testing.expect(!std.mem.endsWith(u8, r.stdout, "\n\n"));
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r.stdout, .{});
-    defer parsed.deinit();
-    try std.testing.expect(parsed.value.object.get("events").?.array.items.len > 0);
 }
 
 const CharacterizedGrammar = struct { path: []const u8, rendered: []const u8 };
@@ -4694,4 +3061,211 @@ test "crash: exact message text, type = 1" {
 }
 test "crash: exact message text, depth = 300" {
     try expectExactGrammarMessage(crash_depth_toml, "error: invalid constraint depth (expected an integer from 0 to 255): crash_g.toml\n");
+}
+
+// ---------------------------------------------------------------------------
+// Executable contract: Gherkin `.feature` scenarios (spec: feature-contract)
+// ---------------------------------------------------------------------------
+const feature = @import("feature.zig");
+const feature_grammar_path = "tests/features/gherkin.toml";
+const feature_root = "tests/features";
+
+const FeatureSummary = struct { passed: usize = 0, failed: usize = 0, load_errors: usize = 0 };
+
+const RunRecord = struct { stdout: []const u8, stderr: []const u8, term: std.process.Child.Term };
+
+fn keywordWord(k: feature.Keyword) []const u8 {
+    return switch (k) {
+        .given => "Given",
+        .when_ => "When",
+        .then => "Then",
+        .and_ => "And",
+    };
+}
+
+/// Appends one report line (newline-terminated) to `report`.
+fn reportLine(a: std.mem.Allocator, report: *std.ArrayList(u8), comptime fmt: []const u8, args: anytype) !void {
+    try report.print(a, fmt ++ "\n", args);
+}
+
+/// 1-based line and column of byte `offset` in `buf` (offset may equal `buf.len`).
+fn lineCol(buf: []const u8, offset: usize) struct { line: usize, col: usize } {
+    const upto = buf[0..@min(offset, buf.len)];
+    const line = std.mem.count(u8, upto, "\n") + 1;
+    const col = if (std.mem.lastIndexOfScalar(u8, upto, '\n')) |nl| upto.len - nl else upto.len + 1;
+    return .{ .line = line, .col = col };
+}
+
+fn readWholeFile(io: std.Io, a: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+    defer file.close(io);
+    var buffer: [4096]u8 = undefined;
+    var file_reader = file.reader(io, &buffer);
+    return file_reader.interface.allocRemaining(a, .unlimited);
+}
+
+/// Returns null when the step passes, else the failure detail (arena-owned).
+fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord) !?[]const u8 {
+    const form = step.form.?;
+    switch (form) {
+        .step_file, .step_grammar => |path| {
+            _ = std.Io.Dir.cwd().statFile(std.testing.io, path, .{}) catch |err|
+                return try std.fmt.allocPrint(a, "path '{s}' not found: {s}", .{ path, @errorName(err) });
+            return null;
+        },
+        .step_run => |argv_text| {
+            const argv = try feature.splitArgv(a, argv_text);
+            const r = runLasp(a, argv) catch |err|
+                return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
+            last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
+            return null;
+        },
+        .step_run_stdin => |r_in| {
+            const argv = try feature.splitArgv(a, r_in.argv);
+            const r = runLaspWithStdin(a, argv, r_in.body) catch |err|
+                return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
+            last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
+            return null;
+        },
+        else => {},
+    }
+    const run = last.* orelse return "no run recorded";
+    switch (form) {
+        .step_exit => |want| switch (run.term) {
+            .exited => |code| {
+                if (code == want) return null;
+                return try std.fmt.allocPrint(a, "expected exit code {d}, got {d}", .{ want, code });
+            },
+            .signal => |sig| return try std.fmt.allocPrint(a, "expected exit code {d}, process killed by signal {d}", .{ want, @intFromEnum(sig) }),
+            else => return try std.fmt.allocPrint(a, "expected exit code {d}, process did not exit normally", .{want}),
+        },
+        .step_stdout_doc, .step_stdout => |want| {
+            if (std.mem.eql(u8, want, run.stdout)) return null;
+            var off: usize = 0;
+            const n = @min(want.len, run.stdout.len);
+            while (off < n and want[off] == run.stdout[off]) off += 1;
+            const e = lineCol(want, off);
+            const g = lineCol(run.stdout, off);
+            return try std.fmt.allocPrint(
+                a,
+                "stdout differs: expected {d} bytes, actual {d} bytes; first diff at offset {d} (expected line {d} col {d}, actual line {d} col {d})",
+                .{ want.len, run.stdout.len, off, e.line, e.col, g.line, g.col },
+            );
+        },
+        .step_stdout_contains => |want| {
+            if (std.mem.indexOf(u8, run.stdout, want) != null) return null;
+            return try std.fmt.allocPrint(a, "stdout does not contain \"{f}\" (actual length {d} bytes)", .{ std.zig.fmtString(want), run.stdout.len });
+        },
+        .step_stderr_contains => |want| {
+            if (std.mem.indexOf(u8, run.stderr, want) != null) return null;
+            return try std.fmt.allocPrint(a, "stderr does not contain \"{f}\" (actual length {d} bytes)", .{ std.zig.fmtString(want), run.stderr.len });
+        },
+        .step_stdout_empty => {
+            if (run.stdout.len == 0) return null;
+            return try std.fmt.allocPrint(a, "expected empty stdout, actual length {d} bytes", .{run.stdout.len});
+        },
+        .step_stderr_empty => {
+            if (run.stderr.len == 0) return null;
+            return try std.fmt.allocPrint(a, "expected empty stderr, actual length {d} bytes", .{run.stderr.len});
+        },
+        else => unreachable,
+    }
+}
+
+fn pathLess(_: void, x: []const u8, y: []const u8) bool {
+    return std.mem.lessThan(u8, x, y);
+}
+
+/// Discovers `*.feature` under `root` (recursively, ascending relative path), loads and
+/// runs every Scenario, and appends the report lines to `report`. The grammar is always
+/// `tests/features/gherkin.toml`; `root` only selects which files run, so negative
+/// controls can point at a directory outside the repository.
+fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.ArrayList(u8)) !FeatureSummary {
+    var arena = std.heap.ArenaAllocator.init(parent);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    var summary: FeatureSummary = .{};
+
+    const grammar_src = readWholeFile(io, a, feature_grammar_path) catch |err| {
+        try reportLine(parent, report, "LOAD ERROR {s}: cannot read grammar: {s}", .{ feature_grammar_path, @errorName(err) });
+        summary.load_errors += 1;
+        return summary;
+    };
+    const parser = feature.loadParser(a, grammar_src) catch |err| {
+        try reportLine(parent, report, "LOAD ERROR {s}: grammar does not load: {s}", .{ feature_grammar_path, @errorName(err) });
+        summary.load_errors += 1;
+        return summary;
+    };
+
+    var rels: std.ArrayList([]const u8) = .empty;
+    var dir = std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true }) catch |err| {
+        try reportLine(parent, report, "LOAD ERROR {s}: cannot open feature directory: {s}", .{ root, @errorName(err) });
+        summary.load_errors += 1;
+        return summary;
+    };
+    defer dir.close(io);
+    var walker = try dir.walk(a);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind == .file and std.mem.endsWith(u8, entry.path, ".feature"))
+            try rels.append(a, try a.dupe(u8, entry.path));
+    }
+    std.mem.sort([]const u8, rels.items, {}, pathLess);
+
+    for (rels.items) |rel| {
+        const path = try std.fmt.allocPrint(a, "{s}/{s}", .{ root, rel });
+        const source = readWholeFile(io, a, path) catch |err| {
+            try reportLine(parent, report, "LOAD ERROR {s}: cannot read file: {s}", .{ path, @errorName(err) });
+            summary.load_errors += 1;
+            continue;
+        };
+        var diag: feature.LoadError = undefined;
+        const feat = feature.loadFeature(a, parser, path, source, &diag) catch |err| switch (err) {
+            error.LoadFailed => {
+                try reportLine(parent, report, "LOAD ERROR {s}:{d}: {s}: {s}", .{ diag.file, diag.line, @tagName(diag.kind), diag.text });
+                if (diag.kind == .unknown_step) {
+                    try report.print(parent, "  vocabulary:", .{});
+                    for (feature.step_form_names) |n| try report.print(parent, " {s}", .{n});
+                    try report.print(parent, "\n", .{});
+                }
+                summary.load_errors += 1;
+                continue;
+            },
+            else => return err,
+        };
+        for (feat.scenarios) |sc| {
+            var last: ?RunRecord = null;
+            var failure: ?[]const u8 = null;
+            var failed_step: ?feature.Step = null;
+            for (sc.steps) |step| {
+                if (try runFeatureStep(a, step, &last)) |msg| {
+                    failure = msg;
+                    failed_step = step;
+                    break;
+                }
+            }
+            if (failure) |msg| {
+                const st = failed_step.?;
+                try reportLine(parent, report, "FAIL {s}: Scenario \"{s}\": line {d}: {s} ({s}): {s}", .{ path, sc.name, st.line, keywordWord(st.effective), std.mem.trim(u8, std.mem.sliceTo(st.raw, '\n'), " \t\r"), msg });
+                summary.failed += 1;
+            } else summary.passed += 1;
+        }
+    }
+    return summary;
+}
+
+fn finishFeatureReport(report: []const u8, summary: FeatureSummary) void {
+    if (report.len > 0) std.debug.print("{s}", .{report});
+    std.debug.print("features: {d} passed, {d} failed, {d} load errors\n", .{ summary.passed, summary.failed, summary.load_errors });
+}
+
+test "feature contract: every scenario under tests/features passes" {
+    const a = std.testing.allocator;
+    var report: std.ArrayList(u8) = .empty;
+    defer report.deinit(a);
+    const summary = try runFeatureDir(a, feature_root, &report);
+    finishFeatureReport(report.items, summary);
+    try std.testing.expectEqual(@as(usize, 0), summary.failed);
+    try std.testing.expectEqual(@as(usize, 0), summary.load_errors);
 }

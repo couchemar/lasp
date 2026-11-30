@@ -1,0 +1,357 @@
+Feature: parse output framing
+  Scenario: wrapped JSON with a grammar
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: jsonl prints one event per line
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }
+      { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" }
+      """
+    And stderr is empty
+
+  Scenario: names-only prints the first capture per event
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      import
+      add
+      """
+
+  Scenario: node filter keeps one event type
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --node pub_function"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" } ] }
+      """
+
+  Scenario: node filter with no match prints nothing in jsonl
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --node function --jsonl"
+    Then the exit code is 0
+    And stdout is empty
+
+  Scenario: stdin payload with jsonl
+    When I run "parse - -g examples/grammars/zig.toml --jsonl" with stdin:
+      """
+      fn add() void {}
+      fn sub() void {}
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "name": "add" }
+      { "type": "function", "start": 17, "end": 24, "line": 2, "confidence": 1.00, "col": 0, "name": "sub" }
+      """
+
+  Scenario: stdin payload with node and names-only
+    When I run "parse - -g examples/grammars/zig.toml --node function --names-only" with stdin:
+      """
+      fn add() void {}
+      fn sub() void {}
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      add
+      sub
+      """
+  Scenario: raw tokens without a grammar
+    When I run "parse tests/fixtures/sample.zig"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
+      """
+    And stderr is empty
+  Scenario: wrapped JSON with the fixture grammar
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+  Scenario: erlang grammar with column-0 position filtering
+    When I run "parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "module_attr", "start": 0, "end": 14, "line": 1, "confidence": 0.64, "col": 0, "name": "sample" }, { "type": "function", "start": 82, "end": 86, "line": 5, "confidence": 1.00, "col": 0, "name": "add" }, { "type": "function", "start": 107, "end": 113, "line": 8, "confidence": 1.00, "col": 0, "name": "hello" }, { "type": "call", "start": 122, "end": 132, "line": 9, "confidence": 1.00, "col": 4, "callee": "io", "name": "format" } ] }
+      """
+    And stderr is empty
+  Scenario: names-only with an extent field prints names not offsets
+    When I run "parse - -g tests/fixtures/grammars/extent_brace.toml --names-only" with stdin:
+      """
+      fn alpha() { x }
+      fn beta() { y }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      alpha
+      beta
+      """
+    And stderr is empty
+  Scenario: names-only with an extent field and no string capture prints the offsets
+    When I run "parse - -g tests/fixtures/grammars/extent_terminator.toml --names-only" with stdin:
+      """
+      foo()
+      body.
+      bar()
+      x.
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      21
+      21
+      """
+    And stderr is empty
+  Scenario: names-only with a node that matches nothing is empty
+    When I run "parse tests/fixtures/counts_sample.txt -g tests/fixtures/grammars/counts.toml --node nosuchtype --names-only"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+  Scenario: names-only listing ends in one newline
+    When I run "parse tests/fixtures/counts_sample.txt -g tests/fixtures/grammars/counts.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      add
+      empty
+      one
+      """
+    And stderr is empty
+  Scenario: count field is a bare integer in wrapped JSON
+    When I run "parse tests/fixtures/counts_sample.txt -g tests/fixtures/grammars/counts.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "fn", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0, "n": "add", "args": 3 }, { "type": "fn", "start": 19, "end": 27, "line": 2, "confidence": 1.00, "col": 0, "n": "empty", "args": 0 }, { "type": "fn", "start": 33, "end": 39, "line": 3, "confidence": 1.00, "col": 0, "n": "one", "args": 1 } ] }
+      """
+    And stderr is empty
+  Scenario: jsonl with names-only is rejected
+    When I run "parse tests/fixtures/counts_sample.txt -g tests/fixtures/grammars/counts.toml --jsonl --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "mutually exclusive"
+  Scenario: stdin payload with the fixture grammar
+    When I run "parse - --grammar tests/fixtures/grammars/zig.toml" with stdin:
+      """
+      const std = @import("std");
+
+      pub fn add(a: i32, b: i32) i32 {
+          return a + b;
+      }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+  Scenario: empty stdin prints an empty events object
+    When I run "parse - -g tests/fixtures/grammars/zig.toml" with stdin:
+      """
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+  Scenario: node filter with the fixture grammar
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml --node function"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+  Scenario: node filter with no match prints an empty events object
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml --node nonexistent"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+  Scenario: node filter without a grammar is ignored
+    When I run "parse tests/fixtures/sample.zig --node function"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
+      """
+    And stderr is empty
+  Scenario: names-only with the fixture grammar
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      import
+      add
+      """
+    And stderr is empty
+  Scenario: names-only without a grammar is ignored
+    When I run "parse tests/fixtures/sample.zig --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
+      """
+    And stderr is empty
+  Scenario: stdin with node and names-only over two functions
+    When I run "parse - --grammar tests/fixtures/grammars/zig.toml --node function --names-only" with stdin:
+      """
+      const std = @import("std");
+
+      pub fn add(a: i32, b: i32) i32 {
+          return a + b;
+      }
+
+      pub fn sub(x: i32, y: i32) i32 {
+          return x - y;
+      }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      add
+      sub
+      """
+    And stderr is empty
+  Scenario: parse names-only has no trailing blank line
+    When I run "parse - -g examples/grammars/zig.toml --node function --names-only" with stdin:
+      """
+      fn a() void {}
+      fn b() void {}
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      a
+      b
+      """
+    And stderr is empty
+  Scenario: query names-only has no trailing blank line
+    When I run "query function - -g examples/grammars/zig.toml --names-only" with stdin:
+      """
+      fn a() void {}
+      fn b() void {}
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      a
+      b
+      """
+    And stderr is empty
+  Scenario: names-only with a node that matches nothing is zero bytes
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --node nosuchtype --names-only"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+  Scenario: erlang comment line does not break the function head
+    When I run "parse - --grammar examples/grammars/erlang.toml --node function --names-only" with stdin:
+      """
+      % hello
+      foo() -> ok.
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      foo
+      """
+    And stderr is empty
+  Scenario: apostrophe in an erlang comment does not swallow function heads
+    When I run "parse tests/fixtures/comments.erl -g examples/grammars/erlang.toml --node function --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      ann
+      greet
+      add
+      triple
+      noop
+      oneliner
+      """
+    And stderr is empty
+  Scenario: names-only of pub_function with the example grammar
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --node pub_function --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      add
+      """
+    And stderr is empty
+  Scenario: query jsonl prints one event per line
+    When I run "query * tests/fixtures/sample.zig -g examples/grammars/zig.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }
+      { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" }
+      """
+    And stderr is empty
+  Scenario: raw tokens jsonl print one token per line
+    When I run "parse tests/fixtures/sample.zig --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }
+      { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }
+      { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }
+      { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }
+      { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }
+      { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }
+      { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }
+      { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }
+      { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }
+      { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }
+      { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }
+      { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }
+      { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }
+      { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }
+      { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }
+      { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }
+      { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }
+      { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }
+      { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }
+      { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }
+      { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }
+      { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }
+      { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }
+      { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }
+      { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }
+      { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }
+      { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }
+      { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }
+      { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }
+      { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }
+      { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }
+      { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }
+      { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }
+      { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }
+      { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 }
+      """
+    And stderr is empty
+  Scenario: query names-only prints the first capture per event
+    When I run "query * tests/fixtures/sample.zig -g examples/grammars/zig.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      import
+      add
+      """
+    And stderr is empty

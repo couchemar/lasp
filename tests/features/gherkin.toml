@@ -1,0 +1,200 @@
+[language]
+name = "gherkin"
+extensions = [".feature"]
+
+[comments]
+line = ["#"]
+
+[keywords]
+step = ["Feature", "Scenario", "Given", "When", "Then", "And", "a", "the", "I", "file", "grammar", "run", "with", "stdin", "exit", "code", "is", "stdout", "contains", "empty", "stderr"]
+
+[tokens]
+docstring = { delimited_span = { open = "\"\"\"", close = "\"\"\"" } }
+dq        = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
+ident     = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_-" } }
+num       = { char_class_run = { start = "0-9", continue = "0-9" } }
+punct     = { literal_set = [":"] }
+
+[[patterns]]
+type = "feature"
+sequence = ["Feature", ":"]
+
+[[patterns]]
+type = "scenario"
+sequence = ["Scenario", ":"]
+
+[[patterns]]
+type = "step_file"
+sequence = ["Given", "a", "file", "$path:dq"]
+
+[[patterns]]
+type = "step_file"
+sequence = ["When", "a", "file", "$path:dq"]
+
+[[patterns]]
+type = "step_file"
+sequence = ["Then", "a", "file", "$path:dq"]
+
+[[patterns]]
+type = "step_file"
+sequence = ["And", "a", "file", "$path:dq"]
+
+[[patterns]]
+type = "step_grammar"
+sequence = ["Given", "the", "grammar", "$path:dq"]
+
+[[patterns]]
+type = "step_grammar"
+sequence = ["When", "the", "grammar", "$path:dq"]
+
+[[patterns]]
+type = "step_grammar"
+sequence = ["Then", "the", "grammar", "$path:dq"]
+
+[[patterns]]
+type = "step_grammar"
+sequence = ["And", "the", "grammar", "$path:dq"]
+
+[[patterns]]
+type = "step_run"
+sequence = ["Given", "I", "run", "$argv:dq"]
+
+[[patterns]]
+type = "step_run"
+sequence = ["When", "I", "run", "$argv:dq"]
+
+[[patterns]]
+type = "step_run"
+sequence = ["Then", "I", "run", "$argv:dq"]
+
+[[patterns]]
+type = "step_run"
+sequence = ["And", "I", "run", "$argv:dq"]
+
+[[patterns]]
+type = "step_run_stdin"
+sequence = ["Given", "I", "run", "$argv:dq", "with", "stdin", ":", "$body:docstring"]
+
+[[patterns]]
+type = "step_run_stdin"
+sequence = ["When", "I", "run", "$argv:dq", "with", "stdin", ":", "$body:docstring"]
+
+[[patterns]]
+type = "step_run_stdin"
+sequence = ["Then", "I", "run", "$argv:dq", "with", "stdin", ":", "$body:docstring"]
+
+[[patterns]]
+type = "step_run_stdin"
+sequence = ["And", "I", "run", "$argv:dq", "with", "stdin", ":", "$body:docstring"]
+
+[[patterns]]
+type = "step_exit"
+sequence = ["Given", "the", "exit", "code", "is", "$code:num"]
+
+[[patterns]]
+type = "step_exit"
+sequence = ["When", "the", "exit", "code", "is", "$code:num"]
+
+[[patterns]]
+type = "step_exit"
+sequence = ["Then", "the", "exit", "code", "is", "$code:num"]
+
+[[patterns]]
+type = "step_exit"
+sequence = ["And", "the", "exit", "code", "is", "$code:num"]
+
+[[patterns]]
+type = "step_stdout_doc"
+sequence = ["Given", "stdout", "is", ":", "$body:docstring"]
+
+[[patterns]]
+type = "step_stdout_doc"
+sequence = ["When", "stdout", "is", ":", "$body:docstring"]
+
+[[patterns]]
+type = "step_stdout_doc"
+sequence = ["Then", "stdout", "is", ":", "$body:docstring"]
+
+[[patterns]]
+type = "step_stdout_doc"
+sequence = ["And", "stdout", "is", ":", "$body:docstring"]
+
+[[patterns]]
+type = "step_stdout"
+sequence = ["Given", "stdout", "is", "$text:dq"]
+
+[[patterns]]
+type = "step_stdout"
+sequence = ["When", "stdout", "is", "$text:dq"]
+
+[[patterns]]
+type = "step_stdout"
+sequence = ["Then", "stdout", "is", "$text:dq"]
+
+[[patterns]]
+type = "step_stdout"
+sequence = ["And", "stdout", "is", "$text:dq"]
+
+[[patterns]]
+type = "step_stdout_contains"
+sequence = ["Given", "stdout", "contains", "$text:dq"]
+
+[[patterns]]
+type = "step_stdout_contains"
+sequence = ["When", "stdout", "contains", "$text:dq"]
+
+[[patterns]]
+type = "step_stdout_contains"
+sequence = ["Then", "stdout", "contains", "$text:dq"]
+
+[[patterns]]
+type = "step_stdout_contains"
+sequence = ["And", "stdout", "contains", "$text:dq"]
+
+[[patterns]]
+type = "step_stdout_empty"
+sequence = ["Given", "stdout", "is", "empty"]
+
+[[patterns]]
+type = "step_stdout_empty"
+sequence = ["When", "stdout", "is", "empty"]
+
+[[patterns]]
+type = "step_stdout_empty"
+sequence = ["Then", "stdout", "is", "empty"]
+
+[[patterns]]
+type = "step_stdout_empty"
+sequence = ["And", "stdout", "is", "empty"]
+
+[[patterns]]
+type = "step_stderr_contains"
+sequence = ["Given", "stderr", "contains", "$text:dq"]
+
+[[patterns]]
+type = "step_stderr_contains"
+sequence = ["When", "stderr", "contains", "$text:dq"]
+
+[[patterns]]
+type = "step_stderr_contains"
+sequence = ["Then", "stderr", "contains", "$text:dq"]
+
+[[patterns]]
+type = "step_stderr_contains"
+sequence = ["And", "stderr", "contains", "$text:dq"]
+
+[[patterns]]
+type = "step_stderr_empty"
+sequence = ["Given", "stderr", "is", "empty"]
+
+[[patterns]]
+type = "step_stderr_empty"
+sequence = ["When", "stderr", "is", "empty"]
+
+[[patterns]]
+type = "step_stderr_empty"
+sequence = ["Then", "stderr", "is", "empty"]
+
+[[patterns]]
+type = "step_stderr_empty"
+sequence = ["And", "stderr", "is", "empty"]

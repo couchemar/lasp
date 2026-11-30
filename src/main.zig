@@ -195,4 +195,5 @@ test {
     _ = resemblance;
     _ = @import("grammar/toml_access.zig");
     _ = @import("main_test.zig");
+    _ = @import("feature.zig");
 }

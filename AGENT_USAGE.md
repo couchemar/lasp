@@ -667,6 +667,90 @@ When a score is below 1.0, check the grammar: declare the keyword in `[keywords]
 
 Not implemented yet: the noise penalty is not wired into the engine, and a score breakdown and context scoring (extent closed, ambiguity margin) are planned, after a study of how agents use the score.
 
+## Executable Contract (`.feature` scenarios)
+
+CLI behavior is pinned by Gherkin-style scenarios in `tests/features/*.feature`. They run under `zig build test`, parsed in-process by LASP itself with `tests/features/gherkin.toml`, and each `When` step spawns `zig-out/bin/lasp` from the repository root. A failed scenario, a load error, or an unknown step fails the test step. Adding a `.feature` file needs no change to `build.zig`.
+
+This section is the authoritative list of the vocabulary. The vocabulary is closed: a line that matches none of the eleven forms is a load error. `zig build test` installs a fresh `zig-out/bin/lasp` before the scenarios run.
+
+### Files and layout
+
+- One file per command or surface (`parse.feature`, `query.feature`, `parse-dir.feature`, `cli-errors.feature`, `help-version.feature`, `line-col.feature`, `grammar-features.feature`), never one per bug.
+- A file has one `Feature: <name>` line, then one or more `Scenario: <name>` blocks. Names are the rest of the line, trimmed, and may contain any words.
+- Indentation does not matter. A line starting with `#` is a comment, and so is a `#` after a step, but not a `#` inside a quoted string or a docstring.
+- `Scenario Outline`, `Examples:`, `Background:` and tags are not supported (load error).
+
+### Step forms
+
+Any step keyword (`Given`, `When`, `Then`, `And`) can lead any form. The keyword only affects reporting: `And` takes the keyword of the step before it, so a scenario cannot start with `And`. The examples use the keyword that reads most naturally.
+
+| Form | Example |
+|------|---------|
+| file exists | `Given a file "tests/fixtures/sample.zig"` |
+| grammar exists | `Given the grammar "examples/grammars/zig.toml"` |
+| run | `When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml"` |
+| run with stdin | `When I run "parse - -g examples/grammars/zig.toml" with stdin:` followed by a docstring |
+| exit code | `Then the exit code is 0` |
+| stdout, exact (docstring) | `Then stdout is:` followed by a docstring |
+| stdout, exact (inline) | `Then stdout is "add\n"` |
+| stdout contains | `Then stdout contains "add"` |
+| stdout empty | `Then stdout is empty` |
+| stderr contains | `Then stderr contains "error: "` |
+| stderr empty | `Then stderr is empty` |
+
+Semantics:
+
+- The two `a file` and `the grammar` steps only check that the path exists. Steps run in written order, and the first failing step ends the scenario.
+- `I run` spawns the binary with empty stdin. The exit code is asserted only when the scenario has an exit-code step. Stdout and stderr are compared as raw bytes: `is` means byte-equal, `contains` means a substring.
+- Scenarios observe argv, stdin, exit code, stdout and stderr only. They do not create or change files, and the working directory is the repository root.
+
+### Quoting and escapes
+
+- `<argv>` is split on spaces and tabs with no quoting. It cannot hold a space or a double quote, and it cannot be empty. A path in a `file` or `grammar` step cannot contain a space (load error `space_in_path`). A query selector that needs a quote, such as `function[name="add"]`, therefore cannot be written; those cases stay in Zig tests.
+- Inline text (`stdout is`, `stdout contains`, `stderr contains`) supports four escapes: `\n`, `\t`, `\"`, `\\`. Any other backslash sequence is a load error (`bad_escape`).
+- A docstring opens with a line whose first non-space text is `"""` and closes at the next `"""`. Its content is the lines between the fences. The opening fence's indentation is removed from each line, lines are joined with `\n`, and a final `\n` is added when the closing fence is on its own line. There is no escape processing inside a docstring. An empty docstring (the fences with nothing between them) is zero bytes.
+- The exit code is a decimal integer from 0 through 255. A larger number, or a sign such as `-1`, is a load error (`bad_exit_code`).
+
+### Load errors
+
+A load error names the file, the line and the offending text, and the file's scenarios do not run. The kinds:
+
+| Kind | Cause |
+|------|-------|
+| `unknown_step` | the line matches no step form, or has trailing text after a valid step (the message lists the vocabulary) |
+| `unknown_structural` | a structural keyword other than `Feature:` and `Scenario:`, such as `Scenario Outline:` |
+| `cross_line` | a step split over two lines |
+| `unclosed_docstring` | a `"""` with no closing `"""` |
+| `unclosed_quote` | an unclosed `"` in a step or in a `Feature:`/`Scenario:` name |
+| `bad_escape` | an escape other than `\n`, `\t`, `\"`, `\\` |
+| `empty_argv` | `I run ""` |
+| `space_in_path` | a space in a `file` or `grammar` path |
+| `bad_exit_code` | an exit code that is not a number from 0 to 255 |
+| `empty_name` | `Feature:` or `Scenario:` with no name |
+| `and_first` | a scenario whose first step is `And` |
+| `no_scenarios` | a file with no `Scenario:` |
+| `missing_feature` | a file with no `Feature:` line |
+| `extra_feature` | a second `Feature:` line |
+| `step_outside_scenario` | a step before the first `Scenario:` |
+
+### Report
+
+The report goes to stderr. One line per problem, then a summary:
+
+```
+FAIL tests/features/query.feature: Scenario "names-only result": line 13: Then (And stdout is:): stdout differs: expected 4 bytes, actual 4 bytes; first diff at offset 2 (expected line 1 col 3, actual line 1 col 3)
+LOAD ERROR tests/features/x.feature:4: unknown_step: Then stdout iss "x"
+features: 91 passed, 0 failed, 0 load errors
+```
+
+A `FAIL` line names the file, the scenario, the step line, the step's effective keyword and text, and the cause; an exact-stdout mismatch gives both lengths and the first differing byte. A `contains` failure gives the expected text and the actual length. The numbers in the summary line depend on how many scenarios exist.
+
+### Writing and running
+
+- Every bug fix or CLI behavior change adds or updates a scenario in the file for that command. A bug-fix scenario is written first and must fail before the fix.
+- Take expected output from the freshly built `zig-out/bin/lasp`, and check it by hand against the fixture.
+- Run: `zig build test`. The scenarios spawn `zig-out/bin/lasp`, and the test step installs a fresh copy first.
+
 ## Error Cases
 
 | Condition | Behavior |

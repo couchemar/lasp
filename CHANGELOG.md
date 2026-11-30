@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Executable CLI contract: tracked `.feature` scenarios under `tests/features/` (one file per command) pin argv, stdin, exit code, stdout and stderr of the shipped binary. LASP parses them in-process with its own grammar, `tests/features/gherkin.toml`, and an in-repo runner (test-only code in `src/feature.zig` and `src/main_test.zig`) spawns `zig-out/bin/lasp` for each `When` step. The step vocabulary is closed at eleven forms and any step keyword can lead each. An unknown step, a malformed scenario or a failed scenario fails `zig build test`; the report names the file, scenario, step line and first differing byte. The vocabulary, quoting rules and load errors are documented in `AGENT_USAGE.md`. Many black-box integration tests moved from Zig into scenarios. No CLI behavior changed. (Spec: feature-contract)
 
+### Fixed
+- `zig build test` now installs `zig-out/bin/lasp` before running tests, so integration tests and `.feature` scenarios never run a stale binary. (Spec: feature-contract)
 ## [0.6.0] - 2026-11-29
 ### Added
 - `tests/scripts/scale_check.sh <old-binary> <new-binary>`: times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). Human-facing; timing is noisy and it is not a test gate. (Spec: engine-linear-candidate-scan)

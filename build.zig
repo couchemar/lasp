@@ -151,6 +151,9 @@ pub fn build(b: *std.Build) void {
     });
 
     const run_main_tests = b.addRunArtifact(main_tests);
+    // Integration tests and .feature scenarios spawn zig-out/bin/lasp, so the
+    // test run installs a fresh binary first.
+    run_main_tests.step.dependOn(b.getInstallStep());
 
     const test_step = b.step("test", "Run all unit and property tests");
     test_step.dependOn(&run_main_tests.step);
