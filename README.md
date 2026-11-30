@@ -595,6 +595,7 @@ The project uses a Nix flake for a reproducible toolchain (Zig 0.16.0):
 nix develop          # dev shell with Zig on PATH
 zig build            # build the CLI into zig-out/bin/lasp
 zig build test       # unit + property + integration tests
+zig build features   # only the .feature scenarios, one PASS line per Scenario
 nix build            # ReleaseSafe build via the flake (./result/bin/lasp)
 nix run . -- --version
 zig build lint -Dlint=true   # zlinter no_unused over src/ (findings fail the step)

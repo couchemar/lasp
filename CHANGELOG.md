@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Executable CLI contract: tracked `.feature` scenarios under `tests/features/` (one file per command) pin argv, stdin, exit code, stdout and stderr of the shipped binary. LASP parses them in-process with its own grammar, `tests/features/gherkin.toml`, and an in-repo runner (test-only code in `src/feature.zig` and `src/main_test.zig`) spawns `zig-out/bin/lasp` for each `When` step. The step vocabulary is closed at eleven forms and any step keyword can lead each. An unknown step, a malformed scenario or a failed scenario fails `zig build test`; the report names the file, scenario, step line and first differing byte. The vocabulary, quoting rules and load errors are documented in `AGENT_USAGE.md`. Many black-box integration tests moved from Zig into scenarios. No CLI behavior changed. (Spec: feature-contract)
 
+- `zig build features` step: installs `zig-out/bin/lasp`, runs only the `.feature` scenario runner and prints a `PASS <file>: Scenario "<name>"` line per passing Scenario; `zig build test` output is unchanged. (Spec: feature-contract)
 ### Fixed
 - `zig build test` now installs `zig-out/bin/lasp` before running tests, so integration tests and `.feature` scenarios never run a stale binary. (Spec: feature-contract)
 ## [0.6.0] - 2026-11-29

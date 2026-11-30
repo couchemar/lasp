@@ -14,6 +14,7 @@ LASP is a language-agnostic structural parser CLI ("jq for code structure"). It 
 nix develop          # dev shell (Zig 0.16.0)
 zig build            # binary at zig-out/bin/lasp
 zig build test       # ALL tests — bare `zig test src/*.zig` does NOT work
+zig build features   # only the .feature scenarios, one PASS line per Scenario
 nix build            # ReleaseSafe build at ./result/bin/lasp
 zig build lint -Dlint=true   # zlinter `no_unused` over src/; findings fail the step
 lasp --version       # semver, sourced from build.zig.zon

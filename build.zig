@@ -124,6 +124,8 @@ pub fn build(b: *std.Build) void {
     // Embed the computed version string (released vs dev policy) into the binary.
     const version_options = b.addOptions();
     version_options.addOption([]const u8, "version", computed_version);
+    // The `lasp` executable and the `test` step never print scenario PASS lines.
+    version_options.addOption(bool, "features_verbose", false);
     exe.root_module.addOptions("build_options", version_options);
     b.installArtifact(exe);
 
@@ -157,6 +159,30 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run all unit and property tests");
     test_step.dependOn(&run_main_tests.step);
+
+    // Features step: runs only the feature-contract runner test and makes it print a
+    // PASS line per passing Scenario. The mode is a build option compiled into this
+    // test binary (`features_verbose`), not an environment variable or argument.
+    const features_options = b.addOptions();
+    features_options.addOption([]const u8, "version", computed_version);
+    features_options.addOption(bool, "features_verbose", true);
+    const features_module = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    features_module.addImport("minish", minish_module);
+    features_module.addImport("toml", toml_module);
+    features_module.addOptions("build_options", features_options);
+    const features_tests = b.addTest(.{
+        .root_module = features_module,
+        .filters = &.{"feature contract: every scenario under tests/features passes"},
+    });
+    const run_features = b.addRunArtifact(features_tests);
+    run_features.step.dependOn(b.getInstallStep());
+    const features_step = b.step("features", "Run only the .feature scenarios and print a PASS line per Scenario");
+    features_step.dependOn(&run_features.step);
 
     // Lint step (zlinter, `no_unused` only, `src/` only). zlinter is a lazy
     // dependency, resolved only when `-Dlint=true` is passed, so ordinary

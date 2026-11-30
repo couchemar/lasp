@@ -750,6 +750,14 @@ A `FAIL` line names the file, the scenario, the step line, the step's effective 
 - Every bug fix or CLI behavior change adds or updates a scenario in the file for that command. A bug-fix scenario is written first and must fail before the fix.
 - Take expected output from the freshly built `zig-out/bin/lasp`, and check it by hand against the fixture.
 - Run: `zig build test`. The scenarios spawn `zig-out/bin/lasp`, and the test step installs a fresh copy first.
+- Run only the scenarios: `zig build features`. It installs a fresh `zig-out/bin/lasp`, runs only the scenario runner, and prints one stderr line per passing Scenario before the summary line. `zig build test` prints the summary line and any `FAIL` or `LOAD ERROR` lines, but no `PASS` lines. The step exits non-zero on a failed Scenario or a load error.
+
+```
+PASS tests/features/query.feature: Scenario "names-only result"
+FAIL tests/features/query.feature: Scenario "names-only result": line 13: ...
+LOAD ERROR tests/features/x.feature:4: unknown_step: Then stdout iss "x"
+features: <passed> passed, <failed> failed, <load errors> load errors
+```
 
 ## Error Cases
 

@@ -8,6 +8,7 @@ const output = @import("cli/output.zig");
 const source_reader = @import("cli/source.zig");
 const grammar_set = @import("cli/grammar_set.zig");
 const support = @import("test_support.zig");
+const build_options = @import("build_options");
 const Sandbox = support.Sandbox;
 const runLasp = support.runLasp;
 const writeFixtureFile = support.writeFixtureFile;
@@ -3249,7 +3250,10 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
                 const st = failed_step.?;
                 try reportLine(parent, report, "FAIL {s}: Scenario \"{s}\": line {d}: {s} ({s}): {s}", .{ path, sc.name, st.line, keywordWord(st.effective), std.mem.trim(u8, std.mem.sliceTo(st.raw, '\n'), " \t\r"), msg });
                 summary.failed += 1;
-            } else summary.passed += 1;
+            } else {
+                summary.passed += 1;
+                if (build_options.features_verbose) try reportLine(parent, report, "PASS {s}: Scenario \"{s}\"", .{ path, sc.name });
+            }
         }
     }
     return summary;
