@@ -131,7 +131,7 @@ echo 'def add(a, b): return a + b' | lasp parse - -g .lasp/grammars/python.toml
 ```bash
 lasp parse-dir <directory> --grammar-dir .lasp/grammars/
 ```
-Parses all files in a directory using grammars from the specified directory. Useful for batch analysis of an entire codebase. `--names-only` is not supported here: `parse-dir --names-only` exits non-zero with `error: --names-only is not supported on parse-dir`. Use `--jsonl` and filter the records instead.
+Parses all files in a directory using grammars from the specified directory. Useful for batch analysis of an entire codebase. `--names-only` is not supported here: `parse-dir --names-only` exits 1 with `error: --names-only is not supported on parse-dir`. Use `--jsonl` and filter the records instead.
 
 A grammar's `[language] extensions` list decides which files it matches
 (suffix match on the basename): `extensions = [".erl"]` matches `foo.erl`,
@@ -152,7 +152,7 @@ lasp query --help  # Help for query subcommand
 lasp parse-dir --help  # Help for parse-dir subcommand
 ```
 
-Help takes precedence over other flags: `lasp --help --version` shows help, not version. When no arguments are given (`lasp`), general help is printed to stderr with a non-zero exit code.
+Help takes precedence over other flags: `lasp --help --version` shows help, not version. When no arguments are given (`lasp`), general help is printed to stderr and the exit code is 1 (exit codes: 0 success including no matches, 1 any error).
 
 ### Version
 ```bash

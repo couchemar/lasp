@@ -107,7 +107,7 @@ Behavior:
   where `events` is byte-identical to what single-file
   `.bin/lasp parse <file> -g <grammar>` emits for that file.
 - `--node <type>` filters each entry's `events` (empty array when nothing
-  matches). `--names-only` is rejected on `parse-dir` (`error: --names-only is not supported on parse-dir`, non-zero exit, empty stdout).
+  matches). `--names-only` is rejected on `parse-dir` (`error: --names-only is not supported on parse-dir`, exit 1, empty stdout).
 - No `--grammar-dir` ⇒ the default `.lasp/grammars` is used when present (same
   loader, order, and behavior); with no default dir either, every file matches
   nothing ⇒ `[]` with exit zero.
@@ -239,7 +239,7 @@ LASP provides built-in help for discoverability:
 .bin/lasp query --help  # Help for query subcommand
 ```
 
-Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. When no arguments are given (`.bin/lasp`), general help is printed to stderr with a non-zero exit code.
+Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. When no arguments are given (`.bin/lasp`), general help is printed to stderr and the exit code is 1 (see Exit Codes below).
 
 ## Structural Query (`lasp query`)
 
@@ -759,36 +759,47 @@ LOAD ERROR tests/features/x.feature:4: unknown_step: Then stdout iss "x"
 features: <passed> passed, <failed> failed, <load errors> load errors
 ```
 
+## Exit Codes
+
+LASP uses two exit codes.
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success: output written, including a `parse` or `query` with no matches (empty result), `help`/`--help`/`-h`, `version`/`--version`/`-V`, and a downstream reader closing the pipe early (EPIPE) |
+| 1 | Any error: no arguments, unknown command or flag, missing file, grammar or directory, malformed grammar, bad selector, conflicting flags, other stdout write failures. The message is one `error: ...` line on stderr (no arguments prints the help text) |
+
+A `parse` or `query` with no matches exits 0, unlike `grep`. Scripts should test the output (for example `| wc -l`), not the exit code.
+
 ## Error Cases
 
 | Condition | Behavior |
 |-----------|----------|
-| File not found | stderr message, non-zero exit |
-| Grammar not found | stderr message, non-zero exit |
-| Invalid TOML | stderr message, non-zero exit |
-| Missing `[[patterns]]` | stderr message, non-zero exit |
+| File not found | stderr message, exit 1 |
+| Grammar not found | stderr message, exit 1 |
+| Invalid TOML | stderr message, exit 1 |
+| Missing `[[patterns]]` | stderr message, exit 1 |
 | Grammar value of the wrong TOML type, or an integer outside its range (for example `[[patterns]] type = 1`, `sequence = [1]`, `keywords.function = "fn"`, `[blocks] open = 1`). Keys whose error already names them keep it: `position` (`invalid position value, expected 'start'`) and constraint `type`/`field`/`values`/`depth` (`invalid constraint ...`) | `error: invalid value for '<key path>': expected <a string\|an array of strings\|an integer from <lo> to <hi>\|a number\|a boolean\|a table\|an array of tables>: <grammar path>` on stderr, empty stdout, exit 1; never a panic |
 | Scalar given for a grammar section (`blocks = 1`, `language = 1`, `comments = 1`, `weights = 1`, ...) or a non-table element in a table array (`patterns = [1]`) | same `invalid value for '<key path>'` error, exit 1 |
-| Invalid `position` value | stderr message, non-zero exit |
-| Constraint `depth` outside 0 to 255 | `invalid constraint depth (expected an integer from 0 to 255)` on stderr, non-zero exit |
-| Negative weight value | stderr message, non-zero exit |
-| `[comments] line` not an array of strings | stderr message, non-zero exit |
-| `[comments]` block delimiter with wrong type | stderr message, non-zero exit |
-| `[comments]` only one of `block_open`/`block_close` | stderr message, non-zero exit |
-| `[comments]` prefix or delimiter longer than 8 chars | stderr message, non-zero exit |
-| `[comments]` more than 16 line prefixes | stderr message, non-zero exit |
-| Deprecated `exclude`/`not_preceded_by` field | stderr message, non-zero exit |
-| `--node` without value | stderr message, non-zero exit |
-| `query` without selector | stderr message, non-zero exit |
-| `query` without grammar | stderr message, non-zero exit |
-| Malformed query selector | stderr message, non-zero exit |
-| No args | Usage message on stderr, non-zero exit (same as `--help`) |
-| Downstream reader closes the pipe early (e.g. `\| head`, `\| less` quit) | Broken pipe (EPIPE) is a clean exit: nothing on stderr, zero exit — like `grep`/`jq`. Other stdout write failures (disk full, I/O error) still error non-zero |
-| `--names-only` on `parse-dir` | `error: --names-only is not supported on parse-dir` on stderr, non-zero exit, empty stdout |
-| `parse-dir` target is missing or not a directory | `directory not found` on stderr, non-zero exit |
-| `--grammar-dir` is missing or not a directory | `grammar directory not found` on stderr, non-zero exit |
-| Malformed grammar inside `--grammar-dir` | grammar error message naming the offending `.toml` path, non-zero exit |
-| `[language] extensions` not an array of non-empty strings | stderr message, non-zero exit |
-| `--jsonl` combined with `--names-only` | `error: --jsonl and --names-only are mutually exclusive` on stderr, non-zero exit (order-independent) |
-| `--jsonl` with `version`/`help` output | `error: --jsonl is only supported on parse, parse-dir, and query commands` on stderr, non-zero exit (incl. `--jsonl --version` / `--jsonl --help`) |
-| Substring operator (`~=`, `^=`, `$=`) with an unquoted value | stderr message, non-zero exit |
+| Invalid `position` value | stderr message, exit 1 |
+| Constraint `depth` outside 0 to 255 | `invalid constraint depth (expected an integer from 0 to 255)` on stderr, exit 1 |
+| Negative weight value | stderr message, exit 1 |
+| `[comments] line` not an array of strings | stderr message, exit 1 |
+| `[comments]` block delimiter with wrong type | stderr message, exit 1 |
+| `[comments]` only one of `block_open`/`block_close` | stderr message, exit 1 |
+| `[comments]` prefix or delimiter longer than 8 chars | stderr message, exit 1 |
+| `[comments]` more than 16 line prefixes | stderr message, exit 1 |
+| Deprecated `exclude`/`not_preceded_by` field | stderr message, exit 1 |
+| `--node` without value | stderr message, exit 1 |
+| `query` without selector | stderr message, exit 1 |
+| `query` without grammar | stderr message, exit 1 |
+| Malformed query selector | stderr message, exit 1 |
+| No args | Usage message on stderr, exit 1 (the help text is the same as `--help`, which exits 0) |
+| Downstream reader closes the pipe early (e.g. `\| head`, `\| less` quit) | Broken pipe (EPIPE) is a clean exit: nothing on stderr, exit 0, like `grep`/`jq`. Other stdout write failures (disk full, I/O error) are errors and exit 1 |
+| `--names-only` on `parse-dir` | `error: --names-only is not supported on parse-dir` on stderr, exit 1, empty stdout |
+| `parse-dir` target is missing or not a directory | `directory not found` on stderr, exit 1 |
+| `--grammar-dir` is missing or not a directory | `grammar directory not found` on stderr, exit 1 |
+| Malformed grammar inside `--grammar-dir` | grammar error message naming the offending `.toml` path, exit 1 |
+| `[language] extensions` not an array of non-empty strings | stderr message, exit 1 |
+| `--jsonl` combined with `--names-only` | `error: --jsonl and --names-only are mutually exclusive` on stderr, exit 1 (order-independent) |
+| `--jsonl` with `version`/`help` output | `error: --jsonl is only supported on parse, parse-dir, and query commands` on stderr, exit 1 (incl. `--jsonl --version` / `--jsonl --help`) |
+| Substring operator (`~=`, `^=`, `$=`) with an unquoted value | stderr message, exit 1 |

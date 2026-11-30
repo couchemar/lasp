@@ -512,7 +512,7 @@ LASP provides built-in help for discoverability:
 - **`lasp query --help`** - Shows help for the query subcommand
 - **`lasp parse-dir --help`** - Shows help for the parse-dir subcommand
 
-Help takes precedence over other flags: `lasp --help --version` shows help, not version. When no arguments are given (`lasp`), general help is printed to stderr with a non-zero exit code.
+Help takes precedence over other flags: `lasp --help --version` shows help, not version. When no arguments are given (`lasp`), general help is printed to stderr and the exit code is 1 (see the Exit Codes section of `AGENT_USAGE.md`).
 
 **Output JSON Code snippet Events:**
 ```json
