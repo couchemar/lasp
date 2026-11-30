@@ -70,6 +70,11 @@ tests/scripts/scale_check.sh .bin/lasp zig-out/bin/lasp
 ```
 Times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines for an old and a new binary and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). Run it after engine changes that touch per-candidate bookkeeping. Timing is noisy, so it is a human check, not a gate; the `ScanStats` counter tests in `src/parser/engine.zig` are the gate.
 
+**Byte-diff of two binaries (optional):**
+```bash
+bash tests/scripts/cli_diff.sh .bin/lasp zig-out/bin/lasp [inputs-list-file]
+```
+Runs about 1750 input x grammar x mode cases through both binaries and compares stdout and exit code. It is slow and is not a default gate; the `.feature` scenarios and the unit and property tests pin intended behavior. Use it for refactors that must be byte-identical (engine, loader, serializers), where breadth over unchosen inputs matters. Do not run it when behavior changes on purpose.
 **After changing tokenizer, engine, loader, compiler, or query modules:** don't stop at `zig build test`. Smoke-test observable behavior end-to-end:
 
 ```bash

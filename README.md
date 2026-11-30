@@ -500,7 +500,9 @@ declared by a grammar in `--grammar-dir` (suffix match on the basename, e.g.
 pair becomes one JSON object `{ "file", "grammar", "events" }` whose `events`
 array is byte-identical to single-file `parse`; unmatched files are skipped
 silently, a file matched by several grammars yields several entries, and
-`--node` filters each entry's events. `--names-only` is rejected on `parse-dir`. Without `--grammar-dir` the command
+`--node` filters each entry's events. Entries are sorted by the relative file
+path in byte order (as `LC_ALL=C sort` does; `a-b/x.erl` comes before
+`a/x.erl`), then by grammar filename, in wrapped JSON and `--jsonl` alike. `--names-only` is rejected on `parse-dir`. Without `--grammar-dir` the command
 prints `[]` with exit zero. Targets may be relative, absolute, or end in a
 slash.
 

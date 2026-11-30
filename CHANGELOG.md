@@ -11,8 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `zig build features` step: installs `zig-out/bin/lasp`, runs only the `.feature` scenario runner and prints a `PASS <file>: Scenario "<name>"` line per passing Scenario; `zig build test` output is unchanged. (Spec: feature-contract)
 ### Changed
+- Internal: the `parse-dir` directory walk moved into `pipeline.collectDirFiles`, with the sort in `pipeline.sortDirPaths`. (Spec: parse-dir-sorted-output)
 - Docs now state the exit codes in one place (`AGENT_USAGE.md`, Exit Codes): 0 for success including a query or parse with no matches, 1 for any error. The Error Cases table says exit 1 instead of non-zero.
 ### Fixed
+- `parse-dir` output order no longer depends on the filesystem. Entries are now ordered by relative file path in byte order (the order of `LC_ALL=C sort`), then by grammar filename, in wrapped JSON and `--jsonl`, instead of the directory order the filesystem returned. The set of entries and their bytes are unchanged. (Spec: parse-dir-sorted-output)
 - `zig build test` now installs `zig-out/bin/lasp` before running tests, so integration tests and `.feature` scenarios never run a stale binary. (Spec: feature-contract)
 ## [0.6.0] - 2026-11-29
 ### Added

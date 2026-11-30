@@ -104,6 +104,33 @@ pub fn rejectNamesOnlyMulti(framing: output.Framing, grammar_count: usize) void 
     }
 }
 
+/// Orders `paths` in byte order (`std.mem.lessThan`), the one place that
+/// decides the `parse-dir` file order.
+pub fn sortDirPaths(paths: [][]const u8) void {
+    std.mem.sort([]const u8, paths, {}, pathLessThan);
+}
+
+fn pathLessThan(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
+/// Walks `root` and returns the relative paths of its regular files, ordered
+/// by `sortDirPaths`. The only caller of the directory walker for `parse-dir`.
+pub fn collectDirFiles(io: std.Io, allocator: std.mem.Allocator, root: std.Io.Dir, target_path: []const u8) ![][]const u8 {
+    var paths: std.ArrayList([]const u8) = .empty;
+    var walker = root.walk(allocator) catch {
+        fatalError("directory not found: {s}", .{target_path});
+    };
+    defer walker.deinit();
+    while (walker.next(io) catch null) |entry| {
+        if (entry.kind != .file) continue;
+        // The walker reuses its path buffer on the next `next()` call, so the
+        // list must own its strings.
+        try paths.append(allocator, try allocator.dupe(u8, entry.path));
+    }
+    sortDirPaths(paths.items);
+    return paths.items;
+}
 test "parseEvents equals the inline query sequence" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -141,4 +168,69 @@ test "parseEvents equals the inline query sequence" {
         try std.testing.expectEqual(w.captures.len, g.captures.len);
         for (w.captures, g.captures) |wc, gc| try std.testing.expectEqualStrings(wc.value, gc.value);
     }
+}
+test "sortDirPaths sorts a reversed list in byte order" {
+    var paths = [_][]const u8{ "d", "c", "b", "a" };
+    sortDirPaths(&paths);
+    try std.testing.expectEqualSlices([]const u8, &.{ "a", "b", "c", "d" }, &paths);
+}
+test "sortDirPaths sorts the dir_order names in byte order" {
+    var paths = [_][]const u8{ "b.erl", "a/x.erl", "Z.erl", "a.erl", "a-b/x.erl" };
+    sortDirPaths(&paths);
+    const expected = [_][]const u8{ "Z.erl", "a-b/x.erl", "a.erl", "a/x.erl", "b.erl" };
+    try std.testing.expectEqualSlices([]const u8, &expected, &paths);
+}
+test "sortDirPaths pins the D1 byte-order example" {
+    var paths = [_][]const u8{ "a/x.erl", "a.erl", "a-b/x.erl" };
+    sortDirPaths(&paths);
+    try std.testing.expectEqualSlices([]const u8, &.{ "a-b/x.erl", "a.erl", "a/x.erl" }, &paths);
+}
+test "sortDirPaths keeps an empty list and a single path" {
+    var none = [_][]const u8{};
+    sortDirPaths(&none);
+    try std.testing.expectEqual(@as(usize, 0), none.len);
+    var one = [_][]const u8{"only.erl"};
+    sortDirPaths(&one);
+    try std.testing.expectEqualSlices([]const u8, &.{"only.erl"}, &one);
+}
+test "fileBasename of a walker path equals the walker basename" {
+    try std.testing.expectEqualStrings("c.erl", grammar_set.fileBasename("sub/c.erl"));
+    try std.testing.expectEqualStrings("a.erl", grammar_set.fileBasename("a.erl"));
+}
+const minish = @import("minish");
+const gen = minish.gen;
+test "property: sortDirPaths returns a sorted permutation, whatever the input order" {
+    const t = gen.string(.{ .min_len = 0, .max_len = 40, .charset = .custom, .custom_chars = "ab-./Z," });
+    try minish.check(std.testing.allocator, t, struct {
+        fn prop(data: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            // `,` separates the generated paths.
+            var list: std.ArrayList([]const u8) = .empty;
+            var it = std.mem.splitScalar(u8, data, ',');
+            while (it.next()) |p| try list.append(a, p);
+            const original = try a.dupe([]const u8, list.items);
+            const reversed = try a.dupe([]const u8, list.items);
+            std.mem.reverse([]const u8, reversed);
+            sortDirPaths(list.items);
+            sortDirPaths(reversed);
+            // Non-decreasing under byte order.
+            for (list.items[1..], 0..) |p, i| {
+                try std.testing.expect(!std.mem.lessThan(u8, p, list.items[i]));
+            }
+            // Same result from a differently ordered copy.
+            try std.testing.expectEqual(list.items.len, reversed.len);
+            for (list.items, reversed) |x, y| try std.testing.expectEqualStrings(x, y);
+            // Every input path is still present (same length, same members).
+            try std.testing.expectEqual(original.len, list.items.len);
+            for (original) |o| {
+                var found = false;
+                for (list.items) |p| {
+                    if (std.mem.eql(u8, o, p)) found = true;
+                }
+                try std.testing.expect(found);
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
 }

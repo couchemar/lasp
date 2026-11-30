@@ -158,24 +158,18 @@ fn runParseDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs,
     };
     defer root.close(io);
     var entries: std.ArrayList(json.DirResult) = .empty;
-    var walker = root.walk(allocator) catch {
-        fatalError("directory not found: {s}", .{parsed.target_path});
-    };
-    defer walker.deinit();
-    while (walker.next(io) catch null) |entry| {
-        if (entry.kind != .file) continue;
+    const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
+    for (paths) |rel| {
+        const base = grammar_set.fileBasename(rel);
         for (loaded) |lg| {
-            if (!grammar_set.grammarMatches(lg.grammar, entry.basename)) continue;
-            // Walker paths are relative to the walked root; read through the
+            if (!grammar_set.grammarMatches(lg.grammar, base)) continue;
+            // Paths are relative to the walked root; read through the
             // target path so cwd-relative and absolute targets both work.
-            const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, entry.path });
+            const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, rel });
             const source = source_reader.readFileOrFatal(io, allocator, full_path);
             const events_list = try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, parsed.alternatives, parsed.resemble);
-            // The walker reuses its path buffers on the next `next()` call,
-            // so entries must own their strings.
-            const file_copy = try allocator.dupe(u8, entry.path);
             try entries.append(allocator, .{
-                .file = file_copy,
+                .file = rel,
                 .grammar = lg.name,
                 .events = events_list,
             });

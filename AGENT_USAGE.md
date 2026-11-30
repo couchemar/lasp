@@ -103,6 +103,11 @@ Behavior:
   broader documented suffix).
 - A file is parsed once **per matching grammar** (multi-grammar-per-extension
   yields one entry per grammar), and unmatched files are skipped silently.
+- Entries are sorted by the relative `file` path in byte order (the order of
+  `LC_ALL=C sort`), then by grammar filename for a file matched by several
+  grammars. Wrapped JSON, `--jsonl` and `--node` keep that order. Byte order
+  compares `-` before `/`, so `a-b/x.erl` comes before `a/x.erl`. If a file
+  cannot be read, the error names the first unreadable file in this order.
 - Output is a JSON array; each entry is `{ "file", "grammar", "events" }`
   where `events` is byte-identical to what single-file
   `.bin/lasp parse <file> -g <grammar>` emits for that file.

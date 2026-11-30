@@ -278,8 +278,9 @@ pub fn serializeTokensNdjson(tokens: []const Token, writer: anytype) !void {
 /// Dir_Mode NDJSON: for each entry, for each event, one Flattened_Record line
 /// = `writeEventObject(event, ..., .{ .file = entry.file, .grammar =
 /// entry.grammar }, writer)` + "\n". An entry with zero events emits zero lines
-/// (R4.6, R2.7). Entry order (walk order, then grammar load order) is
-/// preserved, matching the Wrapped_Form DirResult array order (R2.4, R2.5).
+/// (R4.6, R2.7). Entry order is the order given (`parse-dir` sorts by
+/// relative path in byte order, then grammar load order), matching the
+/// Wrapped_Form DirResult array order (R2.4, R2.5).
 pub fn serializeDirResultsNdjson(entries: []const DirResult, include_alternatives: bool, writer: anytype) !void {
     for (entries) |entry| {
         for (entry.events) |event| {

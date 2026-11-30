@@ -7,6 +7,7 @@ const cli = @import("cli/args.zig");
 const output = @import("cli/output.zig");
 const source_reader = @import("cli/source.zig");
 const grammar_set = @import("cli/grammar_set.zig");
+const pipeline = @import("cli/pipeline.zig");
 const support = @import("test_support.zig");
 const build_options = @import("build_options");
 const Sandbox = support.Sandbox;
@@ -3264,6 +3265,34 @@ fn finishFeatureReport(report: []const u8, summary: FeatureSummary) void {
     std.debug.print("features: {d} passed, {d} failed, {d} load errors\n", .{ summary.passed, summary.failed, summary.load_errors });
 }
 
+// Regression guard for the wiring of `collectDirFiles` (spec:
+// parse-dir-sorted-output). Not failing-first: on a filesystem that returns
+// sorted order the no-op stub passes it too.
+test "collectDirFiles returns sorted relative file paths and skips directories" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const dir = sb.tmp.dir;
+    try dir.createDir(io, "cdf", .default_dir);
+    try dir.createDir(io, "cdf/sub", .default_dir);
+    try dir.createDir(io, "cdf/a-b", .default_dir);
+    try dir.createDir(io, "cdf/a", .default_dir);
+    try dir.createDir(io, "cdf/emptydir", .default_dir);
+    const names = [_][]const u8{ "b.erl", "sub/c.erl", "a.erl", "a-b/x.erl", "a/x.erl" };
+    for (names) |n| {
+        const rel = try std.fmt.allocPrint(arena.allocator(), "cdf/{s}", .{n});
+        try support.writeFixtureFile(dir, io, rel, "f() -> 1.\n");
+    }
+    var root = try dir.openDir(io, "cdf", .{ .iterate = true });
+    defer root.close(io);
+    const paths = try pipeline.collectDirFiles(io, arena.allocator(), root, "cdf");
+    const expected = [_][]const u8{ "a-b/x.erl", "a.erl", "a/x.erl", "b.erl", "sub/c.erl" };
+    try std.testing.expectEqual(expected.len, paths.len);
+    for (expected, paths) |e, p| try std.testing.expectEqualStrings(e, p);
+}
 test "feature contract: every scenario under tests/features passes" {
     const a = std.testing.allocator;
     var report: std.ArrayList(u8) = .empty;

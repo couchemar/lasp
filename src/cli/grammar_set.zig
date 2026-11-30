@@ -86,7 +86,7 @@ pub fn loadDefaultGrammars(io: std.Io, allocator: std.mem.Allocator) ![]LoadedGr
 }
 
 /// Last path segment; posix separator only (targets are CLI paths).
-fn fileBasename(path: []const u8) []const u8 {
+pub fn fileBasename(path: []const u8) []const u8 {
     return if (std.mem.lastIndexOfScalar(u8, path, '/')) |i| path[i + 1 ..] else path;
 }
 
