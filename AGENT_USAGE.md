@@ -674,13 +674,13 @@ Not implemented yet: the noise penalty is not wired into the engine, and a score
 
 ## Executable Contract (`.feature` scenarios)
 
-CLI behavior is pinned by Gherkin-style scenarios in `tests/features/*.feature`. They run under `zig build test`, parsed in-process by LASP itself with `tests/features/gherkin.toml`, and each `When` step spawns `zig-out/bin/lasp` from the repository root. A failed scenario, a load error, or an unknown step fails the test step. Adding a `.feature` file needs no change to `build.zig`.
+CLI behavior is pinned by Gherkin-style scenarios in `tests/features/*.feature`. They run under `zig build test`, parsed in-process by LASP itself with `tests/features/gherkin.toml`, and each `When` step spawns `zig-out/bin/lasp`, from the repository root unless the scenario names a working directory (see "Working directory"). A failed scenario, a load error, or an unknown step fails the test step. Adding a `.feature` file needs no change to `build.zig`.
 
-This section is the authoritative list of the vocabulary. The vocabulary is closed: a line that matches none of the eleven forms is a load error. `zig build test` installs a fresh `zig-out/bin/lasp` before the scenarios run.
+This section is the authoritative list of the vocabulary. The vocabulary is closed: a line that matches none of the seventeen forms below is a load error. `zig build test` installs a fresh `zig-out/bin/lasp` before the scenarios run.
 
 ### Files and layout
 
-- One file per command or surface (`parse.feature`, `query.feature`, `parse-dir.feature`, `cli-errors.feature`, `help-version.feature`, `line-col.feature`, `grammar-features.feature`), never one per bug.
+- One file per command or surface (`parse.feature`, `query.feature`, `parse-dir.feature`, `cli-errors.feature`, `help-version.feature`, `line-col.feature`, `grammar-features.feature`, `grammar-errors.feature`, `error-order.feature`, `default-grammar.feature`), never one per bug.
 - A file has one `Feature: <name>` line, then one or more `Scenario: <name>` blocks. Names are the rest of the line, trimmed, and may contain any words.
 - Indentation does not matter. A line starting with `#` is a comment, and so is a `#` after a step, but not a `#` inside a quoted string or a docstring.
 - `Scenario Outline`, `Examples:`, `Background:` and tags are not supported (load error).
@@ -702,19 +702,49 @@ Any step keyword (`Given`, `When`, `Then`, `And`) can lead any form. The keyword
 | stdout empty | `Then stdout is empty` |
 | stderr contains | `Then stderr contains "error: "` |
 | stderr empty | `Then stderr is empty` |
+| stderr, exact (docstring) | `Then stderr is:` followed by a docstring |
+| stderr, exact (inline) | `Then stderr is "error: unrecognized flag\n"` |
+| stdout does not contain | `Then stdout does not contain "error:"` |
+| stderr does not contain | `Then stderr does not contain "error:"` |
+| run with no arguments | `When I run with no arguments` |
+| working directory | `Given the working directory "tests/fixtures/cwd/default_single"` |
 
 Semantics:
 
 - The two `a file` and `the grammar` steps only check that the path exists. Steps run in written order, and the first failing step ends the scenario.
-- `I run` spawns the binary with empty stdin. The exit code is asserted only when the scenario has an exit-code step. Stdout and stderr are compared as raw bytes: `is` means byte-equal, `contains` means a substring.
-- Scenarios observe argv, stdin, exit code, stdout and stderr only. They do not create or change files, and the working directory is the repository root.
+- `I run` spawns the binary with empty stdin. `I run with no arguments` spawns it with an empty argument list and empty stdin, and records its result like `I run`. `I run ""` stays a load error (`empty_argv`). The exit code is asserted only when the scenario has an exit-code step. Stdout and stderr are compared as raw bytes: `is` means byte-equal, `contains` means a substring, `does not contain` means the text does not occur (the empty text is a load error, `empty_text`). `stderr is` and `stderr is:` compare the whole stream, like their stdout counterparts.
+- Scenarios observe argv, stdin, exit code, stdout and stderr only. They never create, change or delete files. Without a working-directory step the working directory is the repository root.
 
 ### Quoting and escapes
 
-- `<argv>` is split on spaces and tabs with no quoting. It cannot hold a space or a double quote, and it cannot be empty. A path in a `file` or `grammar` step cannot contain a space (load error `space_in_path`). A query selector that needs a quote, such as `function[name="add"]`, therefore cannot be written; those cases stay in Zig tests.
-- Inline text (`stdout is`, `stdout contains`, `stderr contains`) supports four escapes: `\n`, `\t`, `\"`, `\\`. Any other backslash sequence is a load error (`bad_escape`).
+- `<argv>` is split on spaces and tabs with no quoting, then each argument is decoded with the escape table below. An argument cannot hold a space, and the argv cannot be empty (use `I run with no arguments`). A path in a `file` or `grammar` step cannot contain a space (load error `space_in_path`). A selector such as `function[name=\"add\"]` is written with `\"`.
+- Escape table, for argv and for inline text (`stdout is`, `stdout contains`, `stdout does not contain`, and the same for `stderr`): `\n` newline, `\t` tab, `\"` double quote, `\\` backslash, `\[` a literal `[`. Any other backslash sequence is a load error (`bad_escape`). A brace has no special meaning and `\{` is a `bad_escape`.
 - A docstring opens with a line whose first non-space text is `"""` and closes at the next `"""`. Its content is the lines between the fences. The opening fence's indentation is removed from each line, lines are joined with `\n`, and a final `\n` is added when the closing fence is on its own line. There is no escape processing inside a docstring. An empty docstring (the fences with nothing between them) is zero bytes.
 - The exit code is a decimal integer from 0 through 255. A larger number, or a sign such as `-1`, is a load error (`bad_exit_code`).
+
+### Placeholder
+
+`[VERSION]` in inline expected text stands for the version string of the test build (the same value `build.zig` embeds, so `Then stdout is "lasp [VERSION]\n"` holds for released and dev builds alike). It is a redaction marker, not a wildcard: it is replaced by one fixed string before the byte comparison.
+
+- It applies to inline expected text only. Argv, paths and docstrings are taken verbatim.
+- Any other uppercase `[NAME]` is a load error (`unknown_placeholder`). A bracket group that is not marker-shaped (`[1, 2]`, `[]`, `["a"]`, `[name]`, `[Version]`) stays literal.
+- To write the literal text `[VERSION]`, escape the bracket: `\[VERSION]`.
+
+### Working directory
+
+`Given the working directory "<path>"` runs the scenario's `When` steps with that directory as the working directory of the binary. This is how default-grammar search (`.lasp/grammars` in the current directory) is covered by scenarios.
+
+- It must be the first step of its scenario and appear once (`workdir_not_first`).
+- `<path>` must be `tests/fixtures/<one or more segments>`: relative, no `.` or `..` segment, no empty segment or trailing `/`, no backslash, no space (`workdir_outside_fixtures`, or `space_in_path` for a space). `tests/fixtures` alone is rejected.
+- Before a file runs, the directory must exist and its real path (symlinks resolved) must lie inside the real path of `tests/fixtures`. Otherwise the file reports `workdir_missing` and its scenarios do not run.
+- `a file` and `the grammar` paths, and the paths in `I run` arguments, resolve against the working directory. In a scenario with one, write them relative to it.
+- The directories are tracked fixtures and are read-only. The runner changes the working directory of the child process only.
+
+### Fixture layout
+
+- `tests/fixtures/cwd/<case>/`: one working directory per case, each with its own `.lasp/grammars` (or none) and sample sources.
+- `tests/fixtures/grammars_err/`: single invalid grammar files for `-g`.
+- `tests/fixtures/grammar_dirs_bad/<case>/`: grammar directories holding one invalid grammar, for `--grammar-dir`.
 
 ### Load errors
 
@@ -727,9 +757,9 @@ A load error names the file, the line and the offending text, and the file's sce
 | `cross_line` | a step split over two lines |
 | `unclosed_docstring` | a `"""` with no closing `"""` |
 | `unclosed_quote` | an unclosed `"` in a step or in a `Feature:`/`Scenario:` name |
-| `bad_escape` | an escape other than `\n`, `\t`, `\"`, `\\` |
-| `empty_argv` | `I run ""` |
-| `space_in_path` | a space in a `file` or `grammar` path |
+| `bad_escape` | an escape other than `\n`, `\t`, `\"`, `\\`, `\[` |
+| `empty_argv` | `I run ""` (use `I run with no arguments`) |
+| `space_in_path` | a space in a `file`, `grammar` or working-directory path |
 | `bad_exit_code` | an exit code that is not a number from 0 to 255 |
 | `empty_name` | `Feature:` or `Scenario:` with no name |
 | `and_first` | a scenario whose first step is `And` |
@@ -737,6 +767,11 @@ A load error names the file, the line and the offending text, and the file's sce
 | `missing_feature` | a file with no `Feature:` line |
 | `extra_feature` | a second `Feature:` line |
 | `step_outside_scenario` | a step before the first `Scenario:` |
+| `unknown_placeholder` | an uppercase `[NAME]` other than `[VERSION]` in inline expected text |
+| `empty_text` | `stdout does not contain ""` or `stderr does not contain ""` (an empty text is in every stream) |
+| `workdir_not_first` | a working-directory step that is not the first step of its scenario, or a second one |
+| `workdir_outside_fixtures` | a working-directory path that is not `tests/fixtures/<segments>` |
+| `workdir_missing` | a working directory that does not exist, is not a directory, or resolves outside `tests/fixtures` |
 
 ### Report
 
@@ -745,7 +780,7 @@ The report goes to stderr. One line per problem, then a summary:
 ```
 FAIL tests/features/query.feature: Scenario "names-only result": line 13: Then (And stdout is:): stdout differs: expected 4 bytes, actual 4 bytes; first diff at offset 2 (expected line 1 col 3, actual line 1 col 3)
 LOAD ERROR tests/features/x.feature:4: unknown_step: Then stdout iss "x"
-features: 91 passed, 0 failed, 0 load errors
+features: <passed> passed, <failed> failed, <load errors> load errors
 ```
 
 A `FAIL` line names the file, the scenario, the step line, the step's effective keyword and text, and the cause; an exact-stdout mismatch gives both lengths and the first differing byte. A `contains` failure gives the expected text and the actual length. The numbers in the summary line depend on how many scenarios exist.
@@ -754,6 +789,7 @@ A `FAIL` line names the file, the scenario, the step line, the step's effective 
 
 - Every bug fix or CLI behavior change adds or updates a scenario in the file for that command. A bug-fix scenario is written first and must fail before the fix.
 - Take expected output from the freshly built `zig-out/bin/lasp`, and check it by hand against the fixture.
+- Behavior the vocabulary cannot observe stays a Zig test: a closed stdout pipe (EPIPE), a file written during the test, an argument that contains a space, and an absolute path (there is no repository-root placeholder).
 - Run: `zig build test`. The scenarios spawn `zig-out/bin/lasp`, and the test step installs a fresh copy first.
 - Run only the scenarios: `zig build features`. It installs a fresh `zig-out/bin/lasp`, runs only the scenario runner, and prints one stderr line per passing Scenario before the summary line. `zig build test` prints the summary line and any `FAIL` or `LOAD ERROR` lines, but no `PASS` lines. The step exits non-zero on a failed Scenario or a load error.
 

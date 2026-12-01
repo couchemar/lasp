@@ -6,7 +6,7 @@ extensions = [".feature"]
 line = ["#"]
 
 [keywords]
-step = ["Feature", "Scenario", "Given", "When", "Then", "And", "a", "the", "I", "file", "grammar", "run", "with", "stdin", "exit", "code", "is", "stdout", "contains", "empty", "stderr"]
+step = ["Feature", "Scenario", "Given", "When", "Then", "And", "a", "the", "I", "file", "grammar", "run", "with", "stdin", "exit", "code", "is", "stdout", "contains", "empty", "stderr", "does", "not", "contain", "working", "directory", "no", "arguments"]
 
 [tokens]
 docstring = { delimited_span = { open = "\"\"\"", close = "\"\"\"" } }
@@ -198,3 +198,75 @@ sequence = ["Then", "stderr", "is", "empty"]
 [[patterns]]
 type = "step_stderr_empty"
 sequence = ["And", "stderr", "is", "empty"]
+[[patterns]]
+type = "step_run_no_args"
+sequence = ["Given", "I", "run", "with", "no", "arguments"]
+[[patterns]]
+type = "step_run_no_args"
+sequence = ["When", "I", "run", "with", "no", "arguments"]
+[[patterns]]
+type = "step_run_no_args"
+sequence = ["Then", "I", "run", "with", "no", "arguments"]
+[[patterns]]
+type = "step_run_no_args"
+sequence = ["And", "I", "run", "with", "no", "arguments"]
+[[patterns]]
+type = "step_stderr_doc"
+sequence = ["Given", "stderr", "is", ":", "$body:docstring"]
+[[patterns]]
+type = "step_stderr_doc"
+sequence = ["When", "stderr", "is", ":", "$body:docstring"]
+[[patterns]]
+type = "step_stderr_doc"
+sequence = ["Then", "stderr", "is", ":", "$body:docstring"]
+[[patterns]]
+type = "step_stderr_doc"
+sequence = ["And", "stderr", "is", ":", "$body:docstring"]
+[[patterns]]
+type = "step_stderr"
+sequence = ["Given", "stderr", "is", "$text:dq"]
+[[patterns]]
+type = "step_stderr"
+sequence = ["When", "stderr", "is", "$text:dq"]
+[[patterns]]
+type = "step_stderr"
+sequence = ["Then", "stderr", "is", "$text:dq"]
+[[patterns]]
+type = "step_stderr"
+sequence = ["And", "stderr", "is", "$text:dq"]
+[[patterns]]
+type = "step_stdout_not_contains"
+sequence = ["Given", "stdout", "does", "not", "contain", "$text:dq"]
+[[patterns]]
+type = "step_stdout_not_contains"
+sequence = ["When", "stdout", "does", "not", "contain", "$text:dq"]
+[[patterns]]
+type = "step_stdout_not_contains"
+sequence = ["Then", "stdout", "does", "not", "contain", "$text:dq"]
+[[patterns]]
+type = "step_stdout_not_contains"
+sequence = ["And", "stdout", "does", "not", "contain", "$text:dq"]
+[[patterns]]
+type = "step_stderr_not_contains"
+sequence = ["Given", "stderr", "does", "not", "contain", "$text:dq"]
+[[patterns]]
+type = "step_stderr_not_contains"
+sequence = ["When", "stderr", "does", "not", "contain", "$text:dq"]
+[[patterns]]
+type = "step_stderr_not_contains"
+sequence = ["Then", "stderr", "does", "not", "contain", "$text:dq"]
+[[patterns]]
+type = "step_stderr_not_contains"
+sequence = ["And", "stderr", "does", "not", "contain", "$text:dq"]
+[[patterns]]
+type = "step_workdir"
+sequence = ["Given", "the", "working", "directory", "$path:dq"]
+[[patterns]]
+type = "step_workdir"
+sequence = ["When", "the", "working", "directory", "$path:dq"]
+[[patterns]]
+type = "step_workdir"
+sequence = ["Then", "the", "working", "directory", "$path:dq"]
+[[patterns]]
+type = "step_workdir"
+sequence = ["And", "the", "working", "directory", "$path:dq"]

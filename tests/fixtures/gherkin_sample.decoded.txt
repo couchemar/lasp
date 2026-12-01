@@ -1,0 +1,82 @@
+scenario "Every form after Given"
+5 Given step_file "tests/fixtures/sample.zig"
+6 Given step_grammar "examples/grammars/zig.toml"
+7 Given step_run ["parse" "a"]
+8 Given step_run_stdin ["parse" "-"] "fn add() void {}  # not a comment \"quoted\"\nThen stdout is \"x\"\n"
+13 Given step_exit 0
+14 Given step_stdout_doc "a \"b\" # c\n"
+18 Given step_stdout "x"
+19 Given step_stdout_contains "x"
+20 Given step_stdout_empty
+21 Given step_stderr_contains "x"
+22 Given step_stderr_empty
+23 Given step_run_no_args
+24 Given step_stderr_doc "error: usage\n"
+28 Given step_stderr "error: x\n"
+29 Given step_stdout_not_contains "boom"
+30 Given step_stderr_not_contains "boom"
+scenario "When forms"
+32 When step_file "p"
+33 When step_grammar "g"
+34 When step_run ["parse" "a"]
+35 When step_run_stdin ["parse" "-"] "x\n"
+39 When step_exit 12
+40 When step_stdout_doc "y\n"
+44 When step_stdout "x"
+45 When step_stdout_contains "x"
+46 When step_stdout_empty
+47 When step_stderr_contains "x"
+48 When step_stderr_empty
+49 When step_run_no_args
+50 When step_stderr_doc "y\n"
+54 When step_stderr "x"
+55 When step_stdout_not_contains "x"
+56 When step_stderr_not_contains "x"
+scenario "Then and And forms"
+58 Then step_file "p"
+59 Then step_grammar "g"
+60 Then step_run ["parse" "a"]
+61 Then step_run_stdin ["parse" "-"] "x\n"
+65 Then step_exit 255
+66 Then step_stdout_doc "y\n"
+70 Then step_stdout "x"
+71 Then step_stdout_contains "x"
+72 Then step_stdout_empty
+73 Then step_stderr_contains "x"
+74 Then step_stderr_empty
+75 Then step_run_no_args
+76 Then step_stderr_doc "y\n"
+80 Then step_stderr "x"
+81 Then step_stdout_not_contains "x"
+82 Then step_stderr_not_contains "x"
+83 Then step_file "p"
+84 Then step_grammar "g"
+85 Then step_run ["parse" "a"]
+86 Then step_run_stdin ["parse" "-"] "x\n"
+90 Then step_exit 1
+91 Then step_stdout_doc "y\n"
+95 Then step_stdout "x"
+96 Then step_stdout_contains "x"
+97 Then step_stdout_empty
+98 Then step_stderr_contains "x"
+99 Then step_stderr_empty
+100 Then step_run_no_args
+101 Then step_stderr_doc "y\n"
+105 Then step_stderr "x"
+106 Then step_stdout_not_contains "x"
+107 Then step_stderr_not_contains "x"
+scenario "Escapes and the version marker"
+109 When step_run ["query" "function[name=\"add\"]" "a\tb\\c[d"]
+110 Then step_stdout "lasp 9.9.9-test\n"
+111 Then step_stdout_contains "[VERSION] and [1, 2] and [name] and {version}"
+112 Then step_stderr "9.9.9-test"
+scenario "Working directory after Given"
+114 Given step_workdir "tests/fixtures/cwd/default_single"
+115 When step_run ["parse" "a.erl"]
+116 Then step_stdout_empty
+scenario "Working directory after When"
+118 When step_workdir "tests/fixtures/cwd/default_single"
+119 Then step_stdout_empty
+scenario "Working directory after Then"
+121 Then step_workdir "tests/fixtures/cwd/default_single"
+122 Then step_stdout_empty

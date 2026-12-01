@@ -1,0 +1,6 @@
+[language]
+name = "bad"
+extensions = [".erl"]
+[[patterns]]
+type = 1
+sequence = ["fn"]

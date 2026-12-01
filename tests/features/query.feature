@@ -78,3 +78,28 @@ Feature: query results
       { "events": [] }
       """
     And stderr is empty
+  Scenario: equality selector returns the matching event
+    When I run "query function[name=\"add\"] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+  Scenario: equality selector with a nonexistent name prints an empty events array
+    When I run "query function[name=\"nonexistent\"] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+  Scenario: stdin query over the committed Erlang grammar is one line ending in one newline
+    Given the grammar "tests/fixtures/grammars_dir/erlang.toml"
+    When I run "query function - -g tests/fixtures/grammars_dir/erlang.toml" with stdin:
+      """
+      foo() -> 1.
+      """
+    Then the exit code is 0
+    And stdout is "{ \"events\": [ { \"type\": \"function\", \"start\": 0, \"end\": 4, \"line\": 1, \"confidence\": 1.00, \"col\": 0 } ] }\n"
+    And stderr is empty

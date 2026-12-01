@@ -3,7 +3,6 @@ const tokenizer = @import("parser/tokenizer.zig");
 const json = @import("output/json.zig");
 const grammar_loader = @import("grammar/loader.zig");
 const events = @import("parser/events.zig");
-const cli = @import("cli/args.zig");
 const output = @import("cli/output.zig");
 const source_reader = @import("cli/source.zig");
 const grammar_set = @import("cli/grammar_set.zig");
@@ -13,19 +12,11 @@ const build_options = @import("build_options");
 const Sandbox = support.Sandbox;
 const runLasp = support.runLasp;
 const writeFixtureFile = support.writeFixtureFile;
-const removeDirTree = support.removeDirTree;
 const makeParseDirFixture = support.makeParseDirFixture;
 const expectParseDirOk = support.expectParseDirOk;
-const erlang_grammar_toml = support.erlang_grammar_toml;
-const erlang2_grammar_toml = support.erlang2_grammar_toml;
-const python_grammar_toml = support.python_grammar_toml;
-const seedDefaultGrammars = support.seedDefaultGrammars;
 const runLaspEarlyClose = support.runLaspEarlyClose;
 const runLaspWithStdin = support.runLaspWithStdin;
-const expectFatalOnePrefix = support.expectFatalOnePrefix;
 const expectFatalResultOnePrefix = support.expectFatalResultOnePrefix;
-const err_prefix_dir = support.err_prefix_dir;
-const seedErrPrefixFixtures = support.seedErrPrefixFixtures;
 test "readSourceFile returns file contents" {
     const allocator = std.testing.allocator;
     // Read this file itself as a basic smoke test
@@ -72,85 +63,6 @@ test "property: file read round trip" {
             try std.testing.expectEqualSlices(u8, data, content);
         }
     }.prop, .{ .num_runs = 100 });
-}
-
-test "integration: no extent table ⇒ no extent field (P9 at CLI level)" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/extent_brace_sample.txt",
-        "--grammar",
-        "tests/fixtures/grammars/extent_brace.toml",
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(std.mem.indexOf(u8, result.stdout, "\"body\"") != null);
-
-    // Same grammar without the extent table → no body field anywhere.
-    const io = std.testing.io;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    const tmp_path = try sb.join("extent_noextent.toml");
-    defer allocator.free(tmp_path);
-    const file = try std.Io.Dir.cwd().createFile(io, tmp_path, .{});
-    var wbuf: [4096]u8 = undefined;
-    var writer = file.writer(io, &wbuf);
-    try writer.interface.writeAll("[[patterns]]\ntype = \"function\"\nsequence = [\"identifier\", \"$n:IDENTIFIER\", \"(\"]\n");
-    try writer.interface.flush();
-    file.close(io);
-    const plain = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/extent_brace_sample.txt",
-        "--grammar",
-        tmp_path,
-    });
-    defer {
-        allocator.free(plain.stdout);
-        allocator.free(plain.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, plain.term);
-    try std.testing.expect(std.mem.indexOf(u8, plain.stdout, "\"body\"") == null);
-}
-
-// Feature: region-extent, Property 13: grammar-variation half
-test "integration: differing extent delimiters yield differing Region_Extent" {
-    const allocator = std.testing.allocator;
-    // Bracket-bounded variant: same source, a delimiter pair that does not occur
-    // in the body (so both events report EOF = source length).
-    const io = std.testing.io;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    const tmp_path = try sb.join("extent_variant.toml");
-    defer allocator.free(tmp_path);
-    const file = try std.Io.Dir.cwd().createFile(io, tmp_path, .{});
-    var wbuf: [4096]u8 = undefined;
-    var writer = file.writer(io, &wbuf);
-    try writer.interface.writeAll("[[patterns]]\ntype = \"function\"\nsequence = [\"identifier\", \"$n:IDENTIFIER\", \"(\"]\n\n[[patterns.extent]]\nfield = \"body\"\nopen = \"[\"\nclose = \"]\"\n");
-    try writer.interface.flush();
-    file.close(io);
-    const result = try runLasp(allocator, &.{
-        "parse",
-        "tests/fixtures/extent_brace_sample.txt",
-        "--grammar",
-        tmp_path,
-    });
-    defer {
-        allocator.free(result.stdout);
-        allocator.free(result.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const events_arr = parsed.value.object.get("events").?.array.items;
-    const src = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, "tests/fixtures/extent_brace_sample.txt", allocator, .limited(1 << 20));
-    defer allocator.free(src);
-    const body0 = events_arr[0].object.get("body").?.integer;
-    // No bracket in the source → EOF (source length), which differs from the
-    // brace grammar's body value (37) for the same event.
-    try std.testing.expectEqual(@as(i64, @intCast(src.len)), body0);
 }
 
 // --- Integration Tests ---
@@ -358,71 +270,6 @@ test "property: parse-dir equals single-file per-grammar union (P3)" {
     }.prop, .{ .num_runs = 50 });
 }
 
-// Feature: parse-dir-directory-walk, Property 4: directory and grammar errors
-// exit non-zero with descriptive stderr; the no-grammar-dir case exits zero
-// with `[]` and never touches the target as a file.
-test "property: directory and grammar errors exit non-zero (P4)" {
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-    // The no-grammar-dir case below (Req 2.12) expects [] — as with P1,
-    // only true without a default .lasp/grammars, which the sandbox cwd lacks.
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    const dir = sb.tmp.dir;
-    const tree = "test_parsedir_prop4_tree";
-    const grammars = "test_parsedir_prop4_grammars";
-    const bad_grammars = "test_parsedir_prop4_bad_grammars";
-    try dir.createDir(io, tree, .default_dir);
-    try dir.createDir(io, grammars, .default_dir);
-    try dir.createDir(io, bad_grammars, .default_dir);
-    try writeFixtureFile(dir, io, tree ++ "/a.erl", "foo() -> 1.\n");
-    try writeFixtureFile(dir, io, grammars ++ "/erlang.toml", "[language]\nname = \"erlang\"\nextensions = [\".erl\"]\n\n[[patterns]]\ntype = \"function\"\nsequence = [\"identifier\", \"(\"]\n");
-    try writeFixtureFile(dir, io, bad_grammars ++ "/broken.toml", "not valid toml [");
-
-    // Req 2.8: missing target directory → non-zero, descriptive stderr.
-    const r1 = try runLasp(allocator, &.{ "parse-dir", "test_parsedir_nope", "--grammar-dir", grammars });
-    defer {
-        allocator.free(r1.stdout);
-        allocator.free(r1.stderr);
-    }
-    try std.testing.expect(!std.meta.eql(r1.term, std.process.Child.Term{ .exited = 0 }));
-    try std.testing.expect(std.mem.indexOf(u8, r1.stderr, "directory not found") != null);
-    // Preservation (error-prefix fix): exactly one prefix, exact bytes, exit 1, empty stdout.
-    try expectFatalResultOnePrefix(r1.term, r1.stdout, r1.stderr, "error: directory not found: test_parsedir_nope\n");
-
-    // Req 2.9: missing grammar dir → non-zero, descriptive stderr.
-    const r2 = try runLasp(allocator, &.{ "parse-dir", tree, "--grammar-dir", "test_parsedir_nope_grammars" });
-    defer {
-        allocator.free(r2.stdout);
-        allocator.free(r2.stderr);
-    }
-    try std.testing.expect(!std.meta.eql(r2.term, std.process.Child.Term{ .exited = 0 }));
-    try std.testing.expect(std.mem.indexOf(u8, r2.stderr, "grammar directory not found") != null);
-    try expectFatalResultOnePrefix(r2.term, r2.stdout, r2.stderr, "error: grammar directory not found: test_parsedir_nope_grammars\n");
-
-    // Req 2.10: malformed grammar names the offending path.
-    const r3 = try runLasp(allocator, &.{ "parse-dir", tree, "--grammar-dir", bad_grammars });
-    defer {
-        allocator.free(r3.stdout);
-        allocator.free(r3.stderr);
-    }
-    try std.testing.expect(!std.meta.eql(r3.term, std.process.Child.Term{ .exited = 0 }));
-    try std.testing.expect(std.mem.indexOf(u8, r3.stderr, "broken.toml") != null);
-
-    // Req 2.12: no --grammar-dir ⇒ [] + exit zero, never a file read.
-    const r4 = try runLasp(allocator, &.{ "parse-dir", tree });
-    defer {
-        allocator.free(r4.stdout);
-        allocator.free(r4.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r4.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r4.stdout, .{});
-    defer parsed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), parsed.value.array.items.len);
-    try std.testing.expect(std.mem.indexOf(u8, r4.stderr, "failed to read file") == null);
-}
-
 test "parse-dir: extension suffix match helper (P5)" {
     try std.testing.expect(grammar_set.basenameMatchesExtension("foo.erl", ".erl"));
     try std.testing.expect(!grammar_set.basenameMatchesExtension("foo.py", ".erl"));
@@ -432,305 +279,6 @@ test "parse-dir: extension suffix match helper (P5)" {
     // Whole-name suffix still matches.
     try std.testing.expect(grammar_set.basenameMatchesExtension("notes", "notes"));
     try std.testing.expect(!grammar_set.basenameMatchesExtension("notes.txt", "notes"));
-}
-
-// Feature: parse-dir-directory-walk, task 7.1: committed-fixture integration
-// against the freshly built binary.
-test "parse-dir (integration): committed fixtures, recursion, multi-grammar, --node, empty" {
-    const allocator = std.testing.allocator;
-    const dir = "tests/fixtures/dir_sample";
-    const io = std.testing.io;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    const gdir = "tests/fixtures/grammars_dir";
-    const multi_gdir = "tests/fixtures/grammars_multi_dir";
-
-    // Happy path + recursion: a.erl, sub/c.erl, b.py matched; notes.txt skipped.
-    const happy = try runLasp(allocator, &.{ "parse-dir", dir, "--grammar-dir", gdir });
-    defer {
-        allocator.free(happy.stdout);
-        allocator.free(happy.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, happy.term);
-    const happy_parsed = try std.json.parseFromSlice(std.json.Value, allocator, happy.stdout, .{});
-    defer happy_parsed.deinit();
-    const happy_arr = happy_parsed.value.array;
-    try std.testing.expectEqual(@as(usize, 3), happy_arr.items.len);
-    var count_erl: usize = 0;
-    var count_py: usize = 0;
-    for (happy_arr.items) |entry| {
-        const file = entry.object.get("file").?.string;
-        try std.testing.expect(std.mem.endsWith(u8, file, ".erl") or std.mem.endsWith(u8, file, ".py"));
-        if (std.mem.endsWith(u8, file, ".erl")) count_erl += 1;
-        if (std.mem.endsWith(u8, file, ".py")) count_py += 1;
-        try std.testing.expect(std.mem.indexOf(u8, happy.stderr, "failed to read file") == null);
-    }
-    try std.testing.expectEqual(@as(usize, 2), count_erl);
-    try std.testing.expectEqual(@as(usize, 1), count_py);
-    try std.testing.expect(std.mem.indexOf(u8, happy.stdout, "notes.txt") == null);
-    try std.testing.expect(std.mem.indexOf(u8, happy.stdout, "sub/c.erl") != null);
-
-    // Multi-grammar per extension: two grammars declare .erl ⇒ two entries
-    // per .erl file, each attributable via "grammar".
-    const multi = try runLasp(allocator, &.{ "parse-dir", dir, "--grammar-dir", multi_gdir });
-    defer {
-        allocator.free(multi.stdout);
-        allocator.free(multi.stderr);
-    }
-    const multi_parsed = try std.json.parseFromSlice(std.json.Value, allocator, multi.stdout, .{});
-    defer multi_parsed.deinit();
-    const multi_arr = multi_parsed.value.array;
-    var erl_entries: usize = 0;
-    for (multi_arr.items) |entry| {
-        const file = entry.object.get("file").?.string;
-        if (std.mem.endsWith(u8, file, ".erl")) erl_entries += 1;
-        const grammar = entry.object.get("grammar").?.string;
-        try std.testing.expect(std.mem.eql(u8, grammar, "erlang.toml") or std.mem.eql(u8, grammar, "erlang2.toml"));
-    }
-    try std.testing.expectEqual(@as(usize, 4), erl_entries); // a.erl + sub/c.erl × 2 grammars
-
-    // --node in dir mode: filtered events only.
-    const filtered = try runLasp(allocator, &.{ "parse-dir", dir, "--grammar-dir", gdir, "--node", "class" });
-    defer {
-        allocator.free(filtered.stdout);
-        allocator.free(filtered.stderr);
-    }
-    const filtered_parsed = try std.json.parseFromSlice(std.json.Value, allocator, filtered.stdout, .{});
-    defer filtered_parsed.deinit();
-    for (filtered_parsed.value.array.items) |entry| {
-        try std.testing.expectEqual(@as(usize, 0), entry.object.get("events").?.array.items.len);
-    }
-
-    // All-.txt dir ⇒ exit zero, [].
-    const txt_dir = "dir_txt_only";
-    try sb.tmp.dir.createDir(io, txt_dir, .default_dir);
-    try writeFixtureFile(sb.tmp.dir, std.testing.io, txt_dir ++ "/notes.txt", "irrelevant\n");
-    const txt = try runLasp(allocator, &.{ "parse-dir", txt_dir, "--grammar-dir", gdir });
-    defer {
-        allocator.free(txt.stdout);
-        allocator.free(txt.stderr);
-    }
-    const txt_parsed = try std.json.parseFromSlice(std.json.Value, allocator, txt.stdout, .{});
-    defer txt_parsed.deinit();
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, txt.term);
-    try std.testing.expectEqual(@as(usize, 0), txt_parsed.value.array.items.len);
-}
-
-// --- Default grammar search tests (spec: default-grammar-search) ---
-// With no -g/--grammar-dir, `.lasp/grammars` in the cwd is the default grammar
-// source; several matching grammars all run (one DirResult entry each).
-test "default grammar: parse single match is byte-identical to explicit -g" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "erlang.toml", .content = erlang_grammar_toml }});
-
-    const def = try runLasp(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl" });
-    defer {
-        allocator.free(def.stdout);
-        allocator.free(def.stderr);
-    }
-    const expl = try runLasp(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl", "-g", ".lasp/grammars/erlang.toml" });
-    defer {
-        allocator.free(expl.stdout);
-        allocator.free(expl.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, def.term);
-    try std.testing.expectEqualStrings(expl.stdout, def.stdout);
-}
-
-test "default grammar: parse multi-match returns one array entry per grammar, sorted" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{
-        .{ .name = "erlang.toml", .content = erlang_grammar_toml },
-        .{ .name = "erlang2.toml", .content = erlang2_grammar_toml },
-    });
-
-    const def = try runLasp(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl" });
-    defer {
-        allocator.free(def.stdout);
-        allocator.free(def.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, def.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, def.stdout, .{});
-    defer parsed.deinit();
-    const arr = parsed.value.array;
-    try std.testing.expectEqual(@as(usize, 2), arr.items.len);
-    try std.testing.expectEqualStrings("erlang.toml", arr.items[0].object.get("grammar").?.string);
-    try std.testing.expectEqualStrings("erlang2.toml", arr.items[1].object.get("grammar").?.string);
-
-    // Each entry's events match the corresponding explicit -g run.
-    const expl0 = try runLasp(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl", "-g", ".lasp/grammars/erlang.toml" });
-    defer {
-        allocator.free(expl0.stdout);
-        allocator.free(expl0.stderr);
-    }
-    const expl1 = try runLasp(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl", "-g", ".lasp/grammars/erlang2.toml" });
-    defer {
-        allocator.free(expl1.stdout);
-        allocator.free(expl1.stderr);
-    }
-    const p0 = try std.json.parseFromSlice(std.json.Value, allocator, expl0.stdout, .{});
-    defer p0.deinit();
-    const p1 = try std.json.parseFromSlice(std.json.Value, allocator, expl1.stdout, .{});
-    defer p1.deinit();
-    try expectJsonValueEqual(arr.items[0].object.get("events").?, p0.value.object.get("events").?);
-    try expectJsonValueEqual(arr.items[1].object.get("events").?, p1.value.object.get("events").?);
-
-    // notes.txt matches no extension → raw token fallback.
-    const notes = try runLasp(allocator, &.{ "parse", "tests/fixtures/dir_sample/notes.txt" });
-    defer {
-        allocator.free(notes.stdout);
-        allocator.free(notes.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, notes.term);
-    const notes_parsed = try std.json.parseFromSlice(std.json.Value, allocator, notes.stdout, .{});
-    defer notes_parsed.deinit();
-    const note_events = notes_parsed.value.object.get("events").?.array.items;
-    try std.testing.expect(note_events.len > 0);
-    try std.testing.expect(note_events[0].object.get("col") != null); // token object, not structural event
-}
-
-test "default grammar: --names-only + multi-match is fatal" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{
-        .{ .name = "erlang.toml", .content = erlang_grammar_toml },
-        .{ .name = "erlang2.toml", .content = erlang2_grammar_toml },
-    });
-
-    const r = try runLasp(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl", "--names-only" });
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expect(!std.meta.eql(r.term, std.process.Child.Term{ .exited = 0 }));
-    try std.testing.expect(std.mem.indexOf(u8, r.stderr, "--names-only requires a single grammar") != null);
-}
-
-test "default grammar: query single match is byte-identical to explicit -g" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "erlang.toml", .content = erlang_grammar_toml }});
-
-    const def = try runLasp(allocator, &.{ "query", "function", "tests/fixtures/dir_sample/a.erl" });
-    defer {
-        allocator.free(def.stdout);
-        allocator.free(def.stderr);
-    }
-    const expl = try runLasp(allocator, &.{ "query", "function", "tests/fixtures/dir_sample/a.erl", "-g", ".lasp/grammars/erlang.toml" });
-    defer {
-        allocator.free(expl.stdout);
-        allocator.free(expl.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, def.term);
-    try std.testing.expectEqualStrings(expl.stdout, def.stdout);
-}
-
-test "default grammar: query multi-match returns filtered array entries" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{
-        .{ .name = "erlang.toml", .content = erlang_grammar_toml },
-        .{ .name = "erlang2.toml", .content = erlang2_grammar_toml },
-    });
-
-    const r = try runLasp(allocator, &.{ "query", "function", "tests/fixtures/dir_sample/a.erl" });
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r.stdout, .{});
-    defer parsed.deinit();
-    const arr = parsed.value.array;
-    try std.testing.expectEqual(@as(usize, 2), arr.items.len);
-    try std.testing.expectEqualStrings("erlang.toml", arr.items[0].object.get("grammar").?.string);
-    try std.testing.expectEqualStrings("erlang2.toml", arr.items[1].object.get("grammar").?.string);
-    for (arr.items) |entry| {
-        try std.testing.expectEqual(@as(usize, 1), entry.object.get("events").?.array.items.len);
-    }
-}
-
-test "default grammar: parse-dir default == explicit --grammar-dir; absent default falls back" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{
-        .{ .name = "erlang.toml", .content = erlang_grammar_toml },
-        .{ .name = "python.toml", .content = python_grammar_toml },
-    });
-
-    // With the default dir present, parse-dir == explicit --grammar-dir.
-    const def = try runLasp(allocator, &.{ "parse-dir", "tests/fixtures/dir_sample" });
-    defer {
-        allocator.free(def.stdout);
-        allocator.free(def.stderr);
-    }
-    const expl = try runLasp(allocator, &.{ "parse-dir", "tests/fixtures/dir_sample", "--grammar-dir", ".lasp/grammars" });
-    defer {
-        allocator.free(expl.stdout);
-        allocator.free(expl.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, def.term);
-    try std.testing.expectEqualStrings(expl.stdout, def.stdout);
-
-    // Absent default dir: parse-dir emits [], exit zero; query still requires
-    // -g; parse falls back to raw tokens (file and stdin).
-    removeDirTree(sb.tmp.dir, allocator, std.testing.io, ".lasp");
-    const empty = try runLasp(allocator, &.{ "parse-dir", "tests/fixtures/dir_sample" });
-    defer {
-        allocator.free(empty.stdout);
-        allocator.free(empty.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, empty.term);
-    const empty_parsed = try std.json.parseFromSlice(std.json.Value, allocator, empty.stdout, .{});
-    defer empty_parsed.deinit();
-    try std.testing.expectEqual(@as(usize, 0), empty_parsed.value.array.items.len);
-
-    const q = try runLasp(allocator, &.{ "query", "function", "tests/fixtures/dir_sample/a.erl" });
-    defer {
-        allocator.free(q.stdout);
-        allocator.free(q.stderr);
-    }
-    try std.testing.expect(!std.meta.eql(q.term, std.process.Child.Term{ .exited = 0 }));
-    try std.testing.expect(std.mem.indexOf(u8, q.stderr, "requires --grammar") != null);
-
-    const parse_fb = try runLasp(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl" });
-    defer {
-        allocator.free(parse_fb.stdout);
-        allocator.free(parse_fb.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, parse_fb.term);
-    const fb_parsed = try std.json.parseFromSlice(std.json.Value, allocator, parse_fb.stdout, .{});
-    defer fb_parsed.deinit();
-    const fb_events = fb_parsed.value.object.get("events").?.array.items;
-    try std.testing.expect(fb_events.len > 0);
-    try std.testing.expect(fb_events[0].object.get("col") != null);
-
-    const stdin_r = try runLaspWithStdin(allocator, &.{ "parse", "-" }, "fn f() {}");
-    defer {
-        allocator.free(stdin_r.stdout);
-        allocator.free(stdin_r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, stdin_r.term);
-    const stdin_parsed = try std.json.parseFromSlice(std.json.Value, allocator, stdin_r.stdout, .{});
-    defer stdin_parsed.deinit();
-    const stdin_events = stdin_parsed.value.object.get("events").?.array.items;
-    try std.testing.expect(stdin_events.len > 0);
-    try std.testing.expect(stdin_events[0].object.get("col") != null);
 }
 
 // --- Broken-pipe clean-exit tests (spec: broken-pipe-clean-exit) ---
@@ -846,43 +394,6 @@ test "property: full-read parse preserves complete output and exit 0" {
             try std.testing.expect(result.stdout.len > 0);
         }
     }.prop, .{ .num_runs = 100 });
-}
-
-test "integration: no args prints usage and exits non-zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{});
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    switch (result.term) {
-        .exited => |code| try std.testing.expect(code != 0),
-        else => {},
-    }
-    try std.testing.expect(result.stderr.len > 0);
-}
-
-test "integration: --version prints version and exits zero" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{"--version"});
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    try std.testing.expect(std.mem.startsWith(u8, result.stdout, "lasp "));
-    // Exactly one line: `lasp <version>\n`, where the version is the plain semver
-    // or a dev build `X.Y.Z-dev+<short-commit>`.
-    try std.testing.expect(std.mem.endsWith(u8, result.stdout, "\n"));
-    try std.testing.expect(std.mem.indexOfScalar(u8, result.stdout, '\n') == result.stdout.len - 1);
-    var it = std.mem.tokenizeScalar(u8, result.stdout, '\n');
-    try std.testing.expect(it.next() != null);
-    try std.testing.expect(it.next() == null);
-    const version_str = std.mem.trim(u8, result.stdout["lasp ".len..], " \n");
-    try std.testing.expect(version_str.len > 0);
-    const dev_marker = std.mem.indexOf(u8, version_str, "-dev+");
-    if (dev_marker) |idx| {
-        // `-dev+` must be followed by a non-empty hex-ish short commit.
-        try std.testing.expect(version_str.len > idx + 5);
-    }
 }
 
 // --- Phase 3 Integration Tests ---
@@ -1168,128 +679,16 @@ test "property: names-only output correctness" {
     }.prop, .{ .num_runs = 100 });
 }
 
-test "integration: names-only default-grammar sites print names (parse and query)" {
-    const allocator = std.testing.allocator;
-    const counts_toml =
-        \\[language]
-        \\name = "counts"
-        \\extensions = [".cnt"]
-        \\
-        \\[[patterns]]
-        \\type = "fn"
-        \\sequence = ["identifier", "$n:IDENTIFIER"]
-        \\
-        \\[[patterns.count]]
-        \\field = "args"
-        \\open = "("
-        \\close = ")"
-        \\separator = ","
-        \\
-    ;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "counts.toml", .content = counts_toml }});
-    const src = "names_only_default.cnt";
-    try writeFixtureFile(sb.tmp.dir, std.testing.io, src, "fn add(a, b, c) {}\nfn one(x) {}\n");
-    const p = try runLasp(allocator, &.{ "parse", src, "--names-only" });
-    defer {
-        allocator.free(p.stdout);
-        allocator.free(p.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, p.term);
-    try std.testing.expectEqualStrings("add\none\n", p.stdout);
-
-    const q = try runLasp(allocator, &.{ "query", "fn[args>0]", src, "--names-only" });
-    defer {
-        allocator.free(q.stdout);
-        allocator.free(q.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, q.term);
-    try std.testing.expectEqualStrings("add\none\n", q.stdout);
-}
-
 // Helper: run lasp with data piped to stdin
 // --- Integration Tests for Composable CLI Primitives ---
 
 // --- Integration Tests for Structural Query Command ---
-test "integration: query type + equality returns matching event" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "function[name=\"add\"]", "tests/fixtures/sample.zig", "-g", "tests/fixtures/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-
-    try std.testing.expectEqual(@as(usize, 1), json_events.array.items.len);
-    const event = json_events.array.items[0].object;
-    try std.testing.expectEqualStrings("function", event.get("type").?.string);
-    try std.testing.expectEqualStrings("add", event.get("name").?.string);
-}
-
-test "integration: query nonexistent name returns empty valid JSON" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{ "query", "function[name=\"nonexistent\"]", "tests/fixtures/sample.zig", "-g", "tests/fixtures/grammars/zig.toml" });
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-    // Should be valid JSON with empty events array
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, result.stdout, .{});
-    defer parsed.deinit();
-    const json_events = parsed.value.object.get("events").?;
-    try std.testing.expectEqual(@as(usize, 0), json_events.array.items.len);
-}
-
-test "names-only on a multi-line string capture is plain unescaped text" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    try writeFixtureFile(sb.tmp.dir, std.testing.io, "str.toml", explore_str_grammar);
-    sb.enter();
-    const input = "\"a\nb\tc\"";
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "str.toml", "--names-only" }, input);
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expectEqualStrings(input ++ "\n", r.stdout);
-}
-
-// Helper: assert `out` parses as valid JSON and ends with exactly one trailing '\n'.
-fn expectValidJsonSingleTrailingNewline(allocator: std.mem.Allocator, out: []const u8) !void {
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, out, .{});
-    defer parsed.deinit();
-    try std.testing.expect(out.len > 0);
-    try std.testing.expect(std.mem.endsWith(u8, out, "\n"));
-    try std.testing.expect(!std.mem.endsWith(u8, out, "\n\n"));
-}
-
 // Feature: names-only-trailing-newline, Property 2: Preservation
 // JSON And Version Output Unchanged.
 // These tests capture the characterizing invariants of the JSON and version output
 // paths on the current (unfixed) binary. The later fix guards the end-of-main newline
 // on `!parsed.names_only`, so every one of these paths must keep its single trailing
 // '\n' byte-for-byte. These MUST PASS on the unfixed code.
-
-test "preservation: --version prints 'lasp ' prefix ending in exactly one newline" {
-    const allocator = std.testing.allocator;
-    const result = try runLasp(allocator, &.{"--version"});
-    defer allocator.free(result.stdout);
-    defer allocator.free(result.stderr);
-
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-    const out = result.stdout;
-    try std.testing.expect(std.mem.startsWith(u8, out, "lasp "));
-    try std.testing.expect(std.mem.endsWith(u8, out, "\n"));
-    try std.testing.expect(!std.mem.endsWith(u8, out, "\n\n"));
-}
 
 // --- Integration Tests for Configurable Comment Prefixes (Erlang) ---
 // Helper: load a grammar file and tokenize source through the real
@@ -1383,183 +782,7 @@ test "integration: Erlang % comment via stdin tokenizes as single comment token"
     try std.testing.expectEqual(@as(usize, 1), comment_count);
 }
 
-test "integration: colliding identical-sequence patterns emit both functions and calls" {
-    const allocator = std.testing.allocator;
-
-    // 1. --node function --names-only lists all 6 function heads
-    {
-        const result = try runLasp(allocator, &.{
-            "parse",
-            "tests/fixtures/colliding.erl",
-            "--grammar",
-            "tests/fixtures/grammars/colliding_function_call.toml",
-            "--node",
-            "function",
-            "--names-only",
-        });
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-        const expected_heads = [_][]const u8{ "ann", "af_atom", "af_int", "af_var", "af_call", "af_list" };
-        var idx: usize = 0;
-        var it = std.mem.tokenizeScalar(u8, result.stdout, '\n');
-        while (it.next()) |line| {
-            if (line.len == 0) continue;
-            try std.testing.expect(idx < expected_heads.len);
-            try std.testing.expectEqualStrings(expected_heads[idx], line);
-            idx += 1;
-        }
-        try std.testing.expectEqual(expected_heads.len, idx);
-    }
-
-    // 2. --node call --names-only lists all 3 call sites
-    {
-        const result = try runLasp(allocator, &.{
-            "parse",
-            "tests/fixtures/colliding.erl",
-            "--grammar",
-            "tests/fixtures/grammars/colliding_function_call.toml",
-            "--node",
-            "call",
-            "--names-only",
-        });
-        defer {
-            allocator.free(result.stdout);
-            allocator.free(result.stderr);
-        }
-
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
-
-        const expected_calls = [_][]const u8{ "helper", "format", "done" };
-        var idx: usize = 0;
-        var it = std.mem.tokenizeScalar(u8, result.stdout, '\n');
-        while (it.next()) |line| {
-            if (line.len == 0) continue;
-            try std.testing.expect(idx < expected_calls.len);
-            try std.testing.expectEqualStrings(expected_calls[idx], line);
-            idx += 1;
-        }
-        try std.testing.expectEqual(expected_calls.len, idx);
-    }
-
-    // 3. query 'function[name="ann"]' and query 'call[callee="helper"]'
-    {
-        const result_fn = try runLasp(allocator, &.{
-            "query",
-            "function[name=\"ann\"]",
-            "tests/fixtures/colliding.erl",
-            "-g",
-            "tests/fixtures/grammars/colliding_function_call.toml",
-            "--names-only",
-        });
-        defer {
-            allocator.free(result_fn.stdout);
-            allocator.free(result_fn.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result_fn.term);
-        try std.testing.expectEqualStrings("ann\n", result_fn.stdout);
-
-        const result_call = try runLasp(allocator, &.{
-            "query",
-            "call[callee=\"helper\"]",
-            "tests/fixtures/colliding.erl",
-            "-g",
-            "tests/fixtures/grammars/colliding_function_call.toml",
-            "--names-only",
-        });
-        defer {
-            allocator.free(result_call.stdout);
-            allocator.free(result_call.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result_call.term);
-        try std.testing.expectEqualStrings("helper\n", result_call.stdout);
-    }
-}
-
-test "integration: trailing backslash with a grammar does not abort" {
-    const allocator = std.testing.allocator;
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "examples/grammars/zig.toml" }, "\"abc\\");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expect(std.mem.indexOf(u8, r.stderr, "index out of bounds") == null);
-}
-
-// charset-escape-and-nonascii-ranges E6 (Property 1). Encodes the FIXED behavior.
-fn expectSetupLabelEvent(fixture: []const u8) !void {
-    const allocator = std.testing.allocator;
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", fixture }, "```{r setup}\n");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r.stdout, .{});
-    defer parsed.deinit();
-    const evs = parsed.value.object.get("events").?.array.items;
-    try std.testing.expectEqual(@as(usize, 1), evs.len);
-    try std.testing.expectEqualStrings("setup", evs[0].object.get("label").?.string);
-}
-
-test "charset exploration E6: escaped dash in continue set captures label 'setup'" {
-    try expectSetupLabelEvent("tests/fixtures/grammars/charset_escape.toml");
-}
-
-test "charset exploration E6b: escaped dash before a non-ASCII literal does not swallow '}'" {
-    try expectSetupLabelEvent("tests/fixtures/grammars/charset_escape_nonascii.toml");
-}
-
-// charset-escape-and-nonascii-ranges: CLI / integration tests (U12, I1, I3).
-// Writes a one-kind grammar with the given char-set TOML fragment to a temp
-// file, runs `parse` on it, and removes the file.
-const CharSetRun = struct { stdout: []u8, stderr: []u8, term: std.process.Child.Term };
-
-fn runWithCharSetGrammar(allocator: std.mem.Allocator, kind_body: []const u8) !CharSetRun {
-    const io = std.testing.io;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    const path = "charset_tmp_grammar.toml";
-    const toml_text = try std.fmt.allocPrint(
-        allocator,
-        "[[patterns]]\ntype = \"t\"\nsequence = [\"ident\"]\n\n[tokens]\nident = {{ char_class_run = {{ {s} }} }}\n",
-        .{kind_body},
-    );
-    defer allocator.free(toml_text);
-    try writeFixtureFile(sb.tmp.dir, io, path, toml_text);
-    const r = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", path });
-    return .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
-}
-
-test "charset U12: non-ASCII range endpoint fails with an actionable message" {
-    const allocator = std.testing.allocator;
-    const r = try runWithCharSetGrammar(allocator, "start = \"a-é\"");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expect(!std.meta.eql(r.term, std.process.Child.Term{ .exited = 0 }));
-    try std.testing.expect(std.mem.indexOf(u8, r.stderr, "ASCII endpoints") != null);
-    try std.testing.expect(std.mem.indexOf(u8, r.stderr, "\\-") != null);
-}
-
-test "charset I1: the old non-ASCII-range workaround fails to load with the new message" {
-    const allocator = std.testing.allocator;
-    const r = try runWithCharSetGrammar(allocator, "start = \"a-zA-Z_\", continue = \"a-zA-Z0-9_Ѐ-ӿ-\"");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expect(!std.meta.eql(r.term, std.process.Child.Term{ .exited = 0 }));
-    try std.testing.expect(std.mem.indexOf(u8, r.stderr, "ASCII endpoints") != null);
-}
-
+// charset-escape-and-nonascii-ranges: CLI / integration test (I3).
 test "charset I3: example and valid fixture grammars still load" {
     const allocator = std.testing.allocator;
     const dir = try runLasp(allocator, &.{ "parse-dir", "tests/fixtures", "--grammar-dir", "examples/grammars" });
@@ -1589,459 +812,9 @@ test "charset I3: example and valid fixture grammars still load" {
     }
 }
 
-// --- grammar-error-prefix-fix: Task 1, bug condition exploration (Property 1) ---
-// Every stderr error line must start with exactly one `error: `. These tests
-// encode the FIXED behavior and fail on code that repeats the prefix.
-const err_prefix_charset_body = "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): ";
-
-test "error prefix P1: grammar charset error is one exact line (parse)" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    const gp = err_prefix_dir ++ "/bad_charset.toml";
-    try expectFatalOnePrefix(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", gp }, err_prefix_charset_body ++ gp ++ "\n");
-}
-
-test "error prefix P1: grammar charset error is one exact line (stdin parse)" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    const gp = err_prefix_dir ++ "/bad_charset.toml";
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", gp }, "a\n");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try expectFatalResultOnePrefix(r.term, r.stdout, r.stderr, err_prefix_charset_body ++ gp ++ "\n");
-}
-
-test "error prefix P1: grammar charset error is one exact line (query)" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    const gp = err_prefix_dir ++ "/bad_charset.toml";
-    try expectFatalOnePrefix(allocator, &.{ "query", "function", "tests/fixtures/sample.zig", "-g", gp }, err_prefix_charset_body ++ gp ++ "\n");
-}
-
-test "error prefix P1: [comments] grammar error has one prefix" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    const gp = err_prefix_dir ++ "/bad_comments.toml";
-    try expectFatalOnePrefix(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", gp }, "error: [comments] line must be an array of strings: " ++ gp ++ "\n");
-}
-
-test "error prefix P1: malformed TOML grammar has one prefix" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    const gp = err_prefix_dir ++ "/bad_toml.toml";
-    try expectFatalOnePrefix(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", gp }, "error: invalid TOML syntax in grammar file: " ++ gp ++ "\n");
-}
-
-test "error prefix P1: unrecognized flag has one prefix" {
-    const allocator = std.testing.allocator;
-    try expectFatalOnePrefix(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--bogus" }, "error: unrecognized flag\n");
-}
-
-test "error prefix P1: --jsonl with --names-only has one prefix" {
-    const allocator = std.testing.allocator;
-    try expectFatalOnePrefix(allocator, &.{ "parse", "tests/fixtures/sample.zig", "--jsonl", "--names-only" }, "error: --jsonl and --names-only are mutually exclusive\n");
-}
-
-test "error prefix P1: --jsonl --version has one prefix" {
-    const allocator = std.testing.allocator;
-    try expectFatalOnePrefix(allocator, &.{ "--jsonl", "--version" }, "error: --jsonl is only supported on parse, parse-dir, and query commands\n");
-}
-
-test "error prefix P1: malformed query selector has one prefix" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    try expectFatalOnePrefix(allocator, &.{ "query", "function[", "tests/fixtures/sample.zig", "-g", err_prefix_dir ++ "/good.toml" }, "error: missing field name in attribute condition\n");
-}
-
-test "error prefix P1: query without a grammar has one prefix" {
-    const allocator = std.testing.allocator;
-    try expectFatalOnePrefix(allocator, &.{ "query", "function", "tests/fixtures/sample.zig" }, "error: query command requires --grammar/-g flag\n");
-}
-
-test "error prefix P1: --alternatives on query has one prefix" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    try expectFatalOnePrefix(allocator, &.{ "query", "function", "tests/fixtures/sample.zig", "-g", err_prefix_dir ++ "/good.toml", "--alternatives" }, "error: --alternatives is supported on the parse command only\n");
-}
-
-test "error prefix P1: malformed default grammar has one prefix" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "bad.toml", .content = "[language]\nextensions = [\".erl\"]\n\n[[patterns]]\ntype = \"t\"\nsequence = [\"ident\"]\n\n[tokens]\nident = { char_class_run = { start = \"z-a\" } }\n" }});
-    try expectFatalOnePrefix(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl" }, null);
-    try expectFatalOnePrefix(allocator, &.{ "parse-dir", "tests/fixtures/dir_sample" }, err_prefix_charset_body ++ ".lasp/grammars/bad.toml\n");
-}
-
-test "error prefix P1: --names-only with several default grammars has one prefix" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{
-        .{ .name = "erlang.toml", .content = erlang_grammar_toml },
-        .{ .name = "erlang2.toml", .content = erlang2_grammar_toml },
-    });
-    try expectFatalOnePrefix(allocator, &.{ "parse", "tests/fixtures/dir_sample/a.erl", "--names-only" }, "error: --names-only requires a single grammar (pass -g/--grammar)\n");
-}
-
-test "error prefix P1: missing source file yields two lines, one prefix each" {
-    const allocator = std.testing.allocator;
-    const p = "tests/fixtures/definitely_missing_source.zig";
-    try expectFatalOnePrefix(allocator, &.{ "parse", p }, "error: file not found: " ++ p ++ "\nerror: failed to read file: " ++ p ++ "\n");
-}
-
-// --- grammar-error-prefix-fix: Task 2, preservation (Property 2) ---
-// Observed on unfixed code; these paths must stay byte-identical after the fix.
-test "error prefix P2: no-args prints one prefix then the help text, exit 1, empty stdout" {
-    const allocator = std.testing.allocator;
-    const r = try runLasp(allocator, &.{});
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 1 }, r.term);
-    try std.testing.expectEqual(@as(usize, 0), r.stdout.len);
-    try std.testing.expect(std.mem.startsWith(u8, r.stderr, "error: " ++ cli.general_help_text));
-    try std.testing.expect(std.mem.startsWith(u8, r.stderr, "error: lasp - Language-Agnostic Structural Parser\n"));
-    // The only `error: ` in the whole stream is the leading one.
-    try std.testing.expectEqual(@as(?usize, null), std.mem.indexOfPos(u8, r.stderr, 1, "error:"));
-}
-
-test "error prefix P2: help and version invocations write stdout only, exit 0, no error text" {
-    const allocator = std.testing.allocator;
-    const cases = [_][]const []const u8{
-        &.{"--help"},
-        &.{"-h"},
-        &.{"help"},
-        &.{"--version"},
-        &.{"-V"},
-        &.{"version"},
-        &.{ "parse", "--help" },
-        &.{ "query", "--help" },
-        &.{ "parse-dir", "--help" },
-        &.{ "--help", "--version" },
-    };
-    for (cases) |args| {
-        const r = try runLasp(allocator, args);
-        defer {
-            allocator.free(r.stdout);
-            allocator.free(r.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-        try std.testing.expect(r.stdout.len > 0);
-        try std.testing.expectEqual(@as(usize, 0), r.stderr.len);
-        try std.testing.expect(std.mem.indexOf(u8, r.stdout, "error:") == null);
-    }
-}
-
-test "error prefix P2: missing grammar file yields two lines, one prefix each" {
-    const allocator = std.testing.allocator;
-    const gp = "tests/fixtures/grammars/definitely_missing.toml";
-    try expectFatalOnePrefix(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", gp }, "error: file not found: " ++ gp ++ "\nerror: failed to read grammar file: " ++ gp ++ "\n");
-}
-
-test "error prefix P2: missing source file with a valid grammar keeps the two-line structure" {
-    const allocator = std.testing.allocator;
-    const p = "tests/fixtures/definitely_missing_source.zig";
-    try expectFatalOnePrefix(allocator, &.{ "parse", p, "-g", "tests/fixtures/grammars/zig.toml" }, "error: file not found: " ++ p ++ "\nerror: failed to read file: " ++ p ++ "\n");
-}
-
 // --- run-pipeline-output task 1: characterization tests ---
 // Pin today's error order and output framing. They pass on the unrefactored
 // code and must keep passing through the refactors (design: "Characterization cases").
-const order_bad_default_grammar = "[language]\nextensions = [\".erl\"]\n\n[[patterns]]\ntype = \"t\"\nsequence = [\"ident\"]\n\n[tokens]\nident = { char_class_run = { start = \"z-a\" } }\n";
-const order_bad_default_line = err_prefix_charset_body ++ ".lasp/grammars/bad.toml\n";
-const order_missing_source_erl = "error: file not found: missing.erl\nerror: failed to read file: missing.erl\n";
-test "order: query -g bad grammar with missing source reports the source first" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    try expectFatalOnePrefix(allocator, &.{ "query", "function", "missing.zig", "-g", err_prefix_dir ++ "/bad_charset.toml" }, "error: file not found: missing.zig\nerror: failed to read file: missing.zig\n");
-}
-test "order: query -g missing grammar with bad selector reports the grammar before the selector" {
-    const allocator = std.testing.allocator;
-    const gp = "tests/fixtures/grammars/definitely_missing.toml";
-    try expectFatalOnePrefix(allocator, &.{ "query", "function[", "tests/fixtures/sample.zig", "-g", gp }, "error: file not found: " ++ gp ++ "\nerror: failed to read grammar file: " ++ gp ++ "\n");
-}
-test "order: query -g bad grammar with bad selector reports the grammar before the selector" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    const gp = err_prefix_dir ++ "/bad_charset.toml";
-    try expectFatalOnePrefix(allocator, &.{ "query", "function[", "tests/fixtures/sample.zig", "-g", gp }, err_prefix_charset_body ++ gp ++ "\n");
-}
-test "order: query default malformed grammar with missing source reports the grammar first" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "bad.toml", .content = order_bad_default_grammar }});
-    try expectFatalOnePrefix(allocator, &.{ "query", "function", "missing.erl" }, order_bad_default_line);
-}
-test "order: query default with no matching grammar, missing source and bad selector requires -g first" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "py.toml", .content = python_grammar_toml }});
-    try expectFatalOnePrefix(allocator, &.{ "query", "function[", "missing.erl" }, "error: query command requires --grammar/-g flag\n");
-}
-test "order: query default with one match, missing source and bad selector reports the source first" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "erlang.toml", .content = erlang_grammar_toml }});
-    try expectFatalOnePrefix(allocator, &.{ "query", "function[", "missing.erl" }, order_missing_source_erl);
-}
-test "order: query default with several matches, bad selector and --names-only reports the selector before the names-only fatal" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{
-        .{ .name = "erlang.toml", .content = erlang_grammar_toml },
-        .{ .name = "erlang2.toml", .content = erlang2_grammar_toml },
-    });
-    try expectFatalOnePrefix(allocator, &.{ "query", "function[", "tests/fixtures/dir_sample/a.erl", "--names-only" }, "error: missing field name in attribute condition\n");
-}
-test "order: query default with several matches and --names-only is fatal after the source read" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{
-        .{ .name = "erlang.toml", .content = erlang_grammar_toml },
-        .{ .name = "erlang2.toml", .content = erlang2_grammar_toml },
-    });
-    try expectFatalOnePrefix(allocator, &.{ "query", "function", "missing.erl", "--names-only" }, order_missing_source_erl);
-    try expectFatalOnePrefix(allocator, &.{ "query", "function", "tests/fixtures/dir_sample/a.erl", "--names-only" }, "error: --names-only requires a single grammar (pass -g/--grammar)\n");
-}
-test "order: parse -g bad grammar with missing source reports the source first" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedErrPrefixFixtures(&sb);
-    try expectFatalOnePrefix(allocator, &.{ "parse", "missing.zig", "-g", err_prefix_dir ++ "/bad_charset.toml" }, "error: file not found: missing.zig\nerror: failed to read file: missing.zig\n");
-}
-test "order: parse default malformed grammar with missing source reports the grammar first" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "bad.toml", .content = order_bad_default_grammar }});
-    try expectFatalOnePrefix(allocator, &.{ "parse", "missing.erl" }, order_bad_default_line);
-}
-test "order: parse default several matches with missing source reports the source before the names-only fatal" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{
-        .{ .name = "erlang.toml", .content = erlang_grammar_toml },
-        .{ .name = "erlang2.toml", .content = erlang2_grammar_toml },
-    });
-    try expectFatalOnePrefix(allocator, &.{ "parse", "missing.erl", "--names-only" }, order_missing_source_erl);
-}
-test "order: parse stdin ignores a malformed default grammar and emits raw tokens" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "bad.toml", .content = order_bad_default_grammar }});
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-" }, "a\n");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expectEqual(@as(usize, 0), r.stderr.len);
-    try expectValidJsonSingleTrailingNewline(allocator, r.stdout);
-    try std.testing.expect(std.mem.indexOf(u8, r.stdout, "\"type\": \"identifier\"") != null);
-}
-test "order: parse-dir missing target with malformed default grammar reports the grammar first" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "bad.toml", .content = order_bad_default_grammar }});
-    try expectFatalOnePrefix(allocator, &.{ "parse-dir", "nope" }, order_bad_default_line);
-}
-test "order: parse-dir missing target with missing --grammar-dir reports the grammar directory first" {
-    const allocator = std.testing.allocator;
-    try expectFatalOnePrefix(allocator, &.{ "parse-dir", "nope", "--grammar-dir", "nope2" }, "error: grammar directory not found: nope2\n");
-}
-test "order: parse-dir missing target with a valid grammar dir reports the directory" {
-    const allocator = std.testing.allocator;
-    try expectFatalOnePrefix(allocator, &.{ "parse-dir", "nope", "--grammar-dir", "tests/fixtures/grammars_dir" }, "error: directory not found: nope\n");
-}
-test "framing: query wrapped stdout is one literal line ending in exactly one newline" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try writeFixtureFile(sb.tmp.dir, std.testing.io, "tiny.toml", erlang_grammar_toml);
-    const r = try runLaspWithStdin(allocator, &.{ "query", "function", "-", "-g", "tiny.toml" }, "foo() -> 1.\n");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expectEqual(@as(usize, 0), r.stderr.len);
-    try std.testing.expectEqualStrings(
-        "{ \"events\": [ { \"type\": \"function\", \"start\": 0, \"end\": 4, \"line\": 1, \"confidence\": 1.00, \"col\": 0 } ] }\n",
-        r.stdout,
-    );
-}
-test "framing: parse-dir wrapped output is a JSON array ending in exactly one newline" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    const fx = try makeParseDirFixture(allocator, &sb);
-    const r = try runLasp(allocator, &.{ "parse-dir", fx.tree, "--grammar-dir", fx.grammars });
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try expectParseDirOk(r, allocator);
-    try std.testing.expect(std.mem.endsWith(u8, r.stdout, "\n"));
-    try std.testing.expect(!std.mem.endsWith(u8, r.stdout, "\n\n"));
-    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, r.stdout, "\n"));
-}
-test "framing: parse-dir --jsonl output is one newline-terminated line per event" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    const fx = try makeParseDirFixture(allocator, &sb);
-    const r = try runLasp(allocator, &.{ "parse-dir", fx.tree, "--grammar-dir", fx.grammars, "--jsonl" });
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expect(std.mem.endsWith(u8, r.stdout, "\n"));
-    try std.testing.expect(!std.mem.endsWith(u8, r.stdout, "\n\n"));
-    var lines = std.mem.splitScalar(u8, r.stdout[0 .. r.stdout.len - 1], '\n');
-    var n: usize = 0;
-    while (lines.next()) |line| : (n += 1) {
-        const parsed = try std.json.parseFromSlice(std.json.Value, allocator, line, .{});
-        defer parsed.deinit();
-        try std.testing.expect(parsed.value.object.get("file") != null);
-    }
-    try std.testing.expectEqual(@as(usize, 3), n);
-}
-// --- Bug condition exploration tests (spec: json-string-escaping, task 1) ---
-// Encode the EXPECTED (fixed) behavior; MUST FAIL on unfixed code.
-const explore_str_grammar =
-    \\[tokens]
-    \\str = { delimited_span = { open = "\"", close = "\"" } }
-    \\
-    \\[[patterns]]
-    \\type = "lit"
-    \\sequence = ["$s:str"]
-    \\
-;
-
-test "exploration: multi-line string capture, parse --jsonl is one parseable line" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    try writeFixtureFile(sb.tmp.dir, std.testing.io, "str.toml", explore_str_grammar);
-    sb.enter();
-
-    const input = "\"a\nb\tc\"";
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "str.toml", "--jsonl" }, input);
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, r.stdout, "\n"));
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r.stdout, .{});
-    defer parsed.deinit();
-    try std.testing.expectEqualStrings(input, parsed.value.object.get("s").?.string);
-}
-
-test "exploration: multi-line string capture, wrapped parse and query parse" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    try writeFixtureFile(sb.tmp.dir, std.testing.io, "str.toml", explore_str_grammar);
-    sb.enter();
-
-    const input = "\"a\nb\tc\"";
-    const cmds = [_][]const []const u8{
-        &.{ "parse", "-", "-g", "str.toml" },
-        &.{ "query", "lit", "-", "-g", "str.toml" },
-    };
-    for (cmds) |args| {
-        const r = try runLaspWithStdin(allocator, args, input);
-        defer {
-            allocator.free(r.stdout);
-            allocator.free(r.stderr);
-        }
-        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-        const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r.stdout, .{});
-        defer parsed.deinit();
-        const ev = parsed.value.object.get("events").?.array.items[0].object;
-        try std.testing.expectEqualStrings(input, ev.get("s").?.string);
-    }
-}
-
-test "exploration: grammar type name containing a quote yields parseable output" {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    try writeFixtureFile(sb.tmp.dir, std.testing.io, "q.toml",
-        \\[[patterns]]
-        \\type = "a\"b"
-        \\sequence = ["fn", "$name:IDENTIFIER"]
-        \\
-    );
-    sb.enter();
-
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "q.toml", "--jsonl" }, "fn foo");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, r.stdout, .{});
-    defer parsed.deinit();
-    try std.testing.expectEqualStrings("a\"b", parsed.value.object.get("type").?.string);
-}
 
 // Feature: names-only-prefer-string-capture
 // Test-only copy of the unfixed helper (the F reference): integer first, then capture.
@@ -2255,14 +1028,6 @@ test "property: names-only framing (Property 3)" {
             if (renderable == 0) try std.testing.expectEqual(@as(usize, 0), out.len);
         }
     }.prop, .{ .num_runs = 100 });
-}
-test "parse-dir --names-only is rejected with one error line and empty stdout" {
-    const allocator = std.testing.allocator;
-    try expectFatalOnePrefix(allocator, &.{ "parse-dir", "tests/fixtures", "--grammar-dir", "examples/grammars", "--names-only" }, "error: --names-only is not supported on parse-dir\n");
-}
-test "parse-dir --jsonl --names-only still reports the mutual-exclusion error" {
-    const allocator = std.testing.allocator;
-    try expectFatalOnePrefix(allocator, &.{ "parse-dir", "tests/fixtures", "--grammar-dir", "examples/grammars", "--jsonl", "--names-only" }, "error: --jsonl and --names-only are mutually exclusive\n");
 }
 
 const CharacterizedGrammar = struct { path: []const u8, rendered: []const u8 };
@@ -2982,88 +1747,6 @@ test "crash: comments = 1 (scalar section)" {
 test "crash: weights = 1 (scalar section)" {
     try expectCrashRejected("weights = 1\n" ++ crash_pat, "weights", "a table");
 }
-// Four grammar-loading paths, one crash input (`type = 1`) and one range input
-// (`depth = 300`) each.
-const crash_type_toml = "[language]\nname = \"bad\"\nextensions = [\".erl\"]\n[[patterns]]\ntype = 1\nsequence = [\"fn\"]\n";
-const crash_depth_toml = "[language]\nname = \"bad\"\nextensions = [\".erl\"]\n" ++ crash_cons ++ "type = \"not\"\ndepth = 300\nvalues = [\"x\"]\n";
-fn expectPathRejected(comptime mode: enum { parse_g, query_g, parse_dir, default_dir }, toml: []const u8, key: []const u8, expected: []const u8) !void {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    const io = std.testing.io;
-    const src = "tests/fixtures/dir_sample/a.erl";
-    const r = switch (mode) {
-        .parse_g => blk: {
-            try writeFixtureFile(sb.tmp.dir, io, "bad.toml", toml);
-            break :blk try runLasp(allocator, &.{ "parse", src, "-g", "bad.toml" });
-        },
-        .query_g => blk: {
-            try writeFixtureFile(sb.tmp.dir, io, "bad.toml", toml);
-            break :blk try runLasp(allocator, &.{ "query", "function", src, "-g", "bad.toml" });
-        },
-        .parse_dir => blk: {
-            try sb.tmp.dir.createDir(io, "gdir", .default_dir);
-            try writeFixtureFile(sb.tmp.dir, io, "gdir/bad.toml", toml);
-            break :blk try runLasp(allocator, &.{ "parse-dir", "tests/fixtures/dir_sample", "--grammar-dir", "gdir" });
-        },
-        .default_dir => blk: {
-            try seedDefaultGrammars(allocator, &sb, &.{.{ .name = "bad.toml", .content = toml }});
-            break :blk try runLasp(allocator, &.{ "parse", src });
-        },
-    };
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try expectGrammarRejected(r, key, expected, "bad.toml");
-}
-test "crash path: parse -g, type = 1" {
-    try expectPathRejected(.parse_g, crash_type_toml, "type", "a string");
-}
-test "crash path: query -g, type = 1" {
-    try expectPathRejected(.query_g, crash_type_toml, "type", "a string");
-}
-test "crash path: parse-dir --grammar-dir, type = 1" {
-    try expectPathRejected(.parse_dir, crash_type_toml, "type", "a string");
-}
-test "crash path: default .lasp/grammars, type = 1" {
-    try expectPathRejected(.default_dir, crash_type_toml, "type", "a string");
-}
-test "crash path: parse -g, depth = 300" {
-    try expectPathRejected(.parse_g, crash_depth_toml, "depth", "");
-}
-test "crash path: query -g, depth = 300" {
-    try expectPathRejected(.query_g, crash_depth_toml, "depth", "");
-}
-test "crash path: parse-dir --grammar-dir, depth = 300" {
-    try expectPathRejected(.parse_dir, crash_depth_toml, "depth", "");
-}
-test "crash path: default .lasp/grammars, depth = 300" {
-    try expectPathRejected(.default_dir, crash_depth_toml, "depth", "");
-}
-// Byte-for-byte message pins (prefix `error: `, grammar path last). `depth`
-// keeps its existing variant, so its text is the fixed constraint-depth body.
-fn expectExactGrammarMessage(toml: []const u8, expected_line: []const u8) !void {
-    const allocator = std.testing.allocator;
-    var sb = try Sandbox.init(allocator);
-    defer sb.deinit();
-    sb.enter();
-    try writeFixtureFile(sb.tmp.dir, std.testing.io, "crash_g.toml", toml);
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "crash_g.toml" }, "fn add(a) {}");
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try expectFatalResultOnePrefix(r.term, r.stdout, r.stderr, null);
-    try std.testing.expectEqualStrings(expected_line, r.stderr);
-}
-test "crash: exact message text, type = 1" {
-    try expectExactGrammarMessage(crash_type_toml, "error: invalid value for 'patterns[].type': expected a string: crash_g.toml\n");
-}
-test "crash: exact message text, depth = 300" {
-    try expectExactGrammarMessage(crash_depth_toml, "error: invalid constraint depth (expected an integer from 0 to 255): crash_g.toml\n");
-}
 
 // ---------------------------------------------------------------------------
 // Executable contract: Gherkin `.feature` scenarios (spec: feature-contract)
@@ -3106,25 +1789,84 @@ fn readWholeFile(io: std.Io, a: std.mem.Allocator, path: []const u8) ![]const u8
     return file_reader.interface.allocRemaining(a, .unlimited);
 }
 
+/// Exact byte comparison of one stream; the report text is shared by stdout and stderr.
+fn expectExact(a: std.mem.Allocator, stream_name: []const u8, want: []const u8, got: []const u8) !?[]const u8 {
+    if (std.mem.eql(u8, want, got)) return null;
+    var off: usize = 0;
+    const n = @min(want.len, got.len);
+    while (off < n and want[off] == got[off]) off += 1;
+    const e = lineCol(want, off);
+    const g = lineCol(got, off);
+    return try std.fmt.allocPrint(
+        a,
+        "{s} differs: expected {d} bytes, actual {d} bytes; first diff at offset {d} (expected line {d} col {d}, actual line {d} col {d})",
+        .{ stream_name, want.len, got.len, off, e.line, e.col, g.line, g.col },
+    );
+}
+
+fn expectAbsent(a: std.mem.Allocator, stream_name: []const u8, text: []const u8, got: []const u8) !?[]const u8 {
+    const at = std.mem.indexOf(u8, got, text) orelse return null;
+    return try std.fmt.allocPrint(a, "{s} contains \"{f}\" at offset {d} but must not", .{ stream_name, std.zig.fmtString(text), at });
+}
+
+/// A Scenario whose first step is a working directory runs against that directory.
+fn scenarioWorkdir(sc: feature.Scenario) ?[]const u8 {
+    if (sc.steps.len == 0) return null;
+    const form = sc.steps[0].form orelse return null;
+    return switch (form) {
+        .step_workdir => |p| p,
+        else => null,
+    };
+}
+
+/// Returns the first working directory that is missing or resolves outside
+/// `tests/fixtures` (symlinks included), as the line and path of its step.
+fn checkWorkdirs(io: std.Io, feat: feature.Feature) !?struct { line: usize, path: []const u8 } {
+    var fx_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const fixtures = fx_buf[0..try std.Io.Dir.cwd().realPathFile(io, "tests/fixtures", &fx_buf)];
+    for (feat.scenarios) |sc| {
+        const path = scenarioWorkdir(sc) orelse continue;
+        const line = sc.steps[0].line;
+        var d = std.Io.Dir.cwd().openDir(io, path, .{}) catch return .{ .line = line, .path = path };
+        defer d.close(io);
+        var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const real = buf[0 .. d.realPath(io, &buf) catch return .{ .line = line, .path = path }];
+        const inside = std.mem.eql(u8, real, fixtures) or
+            (std.mem.startsWith(u8, real, fixtures) and real.len > fixtures.len and real[fixtures.len] == '/');
+        if (!inside) return .{ .line = line, .path = path };
+    }
+    return null;
+}
+
 /// Returns null when the step passes, else the failure detail (arena-owned).
-fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord) !?[]const u8 {
+/// `base` is the Scenario's working directory (relative paths resolve against it).
+fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord, base: ?[]const u8) !?[]const u8 {
     const form = step.form.?;
     switch (form) {
+        .step_workdir => return null,
         .step_file, .step_grammar => |path| {
-            _ = std.Io.Dir.cwd().statFile(std.testing.io, path, .{}) catch |err|
+            const full = if (base != null and !std.mem.startsWith(u8, path, "/"))
+                try std.fmt.allocPrint(a, "{s}/{s}", .{ base.?, path })
+            else
+                path;
+            _ = std.Io.Dir.cwd().statFile(std.testing.io, full, .{}) catch |err|
                 return try std.fmt.allocPrint(a, "path '{s}' not found: {s}", .{ path, @errorName(err) });
             return null;
         },
-        .step_run => |argv_text| {
-            const argv = try feature.splitArgv(a, argv_text);
+        .step_run_no_args => {
+            const r = runLasp(a, &.{}) catch |err|
+                return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
+            last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
+            return null;
+        },
+        .step_run => |argv| {
             const r = runLasp(a, argv) catch |err|
                 return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
             last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
             return null;
         },
         .step_run_stdin => |r_in| {
-            const argv = try feature.splitArgv(a, r_in.argv);
-            const r = runLaspWithStdin(a, argv, r_in.body) catch |err|
+            const r = runLaspWithStdin(a, r_in.argv, r_in.body) catch |err|
                 return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
             last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
             return null;
@@ -3141,19 +1883,10 @@ fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord) !
             .signal => |sig| return try std.fmt.allocPrint(a, "expected exit code {d}, process killed by signal {d}", .{ want, @intFromEnum(sig) }),
             else => return try std.fmt.allocPrint(a, "expected exit code {d}, process did not exit normally", .{want}),
         },
-        .step_stdout_doc, .step_stdout => |want| {
-            if (std.mem.eql(u8, want, run.stdout)) return null;
-            var off: usize = 0;
-            const n = @min(want.len, run.stdout.len);
-            while (off < n and want[off] == run.stdout[off]) off += 1;
-            const e = lineCol(want, off);
-            const g = lineCol(run.stdout, off);
-            return try std.fmt.allocPrint(
-                a,
-                "stdout differs: expected {d} bytes, actual {d} bytes; first diff at offset {d} (expected line {d} col {d}, actual line {d} col {d})",
-                .{ want.len, run.stdout.len, off, e.line, e.col, g.line, g.col },
-            );
-        },
+        .step_stdout_doc, .step_stdout => |want| return expectExact(a, "stdout", want, run.stdout),
+        .step_stderr_doc, .step_stderr => |want| return expectExact(a, "stderr", want, run.stderr),
+        .step_stdout_not_contains => |text| return expectAbsent(a, "stdout", text, run.stdout),
+        .step_stderr_not_contains => |text| return expectAbsent(a, "stderr", text, run.stderr),
         .step_stdout_contains => |want| {
             if (std.mem.indexOf(u8, run.stdout, want) != null) return null;
             return try std.fmt.allocPrint(a, "stdout does not contain \"{f}\" (actual length {d} bytes)", .{ std.zig.fmtString(want), run.stdout.len });
@@ -3223,7 +1956,7 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
             continue;
         };
         var diag: feature.LoadError = undefined;
-        const feat = feature.loadFeature(a, parser, path, source, &diag) catch |err| switch (err) {
+        const feat = feature.loadFeature(a, parser, path, source, &diag, .{ .version = build_options.version }) catch |err| switch (err) {
             error.LoadFailed => {
                 try reportLine(parent, report, "LOAD ERROR {s}:{d}: {s}: {s}", .{ diag.file, diag.line, @tagName(diag.kind), diag.text });
                 if (diag.kind == .unknown_step) {
@@ -3236,12 +1969,29 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
             },
             else => return err,
         };
+        if (try checkWorkdirs(io, feat)) |bad| {
+            try reportLine(parent, report, "LOAD ERROR {s}:{d}: workdir_missing: {s}", .{ path, bad.line, bad.path });
+            summary.load_errors += 1;
+            continue;
+        }
         for (feat.scenarios) |sc| {
             var last: ?RunRecord = null;
             var failure: ?[]const u8 = null;
             var failed_step: ?feature.Step = null;
+            var base: ?[]const u8 = null;
+            defer support.active_sandbox = null;
+            if (scenarioWorkdir(sc)) |wd| {
+                var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+                var d = try std.Io.Dir.cwd().openDir(io, wd, .{});
+                defer d.close(io);
+                const abs = try a.dupe(u8, buf[0..try d.realPath(io, &buf)]);
+                const repo = buf[0..try std.Io.Dir.cwd().realPathFile(io, ".", &buf)];
+                const bin = try std.fmt.allocPrint(a, "{s}/zig-out/bin/lasp", .{repo});
+                support.active_sandbox = .{ .cwd = abs, .bin = bin };
+                base = abs;
+            }
             for (sc.steps) |step| {
-                if (try runFeatureStep(a, step, &last)) |msg| {
+                if (try runFeatureStep(a, step, &last, base)) |msg| {
                     failure = msg;
                     failed_step = step;
                     break;
@@ -3301,4 +2051,87 @@ test "feature contract: every scenario under tests/features passes" {
     finishFeatureReport(report.items, summary);
     try std.testing.expectEqual(@as(usize, 0), summary.failed);
     try std.testing.expectEqual(@as(usize, 0), summary.load_errors);
+}
+
+fn writeTmpFeature(dir: std.Io.Dir, name: []const u8, text: []const u8) !void {
+    try support.writeFixtureFile(dir, std.testing.io, name, text);
+}
+
+test "feature runner: missing working directory is a load error, other files still run, sandbox is reset" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try writeTmpFeature(tmp.dir, "a_missing.feature",
+        \\Feature: missing
+        \\  Scenario: no such directory
+        \\    Given the working directory "tests/fixtures/no_such_dir_fv2"
+        \\    When I run "--version"
+        \\    Then the exit code is 0
+        \\
+    );
+    try writeTmpFeature(tmp.dir, "b_good.feature",
+        \\Feature: good
+        \\  Scenario: runs in a fixture directory
+        \\    Given the working directory "tests/fixtures/dir_sample"
+        \\    And a file "a.erl"
+        \\    When I run "--version"
+        \\    Then the exit code is 0
+        \\    And stdout contains "lasp "
+        \\    And stderr is empty
+        \\
+    );
+    try writeTmpFeature(tmp.dir, "c_fail.feature",
+        \\Feature: failing
+        \\  Scenario: fails inside a working directory
+        \\    Given the working directory "tests/fixtures/dir_sample"
+        \\    When I run "--version"
+        \\    Then the exit code is 7
+        \\
+    );
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root = buf[0..try tmp.dir.realPath(io, &buf)];
+    var report: std.ArrayList(u8) = .empty;
+    defer report.deinit(a);
+    const summary = try runFeatureDir(a, root, &report);
+    try std.testing.expectEqual(@as(usize, 1), summary.load_errors);
+    try std.testing.expectEqual(@as(usize, 1), summary.passed);
+    try std.testing.expectEqual(@as(usize, 1), summary.failed);
+    try std.testing.expect(std.mem.indexOf(u8, report.items, "a_missing.feature:3: workdir_missing: tests/fixtures/no_such_dir_fv2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, report.items, "expected exit code 7, got 0") != null);
+    try std.testing.expect(support.active_sandbox == null);
+}
+
+test "feature runner: checkWorkdirs rejects a directory that resolves outside tests/fixtures" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.symLink(io, "/tmp", "lnk", .{ .is_directory = true });
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root = buf[0..try tmp.dir.realPath(io, &buf)];
+    const link = try std.fmt.allocPrint(a, "{s}/lnk", .{root});
+    defer a.free(link);
+    const steps = [_]feature.Step{.{
+        .keyword = .given,
+        .effective = .given,
+        .line = 3,
+        .raw = "",
+        .form = .{ .step_workdir = link },
+        .doc = null,
+    }};
+    const scenarios = [_]feature.Scenario{.{ .name = "s", .steps = &steps }};
+    const bad = (try checkWorkdirs(io, .{ .path = "x.feature", .name = "x", .scenarios = &scenarios })).?;
+    try std.testing.expectEqual(@as(usize, 3), bad.line);
+    try std.testing.expectEqualStrings(link, bad.path);
+    const good_steps = [_]feature.Step{.{
+        .keyword = .given,
+        .effective = .given,
+        .line = 3,
+        .raw = "",
+        .form = .{ .step_workdir = "tests/fixtures/dir_sample" },
+        .doc = null,
+    }};
+    const good = [_]feature.Scenario{.{ .name = "s", .steps = &good_steps }};
+    try std.testing.expect((try checkWorkdirs(io, .{ .path = "x.feature", .name = "x", .scenarios = &good })) == null);
 }

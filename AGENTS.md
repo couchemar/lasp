@@ -86,7 +86,7 @@ $L parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml | head    # 
 
 ## Scenarios for CLI behavior
 
-CLI behavior is pinned by `.feature` scenarios in `tests/features/`, one file per command, and `zig build test` runs them. When you fix a bug or change CLI behavior, add or update a Scenario in the file for that command; write a bug-fix Scenario first and see it fail. Scenarios use a closed vocabulary of eleven step forms and observe only argv, stdin, exit code, stdout and stderr. The vocabulary, quoting rules and load errors are in [AGENT_USAGE.md](AGENT_USAGE.md#executable-contract-feature-scenarios). `zig build test` installs a fresh `zig-out/bin/lasp` first, because the scenarios run that binary.
+CLI behavior is pinned by `.feature` scenarios in `tests/features/`, one file per command, and `zig build test` runs them. When you fix a bug or change CLI behavior, add or update a Scenario in the file for that command; write a bug-fix Scenario first and see it fail. Scenarios use a closed step vocabulary and observe only argv, stdin, exit code, stdout and stderr. The vocabulary, quoting rules, working-directory step and load errors are in [AGENT_USAGE.md](AGENT_USAGE.md#executable-contract-feature-scenarios). `zig build test` installs a fresh `zig-out/bin/lasp` first, because the scenarios run that binary.
 
 ## Conventions
 

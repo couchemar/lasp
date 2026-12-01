@@ -83,25 +83,6 @@ pub fn writeFixtureFile(dir: std.Io.Dir, io: std.Io, path: []const u8, content: 
     file.close(io);
 }
 
-/// Best-effort removal of a fixture directory tree (two passes: files, then
-/// directories — walk order is undefined).
-pub fn removeDirTree(dir: std.Io.Dir, allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
-    var root = dir.openDir(io, path, .{ .iterate = true }) catch return;
-    defer root.close(io);
-
-    var walker = root.walk(allocator) catch return;
-    defer walker.deinit();
-    while (walker.next(io) catch null) |entry| {
-        if (entry.kind == .file) root.deleteFile(io, entry.path) catch {};
-    }
-    var walker2 = root.walk(allocator) catch return;
-    defer walker2.deinit();
-    while (walker2.next(io) catch null) |entry| {
-        if (entry.kind == .directory) root.deleteDir(io, entry.path) catch {};
-    }
-    dir.deleteDir(io, path) catch {};
-}
-
 /// Creates (inside the given sandbox) a dir tree with a `.erl`, a `.py`, an unmatched `.txt`, a
 /// recursive `.erl` in a subdirectory, and a grammar dir where the Erlang
 /// grammar declares `.erl` and the Python grammar `.py`.
@@ -152,32 +133,6 @@ pub fn expectParseDirOk(result: anytype, allocator: std.mem.Allocator) !void {
         try std.testing.expect(entry.object.get("grammar").? == .string);
         try std.testing.expect(entry.object.get("events").? == .array);
         try std.testing.expect(std.mem.indexOf(u8, f, "notes.txt") == null);
-    }
-}
-
-pub const erlang_grammar_toml = "[language]\nname = \"erlang\"\nextensions = [\".erl\"]\n\n[[patterns]]\ntype = \"function\"\nsequence = [\"identifier\", \"(\"]\n";
-
-pub const erlang2_grammar_toml = "[language]\nname = \"erlang2\"\nextensions = [\".erl\"]\n\n[[patterns]]\ntype = \"function\"\nsequence = [\"identifier\", \"(\"]\n";
-
-pub const python_grammar_toml = "[language]\nname = \"python\"\nextensions = [\".py\"]\n\n[[patterns]]\ntype = \"function\"\nsequence = [\"identifier\", \"(\", \")\"]\n";
-
-pub const SeedGrammar = struct {
-    name: []const u8,
-    content: []const u8,
-};
-
-/// Recreates `.lasp/grammars` inside the sandbox (removing any pre-existing
-/// `.lasp` there) with the given grammar files.
-pub fn seedDefaultGrammars(allocator: std.mem.Allocator, sb: *const Sandbox, seeds: []const SeedGrammar) !void {
-    const io = std.testing.io;
-    const dir = sb.tmp.dir;
-    removeDirTree(dir, allocator, io, ".lasp");
-    try dir.createDir(io, ".lasp", .default_dir);
-    try dir.createDir(io, ".lasp/grammars", .default_dir);
-    for (seeds) |s| {
-        const path = try std.fmt.allocPrint(allocator, ".lasp/grammars/{s}", .{s.name});
-        defer allocator.free(path);
-        try writeFixtureFile(dir, io, path, s.content);
     }
 }
 
@@ -285,34 +240,9 @@ pub fn expectOnePrefixPerLine(stderr: []const u8) !void {
     }
 }
 
-/// Runs lasp and asserts: exit code 1, empty stdout, one prefix per error
-/// line, and (when given) the exact stderr bytes.
-pub fn expectFatalOnePrefix(allocator: std.mem.Allocator, args: []const []const u8, expected_stderr: ?[]const u8) !void {
-    const r = try runLasp(allocator, args);
-    defer {
-        allocator.free(r.stdout);
-        allocator.free(r.stderr);
-    }
-    try expectFatalResultOnePrefix(r.term, r.stdout, r.stderr, expected_stderr);
-}
-
 pub fn expectFatalResultOnePrefix(term: std.process.Child.Term, stdout: []const u8, stderr: []const u8, expected_stderr: ?[]const u8) !void {
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 1 }, term);
     try std.testing.expectEqual(@as(usize, 0), stdout.len);
     try expectOnePrefixPerLine(stderr);
     if (expected_stderr) |exp| try std.testing.expectEqualStrings(exp, stderr);
-}
-
-pub const err_prefix_dir = "test_errprefix_tmp";
-
-/// Creates `test_errprefix_tmp` in the sandbox, holding the throwaway grammars the cases use.
-pub fn seedErrPrefixFixtures(sb: *const Sandbox) !void {
-    const io = std.testing.io;
-    const dir = sb.tmp.dir;
-    try dir.createDir(io, err_prefix_dir, .default_dir);
-    const pat = "[[patterns]]\ntype = \"t\"\nsequence = [\"ident\"]\n\n";
-    try writeFixtureFile(dir, io, err_prefix_dir ++ "/bad_charset.toml", pat ++ "[tokens]\nident = { char_class_run = { start = \"z-a\" } }\n");
-    try writeFixtureFile(dir, io, err_prefix_dir ++ "/bad_comments.toml", pat ++ "[comments]\nline = \"x\"\n");
-    try writeFixtureFile(dir, io, err_prefix_dir ++ "/bad_toml.toml", "this is [[ not toml");
-    try writeFixtureFile(dir, io, err_prefix_dir ++ "/good.toml", "[[patterns]]\ntype = \"function\"\nsequence = [\"fn\", \"$name:IDENTIFIER\", \"(\"]\n");
 }

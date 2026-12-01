@@ -154,3 +154,90 @@ Feature: help and usage output
             --resemble         Annotate alternatives with grammar-projected token resemblance
       """
     And stderr is empty
+  Scenario: no arguments prints one error prefix and the help text on stderr
+    When I run with no arguments
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is:
+      """
+      error: lasp - Language-Agnostic Structural Parser
+
+      Usage:
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
+        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
+        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
+        lasp version
+        lasp help
+
+      Flags:
+        -g, --grammar <path>   Grammar TOML file (structural parsing)
+            --grammar-dir <d>  Grammar directory (parse-dir)
+        -n, --node <type>      Emit only events of this type (case-insensitive)
+            --jsonl          Emit NDJSON (one JSON value per line)
+            --resemble         Annotate alternatives with grammar-projected token resemblance
+        -V, --version          Print the version and exit
+        -h, --help             Print help and exit
+
+      Stdin: use '-' as the file path to read source from standard input.
+
+      Grammars are TOML files with sections [language], [keywords], [[patterns]],
+      [blocks], [weights], [comments], and [[patterns.constraints]].
+
+      """
+  Scenario: --version prints lasp and the version on one line
+    When I run "--version"
+    Then the exit code is 0
+    And stdout is "lasp [VERSION]\n"
+    And stderr is empty
+  Scenario: -V prints lasp and the version on one line
+    When I run "-V"
+    Then the exit code is 0
+    And stdout is "lasp [VERSION]\n"
+    And stderr is empty
+  Scenario: version prints lasp and the version on one line
+    When I run "version"
+    Then the exit code is 0
+    And stdout is "lasp [VERSION]\n"
+    And stderr is empty
+  Scenario: no error text: --help writes stdout only
+    When I run "--help"
+    Then the exit code is 0
+    And stdout contains "lasp"
+    And stdout does not contain "error:"
+    And stderr is empty
+  Scenario: no error text: -h writes stdout only
+    When I run "-h"
+    Then the exit code is 0
+    And stdout contains "lasp"
+    And stdout does not contain "error:"
+    And stderr is empty
+  Scenario: no error text: help writes stdout only
+    When I run "help"
+    Then the exit code is 0
+    And stdout contains "lasp"
+    And stdout does not contain "error:"
+    And stderr is empty
+  Scenario: no error text: parse --help writes stdout only
+    When I run "parse --help"
+    Then the exit code is 0
+    And stdout contains "lasp"
+    And stdout does not contain "error:"
+    And stderr is empty
+  Scenario: no error text: query --help writes stdout only
+    When I run "query --help"
+    Then the exit code is 0
+    And stdout contains "lasp"
+    And stdout does not contain "error:"
+    And stderr is empty
+  Scenario: no error text: parse-dir --help writes stdout only
+    When I run "parse-dir --help"
+    Then the exit code is 0
+    And stdout contains "lasp"
+    And stdout does not contain "error:"
+    And stderr is empty
+  Scenario: no error text: --help --version writes stdout only
+    When I run "--help --version"
+    Then the exit code is 0
+    And stdout contains "lasp"
+    And stdout does not contain "error:"
+    And stderr is empty

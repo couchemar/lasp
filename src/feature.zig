@@ -16,8 +16,8 @@ pub const Keyword = enum { given, when_, then, and_ };
 pub const StepForm = union(enum) {
     step_file: []const u8,
     step_grammar: []const u8,
-    step_run: []const u8,
-    step_run_stdin: struct { argv: []const u8, body: []const u8 },
+    step_run: []const []const u8,
+    step_run_stdin: struct { argv: []const []const u8, body: []const u8 },
     step_exit: i32,
     step_stdout_doc: []const u8,
     step_stdout: []const u8,
@@ -25,7 +25,16 @@ pub const StepForm = union(enum) {
     step_stdout_empty,
     step_stderr_contains: []const u8,
     step_stderr_empty,
+    step_run_no_args,
+    step_stderr_doc: []const u8,
+    step_stderr: []const u8,
+    step_stdout_not_contains: []const u8,
+    step_stderr_not_contains: []const u8,
+    step_workdir: []const u8,
 };
+
+/// Build-time facts the decoder substitutes into inline expected text.
+pub const Env = struct { version: []const u8 };
 
 /// The Step_Form type names, derived from `StepForm` so the vocabulary has one source.
 pub const step_form_names = blk: {
@@ -69,6 +78,11 @@ pub const LoadErrorKind = enum {
     missing_feature,
     extra_feature,
     step_outside_scenario,
+    unknown_placeholder,
+    empty_text,
+    workdir_not_first,
+    workdir_outside_fixtures,
+    workdir_missing,
 };
 
 pub const LoadError = struct {
@@ -143,29 +157,85 @@ fn firstLine(s: []const u8) []const u8 {
     return s[0..nl];
 }
 
-/// Decodes `\n`, `\t`, `\"` and `\\`; any other escape, or a lone trailing backslash, is `BadEscape`.
-pub fn decodeEscapes(allocator: std.mem.Allocator, text: []const u8) error{ OutOfMemory, BadEscape }![]u8 {
+pub const TextError = error{ OutOfMemory, BadEscape, UnknownPlaceholder };
+
+/// The value of a defined placeholder name, or null. One arm per name.
+fn placeholderValue(name: []const u8, env: Env) ?[]const u8 {
+    if (std.mem.eql(u8, name, "VERSION")) return env.version;
+    return null;
+}
+
+/// Length of a marker-shaped group `[NAME]` at the start of `text` (`[A-Z][A-Z0-9_]*`), or null.
+fn markerLen(text: []const u8) ?usize {
+    if (text.len < 3 or text[0] != '[') return null;
+    if (text[1] < 'A' or text[1] > 'Z') return null;
+    var i: usize = 2;
+    while (i < text.len) : (i += 1) {
+        const c = text[i];
+        if ((c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_') continue;
+        return if (c == ']') i + 1 else null;
+    }
+    return null;
+}
+
+/// The one reader of `\` and `[` for inline strings (argv tokens included). Escapes:
+/// `\n \t \" \\ \[`; any other escape or a lone trailing backslash is `BadEscape`. With
+/// `env != null`, an unescaped marker-shaped group `[NAME]` is replaced by its value, or is
+/// `UnknownPlaceholder` when the name is not defined (`bad` then holds `[NAME]`). Any other
+/// `[` is literal. `{`, `}` and `]` are always literal.
+pub fn decodeTextDiag(allocator: std.mem.Allocator, inner: []const u8, env: ?Env, bad: *[]const u8) TextError![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
     var i: usize = 0;
-    while (i < text.len) : (i += 1) {
-        const c = text[i];
-        if (c != '\\') {
-            try out.append(allocator, c);
+    while (i < inner.len) {
+        const c = inner[i];
+        if (c == '\\') {
+            if (i + 1 >= inner.len) {
+                bad.* = inner[i..];
+                return error.BadEscape;
+            }
+            const decoded: u8 = switch (inner[i + 1]) {
+                'n' => '\n',
+                't' => '\t',
+                '"' => '"',
+                '\\' => '\\',
+                '[' => '[',
+                else => {
+                    bad.* = inner[i .. i + 2];
+                    return error.BadEscape;
+                },
+            };
+            try out.append(allocator, decoded);
+            i += 2;
             continue;
         }
-        i += 1;
-        if (i >= text.len) return error.BadEscape;
-        const decoded: u8 = switch (text[i]) {
-            'n' => '\n',
-            't' => '\t',
-            '"' => '"',
-            '\\' => '\\',
-            else => return error.BadEscape,
+        if (c == '[') if (env) |e| if (markerLen(inner[i..])) |n| {
+            const group = inner[i .. i + n];
+            const value = placeholderValue(group[1 .. group.len - 1], e) orelse {
+                bad.* = group;
+                return error.UnknownPlaceholder;
+            };
+            try out.appendSlice(allocator, value);
+            i += n;
+            continue;
         };
-        try out.append(allocator, decoded);
+        try out.append(allocator, c);
+        i += 1;
     }
     return out.toOwnedSlice(allocator);
+}
+
+pub fn decodeText(allocator: std.mem.Allocator, inner: []const u8, env: ?Env) TextError![]u8 {
+    var bad: []const u8 = "";
+    return decodeTextDiag(allocator, inner, env, &bad);
+}
+
+/// Escape decoding without placeholders (`decodeText` with no environment).
+pub fn decodeEscapes(allocator: std.mem.Allocator, text: []const u8) error{ OutOfMemory, BadEscape }![]u8 {
+    return decodeText(allocator, text, null) catch |e| switch (e) {
+        error.UnknownPlaceholder => unreachable,
+        else => |other| other,
+    };
 }
 
 fn stripIndent(line: []const u8, indent: []const u8) []const u8 {
@@ -203,13 +273,38 @@ pub fn decodeDocstring(allocator: std.mem.Allocator, raw: []const u8, indent: ?[
     return out.toOwnedSlice(allocator);
 }
 
-/// Splits `<argv>` on spaces and tabs (no inner quoting).
-pub fn splitArgv(allocator: std.mem.Allocator, argv: []const u8) ![][]const u8 {
+/// Splits `raw` on spaces and tabs (empty tokens dropped), then decodes each token with the
+/// Escape_Table (no placeholders). Decoded bytes are never split again. `bad` names the raw
+/// token of a `BadEscape`.
+pub fn decodeArgv(allocator: std.mem.Allocator, raw: []const u8, bad: *[]const u8) TextError![]const []const u8 {
     var out: std.ArrayList([]const u8) = .empty;
     errdefer out.deinit(allocator);
-    var it = std.mem.tokenizeAny(u8, argv, " \t");
-    while (it.next()) |tok| try out.append(allocator, tok);
+    var it = std.mem.tokenizeAny(u8, raw, " \t");
+    while (it.next()) |tok| {
+        var unused: []const u8 = "";
+        const decoded = decodeTextDiag(allocator, tok, null, &unused) catch |e| {
+            if (e == error.BadEscape) bad.* = tok;
+            return e;
+        };
+        try out.append(allocator, decoded);
+    }
     return out.toOwnedSlice(allocator);
+}
+
+/// `path` must be `tests/fixtures/<one or more segments>`: no leading `/`, no empty, `.` or
+/// `..` segment, no backslash. Spaces and tabs are `space_in_path`, checked first.
+pub fn validateWorkdir(path: []const u8) ?LoadErrorKind {
+    if (std.mem.indexOfAny(u8, path, " \t") != null) return .space_in_path;
+    const prefix = "tests/fixtures/";
+    if (!std.mem.startsWith(u8, path, prefix)) return .workdir_outside_fixtures;
+    if (std.mem.indexOfScalar(u8, path, '\\') != null) return .workdir_outside_fixtures;
+    const rest = path[prefix.len..];
+    if (rest.len == 0) return .workdir_outside_fixtures;
+    var it = std.mem.splitScalar(u8, rest, '/');
+    while (it.next()) |seg| {
+        if (seg.len == 0 or std.mem.eql(u8, seg, ".") or std.mem.eql(u8, seg, "..")) return .workdir_outside_fixtures;
+    }
+    return null;
 }
 
 fn invalid(kind: LoadErrorKind, text: []const u8) Decoded {
@@ -240,6 +335,7 @@ pub fn decodeForm(
     captures: []const events.CaptureEntry,
     source: []const u8,
     ev_end: usize,
+    env: Env,
 ) error{OutOfMemory}!Decoded {
     const tag = std.meta.stringToEnum(std.meta.Tag(StepForm), type_name) orelse return .unknown;
     switch (tag) {
@@ -253,7 +349,13 @@ pub fn decodeForm(
             const raw = capture(captures, "argv") orelse return .unknown;
             const argv = unquote(raw) orelse return invalid(.unclosed_quote, raw);
             if (isBlank(argv)) return invalid(.empty_argv, raw);
-            return .{ .form = .{ .step_run = argv } };
+            var bad: []const u8 = "";
+            const toks = decodeArgv(allocator, argv, &bad) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.BadEscape => return invalid(.bad_escape, bad),
+                error.UnknownPlaceholder => unreachable,
+            };
+            return .{ .form = .{ .step_run = toks } };
         },
         .step_run_stdin => {
             const raw_argv = capture(captures, "argv") orelse return .unknown;
@@ -261,8 +363,14 @@ pub fn decodeForm(
             const argv = unquote(raw_argv) orelse return invalid(.unclosed_quote, raw_argv);
             if (!isFenced(raw_body)) return invalid(.unclosed_docstring, firstLine(raw_body));
             if (isBlank(argv)) return invalid(.empty_argv, raw_argv);
+            var bad: []const u8 = "";
+            const toks = decodeArgv(allocator, argv, &bad) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.BadEscape => return invalid(.bad_escape, bad),
+                error.UnknownPlaceholder => unreachable,
+            };
             const body = try decodeDocstring(allocator, raw_body, fenceIndent(source, ev_end, raw_body));
-            return .{ .form = .{ .step_run_stdin = .{ .argv = argv, .body = body } } };
+            return .{ .form = .{ .step_run_stdin = .{ .argv = toks, .body = body } } };
         },
         .step_exit => {
             const raw = capture(captures, "code") orelse return .unknown;
@@ -285,25 +393,45 @@ pub fn decodeForm(
             }
             return .{ .form = .{ .step_exit = @intCast(n) } };
         },
-        .step_stdout_doc => {
+        .step_stdout_doc, .step_stderr_doc => {
             const raw = capture(captures, "body") orelse return .unknown;
             if (!isFenced(raw)) return invalid(.unclosed_docstring, firstLine(raw));
             const body = try decodeDocstring(allocator, raw, fenceIndent(source, ev_end, raw));
-            return .{ .form = .{ .step_stdout_doc = body } };
+            return .{ .form = if (tag == .step_stdout_doc) .{ .step_stdout_doc = body } else .{ .step_stderr_doc = body } };
         },
-        .step_stdout, .step_stdout_contains, .step_stderr_contains => {
+        .step_stdout,
+        .step_stdout_contains,
+        .step_stderr_contains,
+        .step_stderr,
+        .step_stdout_not_contains,
+        .step_stderr_not_contains,
+        => {
             const raw = capture(captures, "text") orelse return .unknown;
             const inner = unquote(raw) orelse return invalid(.unclosed_quote, raw);
-            const text = decodeEscapes(allocator, inner) catch |e| switch (e) {
+            var bad: []const u8 = "";
+            const text = decodeTextDiag(allocator, inner, env, &bad) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.BadEscape => return invalid(.bad_escape, inner),
+                error.UnknownPlaceholder => return invalid(.unknown_placeholder, bad),
             };
+            if ((tag == .step_stdout_not_contains or tag == .step_stderr_not_contains) and text.len == 0)
+                return invalid(.empty_text, raw);
             return .{ .form = switch (tag) {
                 .step_stdout => .{ .step_stdout = text },
                 .step_stdout_contains => .{ .step_stdout_contains = text },
-                else => .{ .step_stderr_contains = text },
+                .step_stderr_contains => .{ .step_stderr_contains = text },
+                .step_stderr => .{ .step_stderr = text },
+                .step_stdout_not_contains => .{ .step_stdout_not_contains = text },
+                else => .{ .step_stderr_not_contains = text },
             } };
         },
+        .step_workdir => {
+            const raw = capture(captures, "path") orelse return .unknown;
+            const path = unquote(raw) orelse return invalid(.unclosed_quote, raw);
+            if (validateWorkdir(path)) |kind| return invalid(kind, path);
+            return .{ .form = .{ .step_workdir = path } };
+        },
+        .step_run_no_args => return .{ .form = .step_run_no_args },
         .step_stdout_empty => return .{ .form = .step_stdout_empty },
         .step_stderr_empty => return .{ .form = .step_stderr_empty },
     }
@@ -347,6 +475,7 @@ pub fn loadFeature(
     path: []const u8,
     source: []const u8,
     diag: *LoadError,
+    env: Env,
 ) !Feature {
     const grammar = parser.grammar;
     const vocab = grammar.tokens orelse return error.MissingVocabulary;
@@ -381,14 +510,15 @@ pub fn loadFeature(
         }
         // Quote closure and decoding first, so an unclosed quote is named as such
         // rather than as the cross-line span it causes.
-        if (!structural) switch (try decodeForm(allocator, ev.type_name, ev.captures, source, ev.end)) {
+        if (!structural) switch (try decodeForm(allocator, ev.type_name, ev.captures, source, ev.end, env)) {
             .form => |f| forms[idx] = f,
             .unknown => return fail(diag, path, ev.line, .unknown_step, span),
             .invalid => |inv| return fail(diag, path, ev.line, inv.kind, inv.text),
         };
         if (std.mem.indexOfScalar(u8, span, '\n') != null) {
             var allowed = false;
-            const doc_type = std.mem.eql(u8, ev.type_name, "step_run_stdin") or std.mem.eql(u8, ev.type_name, "step_stdout_doc");
+            const doc_type = std.mem.eql(u8, ev.type_name, "step_run_stdin") or std.mem.eql(u8, ev.type_name, "step_stdout_doc") or
+                std.mem.eql(u8, ev.type_name, "step_stderr_doc");
             if (doc_type) {
                 if (capture(ev.captures, "body")) |body| {
                     if (body.len <= span.len and std.mem.endsWith(u8, span, body)) {
@@ -470,8 +600,9 @@ pub fn loadFeature(
             if (steps.items.len == 0) return fail(diag, path, ev.line, .and_first, raw);
             break :blk steps.items[steps.items.len - 1].effective;
         } else keyword;
+        if (form == .step_workdir and steps.items.len != 0) return fail(diag, path, ev.line, .workdir_not_first, raw);
         const doc: ?[]const u8 = switch (form) {
-            .step_stdout_doc => |b| b,
+            .step_stdout_doc, .step_stderr_doc => |b| b,
             .step_run_stdin => |r| r.body,
             else => null,
         };
@@ -483,6 +614,79 @@ pub fn loadFeature(
     return .{ .path = path, .name = fname, .scenarios = try scenarios.toOwnedSlice(allocator) };
 }
 
+fn keywordWord(k: Keyword) []const u8 {
+    return switch (k) {
+        .given => "Given",
+        .when_ => "When",
+        .then => "Then",
+        .and_ => "And",
+    };
+}
+
+fn writeQuoted(w: *std.Io.Writer, bytes: []const u8) !void {
+    try w.print("\"{f}\"", .{std.zig.fmtString(bytes)});
+}
+
+fn writeArgvList(w: *std.Io.Writer, argv: []const []const u8) !void {
+    try w.writeByte('[');
+    for (argv, 0..) |t, i| {
+        if (i != 0) try w.writeByte(' ');
+        try writeQuoted(w, t);
+    }
+    try w.writeByte(']');
+}
+
+/// Renders every step as stable text: `<line> <effective keyword> <form name> <payload>`.
+/// Payload bytes are escaped with `std.zig.fmtString`; argv is a list of escaped tokens.
+pub fn formatSteps(allocator: std.mem.Allocator, f: Feature) ![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(allocator);
+    errdefer aw.deinit();
+    const w = &aw.writer;
+    for (f.scenarios) |sc| {
+        try w.print("scenario ", .{});
+        try writeQuoted(w, sc.name);
+        try w.writeByte('\n');
+        for (sc.steps) |st| {
+            const form = st.form orelse {
+                try w.print("{d} {s} unknown\n", .{ st.line, keywordWord(st.effective) });
+                continue;
+            };
+            try w.print("{d} {s} {s}", .{ st.line, keywordWord(st.effective), @tagName(form) });
+            switch (form) {
+                .step_file,
+                .step_grammar,
+                .step_stdout_doc,
+                .step_stdout,
+                .step_stdout_contains,
+                .step_stderr_contains,
+                .step_stderr_doc,
+                .step_stderr,
+                .step_stdout_not_contains,
+                .step_stderr_not_contains,
+                .step_workdir,
+                => |text| {
+                    try w.writeByte(' ');
+                    try writeQuoted(w, text);
+                },
+                .step_run => |argv| {
+                    try w.writeByte(' ');
+                    try writeArgvList(w, argv);
+                },
+                .step_run_stdin => |r| {
+                    try w.writeByte(' ');
+                    try writeArgvList(w, r.argv);
+                    try w.writeByte(' ');
+                    try writeQuoted(w, r.body);
+                },
+                .step_exit => |code| try w.print(" {d}", .{code}),
+                .step_stdout_empty, .step_stderr_empty, .step_run_no_args => {},
+            }
+            try w.writeByte('\n');
+        }
+    }
+    return aw.toOwnedSlice();
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -492,6 +696,7 @@ const minish = @import("minish");
 const gen = minish.gen;
 
 const prelude = "Feature: f\n  Scenario: s\n";
+const test_env: Env = .{ .version = "9.9.9-test" };
 
 fn testParser(a: std.mem.Allocator) !Parser {
     const src = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/features/gherkin.toml", a, .limited(1 << 20));
@@ -499,7 +704,7 @@ fn testParser(a: std.mem.Allocator) !Parser {
 }
 
 fn loadText(a: std.mem.Allocator, p: Parser, text: []const u8, diag: *LoadError) !Feature {
-    return loadFeature(a, p, "t.feature", text, diag);
+    return loadFeature(a, p, "t.feature", text, diag, test_env);
 }
 
 fn stepsOf(a: std.mem.Allocator, p: Parser, body: []const u8) ![]const Step {
@@ -550,9 +755,9 @@ test "feature: step_run decodes argv" {
     defer arena.deinit();
     const a = arena.allocator();
     const steps = try stepsOf(a, try testParser(a), "    When I run \"parse a  -g b\"\n");
-    try testing.expectEqualStrings("parse a  -g b", steps[0].form.?.step_run);
-    const argv = try splitArgv(a, steps[0].form.?.step_run);
+    const argv = steps[0].form.?.step_run;
     try testing.expectEqual(@as(usize, 4), argv.len);
+    try testing.expectEqualStrings("parse", argv[0]);
     try testing.expectEqualStrings("-g", argv[2]);
 }
 
@@ -566,7 +771,9 @@ test "feature: step_run_stdin decodes argv and dedented body" {
         "        Then stdout is \"x\"\n" ++
         "      \"\"\"\n");
     const f = steps[0].form.?.step_run_stdin;
-    try testing.expectEqualStrings("parse -", f.argv);
+    try testing.expectEqual(@as(usize, 2), f.argv.len);
+    try testing.expectEqualStrings("parse", f.argv[0]);
+    try testing.expectEqualStrings("-", f.argv[1]);
     try testing.expectEqualStrings("fn add() void {}  # not a comment \"quoted\"\n  Then stdout is \"x\"\n", f.body);
     try testing.expectEqualStrings(f.body, steps[0].doc.?);
 }
@@ -708,7 +915,8 @@ test "feature: argv split, empty argv and space in path" {
     defer arena.deinit();
     const a = arena.allocator();
     const p = try testParser(a);
-    try testing.expectEqual(@as(usize, 2), (try splitArgv(a, "  a\tb ")).len);
+    var bad: []const u8 = "";
+    try testing.expectEqual(@as(usize, 2), (try decodeArgv(a, "  a\tb ", &bad)).len);
     try expectBodyFails(a, p, "    When I run \"   \"\n", .empty_argv, 3);
     try expectBodyFails(a, p, "    Given a file \"my file.txt\"\n", .space_in_path, 3);
     try expectBodyFails(a, p, "    Given the grammar \"a b.toml\"\n", .space_in_path, 3);
@@ -821,7 +1029,7 @@ test "feature: tracked fixtures load with the real grammar" {
         return e;
     };
     try testing.expectEqualStrings("Parse output framing", f.name);
-    try testing.expectEqual(@as(usize, 3), f.scenarios.len);
+    try testing.expectEqual(@as(usize, 7), f.scenarios.len);
     var seen = [_]bool{false} ** step_form_names.len;
     for (f.scenarios) |sc| for (sc.steps) |st| {
         seen[@intFromEnum(std.meta.activeTag(st.form.?))] = true;
@@ -843,17 +1051,24 @@ test "feature: tracked fixtures load with the real grammar" {
     const got = g.scenarios[0].steps;
     try testing.expectEqual(want.len, got.len);
     for (want, got) |w, st| try testing.expectEqual(w, std.meta.activeTag(st.form.?));
+
+    // The v2 prefix fixture stops at its incomplete line (`When I run with no`, line 20).
+    const prefix2 = try readTracked(a, prefix_v2_path);
+    try expectFails(a, p, prefix2, .unknown_step, 20);
+    // Golden: the decoded sample is the permanent guard for all seventeen forms.
+    const golden = try readTracked(a, "tests/fixtures/gherkin_sample.decoded.txt");
+    try testing.expectEqualStrings(golden, try formatSteps(a, f));
 }
 
-// Feature: feature-contract, Property 1: decoding never panics on arbitrary captures;
-// it yields a Step_Form or an unknown step.
-// **Validates: Requirements 3.1, 3.11**
+// Feature: feature-vocabulary-v2, Property 1: decoding never panics on arbitrary captures over
+// all Step_Forms plus a bogus name; it yields a Step_Form, an unknown step or an invalid step.
+// **Validates: Requirements 3.1, 7.1**
 test "property: decodeForm is total on arbitrary captures (P1)" {
     const t = comptime gen.tuple3(
         u8,
         []const u8,
         []const u8,
-        gen.intRange(u8, 0, 35),
+        gen.intRange(u8, 0, (step_form_names.len + 1) * 3 - 1),
         gen.string(.{ .min_len = 0, .max_len = 24, .charset = .custom, .custom_chars = "ab 09\"\\\n#-:" }),
         gen.string(.{ .min_len = 0, .max_len = 24, .charset = .custom, .custom_chars = "ab 09\"\\\n#-:" }),
     );
@@ -862,8 +1077,9 @@ test "property: decodeForm is total on arbitrary captures (P1)" {
             var arena = std.heap.ArenaAllocator.init(testing.allocator);
             defer arena.deinit();
             const a = arena.allocator();
-            const type_idx = v[0] % 12;
-            const wrap = v[0] / 12;
+            const n_forms = step_form_names.len;
+            const type_idx = v[0] % (n_forms + 1);
+            const wrap = v[0] / (n_forms + 1);
             const wrapped = switch (wrap) {
                 0 => v[1],
                 1 => try std.fmt.allocPrint(a, "\"{s}\"", .{v[1]}),
@@ -877,10 +1093,12 @@ test "property: decodeForm is total on arbitrary captures (P1)" {
                 .{ .field_name = "code", .value = v[2] },
             };
             const source = try std.mem.concat(a, u8, &.{ v[2], wrapped });
-            const type_name = if (type_idx == 11) "bogus" else step_form_names[type_idx];
-            const r = try decodeForm(a, type_name, &caps, source, source.len);
-            if (type_idx == 11) try testing.expect(r == .unknown);
-            if (type_idx == 8 or type_idx == 10) try testing.expect(r == .form);
+            const type_name = if (type_idx == n_forms) "bogus" else step_form_names[type_idx];
+            const r = try decodeForm(a, type_name, &caps, source, source.len, test_env);
+            if (type_idx == n_forms) try testing.expect(r == .unknown);
+            // The capture-free forms always give a form.
+            if (std.mem.eql(u8, type_name, "step_stdout_empty") or std.mem.eql(u8, type_name, "step_stderr_empty") or
+                std.mem.eql(u8, type_name, "step_run_no_args")) try testing.expect(r == .form);
         }
     }.prop, .{ .num_runs = 200 });
 }
@@ -918,30 +1136,30 @@ test "property: docstring dedent round-trips (P2)" {
     }.prop, .{ .num_runs = 200 });
 }
 
-// Feature: feature-contract, Property 3: escape decoding is total on text without a lone
+// Feature: feature-vocabulary-v2, Property 3: escape decoding is total on text without a lone
 // trailing backslash and rejects every unknown escape
-// **Validates: Requirements 3.8**
+// **Validates: Requirement 1.2**
 test "property: escape decoding is total and rejects unknown escapes (P3)" {
-    const pieces = comptime gen.list(u8, gen.intRange(u8, 0, 6), 0, 20);
+    const pieces = comptime gen.list(u8, gen.intRange(u8, 0, 7), 0, 20);
     const t = comptime gen.tuple2([]const u8, u8, pieces, gen.intRange(u8, 0, 255));
     try minish.check(testing.allocator, t, struct {
         fn prop(v: struct { []const u8, u8 }) !void {
             var arena = std.heap.ArenaAllocator.init(testing.allocator);
             defer arena.deinit();
             const a = arena.allocator();
-            const enc = [_][]const u8{ "a", "\\n", "\\t", "\\\"", "\\\\", "b ", "#" };
-            const dec = [_][]const u8{ "a", "\n", "\t", "\"", "\\", "b ", "#" };
+            const enc = [_][]const u8{ "a", "\\n", "\\t", "\\\"", "\\\\", "b ", "#", "\\[" };
+            const dec = [_][]const u8{ "a", "\n", "\t", "\"", "\\", "b ", "#", "[" };
             var text: std.ArrayList(u8) = .empty;
             var want: std.ArrayList(u8) = .empty;
             for (v[0]) |piece| {
-                try text.appendSlice(a, enc[piece % 7]);
-                try want.appendSlice(a, dec[piece % 7]);
+                try text.appendSlice(a, enc[piece % 8]);
+                try want.appendSlice(a, dec[piece % 8]);
             }
             // Total on valid text.
             try testing.expectEqualStrings(want.items, try decodeEscapes(a, text.items));
             // Every backslash followed by a byte outside n, t, quote, backslash is rejected.
             const bad = v[1];
-            if (bad != 'n' and bad != 't' and bad != '"' and bad != '\\') {
+            if (bad != 'n' and bad != 't' and bad != '"' and bad != '\\' and bad != '[') {
                 try text.append(a, '\\');
                 try text.append(a, bad);
                 try testing.expectError(error.BadEscape, decodeEscapes(a, text.items));
@@ -950,12 +1168,210 @@ test "property: escape decoding is total and rejects unknown escapes (P3)" {
     }.prop, .{ .num_runs = 200 });
 }
 
+// Feature: feature-vocabulary-v2, Property 4: for generated argv text with no backslash,
+// `decodeArgv` equals the v1 split on spaces and tabs.
+// **Validates: Requirements 1.8, 9.4**
+test "property: decodeArgv equals the v1 split without a backslash (P4)" {
+    const t = comptime gen.string(.{ .min_len = 0, .max_len = 40, .charset = .custom, .custom_chars = "ab -./=[]{}\t\"#:" });
+    try minish.check(testing.allocator, t, struct {
+        fn prop(text: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var bad: []const u8 = "";
+            const got = try decodeArgv(a, text, &bad);
+            var it = std.mem.tokenizeAny(u8, text, " \t");
+            var n: usize = 0;
+            while (it.next()) |tok| : (n += 1) {
+                try testing.expect(n < got.len);
+                try testing.expectEqualStrings(tok, got[n]);
+            }
+            try testing.expectEqual(n, got.len);
+        }
+    }.prop, .{ .num_runs = 200 });
+}
+
+// Feature: feature-vocabulary-v2, Property 5: inline text without `\` and without a
+// marker-shaped group decodes to itself (the charset has no uppercase letter, so no `[NAME]`).
+// **Validates: Requirement 5.3**
+test "property: decodeText leaves text without backslash or marker unchanged (P5)" {
+    const t = comptime gen.string(.{ .min_len = 0, .max_len = 40, .charset = .custom, .custom_chars = "ab 019[]{}\"#:,-_" });
+    try minish.check(testing.allocator, t, struct {
+        fn prop(text: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            try testing.expectEqualStrings(text, try decodeText(a, text, test_env));
+        }
+    }.prop, .{ .num_runs = 200 });
+}
+
+fn expectDecoded(a: std.mem.Allocator, p: Parser, line: []const u8, tag: std.meta.Tag(StepForm)) !StepForm {
+    const steps = try stepsOf(a, p, line);
+    try testing.expectEqual(@as(usize, 1), steps.len);
+    try testing.expectEqual(tag, std.meta.activeTag(steps[0].form.?));
+    return steps[0].form.?;
+}
+
+test "feature: new forms decode from parsed snippets" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    _ = try expectDecoded(a, p, "    When I run with no arguments\n", .step_run_no_args);
+    const doc = try expectDecoded(a, p, "    Then stderr is:\n      \"\"\"\n      error: x\n      \"\"\"\n", .step_stderr_doc);
+    try testing.expectEqualStrings("error: x\n", doc.step_stderr_doc);
+    const se = try expectDecoded(a, p, "    Then stderr is \"error: x\\n\"\n", .step_stderr);
+    try testing.expectEqualStrings("error: x\n", se.step_stderr);
+    const so = try expectDecoded(a, p, "    Then stdout does not contain \"error:\"\n", .step_stdout_not_contains);
+    try testing.expectEqualStrings("error:", so.step_stdout_not_contains);
+    const sr = try expectDecoded(a, p, "    Then stderr does not contain \"boom\"\n", .step_stderr_not_contains);
+    try testing.expectEqualStrings("boom", sr.step_stderr_not_contains);
+    const wd = try expectDecoded(a, p, "    Given the working directory \"tests/fixtures/cwd/default_single\"\n", .step_workdir);
+    try testing.expectEqualStrings("tests/fixtures/cwd/default_single", wd.step_workdir);
+    // The stderr docstring may cross lines like the stdout one.
+    const steps = try stepsOf(a, p, "    Then stderr is:\n      \"\"\"\n      y\n      \"\"\"\n");
+    try testing.expectEqualStrings("y\n", steps[0].doc.?);
+}
+
+test "feature: escapes in argv and in inline text" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    const run = try expectDecoded(a, p, "    When I run \"query function[name=\\\"add\\\"] a\\tb\\\\c\\[d\\ne\"\n", .step_run);
+    const argv = run.step_run;
+    // A decoded tab or newline stays inside its token and is never split again.
+    try testing.expectEqual(@as(usize, 3), argv.len);
+    try testing.expectEqualStrings("query", argv[0]);
+    try testing.expectEqualStrings("function[name=\"add\"]", argv[1]);
+    try testing.expectEqualStrings("a\tb\\c[d\ne", argv[2]);
+    const sin = try expectDecoded(a, p, "    When I run \"x\\\"y\" with stdin:\n      \"\"\"\n      b\n      \"\"\"\n", .step_run_stdin);
+    try testing.expectEqualStrings("x\"y", sin.step_run_stdin.argv[0]);
+    for ([_][]const u8{ "stdout is", "stdout contains", "stderr is", "stderr contains", "stdout does not contain", "stderr does not contain" }) |lead| {
+        const line = try std.fmt.allocPrint(a, "    Then {s} \"\\n\\t\\\"\\\\\\[\"\n", .{lead});
+        const steps = try stepsOf(a, p, line);
+        const text = switch (steps[0].form.?) {
+            .step_stdout => |t| t,
+            .step_stdout_contains => |t| t,
+            .step_stderr => |t| t,
+            .step_stderr_contains => |t| t,
+            .step_stdout_not_contains => |t| t,
+            .step_stderr_not_contains => |t| t,
+            else => return error.TestUnexpectedResult,
+        };
+        try testing.expectEqualStrings("\n\t\"\\[", text);
+    }
+    // argv: a bad escape names the raw token; a lone trailing backslash is bad too.
+    try expectBodyFails(a, p, "    When I run \"parse a\\qb\"\n", .bad_escape, 3);
+    var lone: []const u8 = "";
+    try testing.expectError(error.BadEscape, decodeArgv(a, "x y\\", &lone));
+    try testing.expectEqualStrings("y\\", lone);
+    try expectBodyFails(a, p, "    When I run \"parse a\\{\"\n", .bad_escape, 3);
+    try expectBodyFails(a, p, "    When I run \"parse -\" with stdin:\n      \"\"\"\n      x\n      \"\"\"\n    When I run \"p a\\q\"\n", .bad_escape, 7);
+    var diag: LoadError = undefined;
+    const text = try std.mem.concat(a, u8, &.{ prelude, "    When I run \"parse a\\qb c\"\n" });
+    try testing.expectError(error.LoadFailed, loadText(a, p, text, &diag));
+    try testing.expectEqualStrings("a\\q", diag.text[0..3]);
+    // A blank argv stays empty_argv; `I run ""` is not "no arguments".
+    try expectBodyFails(a, p, "    When I run \"\"\n", .empty_argv, 3);
+}
+
+test "feature: placeholders" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    try testing.expectEqualStrings("lasp 9.9.9-test\n", try decodeText(a, "lasp [VERSION]\\n", test_env));
+    for ([_][]const u8{ "[Version]", "[name]", "[]", "[\"a\"]", "[1, 2]", "{version}", "[ ]", "[", "[V", "[VERSION", "{}", "]" }) |lit| {
+        try testing.expectEqualStrings(lit, try decodeText(a, lit, test_env));
+    }
+    try testing.expectEqualStrings("[VERSION]", try decodeText(a, "\\[VERSION]", test_env));
+    try testing.expectError(error.BadEscape, decodeText(a, "\\{", test_env));
+    // No environment: a marker-shaped group is literal (argv).
+    try testing.expectEqualStrings("[VERSION]", try decodeText(a, "[VERSION]", null));
+    // Through the loader: substitution in inline text of every inline form.
+    const so = try expectDecoded(a, p, "    Then stdout is \"[VERSION]\"\n", .step_stdout);
+    try testing.expectEqualStrings("9.9.9-test", so.step_stdout);
+    const se = try expectDecoded(a, p, "    Then stderr contains \"v[VERSION]!\"\n", .step_stderr_contains);
+    try testing.expectEqualStrings("v9.9.9-test!", se.step_stderr_contains);
+    // No substitution in argv, paths or docstrings.
+    const run = try expectDecoded(a, p, "    When I run \"[VERSION]\"\n", .step_run);
+    try testing.expectEqualStrings("[VERSION]", run.step_run[0]);
+    const file = try expectDecoded(a, p, "    Given a file \"[VERSION]\"\n", .step_file);
+    try testing.expectEqualStrings("[VERSION]", file.step_file);
+    const doc = try expectDecoded(a, p, "    Then stdout is:\n      \"\"\"\n      [VERSION]\n      \"\"\"\n", .step_stdout_doc);
+    try testing.expectEqualStrings("[VERSION]\n", doc.step_stdout_doc);
+    // Unknown marker-shaped names are load errors naming the marker.
+    try expectBodyFails(a, p, "    Then stdout is \"[VERSON]\"\n", .unknown_placeholder, 3);
+    try expectBodyFails(a, p, "    Then stderr does not contain \"x [NOPE] y\"\n", .unknown_placeholder, 3);
+    var diag: LoadError = undefined;
+    const text = try std.mem.concat(a, u8, &.{ prelude, "    Then stdout is \"[NAME]\"\n" });
+    try testing.expectError(error.LoadFailed, loadText(a, p, text, &diag));
+    try testing.expectEqualStrings("[NAME]", diag.text);
+}
+
+test "feature: not-contains with empty text is empty_text" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    try expectBodyFails(a, p, "    Then stdout does not contain \"\"\n", .empty_text, 3);
+    try expectBodyFails(a, p, "    Then stderr does not contain \"\"\n", .empty_text, 3);
+    // The positive forms accept empty text, as in v1.
+    _ = try expectDecoded(a, p, "    Then stdout contains \"\"\n", .step_stdout_contains);
+}
+
+test "feature: validateWorkdir shapes" {
+    try testing.expectEqual(@as(?LoadErrorKind, null), validateWorkdir("tests/fixtures/cwd"));
+    try testing.expectEqual(@as(?LoadErrorKind, null), validateWorkdir("tests/fixtures/cwd/default_single"));
+    for ([_][]const u8{
+        "tests/fixtures",
+        "tests/fixtures/",
+        "tests/fixtures/cwd/",
+        "tests/fixtures//cwd",
+        "tests/fixtures/../x",
+        "tests/fixtures/cwd/..",
+        "tests/fixtures/./cwd",
+        "/tests/fixtures/cwd",
+        "tests/features/cwd",
+        "src",
+        "tests/fixtures/a\\b",
+        "x/tests/fixtures/cwd",
+    }) |bad| try testing.expectEqual(@as(?LoadErrorKind, .workdir_outside_fixtures), validateWorkdir(bad));
+    try testing.expectEqual(@as(?LoadErrorKind, .space_in_path), validateWorkdir("tests/fixtures/a b"));
+    try testing.expectEqual(@as(?LoadErrorKind, .space_in_path), validateWorkdir("tests/fixtures/a\tb"));
+}
+
+test "feature: working directory load errors" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    try expectBodyFails(a, p, "    Given the working directory \"src\"\n", .workdir_outside_fixtures, 3);
+    try expectBodyFails(a, p, "    Given the working directory \"tests/fixtures/../x\"\n", .workdir_outside_fixtures, 3);
+    try expectBodyFails(a, p, "    Given the working directory \"tests/fixtures/a b\"\n", .space_in_path, 3);
+    // First step only, at most once.
+    const wd = "    Given the working directory \"tests/fixtures/cwd/x\"\n";
+    try expectBodyFails(a, p, "    When I run \"a\"\n" ++ wd, .workdir_not_first, 4);
+    try expectBodyFails(a, p, wd ++ wd, .workdir_not_first, 4);
+    try expectBodyFails(a, p, "    Given a file \"p\"\n    When the working directory \"tests/fixtures/cwd/x\"\n", .workdir_not_first, 4);
+    // `And` cannot start a Scenario, so a leading And workdir is and_first.
+    try expectBodyFails(a, p, "    And the working directory \"tests/fixtures/cwd/x\"\n", .and_first, 3);
+    // A second Scenario may start with its own working directory.
+    var diag: LoadError = undefined;
+    const text = try std.mem.concat(a, u8, &.{ prelude, wd, "    When I run \"a\"\n  Scenario: t\n", wd });
+    const f = try loadText(a, p, text, &diag);
+    try testing.expectEqual(@as(usize, 2), f.scenarios.len);
+}
+
 // Task 4: vocabulary parity and Step_Score tests (spec: feature-contract, Req 3.4, 3.6).
 // The helpers take the grammar source so a scratch copy can be checked in negative runs;
 // the committed tests read the tracked paths only.
 const gherkin_grammar_path = "tests/features/gherkin.toml";
 const sample_path = "tests/fixtures/gherkin_sample.feature";
 const prefix_path = "tests/fixtures/gherkin_prefix.feature";
+const prefix_v2_path = "tests/fixtures/gherkin_prefix_v2.feature";
 
 fn readTracked(a: std.mem.Allocator, path: []const u8) ![]const u8 {
     return std.Io.Dir.cwd().readFileAlloc(testing.io, path, a, .limited(1 << 20));
@@ -1017,22 +1433,59 @@ fn expectEventConfidences(sorted: []const events.StructuralEvent, label: []const
     }
 }
 
-/// Req 3.6: every event scores 1.00, the longer forms win on the prefix fixture, and
-/// every Step_Form appears under each Step_Keyword in the sample.
+fn markCovered(covered: *[step_form_names.len][4]bool, source: []const u8, evs: []const events.StructuralEvent) void {
+    for (evs) |ev| {
+        if (!isStepType(ev.type_name)) continue;
+        const kw = keywordOf(source[ev.start..ev.end]) orelse continue;
+        for (step_form_names, 0..) |n, i| {
+            if (std.mem.eql(u8, n, ev.type_name)) covered[i][@intFromEnum(kw)] = true;
+        }
+    }
+}
+
+/// Asserts the step events of `evs` are exactly `want` in line order (one per step line),
+/// and that none starts on a line in `silent_lines`.
+fn expectStepSequence(a: std.mem.Allocator, evs: []const events.StructuralEvent, want: []const []const u8, silent_lines: []const usize, label: []const u8) !void {
+    var got: std.ArrayList([]const u8) = .empty;
+    for (evs) |ev| {
+        if (!isStepType(ev.type_name)) continue;
+        for (silent_lines) |l| {
+            if (ev.line == l) {
+                std.debug.print("{s}: line {d} must match no form, got {s}\n", .{ label, l, ev.type_name });
+                return error.LongerFormLost;
+            }
+        }
+        try got.append(a, ev.type_name);
+    }
+    if (got.items.len != want.len) {
+        std.debug.print("{s}: expected {d} step events, got {d}:", .{ label, want.len, got.items.len });
+        for (got.items) |n| std.debug.print(" {s}", .{n});
+        std.debug.print("\n", .{});
+        return error.LongerFormLost;
+    }
+    for (want, got.items) |w, g| {
+        if (!std.mem.eql(u8, w, g)) {
+            std.debug.print("{s}: expected {s}, got {s} (sequence mismatch)\n", .{ label, w, g });
+            return error.LongerFormLost;
+        }
+    }
+}
+
+/// Req 7.5, 7.6: every event scores 1.00, the longer forms win on both prefix fixtures, and
+/// every Step_Form appears under each Step_Keyword in the sample and the v2 prefix fixture
+/// together (`And the working directory` can only appear in the parse-only prefix fixture).
 fn expectStepScores(a: std.mem.Allocator, grammar_source: []const u8) !void {
     const p = try loadParser(a, grammar_source);
     const sample = try readTracked(a, sample_path);
     const sample_events = try parseSorted(a, p, sample);
     try expectEventConfidences(sample_events, "sample");
+    const prefix2 = try readTracked(a, prefix_v2_path);
+    const prefix2_events = try parseSorted(a, p, prefix2);
+    try expectEventConfidences(prefix2_events, "prefix_v2");
 
     var covered = [_][4]bool{[_]bool{false} ** 4} ** step_form_names.len;
-    for (sample_events) |ev| {
-        if (!isStepType(ev.type_name)) continue;
-        const kw = keywordOf(sample[ev.start..ev.end]) orelse continue;
-        for (step_form_names, 0..) |n, i| {
-            if (std.mem.eql(u8, n, ev.type_name)) covered[i][@intFromEnum(kw)] = true;
-        }
-    }
+    markCovered(&covered, sample, sample_events);
+    markCovered(&covered, prefix2, prefix2_events);
     var missing = false;
     for (step_form_names, 0..) |n, i| {
         for (std.enums.values(Keyword)) |kw| {
@@ -1049,23 +1502,22 @@ fn expectStepScores(a: std.mem.Allocator, grammar_source: []const u8) !void {
     try expectEventConfidences(prefix_events, "prefix");
     // The longer form wins where both could match, so each step line has exactly one
     // step event: run (no colon), doc, doc, plain stdout, run_stdin, run.
-    const want = [_][]const u8{ "step_run", "step_stdout_doc", "step_stdout_doc", "step_stdout", "step_run_stdin", "step_run" };
-    var got: std.ArrayList([]const u8) = .empty;
-    for (prefix_events) |ev| {
-        if (isStepType(ev.type_name)) try got.append(a, ev.type_name);
-    }
-    if (got.items.len != want.len) {
-        std.debug.print("prefix: expected {d} step events, got {d}:", .{ want.len, got.items.len });
-        for (got.items) |n| std.debug.print(" {s}", .{n});
-        std.debug.print("\n", .{});
-        return error.LongerFormLost;
-    }
-    for (want, got.items) |w, g| {
-        if (!std.mem.eql(u8, w, g)) {
-            std.debug.print("prefix: expected {s}, got {s} (sequence mismatch)\n", .{ w, g });
-            return error.LongerFormLost;
-        }
-    }
+    try expectStepSequence(a, prefix_events, &.{ "step_run", "step_stdout_doc", "step_stdout_doc", "step_stdout", "step_run_stdin", "step_run" }, &.{}, "prefix");
+    // v2: stderr is / is empty / is: ; contains / does not contain ; run / run "a" / with no
+    // arguments. Line 20 (`When I run with no`) is incomplete and yields no event.
+    try expectStepSequence(a, prefix2_events, &.{
+        "step_run_no_args",
+        "step_stderr_empty",
+        "step_stderr",
+        "step_stderr_doc",
+        "step_stderr_not_contains",
+        "step_stderr_contains",
+        "step_stdout_not_contains",
+        "step_stdout_empty",
+        "step_run",
+        "step_run_stdin",
+        "step_workdir",
+    }, &.{20}, "prefix_v2");
 }
 
 test "feature: grammar step types equal the Runner's Step_Form set" {

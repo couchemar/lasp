@@ -20,7 +20,14 @@ Feature: Parse output framing
     Given stdout is empty
     Given stderr contains "x"
     Given stderr is empty
-
+    Given I run with no arguments
+    Given stderr is:
+      """
+      error: usage
+      """
+    Given stderr is "error: x\n"
+    Given stdout does not contain "boom"
+    Given stderr does not contain "boom"
   Scenario: When forms
     When a file "p"
     When the grammar "g"
@@ -39,7 +46,14 @@ Feature: Parse output framing
     When stdout is empty
     When stderr contains "x"
     When stderr is empty
-
+    When I run with no arguments
+    When stderr is:
+      """
+      y
+      """
+    When stderr is "x"
+    When stdout does not contain "x"
+    When stderr does not contain "x"
   Scenario: Then and And forms
     Then a file "p"
     Then the grammar "g"
@@ -58,6 +72,14 @@ Feature: Parse output framing
     Then stdout is empty
     Then stderr contains "x"
     Then stderr is empty
+    Then I run with no arguments
+    Then stderr is:
+      """
+      y
+      """
+    Then stderr is "x"
+    Then stdout does not contain "x"
+    Then stderr does not contain "x"
     And a file "p"
     And the grammar "g"
     And I run "parse a"
@@ -75,3 +97,26 @@ Feature: Parse output framing
     And stdout is empty
     And stderr contains "x"
     And stderr is empty
+    And I run with no arguments
+    And stderr is:
+      """
+      y
+      """
+    And stderr is "x"
+    And stdout does not contain "x"
+    And stderr does not contain "x"
+  Scenario: Escapes and the version marker
+    When I run "query function[name=\"add\"] a\tb\\c\[d"
+    Then stdout is "lasp [VERSION]\n"
+    And stdout contains "\[VERSION] and [1, 2] and [name] and {version}"
+    And stderr is "[VERSION]"
+  Scenario: Working directory after Given
+    Given the working directory "tests/fixtures/cwd/default_single"
+    When I run "parse a.erl"
+    Then stdout is empty
+  Scenario: Working directory after When
+    When the working directory "tests/fixtures/cwd/default_single"
+    Then stdout is empty
+  Scenario: Working directory after Then
+    Then the working directory "tests/fixtures/cwd/default_single"
+    And stdout is empty

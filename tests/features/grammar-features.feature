@@ -158,3 +158,135 @@ Feature: grammar features end to end
       { "events": [ { "type": "literal", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }, { "type": "literal", "start": 5, "end": 9, "line": 1, "confidence": 1.00, "col": 5 }, { "type": "num", "start": 10, "end": 12, "line": 1, "confidence": 1.00, "col": 10 } ] }
       """
     And stderr is empty
+  Scenario: a grammar without an extent table emits no body field
+    When I run "parse tests/fixtures/extent_brace_sample.txt -g tests/fixtures/grammars/extent_brace_noextent.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "n": "foo" }, { "type": "function", "start": 38, "end": 51, "line": 4, "confidence": 1.00, "col": 0, "n": "bar" } ] }
+      """
+    And stderr is empty
+  Scenario: differing extent delimiters give a body equal to the source length
+    When I run "parse tests/fixtures/extent_brace_sample.txt -g tests/fixtures/grammars/extent_brace_bracket.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "n": "foo", "body": 56 }, { "type": "function", "start": 38, "end": 51, "line": 4, "confidence": 1.00, "col": 0, "n": "bar", "body": 56 } ] }
+      """
+    And stderr is empty
+  Scenario: names-only on a multi-line string capture is plain unescaped text
+    When I run "parse - -g tests/fixtures/grammars/explore_str.toml --names-only" with stdin:
+      """
+      "a
+      b	c"
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      "a
+      b	c"
+      """
+    And stderr is empty
+  Scenario: colliding patterns emit every function head
+    When I run "parse tests/fixtures/colliding.erl -g tests/fixtures/grammars/colliding_function_call.toml --node function --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      ann
+      af_atom
+      af_int
+      af_var
+      af_call
+      af_list
+      """
+    And stderr is empty
+  Scenario: colliding patterns emit every call site
+    When I run "parse tests/fixtures/colliding.erl -g tests/fixtures/grammars/colliding_function_call.toml --node call --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      helper
+      format
+      done
+      """
+    And stderr is empty
+  Scenario: query by function name over colliding patterns
+    When I run "query function[name=\"ann\"] tests/fixtures/colliding.erl -g tests/fixtures/grammars/colliding_function_call.toml --names-only"
+    Then the exit code is 0
+    And stdout is "ann\n"
+    And stderr is empty
+  Scenario: query by callee over colliding patterns
+    When I run "query call[callee=\"helper\"] tests/fixtures/colliding.erl -g tests/fixtures/grammars/colliding_function_call.toml --names-only"
+    Then the exit code is 0
+    And stdout is "helper\n"
+    And stderr is empty
+  Scenario: a trailing backslash with a grammar does not abort
+    When I run "parse - -g examples/grammars/zig.toml" with stdin:
+      """
+      "abc\"""
+    Then the exit code is 0
+    And stdout is "{ \"events\": [] }\n"
+    And stderr is empty
+  Scenario: an escaped dash in a continue set captures the label
+    When I run "parse - -g tests/fixtures/grammars/charset_escape.toml" with stdin:
+      """
+      ```{r setup}
+      """
+    Then the exit code is 0
+    And stdout is "{ \"events\": [ { \"type\": \"chunk\", \"start\": 0, \"end\": 12, \"line\": 1, \"confidence\": 1.00, \"col\": 0, \"label\": \"setup\" } ] }\n"
+    And stderr is empty
+  Scenario: an escaped dash before a non-ASCII literal does not swallow the closing brace
+    When I run "parse - -g tests/fixtures/grammars/charset_escape_nonascii.toml" with stdin:
+      """
+      ```{r setup}
+      """
+    Then the exit code is 0
+    And stdout is "{ \"events\": [ { \"type\": \"chunk\", \"start\": 0, \"end\": 12, \"line\": 1, \"confidence\": 1.00, \"col\": 0, \"label\": \"setup\" } ] }\n"
+    And stderr is empty
+  Scenario: a multi-line string capture under jsonl is one parseable line
+    When I run "parse - -g tests/fixtures/grammars/explore_str.toml --jsonl" with stdin:
+      """
+      "a
+      b	c"
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "lit", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "s": "\"a\nb\tc\"" }
+      """
+    And stderr is empty
+  Scenario: a multi-line string capture in wrapped parse output
+    When I run "parse - -g tests/fixtures/grammars/explore_str.toml" with stdin:
+      """
+      "a
+      b	c"
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "lit", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "s": "\"a\nb\tc\"" } ] }
+      """
+    And stderr is empty
+  Scenario: a multi-line string capture in query output
+    When I run "query lit - -g tests/fixtures/grammars/explore_str.toml" with stdin:
+      """
+      "a
+      b	c"
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "lit", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "s": "\"a\nb\tc\"" } ] }
+      """
+    And stderr is empty
+  Scenario: a grammar type name containing a quote gives parseable jsonl
+    When I run "parse - -g tests/fixtures/grammars/explore_quote_type.toml --jsonl" with stdin:
+      """
+      fn foo
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "a\"b", "start": 0, "end": 6, "line": 1, "confidence": 0.43, "col": 0, "name": "foo" }
+      """
+    And stderr is empty

@@ -1,0 +1,69 @@
+Feature: Grammar load errors
+  Scenario: a non-ASCII range endpoint in a char set fails with an actionable message
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/charset_nonascii_range.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/charset_nonascii_range.toml\n"
+  Scenario: the old non-ASCII range workaround fails to load with the same message
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/charset_old_workaround.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/charset_old_workaround.toml\n"
+  Scenario: parse -g rejects a pattern type that is not a string
+    When I run "parse tests/fixtures/dir_sample/a.erl -g tests/fixtures/grammars_err/crash_type.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid value for 'patterns[].type': expected a string: tests/fixtures/grammars_err/crash_type.toml\n"
+  Scenario: query -g rejects a pattern type that is not a string
+    When I run "query function tests/fixtures/dir_sample/a.erl -g tests/fixtures/grammars_err/crash_type.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid value for 'patterns[].type': expected a string: tests/fixtures/grammars_err/crash_type.toml\n"
+  Scenario: parse-dir --grammar-dir rejects a pattern type that is not a string
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammar_dirs_bad/crash_type"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid value for 'patterns[].type': expected a string: tests/fixtures/grammar_dirs_bad/crash_type/bad.toml\n"
+  Scenario: the default grammar directory rejects a pattern type that is not a string
+    Given the working directory "tests/fixtures/cwd/crash_type"
+    When I run "parse a.erl"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid value for 'patterns[].type': expected a string: .lasp/grammars/bad.toml\n"
+  Scenario: parse -g rejects a constraint depth of 300
+    When I run "parse tests/fixtures/dir_sample/a.erl -g tests/fixtures/grammars_err/crash_depth.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid constraint depth (expected an integer from 0 to 255): tests/fixtures/grammars_err/crash_depth.toml\n"
+  Scenario: query -g rejects a constraint depth of 300
+    When I run "query function tests/fixtures/dir_sample/a.erl -g tests/fixtures/grammars_err/crash_depth.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid constraint depth (expected an integer from 0 to 255): tests/fixtures/grammars_err/crash_depth.toml\n"
+  Scenario: parse-dir --grammar-dir rejects a constraint depth of 300
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammar_dirs_bad/crash_depth"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid constraint depth (expected an integer from 0 to 255): tests/fixtures/grammar_dirs_bad/crash_depth/bad.toml\n"
+  Scenario: the default grammar directory rejects a constraint depth of 300
+    Given the working directory "tests/fixtures/cwd/crash_depth"
+    When I run "parse a.erl"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid constraint depth (expected an integer from 0 to 255): .lasp/grammars/bad.toml\n"
+  Scenario: stdin parse with a non-string pattern type reports the exact message
+    When I run "parse - -g tests/fixtures/grammars_err/crash_type.toml" with stdin:
+      """
+      fn add(a) {}
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid value for 'patterns[].type': expected a string: tests/fixtures/grammars_err/crash_type.toml\n"
+  Scenario: stdin parse with a constraint depth of 300 reports the exact message
+    When I run "parse - -g tests/fixtures/grammars_err/crash_depth.toml" with stdin:
+      """
+      fn add(a) {}
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid constraint depth (expected an integer from 0 to 255): tests/fixtures/grammars_err/crash_depth.toml\n"

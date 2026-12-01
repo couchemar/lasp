@@ -1,0 +1,3 @@
+[[patterns]]
+type = "a\"b"
+sequence = ["fn", "$name:IDENTIFIER"]

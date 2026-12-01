@@ -1,0 +1,6 @@
+[tokens]
+str = { delimited_span = { open = "\"", close = "\"" } }
+
+[[patterns]]
+type = "lit"
+sequence = ["$s:str"]

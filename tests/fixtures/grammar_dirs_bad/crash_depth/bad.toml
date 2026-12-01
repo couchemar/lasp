@@ -1,0 +1,10 @@
+[language]
+name = "bad"
+extensions = [".erl"]
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+[[patterns.constraints]]
+type = "not"
+depth = 300
+values = ["x"]
