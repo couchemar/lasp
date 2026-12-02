@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Internal: the duplicated position loop in `src/main_test.zig` (`lineCol`) and `src/parser/tokenizer.zig` (`expectedPos`) now shares one implementation; `lineCol` keeps its 1-based column by adding one to the 0-based `expectedPos` result. No behavior changes.
 - Internal: `writeStringField`/`writeEnvelopeFields` in `src/output/json.zig` now share one `writeField` for the escaped `"name": "value"` pair; the two keep their own punctuation contracts. Output is byte-identical.
 - Internal: the `buildEventsAlloc`/`buildDirResultsAlloc` wrappers in `src/output/json.zig` are gone; the seven call sites pass `null` to the single `buildEventsSalted`/`buildDirResultsSalted` implementations. No behavior changes.
+- Internal: `isOperator`/`isDelimiter`/`isSymbol` in `src/parser/tokenizer.zig` are gone; the tokenizer calls the shared `oneOf(c, set)` with the byte set inline. No behavior changes.
 
 ## [0.7.0] - 2026-12-02
 ### Added

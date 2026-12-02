@@ -196,25 +196,9 @@ pub fn isAlphaNum(c: u8) bool {
     return isAlpha(c) or isDigit(c) or c == '_';
 }
 
-pub fn isOperator(c: u8) bool {
-    return switch (c) {
-        '+', '-', '*', '/', '=', '<', '>', '!', '&', '|', '^', '%', '~' => true,
-        else => false,
-    };
-}
-
-pub fn isDelimiter(c: u8) bool {
-    return switch (c) {
-        '(', ')', '{', '}', '[', ']' => true,
-        else => false,
-    };
-}
-
-pub fn isSymbol(c: u8) bool {
-    return switch (c) {
-        ',', ';', ':', '.', '@', '?' => true,
-        else => false,
-    };
+/// True when `c` is one of the bytes in `set`.
+fn oneOf(c: u8, set: []const u8) bool {
+    return std.mem.indexOfScalar(u8, set, c) != null;
 }
 
 pub fn isWhitespace(c: u8) bool {
@@ -399,15 +383,15 @@ pub fn tokenize(
             continue;
         }
 
-        if (isOperator(c)) {
+        if (oneOf(c, "+-*/=<>!&|^%~")) {
             try sc.emit(.operator, i, i + 1, 0);
             continue;
         }
-        if (isDelimiter(c)) {
+        if (oneOf(c, "(){}[]")) {
             try sc.emit(.delimiter, i, i + 1, 0);
             continue;
         }
-        if (isSymbol(c)) {
+        if (oneOf(c, ",;:.@?")) {
             try sc.emit(.symbol, i, i + 1, 0);
             continue;
         }
