@@ -73,7 +73,7 @@ pub fn parseEvents(
     // --resemble implies collecting alternatives so resemblance candidates are
     // surfaced through the alternatives path.
     const collect_alternatives = alternatives or resemble;
-    var structural_events = try engine.parse(lg.automaton, tokens, source, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, resemble, collect_alternatives, allocator);
+    var structural_events = try engine.parse(.{ .automaton = lg.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = resemble, .collect_alternatives = collect_alternatives }, allocator);
 
     if (node_filter) |filter| {
         var filtered_events: std.ArrayList(events.StructuralEvent) = .empty;
@@ -151,7 +151,7 @@ test "parseEvents equals the inline query sequence" {
     const got = try parseEvents(a, lg, src, null, false, false);
 
     const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, a);
-    const want = try engine.parse(automaton, tokens, src, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, false, false, a);
+    const want = try engine.parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
 
     try std.testing.expect(want.len > 0);
     try std.testing.expectEqual(want.len, got.len);

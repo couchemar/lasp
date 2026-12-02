@@ -1458,7 +1458,7 @@ fn expectVocabularyParity(a: std.mem.Allocator, grammar_source: []const u8) !voi
 fn parseSorted(a: std.mem.Allocator, p: Parser, source: []const u8) ![]events.StructuralEvent {
     const grammar = p.grammar;
     const tokens = try tokenizer.tokenizeWithVocab(source, grammar.tokens.?, grammar.keyword_table, grammar.comments, a);
-    const parsed = try engine.parse(p.automaton, tokens, source, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, false, false, a);
+    const parsed = try engine.parse(.{ .automaton = p.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
     var sorted: std.ArrayList(events.StructuralEvent) = .empty;
     for (parsed) |ev| {
         if (!ev.partial) try sorted.append(a, ev);
