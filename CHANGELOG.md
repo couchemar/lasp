@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Internal: the seven identical `serialize*ToString` test helpers in `src/output/json.zig` collapsed into one generic `serializeToBytes`. No production code or output changes.
+- Internal: the identical `kwItem`/`idItem`/`opItem`/`numItem` test-token constructors in `src/parser/engine.zig` collapsed into one `tokenItem(kind, text)`. No production code or output changes.
 
 ## [0.7.0] - 2026-12-02
 ### Added

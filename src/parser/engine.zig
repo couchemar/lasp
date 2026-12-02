@@ -4541,12 +4541,8 @@ fn buildStream(alloc: std.mem.Allocator, items: []const TestTokenItem) !StreamBu
 const SEP_ITEM = TestTokenItem{ .kind = .symbol, .text = ";" };
 const LPAREN_ITEM = TestTokenItem{ .kind = .delimiter, .text = "(" };
 
-fn kwItem(text: []const u8) TestTokenItem {
-    return .{ .kind = .keyword, .text = text };
-}
-
-fn idItem(text: []const u8) TestTokenItem {
-    return .{ .kind = .identifier, .text = text };
+fn tokenItem(kind: TokenKind, text: []const u8) TestTokenItem {
+    return .{ .kind = kind, .text = text };
 }
 
 fn setKwCaptureSeq(seq: *[2]loader.SequenceElement, kw: []const u8, field: []const u8) void {
@@ -4619,14 +4615,14 @@ test "property: union membership emits the shared type" {
             const automaton = try compiler.compile(patterns, alloc);
 
             var items: std.ArrayList(TestTokenItem) = .empty;
-            try items.append(alloc, kwItem(kw_a));
-            try items.append(alloc, idItem("va"));
+            try items.append(alloc, tokenItem(.keyword, kw_a));
+            try items.append(alloc, tokenItem(.identifier, "va"));
             try items.append(alloc, SEP_ITEM);
-            try items.append(alloc, kwItem(kw_b));
-            try items.append(alloc, idItem("vb"));
+            try items.append(alloc, tokenItem(.keyword, kw_b));
+            try items.append(alloc, tokenItem(.identifier, "vb"));
             try items.append(alloc, SEP_ITEM);
-            try items.append(alloc, kwItem(kw_c));
-            try items.append(alloc, idItem("vc"));
+            try items.append(alloc, tokenItem(.keyword, kw_c));
+            try items.append(alloc, tokenItem(.identifier, "vc"));
             const stream = try buildStream(alloc, items.items);
 
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
@@ -4687,11 +4683,11 @@ test "property: disjoint same-type alternatives emit, carrying the matched alter
             const automaton = try compiler.compile(patterns, alloc);
 
             var items: std.ArrayList(TestTokenItem) = .empty;
-            try items.append(alloc, kwItem(inp.kw_a));
-            try items.append(alloc, idItem(inp.cap_a));
+            try items.append(alloc, tokenItem(.keyword, inp.kw_a));
+            try items.append(alloc, tokenItem(.identifier, inp.cap_a));
             try items.append(alloc, SEP_ITEM);
-            try items.append(alloc, kwItem(inp.kw_b));
-            try items.append(alloc, idItem(inp.cap_b));
+            try items.append(alloc, tokenItem(.keyword, inp.kw_b));
+            try items.append(alloc, tokenItem(.identifier, inp.cap_b));
             const stream = try buildStream(alloc, items.items);
 
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
@@ -4745,8 +4741,8 @@ test "property: prefix longest-wins" {
             const automaton = try compiler.compile(patterns, alloc);
 
             var items: std.ArrayList(TestTokenItem) = .empty;
-            try items.append(alloc, kwItem(inp.kw));
-            try items.append(alloc, idItem(inp.value));
+            try items.append(alloc, tokenItem(.keyword, inp.kw));
+            try items.append(alloc, tokenItem(.identifier, inp.value));
             try items.append(alloc, LPAREN_ITEM);
             const stream = try buildStream(alloc, items.items);
 
@@ -4799,8 +4795,8 @@ test "property: prefix short-only emits the shorter" {
             const automaton = try compiler.compile(patterns, alloc);
 
             var items: std.ArrayList(TestTokenItem) = .empty;
-            try items.append(alloc, kwItem(inp.kw));
-            try items.append(alloc, idItem(inp.value));
+            try items.append(alloc, tokenItem(.keyword, inp.kw));
+            try items.append(alloc, tokenItem(.identifier, inp.value));
             try items.append(alloc, SEP_ITEM);
             const stream = try buildStream(alloc, items.items);
 
@@ -4844,8 +4840,8 @@ test "property: non-overlapping matches are independent" {
 
             var items: std.ArrayList(TestTokenItem) = .empty;
             for (0..inp.count) |_| {
-                try items.append(alloc, kwItem(inp.kw));
-                try items.append(alloc, idItem("x"));
+                try items.append(alloc, tokenItem(.keyword, inp.kw));
+                try items.append(alloc, tokenItem(.identifier, "x"));
                 try items.append(alloc, SEP_ITEM);
             }
             const stream = try buildStream(alloc, items.items);
@@ -4901,8 +4897,8 @@ test "property: optional-tail and union forms yield equivalent primaries" {
 
             // Short shape: [kw, value, SEP]; long shape: [kw, value, "("]
             const shapes = [_]struct { items: [3]TestTokenItem, label: []const u8 }{
-                .{ .items = .{ kwItem(inp.kw), idItem(inp.value), SEP_ITEM }, .label = "short" },
-                .{ .items = .{ kwItem(inp.kw), idItem(inp.value), LPAREN_ITEM }, .label = "long" },
+                .{ .items = .{ tokenItem(.keyword, inp.kw), tokenItem(.identifier, inp.value), SEP_ITEM }, .label = "short" },
+                .{ .items = .{ tokenItem(.keyword, inp.kw), tokenItem(.identifier, inp.value), LPAREN_ITEM }, .label = "long" },
             };
 
             for (shapes) |shape| {
@@ -4966,15 +4962,15 @@ test "property: different-type overlap collapses to one tiebreak-selected primar
 
             var items: std.ArrayList(TestTokenItem) = .empty;
             if (inp.relax == 1) {
-                try items.append(alloc, idItem(inp.kw));
+                try items.append(alloc, tokenItem(.identifier, inp.kw));
             } else {
-                try items.append(alloc, kwItem(inp.kw));
+                try items.append(alloc, tokenItem(.keyword, inp.kw));
             }
-            try items.append(alloc, idItem(inp.value));
+            try items.append(alloc, tokenItem(.identifier, inp.value));
             if (inp.relax == 2) {
-                try items.append(alloc, idItem("?"));
+                try items.append(alloc, tokenItem(.identifier, "?"));
             } else {
-                try items.append(alloc, kwItem("?"));
+                try items.append(alloc, tokenItem(.keyword, "?"));
             }
             const stream = try buildStream(alloc, items.items);
 
@@ -5031,11 +5027,11 @@ test "property: backward compatibility for non-overlapping, non-prefix grammars"
             const automaton = try compiler.compile(patterns, alloc);
 
             var items: std.ArrayList(TestTokenItem) = .empty;
-            try items.append(alloc, kwItem(inp.kw_a));
-            try items.append(alloc, idItem(inp.cap_a));
+            try items.append(alloc, tokenItem(.keyword, inp.kw_a));
+            try items.append(alloc, tokenItem(.identifier, inp.cap_a));
             try items.append(alloc, SEP_ITEM);
-            try items.append(alloc, kwItem(inp.kw_b));
-            try items.append(alloc, idItem(inp.cap_b));
+            try items.append(alloc, tokenItem(.keyword, inp.kw_b));
+            try items.append(alloc, tokenItem(.identifier, inp.cap_b));
             const stream = try buildStream(alloc, items.items);
 
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
@@ -5080,11 +5076,11 @@ test "property: single-pattern grammar emits identically to pre-feature" {
             const automaton = try compiler.compile(patterns, alloc);
 
             var items: std.ArrayList(TestTokenItem) = .empty;
-            try items.append(alloc, kwItem(inp.kw));
-            try items.append(alloc, idItem(inp.value));
+            try items.append(alloc, tokenItem(.keyword, inp.kw));
+            try items.append(alloc, tokenItem(.identifier, inp.value));
             try items.append(alloc, SEP_ITEM);
-            try items.append(alloc, kwItem(inp.kw));
-            try items.append(alloc, idItem(inp.value));
+            try items.append(alloc, tokenItem(.keyword, inp.kw));
+            try items.append(alloc, tokenItem(.identifier, inp.value));
             const stream = try buildStream(alloc, items.items);
 
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
@@ -5125,7 +5121,7 @@ test "property: identical-sequence union coexists via the shadowing fix" {
             try testing.expectEqualStrings("same", term.events[0].type_name);
             try testing.expectEqualStrings("same", term.events[1].type_name);
 
-            const items = [_]TestTokenItem{idItem(value)};
+            const items = [_]TestTokenItem{tokenItem(.identifier, value)};
             const stream = try buildStream(alloc, &items);
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
             // One event of the shared type; tiebreak picks grammar order (index 0 → field "a").
@@ -5155,7 +5151,7 @@ test "parse: prefix pair emits the long form once on long input" {
     };
     const automaton = try compiler.compile(patterns, alloc);
 
-    const items = [_]TestTokenItem{ kwItem("fn"), idItem("add"), LPAREN_ITEM };
+    const items = [_]TestTokenItem{ tokenItem(.keyword, "fn"), tokenItem(.identifier, "add"), LPAREN_ITEM };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
@@ -5180,7 +5176,7 @@ test "parse: prefix pair emits the short form on short input" {
     };
     const automaton = try compiler.compile(patterns, alloc);
 
-    const items = [_]TestTokenItem{ kwItem("fn"), idItem("add"), SEP_ITEM };
+    const items = [_]TestTokenItem{ tokenItem(.keyword, "fn"), tokenItem(.identifier, "add"), SEP_ITEM };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
@@ -5205,7 +5201,7 @@ test "parse: same-type union with disjoint first tokens emits the shared type fo
     };
     const automaton = try compiler.compile(patterns, alloc);
 
-    const items = [_]TestTokenItem{ kwItem("def"), idItem("x"), SEP_ITEM, kwItem("class"), idItem("y") };
+    const items = [_]TestTokenItem{ tokenItem(.keyword, "def"), tokenItem(.identifier, "x"), SEP_ITEM, tokenItem(.keyword, "class"), tokenItem(.identifier, "y") };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 2), result.len);
@@ -5244,13 +5240,13 @@ test "parse: constraint-rejected terminal candidate does not produce a premature
 
     // Input "fn bad (" — A's constraint rejects the captured "bad" at A's terminal, so the
     // region aborts: neither a shorter primary nor B is emitted for this start.
-    const items = [_]TestTokenItem{ kwItem("fn"), idItem("bad"), LPAREN_ITEM };
+    const items = [_]TestTokenItem{ tokenItem(.keyword, "fn"), tokenItem(.identifier, "bad"), LPAREN_ITEM };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 0), result.len);
 
     // Input "fn good (" — B matches fully and wins as the longer alternative.
-    const items2 = [_]TestTokenItem{ kwItem("fn"), idItem("good"), LPAREN_ITEM };
+    const items2 = [_]TestTokenItem{ tokenItem(.keyword, "fn"), tokenItem(.identifier, "good"), LPAREN_ITEM };
     const stream2 = try buildStream(alloc, &items2);
     const result2 = try parse(automaton, stream2.tokens, stream2.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 1), result2.len);
@@ -5273,7 +5269,7 @@ test "parse: arbitrary non-language type strings are treated opaquely" {
     };
     const automaton = try compiler.compile(patterns, alloc);
 
-    const items = [_]TestTokenItem{ kwItem("alpha"), idItem("a"), SEP_ITEM, kwItem("beta"), idItem("b") };
+    const items = [_]TestTokenItem{ tokenItem(.keyword, "alpha"), tokenItem(.identifier, "a"), SEP_ITEM, tokenItem(.keyword, "beta"), tokenItem(.identifier, "b") };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 2), result.len);
@@ -5282,10 +5278,6 @@ test "parse: arbitrary non-language type strings are treated opaquely" {
 }
 
 // --- Operator Token Matching (spec: operator-token-matching) ---
-
-fn opItem(text: []const u8) TestTokenItem {
-    return .{ .kind = .operator, .text = text };
-}
 
 // Feature: operator-token-matching, Unit: operator-anchored pattern scores identically to
 // the equivalent symbol-anchored pattern
@@ -5319,8 +5311,8 @@ test "parse: operator-anchored pattern scores identically to symbol-anchored pat
     const auto_a = try compiler.compile(patterns_a, alloc);
     const auto_b = try compiler.compile(patterns_b, alloc);
 
-    const items_a = [_]TestTokenItem{ idItem("fn"), idItem("x"), LPAREN_ITEM };
-    const items_b = [_]TestTokenItem{ idItem("fn"), idItem("x"), opItem("-") };
+    const items_a = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x"), LPAREN_ITEM };
+    const items_b = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x"), tokenItem(.operator, "-") };
     const stream_a = try buildStream(alloc, &items_a);
     const stream_b = try buildStream(alloc, &items_b);
 
@@ -5374,8 +5366,8 @@ test "property: operator matches contribute the symbol weight" {
             const auto_b = try compiler.compile(patterns_b, alloc);
 
             const weights = if (override) loader.EvidenceWeights{ .symbol = 0.8 } else loader.EvidenceWeights{};
-            const items_a = [_]TestTokenItem{ idItem("fn"), idItem("x"), LPAREN_ITEM };
-            const items_b = [_]TestTokenItem{ idItem("fn"), idItem("x"), opItem("-") };
+            const items_a = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x"), LPAREN_ITEM };
+            const items_b = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x"), tokenItem(.operator, "-") };
             const stream_a = try buildStream(alloc, &items_a);
             const stream_b = try buildStream(alloc, &items_b);
 
@@ -5408,7 +5400,7 @@ test "parse: -module attribute anchors on the leading '-' operator" {
     const automaton = try compiler.compile(patterns, alloc);
 
     // -module(foo): leading "-" is an operator token → event emitted, captures foo.
-    const items = [_]TestTokenItem{ opItem("-"), kwItem("module"), LPAREN_ITEM, idItem("foo") };
+    const items = [_]TestTokenItem{ tokenItem(.operator, "-"), tokenItem(.keyword, "module"), LPAREN_ITEM, tokenItem(.identifier, "foo") };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
@@ -5418,7 +5410,7 @@ test "parse: -module attribute anchors on the leading '-' operator" {
     try testing.expectEqualStrings("foo", result[0].captures[0].value);
 
     // module(foo): no leading "-" → the attribute pattern must not fire.
-    const items2 = [_]TestTokenItem{ kwItem("module"), LPAREN_ITEM, idItem("foo") };
+    const items2 = [_]TestTokenItem{ tokenItem(.keyword, "module"), LPAREN_ITEM, tokenItem(.identifier, "foo") };
     const stream2 = try buildStream(alloc, &items2);
     const result2 = try parse(automaton, stream2.tokens, stream2.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 0), result2.len);
@@ -5441,7 +5433,7 @@ test "parse: multi-character operator literal compiles but never matches single-
 
     // "->" tokenizes as two single-character operator tokens; the literal cannot match
     // a single token, so no event is emitted (documented single-token limitation).
-    const items = [_]TestTokenItem{ opItem("-"), opItem(">"), kwItem("module") };
+    const items = [_]TestTokenItem{ tokenItem(.operator, "-"), tokenItem(.operator, ">"), tokenItem(.keyword, "module") };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 0), result.len);
@@ -5470,14 +5462,14 @@ test "property: erlang attribute anchoring end-to-end" {
             }};
             const automaton = try compiler.compile(patterns, alloc);
 
-            const items = [_]TestTokenItem{ opItem("-"), kwItem("module"), LPAREN_ITEM, idItem(name) };
+            const items = [_]TestTokenItem{ tokenItem(.operator, "-"), tokenItem(.keyword, "module"), LPAREN_ITEM, tokenItem(.identifier, name) };
             const stream = try buildStream(alloc, &items);
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
             try testing.expectEqual(@as(usize, 1), result.len);
             try testing.expectEqualStrings("module_attr", result[0].type_name);
             try testing.expectEqualStrings(name, result[0].captures[0].value);
 
-            const items2 = [_]TestTokenItem{ kwItem("module"), LPAREN_ITEM, idItem(name) };
+            const items2 = [_]TestTokenItem{ tokenItem(.keyword, "module"), LPAREN_ITEM, tokenItem(.identifier, name) };
             const stream2 = try buildStream(alloc, &items2);
             const result2 = try parse(automaton, stream2.tokens, stream2.source, patterns, null, .{}, .{}, false, false, alloc);
             try testing.expectEqual(@as(usize, 0), result2.len);
@@ -5515,8 +5507,8 @@ test "property: backward compatibility of existing grammar output" {
             const automaton = try compiler.compile(patterns, alloc);
 
             const items = [_]TestTokenItem{
-                kwItem(vals[0]), idItem(vals[1]),  LPAREN_ITEM, SEP_ITEM,
-                kwItem(vals[0]), idItem("second"), LPAREN_ITEM,
+                tokenItem(.keyword, vals[0]), tokenItem(.identifier, vals[1]),  LPAREN_ITEM, SEP_ITEM,
+                tokenItem(.keyword, vals[0]), tokenItem(.identifier, "second"), LPAREN_ITEM,
             };
             const stream = try buildStream(alloc, &items);
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
@@ -5532,10 +5524,6 @@ test "property: backward compatibility of existing grammar output" {
 }
 
 // --- Number Token Primitive (spec: number-token-primitive) ---
-
-fn numItem(text: []const u8) TestTokenItem {
-    return .{ .kind = .number, .text = text };
-}
 
 // Feature: number-token-primitive, Unit: confidence examples
 // **Validates: Requirements 6.3**
@@ -5553,7 +5541,7 @@ test "parse: lone number pattern scores exactly 1.0" {
     }};
     const automaton = try compiler.compile(patterns, alloc);
 
-    const items = [_]TestTokenItem{numItem("42")};
+    const items = [_]TestTokenItem{tokenItem(.number, "42")};
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
@@ -5578,14 +5566,14 @@ test "parse: composed capture + optional number pattern scores sensibly" {
     const automaton = try compiler.compile(patterns, alloc);
 
     // Short shape (number absent): confidence = identifier/(identifier+symbol) = 0.5.
-    const items_short = [_]TestTokenItem{ idItem("x"), SEP_ITEM };
+    const items_short = [_]TestTokenItem{ tokenItem(.identifier, "x"), SEP_ITEM };
     const stream_short = try buildStream(alloc, &items_short);
     const res_short = try parse(automaton, stream_short.tokens, stream_short.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 1), res_short.len);
     try testing.expectApproxEqRel(@as(f32, 0.2 / 0.4), res_short[0].confidence, 0.001);
 
     // Long shape (number present): full match → 1.0.
-    const items_long = [_]TestTokenItem{ idItem("x"), numItem("7") };
+    const items_long = [_]TestTokenItem{ tokenItem(.identifier, "x"), tokenItem(.number, "7") };
     const stream_long = try buildStream(alloc, &items_long);
     const res_long = try parse(automaton, stream_long.tokens, stream_long.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 1), res_long.len);
@@ -5617,7 +5605,7 @@ test "property: a lone required number match scores 1.0 with the symbol weight" 
             }};
             const automaton = try compiler.compile(patterns, alloc);
 
-            const items = [_]TestTokenItem{numItem("42")};
+            const items = [_]TestTokenItem{tokenItem(.number, "42")};
             const stream = try buildStream(alloc, &items);
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, weights, false, false, alloc);
             try testing.expectEqual(@as(usize, 1), result.len);
@@ -5648,7 +5636,7 @@ test "parse: parameterized capture spans dotted path and trailing sigil" {
     const automaton = try compiler.compile(patterns, alloc);
 
     {
-        const items = [_]TestTokenItem{ idItem("A"), .{ .kind = .symbol, .text = "." }, idItem("B"), .{ .kind = .symbol, .text = "." }, idItem("C") };
+        const items = [_]TestTokenItem{ tokenItem(.identifier, "A"), .{ .kind = .symbol, .text = "." }, tokenItem(.identifier, "B"), .{ .kind = .symbol, .text = "." }, tokenItem(.identifier, "C") };
         const stream = try buildStream(alloc, &items);
         const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
         try testing.expectEqual(@as(usize, 1), result.len);
@@ -5656,7 +5644,7 @@ test "parse: parameterized capture spans dotted path and trailing sigil" {
         try testing.expectEqual(stream.tokens[4].end, result[0].end);
     }
     {
-        const items = [_]TestTokenItem{ idItem("foo"), opItem("!") };
+        const items = [_]TestTokenItem{ tokenItem(.identifier, "foo"), tokenItem(.operator, "!") };
         const stream = try buildStream(alloc, &items);
         const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
         try testing.expectEqual(@as(usize, 1), result.len);
@@ -5677,7 +5665,7 @@ test "parse: parameterized capture stops at non-continuation" {
 
     // Dangling trailing separator at EOF: no identifier follows, span ends at "A".
     {
-        const items = [_]TestTokenItem{ idItem("A"), .{ .kind = .symbol, .text = "." } };
+        const items = [_]TestTokenItem{ tokenItem(.identifier, "A"), .{ .kind = .symbol, .text = "." } };
         const stream = try buildStream(alloc, &items);
         const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
         try testing.expectEqual(@as(usize, 1), result.len);
@@ -5715,7 +5703,7 @@ test "parse: later element matches the first token after the span" {
     }};
     const automaton = try compiler.compile(patterns, alloc);
 
-    const items = [_]TestTokenItem{ idItem("A"), .{ .kind = .symbol, .text = "." }, idItem("B"), kwItem("fn") };
+    const items = [_]TestTokenItem{ tokenItem(.identifier, "A"), .{ .kind = .symbol, .text = "." }, tokenItem(.identifier, "B"), tokenItem(.keyword, "fn") };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
@@ -5744,7 +5732,7 @@ test "parse: depth-0 constraint evaluates against the full span value" {
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = cap } };
     const automaton = try compiler.compile(patterns, alloc);
 
-    const items = [_]TestTokenItem{ idItem("A"), .{ .kind = .symbol, .text = "." }, idItem("B") };
+    const items = [_]TestTokenItem{ tokenItem(.identifier, "A"), .{ .kind = .symbol, .text = "." }, tokenItem(.identifier, "B") };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     try testing.expectEqual(@as(usize, 0), result.len); // full-span value "A.B" rejected
@@ -5783,7 +5771,7 @@ test "property: greedy separator span captures the exact source span" {
                     try expected.appendSlice(alloc, seps3[inp.sep_idx]);
                 }
                 const name = try std.fmt.allocPrint(alloc, "s{d}", .{k});
-                try items.append(alloc, idItem(name));
+                try items.append(alloc, tokenItem(.identifier, name));
                 try expected.appendSlice(alloc, name);
             }
             const stream = try buildStream(alloc, items.items);
@@ -5822,12 +5810,12 @@ test "property: multi-character separator is tokenizer-split-agnostic" {
             var expected: std.ArrayList(u8) = .empty;
             for (0..inp.segments) |k| {
                 if (k > 0) {
-                    try items.append(alloc, opItem(":"));
-                    try items.append(alloc, opItem(":"));
+                    try items.append(alloc, tokenItem(.operator, ":"));
+                    try items.append(alloc, tokenItem(.operator, ":"));
                     try expected.appendSlice(alloc, "::");
                 }
                 const name = try std.fmt.allocPrint(alloc, "m{d}", .{k});
-                try items.append(alloc, idItem(name));
+                try items.append(alloc, tokenItem(.identifier, name));
                 try expected.appendSlice(alloc, name);
             }
             const stream = try buildStream(alloc, items.items);
@@ -5861,10 +5849,10 @@ test "property: suffix absorption takes exactly one adjacent set member" {
             const automaton = try compiler.compile(patterns, alloc);
 
             const src_items: [3]TestTokenItem = switch (inp.mode) {
-                0 => .{ idItem("foo"), .{ .kind = .symbol, .text = "" }, .{ .kind = .symbol, .text = "" } },
-                1 => .{ idItem("foo"), opItem("!"), .{ .kind = .symbol, .text = "" } },
-                2 => .{ idItem("foo"), .{ .kind = .symbol, .text = "." }, .{ .kind = .symbol, .text = "" } },
-                else => .{ idItem("foo"), opItem("!"), opItem("!") },
+                0 => .{ tokenItem(.identifier, "foo"), .{ .kind = .symbol, .text = "" }, .{ .kind = .symbol, .text = "" } },
+                1 => .{ tokenItem(.identifier, "foo"), tokenItem(.operator, "!"), .{ .kind = .symbol, .text = "" } },
+                2 => .{ tokenItem(.identifier, "foo"), .{ .kind = .symbol, .text = "." }, .{ .kind = .symbol, .text = "" } },
+                else => .{ tokenItem(.identifier, "foo"), tokenItem(.operator, "!"), tokenItem(.operator, "!") },
             };
             const expected_value: []const u8 = switch (inp.mode) {
                 0 => "foo",
@@ -5917,12 +5905,12 @@ test "property: confidence is contributed once regardless of span length" {
             var items_span: std.ArrayList(TestTokenItem) = .empty;
             for (0..inp.segments) |k| {
                 if (k > 0) try items_span.append(alloc, TestTokenItem{ .kind = .symbol, .text = "." });
-                try items_span.append(alloc, idItem("x"));
+                try items_span.append(alloc, tokenItem(.identifier, "x"));
             }
             const stream_span = try buildStream(alloc, items_span.items);
             const res_span = try parse(auto_span, stream_span.tokens, stream_span.source, patterns_span, null, .{}, .{}, false, false, alloc);
 
-            const items_bare = [_]TestTokenItem{idItem("x")};
+            const items_bare = [_]TestTokenItem{tokenItem(.identifier, "x")};
             const stream_bare = try buildStream(alloc, &items_bare);
             const res_bare = try parse(auto_bare, stream_bare.tokens, stream_bare.source, patterns_bare, null, .{}, .{}, false, false, alloc);
 
@@ -5955,7 +5943,7 @@ test "property: single-token backward compatibility is byte-identical" {
             const automaton = try compiler.compile(patterns, alloc);
 
             // A bare capture captures exactly one token even when separator-like bytes follow.
-            const items = [_]TestTokenItem{ idItem(inp.value), .{ .kind = .symbol, .text = "." }, idItem("B") };
+            const items = [_]TestTokenItem{ tokenItem(.identifier, inp.value), .{ .kind = .symbol, .text = "." }, tokenItem(.identifier, "B") };
             const stream = try buildStream(alloc, &items);
             const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
             // Two identifier matches: first is the bare capture of inp.value; second is "B".
@@ -5992,11 +5980,11 @@ test "property: span scan advances the token index monotonically" {
                     if (seps10[inp.sep_idx].len == 1) {
                         try items.append(alloc, TestTokenItem{ .kind = .symbol, .text = seps10[inp.sep_idx] });
                     } else {
-                        try items.append(alloc, opItem(":"));
-                        try items.append(alloc, opItem(":"));
+                        try items.append(alloc, tokenItem(.operator, ":"));
+                        try items.append(alloc, tokenItem(.operator, ":"));
                     }
                 }
-                try items.append(alloc, idItem("x"));
+                try items.append(alloc, tokenItem(.identifier, "x"));
             }
             const stream = try buildStream(alloc, items.items);
             const scan = spanScan(stream.tokens, stream.source, 0, seps10[inp.sep_idx], null);
@@ -6030,7 +6018,7 @@ test "parse: prior 1.0 yields confidence identical to no prior" {
     const auto_bare = try compiler.compile(patterns_bare, alloc);
 
     // Relaxed keyword (identifier token for "fn") so confidence < 1 and observable.
-    const items = [_]TestTokenItem{ idItem("fn"), idItem("x") };
+    const items = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x") };
     const stream = try buildStream(alloc, &items);
     const res_prior = try parse(auto_prior, stream.tokens, stream.source, patterns_prior, null, .{}, .{}, false, false, alloc);
     const res_bare = try parse(auto_bare, stream.tokens, stream.source, patterns_bare, null, .{}, .{}, false, false, alloc);
@@ -6048,7 +6036,7 @@ test "parse: demoting prior drops match below 0.3" {
     const patterns = &[_]loader.Pattern{priorPattern(&seq, 0.4)};
     const automaton = try compiler.compile(patterns, alloc);
 
-    const items = [_]TestTokenItem{ idItem("fn"), idItem("x") };
+    const items = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x") };
     const stream = try buildStream(alloc, &items);
     const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
     // Evidence ≈ 0.5 × 0.4 = 0.2 < 0.3 → dropped.
@@ -6091,7 +6079,7 @@ test "property: default prior is a no-op" {
             const auto_a = try compiler.compile(patterns_implicit, alloc);
             const auto_b = try compiler.compile(patterns_explicit, alloc);
 
-            const items = [_]TestTokenItem{ idItem("fn"), idItem(word) };
+            const items = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, word) };
             const stream = try buildStream(alloc, &items);
             const res_a = try parse(auto_a, stream.tokens, stream.source, patterns_implicit, null, .{}, .{}, false, false, alloc);
             const res_b = try parse(auto_b, stream.tokens, stream.source, patterns_explicit, null, .{}, .{}, false, false, alloc);
@@ -6126,7 +6114,7 @@ test "property: monotonic demotion" {
             const auto_p = try compiler.compile(patterns_p, alloc);
             const auto_b = try compiler.compile(patterns_b, alloc);
 
-            const items = [_]TestTokenItem{ idItem("fn"), idItem(vals[1]) };
+            const items = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, vals[1]) };
             const stream = try buildStream(alloc, &items);
             const res_p = try parse(auto_p, stream.tokens, stream.source, patterns_p, null, .{}, .{}, false, false, alloc);
             const res_b = try parse(auto_b, stream.tokens, stream.source, patterns_b, null, .{}, .{}, false, false, alloc);
@@ -6166,7 +6154,7 @@ test "property: bounded boost" {
             const auto_p = try compiler.compile(patterns_p, alloc);
             const auto_b = try compiler.compile(patterns_b, alloc);
 
-            const items = [_]TestTokenItem{ idItem("fn"), idItem(vals[1]) };
+            const items = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, vals[1]) };
             const stream = try buildStream(alloc, &items);
             const res_p = try parse(auto_p, stream.tokens, stream.source, patterns_p, null, .{}, .{}, false, false, alloc);
             const res_b = try parse(auto_b, stream.tokens, stream.source, patterns_b, null, .{}, .{}, false, false, alloc);
@@ -6202,7 +6190,7 @@ test "property: threshold interaction" {
             const auto_p = try compiler.compile(patterns_p, alloc);
             const auto_b = try compiler.compile(patterns_b, alloc);
 
-            const items = [_]TestTokenItem{ idItem("fn"), idItem(vals[1]) };
+            const items = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, vals[1]) };
             const stream = try buildStream(alloc, &items);
             const res_b = try parse(auto_b, stream.tokens, stream.source, patterns_b, null, .{}, .{}, false, false, alloc);
             const res_p = try parse(auto_p, stream.tokens, stream.source, patterns_p, null, .{}, .{}, false, false, alloc);
@@ -6404,7 +6392,7 @@ test "parse: typed captures record number and string text" {
             .captures = &.{.{ .field_name = "n", .position = 0 }},
         }};
         const automaton = try compiler.compile(patterns, alloc);
-        const items = [_]TestTokenItem{numItem("42")};
+        const items = [_]TestTokenItem{tokenItem(.number, "42")};
         const stream = try buildStream(alloc, &items);
         const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
         try testing.expectEqual(@as(usize, 1), result.len);
@@ -6439,7 +6427,7 @@ test "parse: typed captures record number and string text" {
         const stream = try buildStream(alloc, &items);
         const result = try parse(automaton, stream.tokens, stream.source, patterns, null, .{}, .{}, false, false, alloc);
         try testing.expectEqual(@as(usize, 1), result.len);
-        const items2 = [_]TestTokenItem{numItem("7")};
+        const items2 = [_]TestTokenItem{tokenItem(.number, "7")};
         const stream2 = try buildStream(alloc, &items2);
         const result2 = try parse(automaton, stream2.tokens, stream2.source, patterns, null, .{}, .{}, false, false, alloc);
         try testing.expectEqual(@as(usize, 0), result2.len);
