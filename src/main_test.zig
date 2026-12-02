@@ -1907,10 +1907,6 @@ fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord, b
     }
 }
 
-fn pathLess(_: void, x: []const u8, y: []const u8) bool {
-    return std.mem.lessThan(u8, x, y);
-}
-
 /// Discovers `*.feature` under `root` (recursively, ascending relative path), loads and
 /// runs every Scenario, and appends the report lines to `report`. The grammar is always
 /// `tests/features/gherkin.toml`; `root` only selects which files run, so negative
@@ -1946,7 +1942,7 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
         if (entry.kind == .file and std.mem.endsWith(u8, entry.path, ".feature"))
             try rels.append(a, try a.dupe(u8, entry.path));
     }
-    std.mem.sort([]const u8, rels.items, {}, pathLess);
+    std.mem.sort([]const u8, rels.items, {}, grammar_set.byteLessThan);
 
     for (rels.items) |rel| {
         const path = try std.fmt.allocPrint(a, "{s}/{s}", .{ root, rel });

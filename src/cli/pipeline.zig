@@ -107,11 +107,7 @@ pub fn rejectNamesOnlyMulti(framing: output.Framing, grammar_count: usize) void 
 /// Orders `paths` in byte order (`std.mem.lessThan`), the one place that
 /// decides the `parse-dir` file order.
 pub fn sortDirPaths(paths: [][]const u8) void {
-    std.mem.sort([]const u8, paths, {}, pathLessThan);
-}
-
-fn pathLessThan(_: void, a: []const u8, b: []const u8) bool {
-    return std.mem.lessThan(u8, a, b);
+    std.mem.sort([]const u8, paths, {}, grammar_set.byteLessThan);
 }
 
 /// Walks `root` and returns the relative paths of its regular files, ordered

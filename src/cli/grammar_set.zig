@@ -11,6 +11,12 @@ pub fn basenameMatchesExtension(basename: []const u8, ext: []const u8) bool {
     return std.mem.endsWith(u8, basename, ext);
 }
 
+/// Byte-order comparator for `[]const u8` (`std.mem.lessThan`), the single
+/// deterministic order used for grammar names, directory paths and file lists.
+pub fn byteLessThan(_: void, a: []const u8, b: []const u8) bool {
+    return std.mem.lessThan(u8, a, b);
+}
+
 pub const default_grammar_dir = ".lasp/grammars";
 
 pub const LoadedGrammar = struct {
@@ -34,11 +40,7 @@ pub fn loadGrammarsFromDir(io: std.Io, allocator: std.mem.Allocator, gdir: []con
         if (!std.mem.endsWith(u8, entry.name, ".toml")) continue;
         try names.append(allocator, try allocator.dupe(u8, entry.name));
     }
-    std.mem.sort([]const u8, names.items, {}, struct {
-        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
-            return std.mem.lessThan(u8, a, b);
-        }
-    }.lessThan);
+    std.mem.sort([]const u8, names.items, {}, byteLessThan);
 
     var loaded: std.ArrayList(LoadedGrammar) = .empty;
     for (names.items) |name| {
