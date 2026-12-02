@@ -138,6 +138,106 @@ pub fn formatCliError(err: CliError) []const u8 {
     };
 }
 
+/// One optional flag: its accepted spellings and what it does.
+const FlagKind = union(enum) {
+    /// Consumes the next argument into a string slot.
+    value: ValueSlot,
+    /// Sets a boolean slot.
+    flag: BoolSlot,
+    /// Rejected outright on this command.
+    reject: CliError,
+    /// Prints the version and exits before any positional parsing.
+    version,
+};
+
+const ValueSlot = enum { grammar_path, grammar_dir, node_filter };
+const BoolSlot = enum { names_only, jsonl, alternatives, resemble };
+
+const FlagSpec = struct {
+    spellings: []const []const u8,
+    kind: FlagKind,
+};
+
+/// Flags accepted by `parse` and `parse-dir`.
+const parse_flag_specs = [_]FlagSpec{
+    .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
+    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
+    .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
+    .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
+    .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
+    .{ .spellings = &.{"--alternatives"}, .kind = .{ .flag = .alternatives } },
+    .{ .spellings = &.{"--resemble"}, .kind = .{ .flag = .resemble } },
+    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
+};
+
+/// Flags accepted by `query` (which rejects the parse-only annotations).
+const query_flag_specs = [_]FlagSpec{
+    .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
+    .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
+    .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
+    .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
+    .{ .spellings = &.{"--resemble"}, .kind = .{ .reject = error.ResembleOnQuery } },
+    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
+};
+
+fn matchesAny(spellings: []const []const u8, arg: []const u8) bool {
+    for (spellings) |s| {
+        if (std.mem.eql(u8, s, arg)) return true;
+    }
+    return false;
+}
+
+fn setStringSlot(out: *ParsedArgs, slot: ValueSlot, value: []const u8) void {
+    switch (slot) {
+        .grammar_path => out.grammar_path = value,
+        .grammar_dir => out.grammar_dir = value,
+        .node_filter => out.node_filter = value,
+    }
+}
+
+fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
+    switch (slot) {
+        .names_only => out.names_only = value,
+        .jsonl => out.jsonl = value,
+        .alternatives => out.alternatives = value,
+        .resemble => out.resemble = value,
+    }
+}
+
+/// Scans `args[start..]` against `specs`, writing each flag into `out`.
+/// Returns `null` when the scan completes, or a finished `ParsedArgs` when a
+/// version flag short-circuits the command. `out` is only read for the
+/// `--jsonl`-before-`--version` check.
+fn scanFlags(
+    args: []const []const u8,
+    start: usize,
+    specs: []const FlagSpec,
+    out: *ParsedArgs,
+) CliError!?ParsedArgs {
+    var i: usize = start;
+    while (i < args.len) : (i += 1) {
+        const arg = args[i];
+        for (specs) |spec| {
+            if (!matchesAny(spec.spellings, arg)) continue;
+            switch (spec.kind) {
+                .value => |slot| {
+                    i += 1;
+                    if (i >= args.len) return error.MissingFlagValue;
+                    setStringSlot(out, slot, args[i]);
+                },
+                .flag => |slot| setBoolSlot(out, slot, true),
+                .reject => |err| return err,
+                .version => {
+                    if (out.jsonl or hasJsonl(args)) return error.JsonlOnNonOutputCommand;
+                    return ParsedArgs{ .command = .version, .target_path = "" };
+                },
+            }
+            break;
+        } else return error.UnrecognizedFlag;
+    }
+    return null;
+}
+
 /// Parses command-line arguments into a ParsedArgs struct.
 /// Receives args[1..] (binary name already stripped).
 /// Returns CliError on invalid input. Does not allocate.
@@ -192,63 +292,16 @@ pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
 
     const target_path = args[1];
 
-    // Parse optional flags
-    var grammar_path: ?[]const u8 = null;
-    var grammar_dir: ?[]const u8 = null;
-    var node_filter: ?[]const u8 = null;
-    var names_only: bool = false;
-    var jsonl: bool = false;
-    var alternatives: bool = false;
-    var resemble: bool = false;
-
-    var i: usize = 2;
-    while (i < args.len) {
-        const arg = args[i];
-
-        if (std.mem.eql(u8, arg, "--grammar") or std.mem.eql(u8, arg, "-g")) {
-            i += 1;
-            if (i >= args.len) return error.MissingFlagValue;
-            grammar_path = args[i];
-        } else if (std.mem.eql(u8, arg, "--grammar-dir")) {
-            i += 1;
-            if (i >= args.len) return error.MissingFlagValue;
-            grammar_dir = args[i];
-        } else if (std.mem.eql(u8, arg, "--node") or std.mem.eql(u8, arg, "-n")) {
-            i += 1;
-            if (i >= args.len) return error.MissingFlagValue;
-            node_filter = args[i];
-        } else if (std.mem.eql(u8, arg, "--names-only")) {
-            names_only = true;
-        } else if (std.mem.eql(u8, arg, "--jsonl")) {
-            jsonl = true;
-        } else if (std.mem.eql(u8, arg, "--alternatives")) {
-            alternatives = true;
-        } else if (std.mem.eql(u8, arg, "--resemble")) {
-            resemble = true;
-        } else if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-V")) {
-            if (jsonl or hasJsonl(args)) return error.JsonlOnNonOutputCommand;
-            return ParsedArgs{ .command = .version, .target_path = "" };
-        } else {
-            return error.UnrecognizedFlag;
-        }
-
-        i += 1;
-    }
-
-    if (names_only and jsonl) return error.JsonlWithNamesOnly;
-    if (names_only and command == .parse_dir) return error.NamesOnlyOnParseDir;
-
-    return ParsedArgs{
+    var parsed = ParsedArgs{
         .command = command,
         .target_path = target_path,
-        .grammar_path = grammar_path,
-        .grammar_dir = grammar_dir,
-        .node_filter = node_filter,
-        .names_only = names_only,
-        .jsonl = jsonl,
-        .alternatives = alternatives,
-        .resemble = resemble,
     };
+    if (try scanFlags(args, 2, &parse_flag_specs, &parsed)) |early| return early;
+
+    if (parsed.names_only and parsed.jsonl) return error.JsonlWithNamesOnly;
+    if (parsed.names_only and command == .parse_dir) return error.NamesOnlyOnParseDir;
+
+    return parsed;
 }
 
 /// Parses arguments for the `query` command.
@@ -264,47 +317,16 @@ fn parseQueryArgs(args: []const []const u8) CliError!ParsedArgs {
 
     const target_path = args[2];
 
-    // Parse optional flags starting from args[3]
-    var grammar_path: ?[]const u8 = null;
-    var names_only: bool = false;
-    var jsonl: bool = false;
-
-    var i: usize = 3;
-    while (i < args.len) {
-        const arg = args[i];
-
-        if (std.mem.eql(u8, arg, "--grammar") or std.mem.eql(u8, arg, "-g")) {
-            i += 1;
-            if (i >= args.len) return error.MissingFlagValue;
-            grammar_path = args[i];
-        } else if (std.mem.eql(u8, arg, "--names-only")) {
-            names_only = true;
-        } else if (std.mem.eql(u8, arg, "--jsonl")) {
-            jsonl = true;
-        } else if (std.mem.eql(u8, arg, "--alternatives")) {
-            return error.AlternativesOnQuery;
-        } else if (std.mem.eql(u8, arg, "--resemble")) {
-            return error.ResembleOnQuery;
-        } else if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-V")) {
-            if (jsonl or hasJsonl(args)) return error.JsonlOnNonOutputCommand;
-            return ParsedArgs{ .command = .version, .target_path = "" };
-        } else {
-            return error.UnrecognizedFlag;
-        }
-
-        i += 1;
-    }
-
-    if (names_only and jsonl) return error.JsonlWithNamesOnly;
-
-    return ParsedArgs{
+    var parsed = ParsedArgs{
         .command = .query,
         .target_path = target_path,
-        .grammar_path = grammar_path,
-        .names_only = names_only,
-        .jsonl = jsonl,
         .query_selector = query_selector,
     };
+    if (try scanFlags(args, 3, &query_flag_specs, &parsed)) |early| return early;
+
+    if (parsed.names_only and parsed.jsonl) return error.JsonlWithNamesOnly;
+
+    return parsed;
 }
 
 fn parseCommand(arg: []const u8) ?Command {
