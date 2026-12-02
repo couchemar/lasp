@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-02
 ### Added
 - Default-on partial parsing: when a matched proper prefix ends at a non-continuable token or EOF and the region has no full candidate, LASP can emit an event with `"partial": true`, `"matched"` (matched sequence-element count), and `"total"` (pattern sequence length). It retains captures and integer fields, requires a matched required element, and applies the usual constraints and 0.3 confidence floor. Full candidates take precedence; full event objects remain byte-identical. Partial fields appear in wrapped JSON, `--jsonl`, and directory results. (Spec: partial-parsing-events)
 - Partial noise rule: a partial needs at least two matched required elements and at least one matched literal word (declared or relaxed keyword, or exact-text element; captures, kind wildcards and punctuation do not count). On `src/**/*.zig` with `examples/grammars/zig.toml`, the unrestricted rule produced 22848 partials in `engine.zig`, 14137 in `loader.zig` and 543 in `main.zig` (mostly `call` 1/2 and `struct` 2/3); with the rule there are none, and the full events are identical to the previous build. `fn add` and `pub fn add` still yield partials. (Spec: partial-parsing-events)
