@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/scripts/function_sizes.sh` now reports line span alongside bytes: a `Largest functions (lines)` section and line means/medians in `Totals`.
 - Internal: `loadFeature` in `src/feature.zig` split into `decodeFeatureEvents`, `checkQuoteClosureAndCrossLine`, `checkCoverage`, and `assembleFeature`; `loadFeature` now only orchestrates the four phases. No behavior changes.
 - Internal: `parseImpl` in `src/parser/engine.zig` split into a `ParseState` struct (`makeEnv`, `clearRegion`, `flush`, `view`, `bufferTerminal`, `skipOptionals`, `retryFromRoot`) plus a token loop; the function fell from 16.4 KB to 6.7 KB. No behavior changes.
+- `tests/scripts/arity_report.sh` now reports parameter counts: the grammar stops before the `(` (so it no longer counts a call in the body) and a trailing comma is dropped. `parse` shows 10 parameters, not 12.
 
 ## [0.7.0] - 2026-12-02
 ### Added

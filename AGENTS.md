@@ -74,7 +74,7 @@ Section 1 `Largest functions (bytes)` ranks production functions by byte length 
 ```bash
 tests/scripts/arity_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Lists production functions with at least `MIN_COMMAS` (default 4) commas in their parameter list, descending, plus totals. Uses `tests/fixtures/grammars/zig_arity.toml` (a `[[patterns.count]]` table) and the test-block grammar. N parameters ⇒ N-1 commas. Name-based. Exit 0 on a report, 2 on a usage or tool failure.
+Lists production functions with at least `MIN_PARAMS` (default 4) parameters, descending, plus totals. Uses `tests/fixtures/grammars/zig_arity.toml` (a `[[patterns.count]]` table plus an extent for the closing `)`) and the test-block grammar. The count table yields the parameter-list item count; the report drops a trailing comma. Name-based. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Import-cycle report (LASP on its own `src/**/*.zig`):**
 ```bash

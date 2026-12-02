@@ -1,6 +1,7 @@
 # Arity-count grammar for tests/scripts/arity_report.sh.
-# Emits one event per Zig function and counts the commas inside its
-# parameter list: a function with N parameters has N-1 commas.
+# Emits one event per Zig function. The pattern stops before the `(`, so the
+# count table sees the parameter list, not a call in the body; the extent gives
+# the closing `)` so the report can drop a trailing comma.
 [language]
 name = "zig-arity"
 extensions = [".zig"]
@@ -10,10 +11,15 @@ function = ["fn", "pub"]
 
 [[patterns]]
 type = "function"
-sequence = ["fn", "$name:IDENTIFIER", "("]
+sequence = ["fn", "$name:IDENTIFIER"]
 
 [[patterns.count]]
 field = "commas"
 open = "("
 close = ")"
 separator = ","
+
+[[patterns.extent]]
+field = "body_end"
+open = "("
+close = ")"

@@ -5,15 +5,14 @@
 # Run from the repository root. Not part of `zig build test`.
 #
 # Section 1 "Widest parameter lists": production functions with at least
-#   MIN_COMMAS commas in their parameter list, descending.
-# Section 2 "Totals": count and mean comma count.
+#   MIN_PARAMS parameters, descending.
+# Section 2 "Totals": count and mean parameter count.
 # Exit codes: 0 on a successful report, 2 usage/tool failure.
 #
-# The count is name-based and comes from a `[[patterns.count]]` table that
-# counts separator commas inside the first `(...)` after the match: a
-# function with N parameters has N-1 commas, and a zero-parameter function
-# has 0. A function whose parameter list spans a nested call is not
-# distinguished from a plain list.
+# The count is name-based: a `[[patterns.count]]` table counts the items inside
+# the first `(...)` after the match (the parameter list), and a trailing comma
+# is dropped using the extent's closing `)`. A parameter list containing a
+# nested call is not distinguished from a plain list.
 set -u
 
 # --- All Zig-specific knowledge lives here ---------------------------------
@@ -22,7 +21,7 @@ ZIG_GRAMMAR="tests/fixtures/grammars/zig_arity.toml"
 TEST_BLOCK_GRAMMAR="tests/fixtures/grammars/zig_test_blocks.toml"
 SCAN_GLOB="src/**/*.zig"
 DEFINITION_TYPES="function pub_function"
-MIN_COMMAS=4
+MIN_PARAMS=4
 TOP=20
 # ---------------------------------------------------------------------------
 
@@ -32,7 +31,7 @@ if [ ! -f "$LASP" ] || [ ! -x "$LASP" ]; then
 fi
 command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" >&2; exit 2; }
 
-export ZIG_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB DEFINITION_TYPES MIN_COMMAS TOP
+export ZIG_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB DEFINITION_TYPES MIN_PARAMS TOP
 exec python3 - "$LASP" <<'PY'
 import glob, json, os, signal, subprocess, sys
 from bisect import bisect_right
@@ -44,8 +43,10 @@ zig_grammar = os.environ["ZIG_GRAMMAR"]
 test_grammar = os.environ["TEST_BLOCK_GRAMMAR"]
 scan_glob = os.environ["SCAN_GLOB"]
 def_types = set(os.environ["DEFINITION_TYPES"].split())
-min_commas = int(os.environ["MIN_COMMAS"])
+min_params = int(os.environ["MIN_PARAMS"])
 top = int(os.environ["TOP"])
+
+SKIP_KINDS = ("newline", "indent", "comment")
 
 
 def run(args):
@@ -72,6 +73,8 @@ if not files:
 
 rows = []
 for f in files:
+    with open(f, "rb") as fh:
+        data = fh.read()
     regions = sorted((e["start"], e["body_end"]) for e in run(["parse", f, "-g", test_grammar, "--jsonl"]) if "body_end" in e)
     starts = [r[0] for r in regions]
     ends = [r[1] for r in regions]
@@ -80,24 +83,39 @@ for f in files:
         i = bisect_right(starts, pos) - 1
         return i >= 0 and pos < ends[i]
 
+    tokens = run(["parse", f, "--jsonl"])
+    by_end = {}
+    for ti, t in enumerate(tokens):
+        by_end.setdefault(t["end"], ti)
+
     for e in run(["parse", f, "-g", zig_grammar, "--jsonl"]):
         if e.get("type") not in def_types or "name" not in e or "commas" not in e:
             continue
         if in_test(e["start"]):
             continue
-        rows.append((e["commas"], e["name"], f, e["line"]))
+        params = e["commas"]
+        # `commas` is the item count (separators + 1); a trailing comma adds a
+        # phantom item, so drop it when the token before `)` is a comma.
+        ti = by_end.get(e.get("body_end"))
+        if ti is not None:
+            k = ti - 1
+            while k >= 0 and tokens[k].get("type") in SKIP_KINDS:
+                k -= 1
+            if k >= 0 and data[tokens[k]["start"]:tokens[k]["end"]] == b",":
+                params -= 1
+        rows.append((params, e["name"], f, e["line"]))
 
-wide = sorted((r for r in rows if r[0] >= min_commas), key=lambda r: (-r[0], r[2], r[3]))
+wide = sorted((r for r in rows if r[0] >= min_params), key=lambda r: (-r[0], r[2], r[3]))
 print("LASP arity report (binary: %s)" % lasp)
-print("note: name-based; commas inside the first `(...)`; %d commas = %d parameters" % (min_commas, min_commas + 1))
-print("== Widest parameter lists (>= %d commas) ==" % min_commas)
-for commas, name, f, line in wide[:top]:
-    print("%3d %s %s:%d" % (commas, name, f, line))
+print("note: name-based; parameter count from the first `(...)`; a trailing comma is not counted")
+print("== Widest parameter lists (>= %d parameters) ==" % min_params)
+for params, name, f, line in wide[:top]:
+    print("%3d %s %s:%d" % (params, name, f, line))
 if not wide:
     print("  (none)")
 total = len(rows)
 mean = sum(r[0] for r in rows) / total if total else 0.0
 print("== Totals ==")
-print("functions: %d  with >= %d commas: %d  mean commas: %.1f" % (total, min_commas, len(wide), mean))
+print("functions: %d  with >= %d parameters: %d  mean: %.1f" % (total, min_params, len(wide), mean))
 sys.exit(0)
 PY
