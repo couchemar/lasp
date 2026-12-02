@@ -553,7 +553,18 @@ pub fn parse(
     allocator: std.mem.Allocator,
 ) ![]StructuralEvent {
     var throwaway: ScanStats = .{};
-    return parseImpl(false, automaton, tokens, source, patterns, vocab, blocks, weights, resemble, collect_alternatives, allocator, &throwaway);
+    const cfg: ParseConfig = .{
+        .automaton = automaton,
+        .tokens = tokens,
+        .source = source,
+        .patterns = patterns,
+        .vocab = vocab,
+        .blocks = blocks,
+        .weights = weights,
+        .resemble = resemble,
+        .collect_alternatives = collect_alternatives,
+    };
+    return parseImpl(false, cfg, allocator, &throwaway);
 }
 
 /// The outcome of trying to advance past optional transitions.
@@ -562,6 +573,19 @@ const SkipOutcome = struct {
     /// A terminal was reached by skipping optionals without consuming the token.
     terminal_unconsumed: bool,
     next_i: usize,
+};
+
+/// Read-only inputs of one parse run.
+const ParseConfig = struct {
+    automaton: Automaton,
+    tokens: []const Token,
+    source: []const u8,
+    patterns: []const loader.Pattern,
+    vocab: ?tokenizer.KindVocabulary,
+    blocks: loader.BlockConfig,
+    weights: loader.EvidenceWeights,
+    resemble: bool,
+    collect_alternatives: bool,
 };
 
 /// All mutable state of one parse run. The token loop advances `state`, `origin`,
@@ -574,6 +598,8 @@ const ParseState = struct {
     source: []const u8,
     patterns: []const loader.Pattern,
     vocab: ?tokenizer.KindVocabulary,
+    blocks: loader.BlockConfig,
+    weights: loader.EvidenceWeights,
     resemble: bool,
     collect_alternatives: bool,
     stats: *ScanStats,
@@ -599,12 +625,12 @@ const ParseState = struct {
     // that triggered the skip (keeps optional-tail and union forms equivalent).
     tail: MatchTail = .{ .end = 0, .index = 0 },
 
-    fn makeEnv(self: *ParseState, weights: loader.EvidenceWeights) BufferEnv {
+    fn makeEnv(self: *ParseState) BufferEnv {
         return .{
             .patterns = self.patterns,
             .tokens = self.tokens,
             .source = self.source,
-            .weights = weights,
+            .weights = self.weights,
             .lookback = self.lookback,
             .block_stack = self.block_stack,
             .allocator = self.allocator,
@@ -760,44 +786,38 @@ const ParseState = struct {
 /// compiled out.
 fn parseImpl(
     comptime count: bool,
-    automaton: Automaton,
-    tokens: []const Token,
-    source: []const u8,
-    patterns: []const loader.Pattern,
-    vocab: ?tokenizer.KindVocabulary,
-    blocks: loader.BlockConfig,
-    weights: loader.EvidenceWeights,
-    resemble: bool,
-    collect_alternatives: bool,
+    cfg: ParseConfig,
     allocator: std.mem.Allocator,
     stats: *ScanStats,
 ) ![]StructuralEvent {
     var st: ParseState = .{
         .allocator = allocator,
-        .automaton = automaton,
-        .tokens = tokens,
-        .source = source,
-        .patterns = patterns,
-        .vocab = vocab,
-        .resemble = resemble,
-        .collect_alternatives = collect_alternatives,
+        .automaton = cfg.automaton,
+        .tokens = cfg.tokens,
+        .source = cfg.source,
+        .patterns = cfg.patterns,
+        .vocab = cfg.vocab,
+        .blocks = cfg.blocks,
+        .weights = cfg.weights,
+        .resemble = cfg.resemble,
+        .collect_alternatives = cfg.collect_alternatives,
         .stats = stats,
-        .lookback = try LookbackBuffer.init(allocator, computeMaxConstraintDepth(patterns)),
+        .lookback = try LookbackBuffer.init(allocator, computeMaxConstraintDepth(cfg.patterns)),
     };
 
     var i: usize = 0;
-    const include_strings = grammarUsesString(patterns);
-    while (i < tokens.len) : (i += 1) {
-        const token = tokens[i];
-        const text = source[token.start..token.end];
+    const include_strings = grammarUsesString(st.patterns);
+    while (i < st.tokens.len) : (i += 1) {
+        const token = st.tokens[i];
+        const text = st.source[token.start..token.end];
 
         // Block tracking (before skip check)
-        if (blocks.open) |open| {
+        if (st.blocks.open) |open| {
             if (std.mem.eql(u8, text, open)) {
                 try st.block_stack.push(allocator, token.start);
             }
         }
-        if (blocks.close) |close| {
+        if (st.blocks.close) |close| {
             if (std.mem.eql(u8, text, close)) {
                 st.block_stack.pop();
             }
@@ -805,7 +825,7 @@ fn parseImpl(
 
         if (shouldSkip(token.kind) and !(include_strings and token.kind == .string)) continue;
 
-        // Push to lookback before automaton stepping
+        // Push to lookback before st.automaton stepping
         st.lookback.push(text);
 
         // Snapshot prev_token_text before updating for constraint evaluation
@@ -814,13 +834,13 @@ fn parseImpl(
 
         // Read-only buffering context for this token (lookback and block stack
         // do not change again before the end of this loop body).
-        const env = st.makeEnv(weights);
+        const env = st.makeEnv();
 
-        if (automaton.step(st.state, token, source)) |step_result| {
+        if (st.automaton.step(st.state, token, st.source)) |step_result| {
             if (st.state == 0) {
                 // Starting a new match — flush any buffered candidates from previous region
                 try st.flush(count);
-                st.origin = originAt(tokens, i);
+                st.origin = originAt(st.tokens, i);
                 st.match_start_prev_token = saved_prev;
             }
             st.state = step_result.next;
@@ -828,7 +848,7 @@ fn parseImpl(
             try st.matched_texts.append(allocator, text);
             try st.matched_qualities.append(allocator, step_result.match_quality);
             try st.matched_positions.append(allocator, step_result.seq_index);
-            st.tail = tailAfter(tokens, i, null);
+            st.tail = tailAfter(st.tokens, i, null);
 
             if (step_result.capture) |cap| {
                 try st.pending_captures.append(allocator, .{
@@ -836,15 +856,15 @@ fn parseImpl(
                     .value = cap.value,
                 });
                 if (cap.separator != null or cap.suffix_set != null) {
-                    const span = spanScan(tokens, source, i, cap.separator, cap.suffix_set);
+                    const span = spanScan(st.tokens, st.source, i, cap.separator, cap.suffix_set);
                     st.matched_texts.items[st.matched_texts.items.len - 1] = span.value;
-                    st.tail = tailAfter(tokens, i, span);
+                    st.tail = tailAfter(st.tokens, i, span);
                     i = span.next_index - 1;
                 }
             }
 
             // Check terminal state
-            if (automaton.states[st.state].events.len > 0) {
+            if (st.automaton.states[st.state].events.len > 0) {
                 const any_buffered = try st.bufferTerminal(count, env, false);
 
                 if (!any_buffered) {
@@ -854,7 +874,7 @@ fn parseImpl(
                     continue;
                 }
 
-                // INVARIANT (same-type-pattern-union): while the automaton
+                // INVARIANT (same-type-pattern-union): while the st.automaton
                 // advances a match from a fixed pattern_start (state never
                 // returns to 0), buffering a terminal candidate SHALL NOT flush
                 // the region or reset the state. The region flushes only at a
@@ -871,12 +891,12 @@ fn parseImpl(
             var retry_from_root = !outcome.skipped;
             if (outcome.skipped) {
                 // After skipping, check if we landed on a terminal state
-                if (automaton.states[st.state].events.len > 0) {
+                if (st.automaton.states[st.state].events.len > 0) {
                     const any_buffered = try st.bufferTerminal(count, env, true);
 
                     if (!any_buffered and !outcome.terminal_unconsumed) {
                         // The region ends without a full candidate: a proper prefix becomes partial.
-                        try bufferPartialCandidates(count, env, &st.candidates, automaton, st.state, st.view());
+                        try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
                         // The current token was consumed; a rejected candidate ends the region.
                         try st.flush(count);
                         st.clearRegion();
@@ -896,7 +916,7 @@ fn parseImpl(
             if (retry_from_root) {
                 // The region ends without a full candidate: a proper prefix becomes partial.
                 if (st.state > 0 and !regionHasFull(st.candidates.items)) {
-                    try bufferPartialCandidates(count, env, &st.candidates, automaton, st.state, st.view());
+                    try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
                 }
                 i = try st.retryFromRoot(count, env, token, text, i, saved_prev);
             }
@@ -905,8 +925,8 @@ fn parseImpl(
 
     // End of stream ends an open region: a proper prefix becomes a partial candidate.
     if (st.state > 0 and !regionHasFull(st.candidates.items)) {
-        const eof_env = st.makeEnv(weights);
-        try bufferPartialCandidates(count, eof_env, &st.candidates, automaton, st.state, st.view());
+        const eof_env = st.makeEnv();
+        try bufferPartialCandidates(count, eof_env, &st.candidates, st.automaton, st.state, st.view());
     }
 
     // Flush any remaining candidates at end of token stream
@@ -7524,7 +7544,18 @@ fn countParse(alloc: std.mem.Allocator, grammar_source: []const u8, src: []const
     else
         try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
     var stats: ScanStats = .{};
-    const events = try parseImpl(true, automaton, tokens, src, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, resemble, resemble, alloc, &stats);
+    const cfg: ParseConfig = .{
+        .automaton = automaton,
+        .tokens = tokens,
+        .source = src,
+        .patterns = grammar.patterns,
+        .vocab = grammar.tokens,
+        .blocks = grammar.blocks,
+        .weights = grammar.weights,
+        .resemble = resemble,
+        .collect_alternatives = resemble,
+    };
+    const events = try parseImpl(true, cfg, alloc, &stats);
     return .{ .stats = stats, .candidates = events.len, .tokens = tokens.len };
 }
 fn repeatLines(alloc: std.mem.Allocator, comptime line_fmt: []const u8, n: usize) ![]const u8 {
@@ -7786,7 +7817,18 @@ test "property: counting parse path with reference asserts equals the production
                     try tokenizer.tokenize(src.items, grammar.keyword_table, grammar.comments, alloc);
                 for ([_][2]bool{ .{ false, false }, .{ false, true }, .{ true, false }, .{ true, true } }) |flags| {
                     var stats: ScanStats = .{};
-                    const counted = try parseImpl(true, automaton, tokens, src.items, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, flags[0], flags[1], alloc, &stats);
+                    const cfg: ParseConfig = .{
+                        .automaton = automaton,
+                        .tokens = tokens,
+                        .source = src.items,
+                        .patterns = grammar.patterns,
+                        .vocab = grammar.tokens,
+                        .blocks = grammar.blocks,
+                        .weights = grammar.weights,
+                        .resemble = flags[0],
+                        .collect_alternatives = flags[1],
+                    };
+                    const counted = try parseImpl(true, cfg, alloc, &stats);
                     const plain = try parse(automaton, tokens, src.items, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, flags[0], flags[1], alloc);
                     try expectEventsEqual(plain, counted);
                 }
