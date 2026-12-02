@@ -13,6 +13,8 @@ const TokenKind = tokenizer.TokenKind;
 pub const Transition = struct {
     matcher: ComposableMatcher,
     next_state: usize,
+    /// Sequence-element index this transition consumes.
+    seq_index: usize,
     capture: ?Capture = null,
     is_optional: bool = false,
 };
@@ -25,6 +27,8 @@ pub const EventInfo = struct {
 pub const State = struct {
     transitions: []const Transition,
     events: []const EventInfo = &.{},
+    /// Pattern indices whose sequence path passes through this state.
+    patterns: []const usize = &.{},
 };
 
 pub const CaptureValue = struct {
@@ -48,6 +52,7 @@ pub const Automaton = struct {
         next: usize,
         capture: ?CaptureValue,
         match_quality: MatchResult,
+        seq_index: usize,
     } {
         const state = self.states[state_idx];
         const text = source[token.start..token.end];
@@ -64,7 +69,7 @@ pub const Automaton = struct {
                     }
                 else
                     null;
-                return .{ .next = tr.next_state, .capture = cap, .match_quality = quality };
+                return .{ .next = tr.next_state, .capture = cap, .match_quality = quality, .seq_index = tr.seq_index };
             }
         }
         return null;
@@ -95,6 +100,7 @@ fn matchesTransition(matcher: ComposableMatcher, kind: TokenKind, text: []const 
 const MutableState = struct {
     transitions: std.ArrayList(Transition),
     events: std.ArrayList(EventInfo),
+    patterns: std.ArrayList(usize) = .empty,
 
     fn init() MutableState {
         return .{ .transitions = .empty, .events = .empty };
@@ -115,7 +121,7 @@ pub fn compile(patterns: []const Pattern, allocator: std.mem.Allocator) !Automat
         // Walk/create path through trie
         for (pattern.sequence, 0..) |elem, seq_idx| {
             const matcher = elem.matcher;
-            const existing = findTransition(builder.items[current].transitions.items, matcher);
+            const existing = findTransition(builder.items[current].transitions.items, matcher, elem.is_optional);
             if (existing) |next_state| {
                 current = next_state;
             } else {
@@ -131,9 +137,11 @@ pub fn compile(patterns: []const Pattern, allocator: std.mem.Allocator) !Automat
                     .next_state = new_state,
                     .capture = cap,
                     .is_optional = elem.is_optional,
+                    .seq_index = seq_idx,
                 });
                 current = new_state;
             }
+            try builder.items[current].patterns.append(allocator, pattern_index);
         }
 
         // Mark terminal state
@@ -149,15 +157,16 @@ pub fn compile(patterns: []const Pattern, allocator: std.mem.Allocator) !Automat
         try states.append(allocator, .{
             .transitions = try ms.transitions.toOwnedSlice(allocator),
             .events = try ms.events.toOwnedSlice(allocator),
+            .patterns = try ms.patterns.toOwnedSlice(allocator),
         });
     }
 
     return .{ .states = try states.toOwnedSlice(allocator) };
 }
 
-fn findTransition(transitions: []const Transition, matcher: ComposableMatcher) ?usize {
+fn findTransition(transitions: []const Transition, matcher: ComposableMatcher, is_optional: bool) ?usize {
     for (transitions) |tr| {
-        if (matchersEqual(tr.matcher, matcher)) return tr.next_state;
+        if (matchersEqual(tr.matcher, matcher) and tr.is_optional == is_optional) return tr.next_state;
     }
     return null;
 }
@@ -973,6 +982,7 @@ test "automaton step: number matcher advances one token with no capture" {
         .{ .transitions = &.{.{
             .matcher = .{ .kind = .{ .one = .number } },
             .next_state = 1,
+            .seq_index = 0,
         }}, .events = &.{} },
         .{ .transitions = &.{}, .events = &.{} },
     } };
@@ -1068,6 +1078,7 @@ test "automaton step: surfaces capture metadata on the transition" {
         .{ .transitions = &.{.{
             .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = null } },
             .next_state = 1,
+            .seq_index = 0,
             .capture = .{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = null },
         }}, .events = &.{} },
         .{ .transitions = &.{}, .events = &.{} },
@@ -1077,4 +1088,117 @@ test "automaton step: surfaces capture metadata on the transition" {
     try testing.expectEqualStrings("A", res.?.capture.?.value);
     try testing.expectEqualStrings(".", res.?.capture.?.separator.?);
     try testing.expect(res.?.capture.?.suffix_set == null);
+}
+
+test "compile: records pattern indices per state and seq_index on step" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    // ab = ["a", "b"], abc = ["a", "b", "c"] — shared prefix states.
+    const patterns = &[_]Pattern{
+        .{
+            .type_name = "ab",
+            .sequence = &.{
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } } },
+            },
+            .captures = &.{},
+        },
+        .{
+            .type_name = "abc",
+            .sequence = &.{
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } } },
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "c" } } },
+            },
+            .captures = &.{},
+        },
+    };
+    const automaton = try compile(patterns, alloc);
+
+    // Root records nothing; every state on a pattern's path records it.
+    try testing.expectEqual(@as(usize, 0), automaton.states[0].patterns.len);
+    const state_a = automaton.states[0].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 2), automaton.states[state_a].patterns.len);
+    const state_b = automaton.states[state_a].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 2), automaton.states[state_b].patterns.len);
+    // Only the longer pattern continues past "b".
+    const state_c = automaton.states[state_b].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 1), automaton.states[state_c].patterns.len);
+    try testing.expectEqual(@as(usize, 1), automaton.states[state_c].patterns[0]);
+
+    // seq_index is the sequence position of the matched transition.
+    const r1 = automaton.step(0, .{ .kind = .keyword, .start = 0, .end = 1, .line = 1, .col = 0 }, "a");
+    try testing.expectEqual(@as(usize, 0), r1.?.seq_index);
+    const r2 = automaton.step(state_a, .{ .kind = .keyword, .start = 0, .end = 1, .line = 1, .col = 0 }, "b");
+    try testing.expectEqual(@as(usize, 1), r2.?.seq_index);
+}
+
+test "compile: optional and required transitions with same matcher stay distinct" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    // "ab" = ["a", "b"] (b required), "aopt" = ["a", "b?"] (b optional).
+    // The two "b" transitions share a matcher but differ in optionality, so
+    // they must not collapse into one trie edge.
+    const required_first = &[_]Pattern{
+        .{
+            .type_name = "ab",
+            .sequence = &.{
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } } },
+            },
+            .captures = &.{},
+        },
+        .{
+            .type_name = "aopt",
+            .sequence = &.{
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
+                .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } }, .is_optional = true },
+            },
+            .captures = &.{},
+        },
+    };
+    const optional_first = &[_]Pattern{
+        required_first[1],
+        required_first[0],
+    };
+
+    const a_req = try compile(required_first, alloc);
+    const a_opt = try compile(optional_first, alloc);
+
+    // After "a" both automatons must offer two "b" transitions: one required,
+    // one optional. Order must not change the set.
+    const state_a_req = a_req.states[0].transitions[0].next_state;
+    const state_a_opt = a_opt.states[0].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 2), a_req.states[state_a_req].transitions.len);
+    try testing.expectEqual(@as(usize, 2), a_opt.states[state_a_opt].transitions.len);
+
+    var req_optional_count: usize = 0;
+    for (a_req.states[state_a_req].transitions) |tr| {
+        if (tr.is_optional) req_optional_count += 1;
+    }
+    var opt_optional_count: usize = 0;
+    for (a_opt.states[state_a_opt].transitions) |tr| {
+        if (tr.is_optional) opt_optional_count += 1;
+    }
+    try testing.expectEqual(@as(usize, 1), req_optional_count);
+    try testing.expectEqual(@as(usize, 1), opt_optional_count);
+
+    // The terminal reached by skipping the optional "b" belongs only to "aopt".
+    // Step "a" then check that exactly one of the two "b" edges is optional in
+    // both builds, and that the optional edge leads to a terminal carrying only
+    // the "aopt" event.
+    const trs_req = a_req.states[state_a_req].transitions;
+    for (trs_req) |tr| {
+        if (tr.is_optional) {
+            try testing.expectEqual(@as(usize, 1), a_req.states[tr.next_state].events.len);
+            try testing.expectEqualStrings("aopt", a_req.states[tr.next_state].events[0].type_name);
+        } else {
+            try testing.expectEqual(@as(usize, 1), a_req.states[tr.next_state].events.len);
+            try testing.expectEqualStrings("ab", a_req.states[tr.next_state].events[0].type_name);
+        }
+    }
 }

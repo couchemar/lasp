@@ -71,6 +71,7 @@ const ResolvedValue = union(enum) {
 fn resolveField(event: StructuralEvent, name: []const u8) ResolvedValue {
     if (lookupInt(event.int_fields, name)) |v| return .{ .integer = v };
     if (std.mem.eql(u8, name, "confidence")) return .{ .floating = event.confidence };
+    if (event.partial and std.mem.eql(u8, name, "partial")) return .{ .string = "true" };
     if (lookupCapture(event.captures, name)) |s| return .{ .string = s };
     return .absent;
 }
@@ -169,6 +170,37 @@ fn makeEvent(type_name: []const u8, captures: []const CaptureEntry, confidence: 
         .col = 0,
         .confidence = confidence,
     };
+}
+
+test "partial field: [partial=\"true\"] selects partial events, [partial!=\"true\"] excludes them" {
+    var partial_ev = makeEvent("function", &.{}, 0.78);
+    partial_ev.partial = true;
+    partial_ev.matched = 2;
+    partial_ev.total = 3;
+    const full_ev = makeEvent("function", &.{}, 1.0);
+    const events = [_]StructuralEvent{ partial_ev, full_ev };
+
+    const eq = [_]AttributeCondition{.{ .field = "partial", .op = .eq, .value = .{ .string = "true" } }};
+    const only_partial = try evaluate(&events, .{ .type_selector = .wildcard, .conditions = &eq }, testing.allocator);
+    defer testing.allocator.free(only_partial);
+    try testing.expectEqual(@as(usize, 1), only_partial.len);
+    try testing.expect(only_partial[0].partial);
+
+    const neq = [_]AttributeCondition{.{ .field = "partial", .op = .neq, .value = .{ .string = "true" } }};
+    const only_full = try evaluate(&events, .{ .type_selector = .wildcard, .conditions = &neq }, testing.allocator);
+    defer testing.allocator.free(only_full);
+    try testing.expectEqual(@as(usize, 1), only_full.len);
+    try testing.expect(!only_full[0].partial);
+}
+
+test "partial field: a grammar capture named partial still resolves on a full event" {
+    const caps = [_]CaptureEntry{.{ .field_name = "partial", .value = "yes" }};
+    const full_ev = makeEvent("function", &caps, 1.0);
+    const events = [_]StructuralEvent{full_ev};
+    const eq = [_]AttributeCondition{.{ .field = "partial", .op = .eq, .value = .{ .string = "yes" } }};
+    const result = try evaluate(&events, .{ .type_selector = .wildcard, .conditions = &eq }, testing.allocator);
+    defer testing.allocator.free(result);
+    try testing.expectEqual(@as(usize, 1), result.len);
 }
 
 test "type filter includes matching events" {

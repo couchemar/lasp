@@ -1,0 +1,10 @@
+[language]
+name = "partial_alt"
+[keywords]
+function = ["fn"]
+[[patterns]]
+type = "opt"
+sequence = ["fn", "$n:IDENTIFIER", "(?"]
+[[patterns]]
+type = "req"
+sequence = ["fn", "$n:IDENTIFIER", "(", ")"]

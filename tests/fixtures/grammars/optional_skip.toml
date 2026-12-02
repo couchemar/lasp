@@ -1,0 +1,10 @@
+[language]
+name = "optional_skip"
+[keywords]
+word = ["a", "b", "x", "y"]
+[[patterns]]
+type = "ab"
+sequence = ["a", "b?"]
+[[patterns]]
+type = "xy"
+sequence = ["x", "y"]

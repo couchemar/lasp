@@ -40,6 +40,30 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is empty
 
+  Scenario: incomplete function header emits a partial event
+    When I run "parse - -g examples/grammars/zig.toml" with stdin:
+      """
+      fn add
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: completed function header emits a full event
+    When I run "parse - -g examples/grammars/zig.toml" with stdin:
+      """
+      fn add()
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "name": "add" } ] }
+      """
+    And stderr is empty
+
   Scenario: stdin payload with jsonl
     When I run "parse - -g examples/grammars/zig.toml --jsonl" with stdin:
       """
@@ -285,6 +309,50 @@ Feature: parse output framing
       triple
       noop
       oneliner
+      """
+    And stderr is empty
+  Scenario: a lone capture or capture plus punctuation prefix is not a partial event
+    When I run "parse - -g examples/grammars/zig.toml" with stdin:
+      """
+      const x = foo;
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+  Scenario: an absent optional tail at end of input is a full event
+    When I run "parse - -g tests/fixtures/grammars/optional_tail.toml" with stdin:
+      """
+      fn add
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "name": "add" } ] }
+      """
+    And stderr is empty
+  Scenario: the optional-skip path retries the triggering token from the root
+    When I run "parse - -g tests/fixtures/grammars/optional_skip.toml" with stdin:
+      """
+      a x y
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "ab", "start": 0, "end": 1, "line": 1, "confidence": 0.50, "col": 0 }, { "type": "xy", "start": 2, "end": 5, "line": 1, "confidence": 1.00, "col": 2 } ] }
+      """
+    And stderr is empty
+  Scenario: a partial loser in alternatives carries the partial marker
+    When I run "parse - -g tests/fixtures/grammars/partial_alt.toml --alternatives" with stdin:
+      """
+      fn add
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "opt", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "n": "add", "alternatives": [ { "type": "req", "confidence": 0.64, "partial": true, "n": "add" } ] } ] }
       """
     And stderr is empty
   Scenario: names-only of pub_function with the example grammar

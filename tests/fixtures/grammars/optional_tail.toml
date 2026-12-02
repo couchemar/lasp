@@ -1,0 +1,7 @@
+[language]
+name = "optional_tail"
+[keywords]
+function = ["fn"]
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "(?"]

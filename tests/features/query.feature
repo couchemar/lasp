@@ -94,6 +94,30 @@ Feature: query results
       { "events": [] }
       """
     And stderr is empty
+  Scenario: partial field excludes partial events
+    When I run "query *[partial!=\"true\"] - -g examples/grammars/zig.toml" with stdin:
+      """
+      fn add
+      fn sub()
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 7, "end": 14, "line": 2, "confidence": 1.00, "col": 0, "name": "sub" } ] }
+      """
+    And stderr is empty
+  Scenario: partial field selects partial events
+    When I run "query *[partial=\"true\"] - -g examples/grammars/zig.toml" with stdin:
+      """
+      fn add
+      fn sub()
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add" } ] }
+      """
+    And stderr is empty
   Scenario: stdin query over the committed Erlang grammar is one line ending in one newline
     Given the grammar "tests/fixtures/grammars_dir/erlang.toml"
     When I run "query function - -g tests/fixtures/grammars_dir/erlang.toml" with stdin:

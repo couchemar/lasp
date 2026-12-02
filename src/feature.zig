@@ -478,11 +478,8 @@ pub fn loadFeature(
     env: Env,
 ) !Feature {
     const grammar = parser.grammar;
-    const vocab = grammar.tokens orelse return error.MissingVocabulary;
-    const tokens = try tokenizer.tokenizeWithVocab(source, vocab, grammar.keyword_table, grammar.comments, allocator);
-    const parsed = try engine.parse(parser.automaton, tokens, source, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, false, false, allocator);
-    const sorted = try allocator.dupe(events.StructuralEvent, parsed);
-    std.mem.sort(events.StructuralEvent, sorted, {}, startLess);
+    _ = grammar.tokens orelse return error.MissingVocabulary;
+    const sorted = try parseSorted(allocator, parser, source);
 
     // A name is the rest of its line, so events that start inside it are part of the name.
     var evs: std.ArrayList(events.StructuralEvent) = .empty;
@@ -1415,13 +1412,19 @@ fn expectVocabularyParity(a: std.mem.Allocator, grammar_source: []const u8) !voi
     return error.VocabularyMismatch;
 }
 
+/// Parses and sorts complete events. Partial Gherkin prefixes are not feature structure
+/// or steps and must not participate in loading or feature-contract assertions.
 fn parseSorted(a: std.mem.Allocator, p: Parser, source: []const u8) ![]events.StructuralEvent {
     const grammar = p.grammar;
     const tokens = try tokenizer.tokenizeWithVocab(source, grammar.tokens.?, grammar.keyword_table, grammar.comments, a);
     const parsed = try engine.parse(p.automaton, tokens, source, grammar.patterns, grammar.tokens, grammar.blocks, grammar.weights, false, false, a);
-    const sorted = try a.dupe(events.StructuralEvent, parsed);
-    std.mem.sort(events.StructuralEvent, sorted, {}, startLess);
-    return sorted;
+    var sorted: std.ArrayList(events.StructuralEvent) = .empty;
+    for (parsed) |ev| {
+        if (!ev.partial) try sorted.append(a, ev);
+    }
+    const result = try sorted.toOwnedSlice(a);
+    std.mem.sort(events.StructuralEvent, result, {}, startLess);
+    return result;
 }
 
 fn expectEventConfidences(sorted: []const events.StructuralEvent, label: []const u8) !void {

@@ -138,6 +138,8 @@ const CandidateEvent = struct {
     /// candidate (`MatchOrigin.token_index`). All candidates of a region share it.
     origin_index: usize,
     source: events_mod.CandidateSource = .grammar,
+    /// True when the candidate was buffered from a proper prefix of its pattern.
+    partial: bool = false,
 };
 
 /// Work counter for the per-candidate and per-region token lookups (not the
@@ -150,6 +152,8 @@ const ScanStats = struct {
     scan_start_visits: usize = 0,
     /// Tokens examined by `regionTokenRange`.
     resemble_visits: usize = 0,
+    /// Patterns examined by `bufferPartialCandidates`.
+    partial_visits: usize = 0,
 };
 
 /// Facts about the first token of the current match, recorded once.
@@ -189,6 +193,8 @@ const MatchView = struct {
     texts: []const []const u8,
     qualities: []const MatchResult,
     captures: []const CaptureEntry,
+    /// Sequence indices of the matched elements, in match order.
+    positions: []const usize,
 };
 
 fn matchView(
@@ -199,6 +205,7 @@ fn matchView(
     texts: []const []const u8,
     qualities: []const MatchResult,
     captures: []const CaptureEntry,
+    positions: []const usize,
 ) MatchView {
     return .{
         .origin = origin,
@@ -208,6 +215,7 @@ fn matchView(
         .texts = texts,
         .qualities = qualities,
         .captures = captures,
+        .positions = positions,
     };
 }
 
@@ -291,23 +299,33 @@ fn regionSharesOrigin(candidates: []const CandidateEvent) bool {
     return true;
 }
 
-/// Selects the best candidate from a list of competing pattern matches.
-/// Tiebreaker order: highest confidence → longest match → lowest pattern_index (grammar order).
+/// True when the region holds a full (non-partial) candidate.
+fn regionHasFull(candidates: []const CandidateEvent) bool {
+    for (candidates) |c| {
+        if (!c.partial) return true;
+    }
+    return false;
+}
+
+/// Tiebreak_Order: a full candidate ranks ahead of a partial one. Within a class,
+/// higher confidence, then longer match_length, then lower pattern_index (grammar order).
+/// Returns true when `a` ranks ahead of `b`.
+fn candidateRanksAhead(a: CandidateEvent, b: CandidateEvent) bool {
+    if (a.partial != b.partial) return !a.partial;
+    if (a.event.confidence != b.event.confidence)
+        return a.event.confidence > b.event.confidence;
+    if (a.match_length != b.match_length)
+        return a.match_length > b.match_length;
+    return a.pattern_index < b.pattern_index;
+}
+
+/// Selects the best candidate from a list of competing pattern matches, by Tiebreak_Order
+/// (see `candidateRanksAhead`).
 fn selectBestCandidate(candidates: []const CandidateEvent) ?CandidateEvent {
     if (candidates.len == 0) return null;
     var best = candidates[0];
     for (candidates[1..]) |c| {
-        if (c.event.confidence > best.event.confidence) {
-            best = c;
-        } else if (c.event.confidence == best.event.confidence) {
-            if (c.match_length > best.match_length) {
-                best = c;
-            } else if (c.match_length == best.match_length) {
-                if (c.pattern_index < best.pattern_index) {
-                    best = c;
-                }
-            }
-        }
+        if (candidateRanksAhead(c, best)) best = c;
     }
     return best;
 }
@@ -398,14 +416,9 @@ fn spanScan(
     };
 }
 
-/// Strict ordering matching Tiebreak_Order: higher confidence first, then longer
-/// match_length, then lower pattern_index. `true` means a ranks ahead of b.
+/// Strict ordering matching Tiebreak_Order (see `candidateRanksAhead`). `true` means a ranks ahead of b.
 fn candidateLessThan(_: void, a: CandidateEvent, b: CandidateEvent) bool {
-    if (a.event.confidence != b.event.confidence)
-        return a.event.confidence > b.event.confidence;
-    if (a.match_length != b.match_length)
-        return a.match_length > b.match_length;
-    return a.pattern_index < b.pattern_index;
+    return candidateRanksAhead(a, b);
 }
 
 /// Appends advisory resemblance candidates for the tokens overlapping a region
@@ -473,7 +486,9 @@ fn flushCandidates(
     if (candidates.items.len == 0) return;
     if (comptime count) std.debug.assert(regionSharesOrigin(candidates.items));
 
-    if (resemble) {
+    // Resemblance augments only a region holding a full candidate: an advisory
+    // candidate must never become the primary of a partial-only region.
+    if (resemble and regionHasFull(candidates.items)) {
         if (vocab) |v| {
             try appendResemblanceCandidates(count, candidates, tokens, source, v, allocator, stats);
         }
@@ -515,6 +530,7 @@ fn flushCandidates(
             .confidence = cand.event.confidence,
             .captures = cand.event.captures,
             .source = cand.source,
+            .partial = cand.partial,
         };
         alt_idx += 1;
     }
@@ -562,6 +578,7 @@ fn parseImpl(
     var matched_kinds: std.ArrayList(TokenKind) = .empty;
     var matched_texts: std.ArrayList([]const u8) = .empty;
     var matched_qualities: std.ArrayList(MatchResult) = .empty;
+    var matched_positions: std.ArrayList(usize) = .empty;
     var candidates: std.ArrayList(CandidateEvent) = .empty;
 
     const max_depth = computeMaxConstraintDepth(patterns);
@@ -631,6 +648,7 @@ fn parseImpl(
             try matched_kinds.append(allocator, token.kind);
             try matched_texts.append(allocator, text);
             try matched_qualities.append(allocator, step_result.match_quality);
+            try matched_positions.append(allocator, step_result.seq_index);
             tail = tailAfter(tokens, i, null);
 
             if (step_result.capture) |cap| {
@@ -649,7 +667,7 @@ fn parseImpl(
             // Check terminal state
             if (automaton.states[state].events.len > 0) {
                 var any_buffered = false;
-                const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items);
+                const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items, matched_positions.items);
                 for (automaton.states[state].events) |event_info| {
                     const buffered = try bufferCandidate(count, env, &candidates, event_info, view);
                     if (buffered) any_buffered = true;
@@ -665,6 +683,7 @@ fn parseImpl(
                     matched_kinds.clearRetainingCapacity();
                     matched_texts.clearRetainingCapacity();
                     matched_qualities.clearRetainingCapacity();
+                    matched_positions.clearRetainingCapacity();
                     continue;
                 }
 
@@ -681,6 +700,9 @@ fn parseImpl(
         } else {
             // No match from current state — check for optional transitions to skip
             var skipped = false;
+            // True only when a terminal was reached by skipping optionals
+            // WITHOUT consuming the current token (it must be retried).
+            var skip_terminal_unconsumed = false;
             if (state > 0) {
                 // Try skipping optional transitions from the current state
                 var skip_state = state;
@@ -702,6 +724,7 @@ fn parseImpl(
                         // We've reached a terminal state by skipping optionals
                         state = skip_state;
                         skipped = true;
+                        skip_terminal_unconsumed = true;
                         break;
                     }
 
@@ -711,6 +734,7 @@ fn parseImpl(
                         try matched_kinds.append(allocator, token.kind);
                         try matched_texts.append(allocator, text);
                         try matched_qualities.append(allocator, skip_step_result.match_quality);
+                        try matched_positions.append(allocator, skip_step_result.seq_index);
                         tail = tailAfter(tokens, i, null);
 
                         if (skip_step_result.capture) |cap| {
@@ -732,7 +756,49 @@ fn parseImpl(
                 }
             }
 
-            if (!skipped) {
+            var retry_from_root = !skipped;
+            if (skipped) {
+                // After skipping, check if we landed on a terminal state
+                if (automaton.states[state].events.len > 0) {
+                    var any_buffered = false;
+                    const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items, matched_positions.items);
+                    for (automaton.states[state].events) |event_info| {
+                        const buffered = try bufferCandidateWithMinEvidence(count, env, &candidates, event_info, view);
+                        if (buffered) any_buffered = true;
+                    }
+
+                    if (!any_buffered and !skip_terminal_unconsumed) {
+                        // The region ends without a full candidate: a proper prefix becomes partial.
+                        try bufferPartialCandidates(count, env, &candidates, automaton, state, view);
+                        // The current token was consumed; a rejected candidate ends the region.
+                        if (candidates.items.len > 0) {
+                            try flushCandidates(count, &result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator, stats);
+                        }
+                        state = 0;
+                        pending_captures.clearRetainingCapacity();
+                        matched_kinds.clearRetainingCapacity();
+                        matched_texts.clearRetainingCapacity();
+                        matched_qualities.clearRetainingCapacity();
+                        matched_positions.clearRetainingCapacity();
+                        continue;
+                    }
+
+                    // Skipping did not consume the triggering token, even if
+                    // the candidate was rejected; retry it from the root.
+                    if (skip_terminal_unconsumed) retry_from_root = true;
+
+                    // When the token WAS consumed after the skip, the region stays
+                    // open (same invariant as the main terminal path) so a longer
+                    // same-start alternative can still buffer.
+                }
+            }
+
+            if (retry_from_root) {
+                // The region ends without a full candidate: a proper prefix becomes partial.
+                if (state > 0 and !regionHasFull(candidates.items)) {
+                    const reset_view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items, matched_positions.items);
+                    try bufferPartialCandidates(count, env, &candidates, automaton, state, reset_view);
+                }
                 // Automaton truly resets — flush any buffered candidates
                 if (candidates.items.len > 0) {
                     try flushCandidates(count, &result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator, stats);
@@ -742,6 +808,7 @@ fn parseImpl(
                 matched_kinds.clearRetainingCapacity();
                 matched_texts.clearRetainingCapacity();
                 matched_qualities.clearRetainingCapacity();
+                matched_positions.clearRetainingCapacity();
 
                 // Re-try the current token from state 0 — it might start a new match
                 if (automaton.step(0, token, source)) |retry_result| {
@@ -751,6 +818,7 @@ fn parseImpl(
                     try matched_kinds.append(allocator, token.kind);
                     try matched_texts.append(allocator, text);
                     try matched_qualities.append(allocator, retry_result.match_quality);
+                    try matched_positions.append(allocator, retry_result.seq_index);
                     tail = tailAfter(tokens, i, null);
 
                     if (retry_result.capture) |cap| {
@@ -769,7 +837,7 @@ fn parseImpl(
                     // Check if this immediately reaches a terminal state
                     if (automaton.states[state].events.len > 0) {
                         var any_buffered = false;
-                        const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items);
+                        const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items, matched_positions.items);
                         for (automaton.states[state].events) |event_info| {
                             const buffered = try bufferCandidate(count, env, &candidates, event_info, view);
                             if (buffered) any_buffered = true;
@@ -781,39 +849,28 @@ fn parseImpl(
                             matched_kinds.clearRetainingCapacity();
                             matched_texts.clearRetainingCapacity();
                             matched_qualities.clearRetainingCapacity();
+                            matched_positions.clearRetainingCapacity();
                         }
                     }
-                }
-            } else {
-                // After skipping, check if we landed on a terminal state
-                if (automaton.states[state].events.len > 0) {
-                    var any_buffered = false;
-                    const view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items);
-                    for (automaton.states[state].events) |event_info| {
-                        const buffered = try bufferCandidateWithMinEvidence(count, env, &candidates, event_info, view);
-                        if (buffered) any_buffered = true;
-                    }
-
-                    if (!any_buffered) {
-                        // Constraint or minimum evidence check failed — flush and reset
-                        if (candidates.items.len > 0) {
-                            try flushCandidates(count, &result, &candidates, tokens, source, vocab, resemble, collect_alternatives, allocator, stats);
-                        }
-                        state = 0;
-                        pending_captures.clearRetainingCapacity();
-                        matched_kinds.clearRetainingCapacity();
-                        matched_texts.clearRetainingCapacity();
-                        matched_qualities.clearRetainingCapacity();
-                        continue;
-                    }
-
-                    // INVARIANT: same as the main terminal path — a successfully
-                    // buffered candidate (optionals skipped) does NOT reset or
-                    // flush; keep matching for a longer alternative from this
-                    // same pattern_start.
                 }
             }
         }
+    }
+
+    // End of stream ends an open region: a proper prefix becomes a partial candidate.
+    if (state > 0 and !regionHasFull(candidates.items)) {
+        const env = BufferEnv{
+            .patterns = patterns,
+            .tokens = tokens,
+            .source = source,
+            .weights = weights,
+            .lookback = lookback,
+            .block_stack = block_stack,
+            .allocator = allocator,
+            .stats = stats,
+        };
+        const eof_view = matchView(origin, tail, match_start_prev_token, matched_kinds.items, matched_texts.items, matched_qualities.items, pending_captures.items, matched_positions.items);
+        try bufferPartialCandidates(count, env, &candidates, automaton, state, eof_view);
     }
 
     // Flush any remaining candidates at end of token stream
@@ -1067,10 +1124,12 @@ fn bufferCandidate(
     var event_captures: std.ArrayList(CaptureEntry) = .empty;
     if (pattern) |p| {
         for (p.captures) |cap| {
-            if (cap.position < view.texts.len) {
+            // Captures name sequence positions; texts are in match order, so map
+            // through `positions`. A skipped optional element has no text and no capture.
+            if (matchedIndexOf(view.positions, cap.position)) |k| {
                 try event_captures.append(allocator, .{
                     .field_name = cap.field_name,
-                    .value = view.texts[cap.position],
+                    .value = view.texts[k],
                 });
             }
         }
@@ -1159,24 +1218,122 @@ fn bufferCandidateWithMinEvidence(
     else
         findPattern(env.patterns, event_info.type_name);
 
-    // Minimum_Evidence: at least one required element must have matched
-    var has_required_match = false;
-    if (pattern) |p| {
-        if (view.kinds.len > 0) {
-            for (p.sequence) |seq_elem| {
-                if (!seq_elem.is_optional) {
-                    has_required_match = view.kinds.len > 0;
-                    break;
-                }
-            }
-        }
-    } else {
-        has_required_match = view.kinds.len > 0;
-    }
+    // Minimum_Evidence: at least one matched position must refer to a required
+    // (non-optional) element of the pattern. A pattern with no required element
+    // never satisfies the rule.
+    const has_required_match = if (pattern) |p| hasRequiredMatch(p, view.positions) else view.positions.len > 0;
 
     if (!has_required_match) return false;
 
     return bufferCandidate(count, env, candidates, event_info, view);
+}
+
+/// True when one of `positions` refers to a required (non-optional) element of `pattern`.
+fn hasRequiredMatch(pattern: loader.Pattern, positions: []const usize) bool {
+    for (positions) |pos| {
+        if (pos < pattern.sequence.len and !pattern.sequence[pos].is_optional) return true;
+    }
+    return false;
+}
+
+/// Number of `positions` that refer to required (non-optional) elements of `pattern`.
+fn requiredMatchCount(pattern: loader.Pattern, positions: []const usize) usize {
+    var n: usize = 0;
+    for (positions) |pos| {
+        if (pos < pattern.sequence.len and !pattern.sequence[pos].is_optional) n += 1;
+    }
+    return n;
+}
+
+/// True when one of `positions` refers to a literal-word element: exact text over a
+/// non-punctuation kind (a keyword, an exact-text identifier or custom-kind word).
+/// A relaxed keyword match is the same element and counts.
+fn hasLiteralWordMatch(pattern: loader.Pattern, positions: []const usize) bool {
+    for (positions) |pos| {
+        if (pos >= pattern.sequence.len) continue;
+        const m = pattern.sequence[pos].matcher;
+        const exact = switch (m.text) {
+            .exact => true,
+            .any => false,
+        };
+        const punct = switch (m.kind) {
+            .punctuation => true,
+            else => false,
+        };
+        if (exact and !punct) return true;
+    }
+    return false;
+}
+
+/// True when every required (non-optional) element of `pattern` has a matched position.
+fn allRequiredMatched(pattern: loader.Pattern, positions: []const usize) bool {
+    for (pattern.sequence, 0..) |el, i| {
+        if (el.is_optional) continue;
+        if (matchedIndexOf(positions, i) == null) return false;
+    }
+    return true;
+}
+
+/// Casts a count to u16, saturating at the maximum instead of trapping.
+fn saturateU16(n: usize) u16 {
+    return std.math.cast(u16, n) orelse std.math.maxInt(u16);
+}
+
+/// Index into the matched lists of the token that matched sequence element `seq_index`,
+/// or null when that element was skipped as optional.
+fn matchedIndexOf(positions: []const usize, seq_index: usize) ?usize {
+    for (positions, 0..) |pos, k| {
+        if (pos == seq_index) return k;
+    }
+    return null;
+}
+
+/// True when `events` holds a terminal for pattern `pattern_index`.
+fn hasEventFor(events: []const compiler.EventInfo, pattern_index: usize) bool {
+    for (events) |ev| {
+        if (ev.pattern_index == pattern_index) return true;
+    }
+    return false;
+}
+
+/// Buffers a partial candidate for every pattern whose path passes through `state` without
+/// reaching its terminal: the region ended inside that pattern's sequence. Candidates go
+/// through `bufferCandidate` (constraints, confidence ratio, floor) after the Minimum_Evidence
+/// check, and are stamped partial with the matched and total element counts. Must run before
+/// the region's matched facts are cleared. No pattern is buffered twice: a pattern's path ends
+/// at its terminal and the trie is a tree, so a region that buffered P's full candidate never
+/// returns to P's path.
+fn bufferPartialCandidates(
+    comptime count: bool,
+    env: BufferEnv,
+    candidates: *std.ArrayList(CandidateEvent),
+    automaton: Automaton,
+    state: usize,
+    view: MatchView,
+) !void {
+    if (state == 0 or regionHasFull(candidates.items)) return;
+    const node = automaton.states[state];
+    for (node.patterns) |pattern_index| {
+        if (hasEventFor(node.events, pattern_index)) continue;
+        if (comptime count) env.stats.partial_visits += 1;
+        const pattern = env.patterns[pattern_index];
+        if (!hasRequiredMatch(pattern, view.positions)) continue;
+        const event_info = compiler.EventInfo{ .type_name = pattern.type_name, .pattern_index = pattern_index };
+        // Only optional elements remain: the region-end candidate is a full event.
+        if (allRequiredMatched(pattern, view.positions)) {
+            _ = try bufferCandidate(count, env, candidates, event_info, view);
+            continue;
+        }
+        // Noise policy: a proper prefix needs two matched required elements and a literal word.
+        if (requiredMatchCount(pattern, view.positions) < 2 or !hasLiteralWordMatch(pattern, view.positions)) continue;
+        const buffered = try bufferCandidate(count, env, candidates, event_info, view);
+        if (!buffered) continue;
+        const cand = &candidates.items[candidates.items.len - 1];
+        cand.partial = true;
+        cand.event.partial = true;
+        cand.event.matched = saturateU16(view.positions.len);
+        cand.event.total = saturateU16(pattern.sequence.len);
+    }
 }
 
 fn findPattern(patterns: []const loader.Pattern, type_name: []const u8) ?loader.Pattern {
@@ -7031,7 +7188,9 @@ test "characterize: optional-skip path computes integer fields via bufferCandida
         \\close = "}"
     ;
     const run = try charParse(alloc, grammar_source, "fn add + 1\nfn sub(a, b) { x }\nfn mul\n", false, false);
-    try testing.expectEqual(@as(usize, 2), run.events.len);
+    // Kept: 3 events, not HEAD's 2. `fn mul` at EOF has every required element matched, so it
+    // is now a full event (absent optional tail), the same label the skip path gives `fn add`.
+    try testing.expectEqual(@as(usize, 3), run.events.len);
     // `fn add` followed by `+`: the optional `(` is absent (skip path).
     try expectCharEvent(run.events[0], "fn", 0, 6, 1, 0);
     try testing.expectApproxEqAbs(@as(f32, 0.7778), run.events[0].confidence, 0.0001);
@@ -7043,6 +7202,13 @@ test "characterize: optional-skip path computes integer fields via bufferCandida
     try testing.expectEqualStrings("sub", run.events[1].captures[0].value);
     try expectCharInt(run.events[1], 0, "args", 0);
     try expectCharInt(run.events[1], 1, "body", 29);
+    // `fn mul` at EOF: only the optional `(` is missing, so the event is full (no partial keys).
+    try testing.expect(!run.events[2].partial);
+    try expectCharEvent(run.events[2], "fn", 30, 36, 3, 0);
+    try testing.expectApproxEqAbs(@as(f32, 0.7778), run.events[2].confidence, 0.0001);
+    try testing.expectEqualStrings("mul", run.events[2].captures[0].value);
+    try expectCharInt(run.events[2], 0, "args", 0);
+    try expectCharInt(run.events[2], 1, "body", 37);
 }
 test "characterize: suffix span capture followed by a straddling literal token keeps the start >= end scan rule" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -7244,7 +7410,7 @@ test "bufferCandidateWithMinEvidence: rejects no required element, otherwise for
     const kinds = [_]TokenKind{.keyword};
     const texts = [_][]const u8{"fn"};
     const qualities = [_]MatchResult{.full_match};
-    const view = matchView(originAt(&unit_tokens, 0), tailAfter(&unit_tokens, 0, null), null, &kinds, &texts, &qualities, &.{});
+    const view = matchView(originAt(&unit_tokens, 0), tailAfter(&unit_tokens, 0, null), null, &kinds, &texts, &qualities, &.{}, &.{0});
     var candidates: std.ArrayList(CandidateEvent) = .empty;
 
     try testing.expect(!try bufferCandidateWithMinEvidence(true, env, &candidates, .{ .type_name = "only_optional", .pattern_index = 0 }, view));
@@ -7605,4 +7771,499 @@ test "property: counting parse path with reference asserts equals the production
             }
         }
     }.prop, .{ .num_runs = 120 });
+}
+
+test "parse: optional terminal preserves next match start" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const patterns = &[_]loader.Pattern{
+        .{ .type_name = "ab", .sequence = &.{
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } }, .is_optional = true },
+        }, .captures = &.{} },
+        .{ .type_name = "xy", .sequence = &.{
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "x" } } },
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "y" } } },
+        }, .captures = &.{} },
+    };
+    const source = "a x y";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 1, .line = 1, .col = 0 },
+        .{ .kind = .keyword, .start = 2, .end = 3, .line = 1, .col = 2 },
+        .{ .kind = .keyword, .start = 4, .end = 5, .line = 1, .col = 4 },
+    };
+    const result = try parse(try compiler.compile(patterns, a), tokens, source, patterns, null, .{}, .{}, false, false, a);
+    try testing.expectEqual(@as(usize, 2), result.len);
+    try testing.expectEqualStrings("ab", result[0].type_name);
+    try testing.expectEqualStrings("xy", result[1].type_name);
+}
+
+test "minimum evidence rejects matched optional before unmatched required" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const patterns = &[_]loader.Pattern{.{ .type_name = "p", .sequence = &.{
+        .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } }, .is_optional = true },
+        .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "required" } } },
+    }, .captures = &.{} }};
+    var stats: ScanStats = .{};
+    const env = BufferEnv{ .patterns = patterns, .tokens = &unit_tokens, .source = "fn add !! x", .weights = .{}, .lookback = try LookbackBuffer.init(a, 0), .block_stack = .{}, .allocator = a, .stats = &stats };
+    const view = matchView(originAt(&unit_tokens, 0), tailAfter(&unit_tokens, 0, null), null, &.{.keyword}, &.{"fn"}, &.{.full_match}, &.{}, &.{0});
+    var candidates: std.ArrayList(CandidateEvent) = .empty;
+    try testing.expect(!try bufferCandidateWithMinEvidence(true, env, &candidates, .{ .type_name = "p", .pattern_index = 0 }, view));
+}
+
+test "partial: EOF after a proper prefix emits one partial event with its counts" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    var seq: [3]loader.SequenceElement = undefined;
+    setKwCaptureParenSeq(&seq, "fn", "name");
+    const patterns = &[_]loader.Pattern{.{
+        .type_name = "fn_decl",
+        .sequence = &seq,
+        .captures = &.{.{ .field_name = "name", .position = 1 }},
+    }};
+    const automaton = try compiler.compile(patterns, alloc);
+    const source = "fn add";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
+    };
+
+    const result = try parse(automaton, tokens, source, patterns, null, .{}, .{}, false, false, alloc);
+    try testing.expectEqual(@as(usize, 1), result.len);
+    try testing.expect(result[0].partial);
+    try testing.expectEqual(@as(u16, 2), result[0].matched);
+    try testing.expectEqual(@as(u16, 3), result[0].total);
+    try testing.expectEqualStrings("fn_decl", result[0].type_name);
+    try testing.expectEqual(@as(usize, 0), result[0].start);
+    try testing.expectEqual(@as(usize, 6), result[0].end);
+    try testing.expectEqualStrings("add", result[0].captures[0].value);
+}
+
+test "partial: non-continuable token ends the prefix; retried token starts a full match" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    var seq: [3]loader.SequenceElement = undefined;
+    setKwCaptureParenSeq(&seq, "fn", "name");
+    const patterns = &[_]loader.Pattern{.{
+        .type_name = "fn_decl",
+        .sequence = &seq,
+        .captures = &.{.{ .field_name = "name", .position = 1 }},
+    }};
+    const automaton = try compiler.compile(patterns, alloc);
+    // "fn add" is cut short by the keyword "fn", which starts a complete "fn x (" match.
+    const source = "fn add fn x (";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
+        .{ .kind = .keyword, .start = 7, .end = 9, .line = 1, .col = 7 },
+        .{ .kind = .identifier, .start = 10, .end = 11, .line = 1, .col = 10 },
+        .{ .kind = .delimiter, .start = 12, .end = 13, .line = 1, .col = 12 },
+    };
+
+    const result = try parse(automaton, tokens, source, patterns, null, .{}, .{}, false, false, alloc);
+    try testing.expectEqual(@as(usize, 2), result.len);
+    try testing.expect(result[0].partial);
+    try testing.expectEqual(@as(u16, 2), result[0].matched);
+    try testing.expectEqual(@as(usize, 6), result[0].end);
+    try testing.expect(!result[1].partial);
+    try testing.expectEqual(@as(usize, 7), result[1].start);
+    try testing.expectEqual(@as(usize, 13), result[1].end);
+    try testing.expectEqualStrings("x", result[1].captures[0].value);
+}
+
+test "partial: EOF with only optional elements matched emits nothing (Minimum_Evidence)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    var seq: [2]loader.SequenceElement = undefined;
+    seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } }, .is_optional = true };
+    seq[1] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
+    const patterns = &[_]loader.Pattern{.{ .type_name = "p", .sequence = &seq, .captures = &.{} }};
+    const automaton = try compiler.compile(patterns, alloc);
+    const source = "fn";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+    };
+
+    const result = try parse(automaton, tokens, source, patterns, null, .{}, .{}, false, false, alloc);
+    try testing.expectEqual(@as(usize, 0), result.len);
+}
+
+test "partial: full terminal wins and no partial is emitted" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    var seq_a: [2]loader.SequenceElement = undefined;
+    var seq_b: [3]loader.SequenceElement = undefined;
+    setKwCaptureSeq(&seq_a, "fn", "name");
+    setKwCaptureParenSeq(&seq_b, "fn", "name");
+    const patterns = &[_]loader.Pattern{
+        .{ .type_name = "fn_decl", .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
+        .{ .type_name = "fn_call", .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
+    };
+    const automaton = try compiler.compile(patterns, alloc);
+    const source = "fn add";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
+    };
+
+    const plain = try parse(automaton, tokens, source, patterns, null, .{}, .{}, false, false, alloc);
+    try testing.expectEqual(@as(usize, 1), plain.len);
+    try testing.expectEqualStrings("fn_decl", plain[0].type_name);
+    try testing.expect(!plain[0].partial);
+    try testing.expectEqual(@as(usize, 0), plain[0].alternatives.len);
+
+    const collected = try parse(automaton, tokens, source, patterns, null, .{}, .{}, false, true, alloc);
+    try testing.expectEqual(@as(usize, 1), collected.len);
+    try testing.expect(!collected[0].partial);
+    try testing.expectEqual(@as(usize, 0), collected[0].alternatives.len);
+}
+
+test "partial: a partial below the 0.3 confidence floor is dropped" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    var seq: [3]loader.SequenceElement = undefined;
+    setKwCaptureParenSeq(&seq, "fn", "name");
+    const kept = &[_]loader.Pattern{.{ .type_name = "fn_decl", .sequence = &seq, .captures = &.{.{ .field_name = "name", .position = 1 }}, .prior = 1.0 }};
+    const demoted = &[_]loader.Pattern{.{ .type_name = "fn_decl", .sequence = &seq, .captures = &.{.{ .field_name = "name", .position = 1 }}, .prior = 0.35 }};
+    const source = "fn add";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
+    };
+
+    // Control: the same prefix at full prior is emitted (0.7 / 0.9 ≈ 0.78).
+    const kept_result = try parse(try compiler.compile(kept, alloc), tokens, source, kept, null, .{}, .{}, false, false, alloc);
+    try testing.expectEqual(@as(usize, 1), kept_result.len);
+    try testing.expect(kept_result[0].partial);
+
+    // Demoted prior: 0.78 * 0.35 ≈ 0.27 is below the floor, so nothing is buffered.
+    const demoted_result = try parse(try compiler.compile(demoted, alloc), tokens, source, demoted, null, .{}, .{}, false, false, alloc);
+    try testing.expectEqual(@as(usize, 0), demoted_result.len);
+}
+
+test "partial: optional skip keeps captures at their sequence positions" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    // fn [pub]? $name "(" : the optional "pub" is absent, so the name sits at matched index 1.
+    var seq: [4]loader.SequenceElement = undefined;
+    seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } };
+    seq[1] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "pub" } }, .is_optional = true };
+    seq[2] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 2 } } };
+    seq[3] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
+    const patterns = &[_]loader.Pattern{.{
+        .type_name = "fn_decl",
+        .sequence = &seq,
+        .captures = &.{.{ .field_name = "name", .position = 2 }},
+    }};
+    const automaton = try compiler.compile(patterns, alloc);
+    const source = "fn add ;";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
+        .{ .kind = .symbol, .start = 7, .end = 8, .line = 1, .col = 7 },
+    };
+
+    const result = try parse(automaton, tokens, source, patterns, null, .{}, .{}, false, false, alloc);
+    try testing.expectEqual(@as(usize, 1), result.len);
+    try testing.expect(result[0].partial);
+    try testing.expectEqual(@as(u16, 2), result[0].matched);
+    try testing.expectEqual(@as(u16, 4), result[0].total);
+    try testing.expectEqual(@as(usize, 6), result[0].end);
+    try testing.expectEqual(@as(usize, 1), result[0].captures.len);
+    try testing.expectEqualStrings("name", result[0].captures[0].field_name);
+    try testing.expectEqualStrings("add", result[0].captures[0].value);
+}
+
+test "selectBestCandidate: full outranks a partial with higher confidence" {
+    var partial_c = makeCandidate("partial", 0.9, 3, 0);
+    partial_c.partial = true;
+    partial_c.event.partial = true;
+    const full_c = makeCandidate("full", 0.4, 2, 1);
+    const candidates = [_]CandidateEvent{ partial_c, full_c };
+    try testing.expectEqualStrings("full", selectBestCandidate(&candidates).?.event.type_name);
+    try testing.expect(candidateLessThan({}, full_c, partial_c));
+    try testing.expect(!candidateLessThan({}, partial_c, full_c));
+}
+
+// --- partial-parsing noise policy (D1), labels (D2), saturation (D5), linearity (D7) ---
+const partial_rule_decl_grammar =
+    \\[keywords]
+    \\function = ["fn"]
+    \\
+    \\[[patterns]]
+    \\type = "p"
+    \\sequence = ["fn", "$n:IDENTIFIER", "("]
+;
+const partial_rule_relaxed_grammar =
+    \\[[patterns]]
+    \\type = "p"
+    \\sequence = ["fn", "$n:IDENTIFIER", "("]
+;
+const partial_rule_capture_only_grammar =
+    \\[[patterns]]
+    \\type = "p"
+    \\sequence = ["$x:IDENTIFIER", "("]
+;
+const partial_rule_capture_punct_grammar =
+    \\[keywords]
+    \\decl = ["struct"]
+    \\
+    \\[[patterns]]
+    \\type = "p"
+    \\sequence = ["$x:IDENTIFIER", "=", "struct"]
+;
+const partial_rule_exact_ident_grammar =
+    \\[[patterns]]
+    \\type = "p"
+    \\sequence = ["Config:IDENTIFIER", "$n:IDENTIFIER", "("]
+;
+
+test "partial rule: a lone capture prefix emits nothing" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const run = try charParse(arena.allocator(), partial_rule_capture_only_grammar, "foo", false, false);
+    try testing.expectEqual(@as(usize, 0), run.events.len);
+}
+
+test "partial rule: capture plus punctuation prefix emits nothing" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const run = try charParse(arena.allocator(), partial_rule_capture_punct_grammar, "x =", false, false);
+    try testing.expectEqual(@as(usize, 0), run.events.len);
+}
+
+test "partial rule: keyword plus capture prefix emits a partial 2/3" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const run = try charParse(arena.allocator(), partial_rule_decl_grammar, "fn add", false, false);
+    try testing.expectEqual(@as(usize, 1), run.events.len);
+    try testing.expect(run.events[0].partial);
+    try testing.expectEqual(@as(u16, 2), run.events[0].matched);
+    try testing.expectEqual(@as(u16, 3), run.events[0].total);
+}
+
+test "partial rule: a relaxed keyword counts as a literal word" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const run = try charParse(arena.allocator(), partial_rule_relaxed_grammar, "fn add", false, false);
+    try testing.expectEqual(@as(usize, 1), run.events.len);
+    try testing.expect(run.events[0].partial);
+    try testing.expectEqual(@as(u16, 2), run.events[0].matched);
+}
+
+test "partial rule: an exact-text identifier counts as a literal word" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const run = try charParse(arena.allocator(), partial_rule_exact_ident_grammar, "Config x", false, false);
+    try testing.expectEqual(@as(usize, 1), run.events.len);
+    try testing.expect(run.events[0].partial);
+    try testing.expectEqual(@as(u16, 2), run.events[0].matched);
+    try testing.expectEqual(@as(u16, 3), run.events[0].total);
+}
+
+test "partial rule: two captures without a literal word emit nothing" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const grammar =
+        \\[[patterns]]
+        \\type = "p"
+        \\sequence = ["$a:IDENTIFIER", "$b:IDENTIFIER", "("]
+    ;
+    const run = try charParse(arena.allocator(), grammar, "foo bar", false, false);
+    try testing.expectEqual(@as(usize, 0), run.events.len);
+}
+
+test "partial label: an absent optional tail at EOF is a full event" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const grammar =
+        \\[keywords]
+        \\function = ["fn"]
+        \\
+        \\[[patterns]]
+        \\type = "p"
+        \\sequence = ["fn", "$n:IDENTIFIER", "(?"]
+    ;
+    const run = try charParse(arena.allocator(), grammar, "fn add", false, false);
+    try testing.expectEqual(@as(usize, 1), run.events.len);
+    try testing.expect(!run.events[0].partial);
+    try testing.expectApproxEqAbs(@as(f32, 0.7778), run.events[0].confidence, 0.0001);
+}
+
+test "partial label: an optional in the middle leaves an unmatched required element partial" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const grammar =
+        \\[keywords]
+        \\word = ["a", "b", "c"]
+        \\
+        \\[[patterns]]
+        \\type = "p"
+        \\sequence = ["a", "$x:IDENTIFIER", "b?", "c"]
+    ;
+    const run = try charParse(arena.allocator(), grammar, "a foo b", false, false);
+    try testing.expectEqual(@as(usize, 1), run.events.len);
+    try testing.expect(run.events[0].partial);
+    try testing.expectEqual(@as(u16, 3), run.events[0].matched);
+    try testing.expectEqual(@as(u16, 4), run.events[0].total);
+}
+
+test "partial label: an all-optional pattern emits nothing" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const grammar =
+        \\[keywords]
+        \\word = ["a", "b"]
+        \\
+        \\[[patterns]]
+        \\type = "p"
+        \\sequence = ["a?", "b?"]
+    ;
+    const run = try charParse(arena.allocator(), grammar, "a", false, false);
+    try testing.expectEqual(@as(usize, 0), run.events.len);
+}
+
+test "partial label: a full-by-optional and a partial candidate share one region" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const grammar =
+        \\[keywords]
+        \\function = ["fn"]
+        \\
+        \\[[patterns]]
+        \\type = "opt"
+        \\sequence = ["fn", "$n:IDENTIFIER", "(?"]
+        \\
+        \\[[patterns]]
+        \\type = "req"
+        \\sequence = ["fn", "$n:IDENTIFIER", "(", ")"]
+    ;
+    const run = try charParse(arena.allocator(), grammar, "fn add", false, true);
+    try testing.expectEqual(@as(usize, 1), run.events.len);
+    // The full candidate outranks the partial one, whatever the confidences.
+    try testing.expectEqualStrings("opt", run.events[0].type_name);
+    try testing.expect(!run.events[0].partial);
+    try testing.expectEqual(@as(usize, 1), run.events[0].alternatives.len);
+    try testing.expectEqualStrings("req", run.events[0].alternatives[0].type_name);
+    try testing.expect(run.events[0].alternatives[0].partial);
+}
+
+test "partial: matched and total counts saturate at the u16 maximum" {
+    try testing.expectEqual(@as(u16, 5), saturateU16(5));
+    try testing.expectEqual(@as(u16, std.math.maxInt(u16)), saturateU16(std.math.maxInt(u16)));
+    try testing.expectEqual(@as(u16, std.math.maxInt(u16)), saturateU16(70000));
+}
+
+test "partial: work counter is linear" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const grammar =
+        \\[keywords]
+        \\function = ["fn"]
+        \\
+        \\[[patterns]]
+        \\type = "p"
+        \\sequence = ["fn", "$n:IDENTIFIER", "("]
+    ;
+    var runs: [3]CountRun = undefined;
+    for (&runs, 0..) |*r, k| {
+        const src = try repeatLines(alloc, "fn f_{d}\n", @as(usize, count_n) << @intCast(k));
+        r.* = try countParse(alloc, grammar, src, false);
+    }
+    // One pattern per state: at most one examined pattern per region (one region per line).
+    for (runs, 0..) |r, k| {
+        try testing.expectEqual(@as(usize, count_n) << @intCast(k), r.candidates);
+        try testing.expect(r.stats.partial_visits > 0);
+        try testing.expect(r.stats.partial_visits <= r.candidates * 1);
+    }
+    const v0: f64 = @floatFromInt(runs[0].stats.partial_visits);
+    const v1: f64 = @floatFromInt(runs[1].stats.partial_visits);
+    const v2: f64 = @floatFromInt(runs[2].stats.partial_visits);
+    try testing.expect(v1 / v0 >= 1.5 and v1 / v0 <= 2.5);
+    try testing.expect(v2 / v1 >= 1.5 and v2 / v1 <= 2.5);
+}
+
+const partial_prop_grammar =
+    \\[keywords]
+    \\decl = ["fn", "struct"]
+    \\
+    \\[[patterns]]
+    \\type = "function"
+    \\sequence = ["fn", "$name:IDENTIFIER", "("]
+    \\
+    \\[[patterns]]
+    \\type = "call"
+    \\sequence = ["$callee:IDENTIFIER", "("]
+    \\
+    \\[[patterns]]
+    \\type = "struct"
+    \\sequence = ["$name:IDENTIFIER", "=", "struct"]
+    \\
+    \\[[patterns]]
+    \\type = "tail"
+    \\sequence = ["fn", "$name:IDENTIFIER", "(?"]
+;
+const partial_prop_words = [_][]const u8{ "fn", "add", "(", ")", "=", "struct", "x", ";" };
+
+fn partialPropSource(alloc: std.mem.Allocator, idxs: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (idxs) |ix| {
+        try out.appendSlice(alloc, partial_prop_words[ix]);
+        try out.append(alloc, ' ');
+    }
+    return out.items;
+}
+
+// Feature: partial-parsing-events, Property 1: every partial event satisfies the noise policy
+test "property: partial events carry unique captures, a bounded confidence and two required matches" {
+    const idx_gen = comptime gen.list(u8, gen.intRange(u8, 0, partial_prop_words.len - 1), 0, 16);
+    try minish.check(testing.allocator, idx_gen, struct {
+        fn prop(idxs: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const alloc = arena.allocator();
+            const run = try charParse(alloc, partial_prop_grammar, try partialPropSource(alloc, idxs), false, false);
+            for (run.events) |ev| {
+                try testing.expect(ev.confidence >= 0.3 and ev.confidence <= 1.0);
+                for (ev.captures, 0..) |c, i| {
+                    for (ev.captures[0..i]) |prev| try testing.expect(!std.mem.eql(u8, prev.field_name, c.field_name));
+                }
+                if (!ev.partial) continue;
+                try testing.expect(ev.matched >= 2);
+                try testing.expect(ev.matched < ev.total);
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+
+// Feature: partial-parsing-events, Property 2: an input made of complete constructs has no partial event
+test "property: complete constructs produce no partial event" {
+    const count_gen = gen.intRange(u8, 1, 12);
+    try minish.check(testing.allocator, count_gen, struct {
+        fn prop(n: u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const alloc = arena.allocator();
+            const src = try repeatLines(alloc, "fn f{d} ( ) ;\n", n);
+            const run = try charParse(alloc, partial_prop_grammar, src, false, false);
+            try testing.expect(run.events.len > 0);
+            for (run.events) |ev| try testing.expect(!ev.partial);
+        }
+    }.prop, .{ .num_runs = 100 });
 }

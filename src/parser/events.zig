@@ -28,6 +28,8 @@ pub const Alternative = struct {
     captures: []const CaptureEntry,
     /// Candidate origin (see `CandidateSource`).
     source: CandidateSource = .grammar,
+    /// True when the candidate was buffered from a proper prefix of its pattern.
+    partial: bool = false,
 };
 
 pub const StructuralEvent = struct {
@@ -42,6 +44,12 @@ pub const StructuralEvent = struct {
     block_end: ?usize = null,
     alternatives: []const Alternative = &.{},
     int_fields: []const IntegerField = &.{},
+    /// True when emitted from a proper prefix of a pattern (partial code).
+    partial: bool = false,
+    /// Matched sequence-element count (partial only).
+    matched: u16 = 0,
+    /// Pattern sequence-element count (partial only).
+    total: u16 = 0,
 };
 
 /// Default noise penalty constants.

@@ -63,6 +63,24 @@ Returns structural events with captures, confidence scores, and position info:
 ] }
 ```
 
+### Partial structural events
+
+Partial matching is default-on. When a region ends at a non-continuable token or EOF after a proper pattern prefix, LASP can emit a normal event with `"partial": true`, `matched`, and `total`. `matched` counts matched sequence elements (not tokens in a multi-token capture), and `total` is the pattern's sequence length. A partial needs at least two matched required elements and at least one matched literal word: a declared keyword, a relaxed keyword (an undeclared literal that matched an identifier), or an exact-text element such as `Config:IDENTIFIER`. Captures, kind wildcards and punctuation never count as a literal word, so a lone identifier (`foo`) or `name =` emits nothing. Position and other constraints and the 0.3 confidence floor still apply. No partial candidate is emitted when the region already has a full candidate. `matched` and `total` saturate at 65535.
+
+A pattern whose unmatched elements are all optional (`?`) is not partial: if every required element matched, the region-end candidate is a full event with no `partial` keys. With `["fn", "$name:IDENTIFIER", "(?"]`, `fn add` at EOF and `fn add +` both give a full function at confidence 0.78.
+
+Integer fields (`[[patterns.count]]`, `[[patterns.extent]]`) on a partial are computed from the end of the matched prefix, as for a full event. An extent therefore reports the end of the next balanced region, or end-of-file when none follows.
+
+For a grammar declaring `fn` as a keyword, with default weights and prior and `sequence = ["fn", "$name:IDENTIFIER", "("]`, the input `fn add` yields:
+
+```json
+{ "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add" }
+```
+
+A longer prefix with `examples/grammars/zig.toml`: `pub fn add` yields `{ "type": "pub_function", "start": 0, "end": 10, "line": 1, "confidence": 0.86, "col": 0, "partial": true, "matched": 3, "total": 4, "name": "add" }`. On valid source (LASP's own `src/**/*.zig` with that grammar) no partial events appear; they show up on truncated code.
+
+Full events have none of these three keys and retain their existing object bytes. The same partial fields appear in wrapped JSON, `--jsonl`, and directory results. Full candidates outrank partial candidates, then confidence, match length, and grammar order decide within each class. When skipping optional elements to a terminal leaves the triggering token unconsumed, LASP retries it from the root so a following construct is not lost.
+
 ### NDJSON output (`--jsonl`)
 
 Opt-in, one-JSON-value-per-line framing — no document wrapper. Each record is
@@ -139,7 +157,7 @@ The comparison is case-insensitive. When the filter matches zero events, the out
 
 ### Alternatives output (`--alternatives`)
 
-Opt-in, parse-only boolean flag: every winning event gains an `alternatives` JSON array listing the losing competitors from the same overlapping region, each with only `type`, `confidence`, and its captures (no position fields). The winner keeps all its fields. When the flag is absent, output is byte-for-byte identical and no `alternatives` key appears. The flag is rejected on `query` and ignored by `--names-only`.
+Opt-in, parse-only boolean flag: every winning event gains an `alternatives` JSON array listing the losing competitors from the same overlapping region, each with only `type`, `confidence`, and its captures (no position fields). A loser that is a partial candidate also carries `"partial": true` right after `confidence`; full losers are unchanged. The winner keeps all its fields. When the flag is absent, output is byte-for-byte identical and no `alternatives` key appears. The flag is rejected on `query` and ignored by `--names-only`.
 
 ```bash
 .bin/lasp parse file.zig -g examples/grammars/zig.toml --alternatives
@@ -270,6 +288,8 @@ lasp query '<selector>' <file> -g <grammar.toml> [--names-only] [--jsonl]
 | `function[name!="print"]` | Functions where `name` is NOT "print" (or field absent) |
 | `call[confidence>0.7]` | Calls with confidence above 0.7 |
 | `*[confidence>0.9]` | All events with high confidence |
+| `*[partial="true"]` | Only partial events |
+| `*[partial!="true"]` | Only full events (partial events excluded) |
 | `function[name="foo"][confidence>0.8]` | Multiple conditions (AND) |
 
 ### Examples
@@ -307,6 +327,7 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 - `[field="value"]` — equality: include events where capture `field` equals `value`
 - `[field!="value"]` — negation: include events where `field` is absent or differs from `value`
 - `[confidence>N]` — threshold: include events with confidence strictly above N (0.0–1.0)
+- `[partial="true"]` / `[partial!="true"]` — `partial` resolves to the string `"true"` on a partial event; a full event has no such field (unless a grammar capture is named `partial`), so `!=` includes it
 - `[field>N]` / `[field=N]` / `[field!=N]` — numeric conditions on integer count fields (`[[patterns.count]]`): unquoted numeric values compare against the event's integer fields; `!=` includes events lacking the field, `=`/`>` exclude them (a `"..."`-quoted value always compares against string captures)
 - `[field~="text"]` — contains: include events whose capture `field` contains `text` as a substring (empty `text` includes every present-string field)
 - `[field^="text"]` — prefix: include events whose capture `field` starts with `text`
@@ -383,8 +404,8 @@ sequence = ["&", "$callee:IDENTIFIER", "/", "number"]  # arity-qualified  &foo/1
 
 Semantics:
 - **Non-overlapping alternatives** each emit their own event (both forms above are detected).
-- **Overlapping alternatives** collapse to one primary event per construct: highest confidence → longest match → grammar order. If one alternative's sequence is a prefix of another's and the source matches the longer form, the longer form wins — the shorter is never emitted separately from the same start.
-- **Equivalent choice**: a `Type_Union` of alternatives and a single optional-tail pattern (`["&", "$callee:IDENTIFIER", "/?", "number?"]`) produce the same type, captures, and source region. Pick whichever reads more clearly.
+- **Overlapping alternatives** collapse to one primary event per construct: full candidates before partial candidates, then highest confidence → longest match → grammar order. If one alternative's sequence is a prefix of another's and the source matches the longer form, the longer form wins — the shorter is never emitted separately from the same start.
+- An optional-tail pattern (`["&", "$callee:IDENTIFIER", "/?", "number?"]`) can express the same full forms as a union, but partial-event status depends on the matched sequence and where the region ends.
 - Failing alternatives are never exposed without `--alternatives` (a separate feature); by default only the winner is emitted.
 - Works for any `type` name — the engine hardcodes none, and no new flags or grammar keys are needed.
 
@@ -486,7 +507,7 @@ type = "function"
 sequence = ["fn", "$name:IDENTIFIER", "(?"]
 ```
 
-When `(` is present: confidence = 1.0. When absent: confidence < 1.0 but the event is still emitted.
+With default weights and a declared `fn` keyword, `(` present gives confidence 1.0. When it is absent and a following token triggers the optional skip to the terminal, the full event is emitted with confidence 0.78, and that token is retried from the root. Minimum evidence for this skip-terminal path requires a matched required element; matching only optional elements is not enough. At EOF with every required element matched, the event is also full at 0.78 (`fn add` and `fn add +` give the same full event). A prefix that leaves a required element unmatched can instead produce a partial event.
 
 ### Configurable weights
 
@@ -554,7 +575,7 @@ arrow = { literal_set = ["->", "=>"] }
 | `"$name:IDENTIFIER"` | Identifier, captured into `name` field |
 | `"$name:IDENTIFIER(sep=...)"` | **Removed** — parenthesized capture parameters are rejected (`ParenthesizedCaptureParam`); use `[[patterns.capture]]` tables |
 | `"$name:IDENTIFIER(suffix=...)"` | **Removed** — see `[[patterns.capture]]` |
-| Same `type` on multiple `[[patterns]]` | Alternatives of one type; overlap collapses to longest match → grammar order |
+| Same `type` on multiple `[[patterns]]` | Alternatives of one type; full before partial, then confidence → match length → grammar order |
 
 
 ### Capture modifier tables (`[[patterns.capture]]`)
@@ -644,6 +665,8 @@ Use it to disambiguate identical-sequence interpretations (e.g. a column-0 `func
 | `line` | int | 1-based line number |
 | `col` | int | 0-based column of first matched token |
 | `confidence` | float | Match confidence 0.0–1.0 |
+| `partial` | bool? | `true` only on a proper-prefix event; omitted on full events |
+| `matched`, `total` | int? | Matched sequence-element count and pattern sequence length, only on partial events |
 | `block_start` | int? | Byte offset of enclosing block open delimiter (only when inside a block) |
 | `name`, `callee`, etc. | string? | Captured fields from `$field:IDENTIFIER` patterns |
 
@@ -651,24 +674,25 @@ Use it to disambiguate identical-sequence interpretations (e.g. a column-0 `func
 
 `confidence` is a weighted evidence ratio: the weights of the matched pattern elements divided by the pattern's maximum score, multiplied by the pattern's `prior`, clamped to [0, 1]. Matches below 0.3 are dropped. It is not a calibrated probability.
 
-On a grammar that declares its keywords and has no `?` optional elements and no `prior`, every match scores 1.00. A value below 1.0 comes only from:
+For a full match with declared keywords, no absent optional elements, and no prior adjustment, confidence is 1.00. A value below 1.0 can come from:
+- A partial prefix with unmatched sequence elements
 - A relaxed keyword: a pattern literal that is not declared in `[keywords]` matched an identifier token (for example `fn` not in `[keywords]`)
 - An absent optional element (`?` suffix)
 - A `prior` below 1.0
 
-A low score therefore usually says something about the grammar, not about the source.
+The score reflects matched evidence, not a calibrated probability.
 
 | Score | Typical cause |
 |-------|---------------|
 | 1.0 | Every element matched with its expected token kind, no `prior` below 1.0 |
-| about 0.8 | One absent `?` optional element (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]`) |
+| about 0.8 | One absent `?` optional element (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]`, a full event at EOF or before another token) |
 | about 0.4–0.7 | One relaxed keyword. The value depends on pattern length: 0.56 for a three-element `fn name (` pattern, 0.69 for a five-element one, 0.64 for `module_attr` in `erlang.toml`, 0.43 for `pub_function` in a Zig grammar without keywords |
-| lower | More relaxed keywords or absent optionals, or a `prior` below 1.0 (`prior = 0.5` halves the score) |
+| lower | A partial prefix (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "("]`), more relaxed keywords or absent optionals, or a `prior` below 1.0 (`prior = 0.5` halves the score) |
 | < 0.3 | Filtered out (not emitted) |
 
 These values are measured on small grammars and are not fixed bands. Competing patterns appear as `alternatives`, not as lower-scored winners.
 
-When a score is below 1.0, check the grammar: declare the keyword in `[keywords]`, reconsider whether the `?` element should be required, and check whether a `prior` is lowering it on purpose. `[confidence>N]` in a query filters out relaxed and partial matches. Do not treat the number as the chance that a match is correct.
+When a score is below 1.0, inspect whether the event is partial, whether keywords are declared in `[keywords]`, whether `?` elements should be required, and whether a `prior` lowers the score on purpose. `[confidence>N]` filters by score, not completeness: partial and relaxed matches can pass the threshold. Do not treat the number as the chance that a match is correct.
 
 Not implemented yet: the noise penalty is not wired into the engine, and a score breakdown and context scoring (extent closed, ambiguity margin) are planned, after a study of how agents use the score.
 

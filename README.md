@@ -41,7 +41,7 @@ This pattern matches functions in many languages:
 
 ## Key Features
 1. **Language-Agnostic**: No dedicated parser per language is required. It uses universal syntax patterns, configurable keyword lists, and structural delimiter tracking.
-2. **Partial Code Support**: Tolerates incomplete code. `fn add(a, b)` still emits a `function` event with `name: "add"` and the match position; a `[[patterns.count]]` table reports the argument count as an integer field (`"args": 2`) and a `[[patterns.extent]]` table reports the body end (or end-of-file when the body never closes).
+2. **Partial Code Support**: A matched proper prefix can emit a normal structural event marked `"partial": true`, with `matched` and `total` sequence-element counts. A partial needs at least two matched required elements and at least one matched literal word (a keyword, relaxed keyword or exact-text element such as `Config:IDENTIFIER`; captures, kind wildcards and punctuation do not count), so a lone identifier or `name =` never produces one. For example, `fn add` yields a function event with `name: "add"` before its opening `(` is written, and `pub fn add` yields a `pub_function` partial 3/4 with `examples/grammars/zig.toml`. On LASP's own `src/**/*.zig` with that grammar, valid source produces no partial events. Constraints and the 0.3 confidence floor still apply; full candidates take precedence. A pattern whose unmatched elements are all optional (`?`) is not partial: the region-end candidate is a full event, so `fn add` against `["fn", "$name:IDENTIFIER", "(?"]` is a full event at 0.78. A `[[patterns.count]]` or `[[patterns.extent]]` field on a partial is computed from the end of the matched prefix: an extent reports the end of the next balanced region, or end-of-file when none follows. Select or exclude partials with `query '*[partial="true"]'` or `'*[partial!="true"]'`.
 3. **Agent-Defined Parsing Specs**: Agents can dynamically define parsing rules for unknown languages or DSLs.
 4. **Block Boundaries**: Every event records `block_start`, the byte offset of the enclosing `{}` (or indentation) block, so consumers can reconstruct nesting without a tree. Layered/nested parsing is a Phase 2 item, not implemented.
 5. **Linear Performance**: Tokenization, index building, and pattern matching run in `O(N)` complexity where `N` is the number of tokens.
@@ -188,6 +188,7 @@ MATCH → emit(Function)
 const Transition = struct {
     matcher: ComposableMatcher,
     next_state: usize,
+    seq_index: usize,
     capture: ?Capture = null,
     is_optional: bool = false,
 };
@@ -197,6 +198,8 @@ const State = struct {
     /// Non-empty only on a terminal state; identical-sequence patterns keep
     /// every event here, in grammar order.
     events: []const EventInfo = &.{},
+    /// Pattern indices whose paths pass through this state.
+    patterns: []const usize = &.{},
 };
 
 const Automaton = struct {
@@ -219,21 +222,20 @@ fn addPattern(auto: *Automaton, pattern: Pattern) void {
 ### 5. Parser Engine (Streaming Execution)
 The Parser processes streaming tokens sequentially against the compiled root automaton. It guarantees **linear parsing time `O(n)`** without any backtracking.
 
-**Core Execution Loop:**
-```zig
-state = 0;
+**Core Execution Loop (simplified):**
+```text
+for each token:
+    advance the current pattern path, skipping optional elements when possible
+    buffer full candidates at terminal states
+    if the region ends:
+        if no full candidate exists, buffer eligible partial candidates
+        emit the best candidate and retry the triggering token from the root
 
-for (tokens) |token| {
-    if (transition is optional and does not match) continue; // skip, keep state
-    state = step(state, token) orelse 0;                     // reset to root
-    if (state is terminal) bufferCandidate(state);           // no emit yet
-}
-
-// When the region ends, the best buffered candidate wins:
-// highest confidence → longest match → grammar order.
-emit(selectBestCandidate(buffered));
+at end of stream:
+    if the open region has no full candidate, buffer eligible partial candidates
+    emit the best candidate
 ```
-This loop ensures the parser steps exactly once per token, maximizing speed and scaling effortlessly across massive repositories.
+Full candidates outrank partial candidates; within each class the order is confidence → match length → grammar order. A token that causes a skip to a terminal without being consumed is retried from the root, so it can start the next construct. Matching remains forward-only without backtracking.
 
 ### 6. Memory Strategy
 To stay highly performing, the parser uses Zig's Arena Allocator (`std.heap.ArenaAllocator`) for fast allocation and cheap deallocation without the memory footprint of classical ASTs. `parse-dir` is sequential today; parallel repository parsing is a future optimization and does not change output.
@@ -363,7 +365,7 @@ sequence = ["$callee:IDENTIFIER", "("]
 prior = 0.5
 ```
 ### Same-Type Pattern Union
-Multiple `[[patterns]]` entries sharing the same `type` name act as **alternatives of one type**: an occurrence matching any alternative emits a single event of that shared type. Overlapping alternatives collapse to one primary event (highest confidence → longest match → grammar order); if one alternative's sequence is a prefix of another's and the source matches the longer form, the longer form wins. A union of alternatives and an equivalent optional-tail pattern produce the same type, captures, and source region. Works for any type name — no new flags, grammar keys, or JSON fields.
+Multiple `[[patterns]]` entries sharing the same `type` name act as **alternatives of one type**: an occurrence matching any alternative emits a single event of that shared type. Overlapping alternatives collapse to one primary event (full before partial, then highest confidence → longest match → grammar order); if one alternative's sequence is a prefix of another's and the source matches the longer form, the longer form wins. Works for any type name.
 
 ### Block Definitions
 Blocks describe structural scopes either by tokens (`{ }`) or by indentation:
@@ -383,7 +385,7 @@ To ensure deterministic execution and prevent runaway states:
 ## 🎯 Confidence Scoring
 Each structural match carries a `confidence` between 0.0 and 1.0. It is a weighted evidence ratio: the weights of the pattern elements that matched, divided by the pattern's maximum score, multiplied by the pattern's `prior`, and clamped to [0, 1]. Matches below 0.3 are dropped. It is not a calibrated probability, and the same value on two different grammars does not mean the same thing.
 
-On a grammar that declares its keywords and has no `?` optional elements and no `prior`, every match scores 1.00. A value below 1.0 comes only from a relaxed keyword (a pattern literal not declared in `[keywords]`), an absent `?` optional element, or a `prior` below 1.0. A low score therefore usually says something about the grammar, not about the source.
+For a full match with declared keywords, no absent `?` elements, and no prior adjustment, confidence is 1.00. A lower score can come from a partial prefix, a relaxed keyword (a pattern literal not declared in `[keywords]`), an absent `?` optional element, or a `prior` below 1.0. It reflects matched evidence, not a calibrated probability.
 
 ### How Confidence Works (Implemented)
 
@@ -391,7 +393,7 @@ On a grammar that declares its keywords and has no `?` optional elements and no 
 
 **Optional elements**: Sequence elements suffixed with `?` boost confidence when present but don't prevent matching when absent. Pattern `["fn", "$name:IDENTIFIER", "(?"]` matches `fn add` (followed by a token that is not `(`) with confidence 0.78 and `fn add(` with confidence 1.0, when `fn` is declared in `[keywords]`.
 
-**Competing patterns**: When multiple patterns share a prefix and reach terminal states for overlapping token ranges, the engine buffers candidates and emits only the best match (highest confidence → longest match → grammar order).
+**Competing patterns**: The engine buffers candidates for overlapping token ranges. Full candidates win over partial candidates; within either class, the order is highest confidence → longest match → grammar order.
 
 **Configurable weights**: Grammar authors can override default evidence weights via a `[weights]` section.
 
@@ -409,20 +411,21 @@ On a grammar that declares its keywords and has no `?` optional elements and no 
 | Confidence | Typical cause |
 |------------|---------------|
 | 1.0 | Every pattern element matched with its expected token kind, no `prior` below 1.0 |
-| about 0.8 | One absent `?` optional element: 0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]` |
+| about 0.8 | One absent `?` optional element: 0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]`, a full event (no `partial` keys) at EOF or before another token |
 | about 0.4 – 0.7 | One relaxed keyword. The value depends on pattern length: 0.56 for a three-element `fn name (` pattern, 0.69 for a five-element one, 0.64 for `module_attr` in `erlang.toml`, 0.43 for `pub_function` in a Zig grammar without keywords |
-| lower | More relaxed keywords or absent optionals, or a `prior` below 1.0 (`prior = 0.5` halves the score) |
+| lower | A partial prefix (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "("]`), more relaxed keywords or absent optionals, or a `prior` below 1.0 (`prior = 0.5` halves the score) |
 | < 0.3 | Dropped, never emitted |
 
 These values are measured on small grammars. The same cause gives different values on patterns of different length, so there are no fixed bands.
 
 ### Using Confidence
-A score below 1.0 is a hint to check the grammar, not a verdict on the source:
-1. Relaxed keyword: declare the keyword in `[keywords]`.
-2. Absent optional: check whether the `?` element should be required.
-3. `prior`: check whether a `prior` below 1.0 is lowering the score on purpose.
+A score below 1.0 may indicate an incomplete match or a grammar choice:
+1. Partial event: inspect `matched` and `total` for the matched prefix.
+2. Relaxed keyword: declare the keyword in `[keywords]`.
+3. Absent optional: check whether the `?` element should be required.
+4. `prior`: check whether a `prior` below 1.0 is lowering the score on purpose.
 
-`[confidence>N]` in a query filters out relaxed and partial matches; for example `*[confidence>0.9]` keeps matches with no relaxed keyword and no absent optional element. Do not read the number as the chance that a match is correct.
+`[confidence>N]` filters by score, not by completeness; partial or relaxed matches can pass a threshold. Do not read the number as the chance that a match is correct.
 
 ### Future Scoring Enhancements (Planned)
 - **Noise penalty** (not wired): `computeConfidence` accepts a capped noise input, but the engine does not supply it, so no match is penalized for skipped tokens today
@@ -541,6 +544,15 @@ Help takes precedence over other flags: `lasp --help --version` shows help, not 
 }
 ```
 `end` is the end of the matched sequence (just past the last matched token). Add a `[[patterns.extent]]` table to emit the construct's body end as an integer field; add `[[patterns.count]]` tables for integer counts such as `args`.
+
+### Partial events
+Partial matching is on by default. If a region ends at a non-continuable token or EOF with a proper prefix and no full candidate, LASP can emit a partial event. The prefix needs at least two matched required elements and at least one matched literal word (a declared or relaxed keyword, or an exact-text element; captures, kind wildcards and punctuation do not count). A pattern whose only unmatched elements are optional is emitted as a full event instead. Normal position and grammar constraints and the 0.3 confidence floor also apply. For `sequence = ["fn", "$name:IDENTIFIER", "("]` with `fn` declared as a keyword and default weights and prior, the input `fn add` produces an event such as:
+
+```json
+{ "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add" }
+```
+
+`matched` counts matched sequence elements, not tokens in a multi-token capture; `total` is the pattern's sequence length. These fields appear in wrapped JSON, `--jsonl`, and directory results only for partial events. Both counts saturate at 65535. Full event objects retain their existing fields and bytes. With `--alternatives`, a losing candidate that is partial carries `"partial": true` after its `confidence`. An optional-tail match can instead be full when the remaining optionals are skipped; if skipping to a terminal leaves the triggering token unconsumed, that token is retried from the root.
 
 ### 🤖 AI Agent Workflow & MCP Integration
 

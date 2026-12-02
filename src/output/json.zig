@@ -161,6 +161,14 @@ fn writeEventObject(
     try writer.writeAll(", \"col\": ");
     try writer.print("{d}", .{event.col});
 
+    // Partial-event fields: emitted only for a proper-prefix match (Req 2).
+    if (event.partial) {
+        try writer.writeAll(", \"partial\": true, \"matched\": ");
+        try writer.print("{d}", .{event.matched});
+        try writer.writeAll(", \"total\": ");
+        try writer.print("{d}", .{event.total});
+    }
+
     // Include block_start when present
     if (event.block_start) |bs| {
         try writer.writeAll(", \"block_start\": ");
@@ -191,6 +199,7 @@ fn writeEventObject(
             try writeJsonString(writer, alt.type_name);
             try writer.writeAll(", \"confidence\": ");
             try writer.print("{d:.2}", .{alt.confidence});
+            if (alt.partial) try writer.writeAll(", \"partial\": true");
             if (alt.source == .resemblance) {
                 // Advisory grammar-projected resemblance: mark the source and
                 // repeat the resembled kind name + membership score (the
@@ -552,6 +561,47 @@ test "serializeEvents: col field in structural event JSON" {
     try testing.expectEqual(@as(i64, 4), event.get("col").?.integer);
 }
 
+test "serializeEvents: partial fields present only for partial events" {
+    const partial = try serializeEventsToString(&.{.{
+        .type_name = "function",
+        .captures = &.{},
+        .start = 0,
+        .end = 6,
+        .line = 1,
+        .col = 0,
+        .confidence = 0.78,
+        .partial = true,
+        .matched = 2,
+        .total = 3,
+    }});
+    defer testing.allocator.free(partial);
+
+    const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, partial, .{});
+    defer parsed.deinit();
+    const event = parsed.value.object.get("events").?.array.items[0].object;
+    try testing.expect(event.get("partial").?.bool);
+    try testing.expectEqual(@as(i64, 2), event.get("matched").?.integer);
+    try testing.expectEqual(@as(i64, 3), event.get("total").?.integer);
+
+    const full = try serializeEventsToString(&.{.{
+        .type_name = "function",
+        .captures = &.{},
+        .start = 0,
+        .end = 7,
+        .line = 1,
+        .col = 0,
+        .confidence = 0.9,
+    }});
+    defer testing.allocator.free(full);
+
+    const parsed_full = try std.json.parseFromSlice(std.json.Value, testing.allocator, full, .{});
+    defer parsed_full.deinit();
+    const full_event = parsed_full.value.object.get("events").?.array.items[0].object;
+    try testing.expect(full_event.get("partial") == null);
+    try testing.expect(full_event.get("matched") == null);
+    try testing.expect(full_event.get("total") == null);
+}
+
 test "serializeEvents: block_start present when non-null" {
     const result = try serializeEventsToString(&.{.{
         .type_name = "call",
@@ -750,6 +800,24 @@ test "serializeEventsWithAlternatives: winner with two alternatives" {
     try testing.expect(std.mem.indexOf(u8, result, "\"start\"") != null);
 }
 
+test "serializeEventsWithAlternatives: only a partial loser carries the partial marker" {
+    const ev = StructuralEvent{
+        .type_name = "decl",
+        .captures = &.{},
+        .start = 0,
+        .end = 8,
+        .line = 1,
+        .col = 0,
+        .confidence = 0.9,
+        .alternatives = &.{
+            .{ .type_name = "call", .confidence = 0.5, .captures = &.{}, .partial = true },
+            .{ .type_name = "ref", .confidence = 0.3, .captures = &.{} },
+        },
+    };
+    const result = try serializeEventsToStringWithAlternatives(&.{ev}, true);
+    defer testing.allocator.free(result);
+    try testing.expect(std.mem.indexOf(u8, result, "\"alternatives\": [ { \"type\": \"call\", \"confidence\": 0.50, \"partial\": true }, { \"type\": \"ref\", \"confidence\": 0.30 } ]") != null);
+}
 fn serializeEventsToStringWithAlternatives(events_list: []const StructuralEvent, include: bool) ![]const u8 {
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     errdefer aw.deinit();
