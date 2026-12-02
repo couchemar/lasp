@@ -1,4 +1,4 @@
-const CommentConfig = @import("../grammar/loader.zig").CommentConfig;
+const CommentConfig = @import("../grammar/types.zig").CommentConfig;
 const std = @import("std");
 
 pub const TokenKind = enum {

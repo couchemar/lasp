@@ -6,7 +6,7 @@
 //! integer outside the requested range) returns the error named by the
 //! `Key`; when that error is `WrongValueType` the `Diagnostic` is filled with
 //! the key path and the expected type.
-const GrammarError = @import("loader.zig").GrammarError;
+const GrammarError = @import("types.zig").GrammarError;
 const std = @import("std");
 const toml = @import("toml");
 

@@ -1,4 +1,5 @@
-const grammar_loader = @import("../grammar/loader.zig");
+const Diagnostic = @import("../grammar/toml_access.zig").Diagnostic;
+const GrammarError = @import("../grammar/types.zig").GrammarError;
 const query_parser = @import("../query/parser.zig");
 const std = @import("std");
 
@@ -30,7 +31,7 @@ const invalid_char_set_message = "[tokens] invalid char set: ranges must have AS
 /// the key path and the expected type from `diag`; every other error returns
 /// `grammarErrorMessage(err)`. A buffer that is too small falls back to the
 /// fixed message.
-pub fn grammarErrorDetail(err: grammar_loader.GrammarError, diag: *const grammar_loader.Diagnostic, buf: []u8) []const u8 {
+pub fn grammarErrorDetail(err: GrammarError, diag: *const Diagnostic, buf: []u8) []const u8 {
     if (err != error.WrongValueType) return grammarErrorMessage(err);
     const fallback = grammarErrorMessage(err);
     return switch (diag.expected) {
@@ -46,7 +47,7 @@ pub fn grammarErrorDetail(err: grammar_loader.GrammarError, diag: *const grammar
 }
 
 /// Prefix-free message body for an error from `parseGrammar`.
-pub fn grammarErrorMessage(err: grammar_loader.GrammarError) []const u8 {
+pub fn grammarErrorMessage(err: GrammarError) []const u8 {
     return switch (err) {
         error.InvalidToml => "invalid TOML syntax in grammar file",
         error.WrongValueType => "invalid value type",
@@ -115,7 +116,7 @@ pub fn selectorErrorMessage(err: query_parser.ParseError) []const u8 {
 
 test "grammarErrorDetail: one message per expected type" {
     var buf: [256]u8 = undefined;
-    var d: grammar_loader.Diagnostic = .{};
+    var d: Diagnostic = .{};
     d.set("k", .string, 0, 0);
     try std.testing.expectEqualStrings("invalid value for 'k': expected a string", grammarErrorDetail(error.WrongValueType, &d, &buf));
     d.set("k", .string_array, 0, 0);
@@ -136,7 +137,7 @@ test "grammarErrorDetail: one message per expected type" {
 
 test "grammarErrorDetail: small buffer falls back, other errors unchanged" {
     var small: [4]u8 = undefined;
-    var d: grammar_loader.Diagnostic = .{};
+    var d: Diagnostic = .{};
     d.set("patterns[].type", .string, 0, 0);
     try std.testing.expectEqualStrings("invalid value type", grammarErrorDetail(error.WrongValueType, &d, &small));
     try std.testing.expectEqualStrings(grammarErrorMessage(error.InvalidConstraintDepth), grammarErrorDetail(error.InvalidConstraintDepth, &d, &small));

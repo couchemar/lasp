@@ -1,10 +1,10 @@
-const filter = @import("filter.zig");
 const std = @import("std");
-const QueryFilter = filter.QueryFilter;
-const TypeSelector = filter.TypeSelector;
-const AttributeCondition = filter.AttributeCondition;
-const ComparisonOp = filter.ComparisonOp;
-const AttributeValue = filter.AttributeValue;
+const types = @import("types.zig");
+const QueryFilter = types.QueryFilter;
+const TypeSelector = types.TypeSelector;
+const AttributeCondition = types.AttributeCondition;
+const ComparisonOp = types.ComparisonOp;
+const AttributeValue = types.AttributeValue;
 
 pub const ParseError = error{
     EmptySelector,

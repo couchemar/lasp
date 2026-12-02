@@ -1,5 +1,6 @@
 const std = @import("std");
 const toml_access = @import("toml_access.zig");
+const types = @import("types.zig");
 const Node = toml_access.Node;
 const Reader = toml_access.Reader;
 pub const Diagnostic = toml_access.Diagnostic;
@@ -130,68 +131,8 @@ pub const BlockConfig = struct {
     indentation: bool = false,
 };
 
-pub const CommentConfig = struct {
-    line_prefixes: []const []const u8 = &.{ "//", "#" },
-    block_open: ?[]const u8 = "/*",
-    block_close: ?[]const u8 = "*/",
-
-    pub const default = CommentConfig{};
-
-    /// Returns a config with no comment recognition at all.
-    pub const none = CommentConfig{
-        .line_prefixes = &.{},
-        .block_open = null,
-        .block_close = null,
-    };
-};
-
-pub const GrammarError = error{
-    FileNotFound,
-    InvalidToml,
-    MissingPatterns,
-    EmptyPatternSequence,
-    InvalidCaptureFormat,
-    InvalidPositionValue,
-    InvalidWeightValue,
-    InvalidPriorValue,
-    InvalidKindName,
-    InvalidConstraintType,
-    InvalidConstraintDepth,
-    InvalidConstraintField,
-    InvalidConstraintValues,
-    InvalidCommentLineType,
-    InvalidCommentBlockType,
-    UnpairedBlockDelimiter,
-    CommentPrefixTooLong,
-    TooManyLinePrefixes,
-    BlockDelimiterTooLong,
-    InvalidTokenSection,
-    DuplicateKindName,
-    EmptyKindName,
-    InvalidRecognizer,
-    InvalidCharSet,
-    EmptyLiteralSet,
-    DeprecatedField,
-    OutOfMemory,
-    InvalidCountTable,
-    TooManyCountTables,
-    DuplicateCountField,
-    InvalidCaptureTable,
-    UnknownCaptureField,
-    DuplicateCaptureField,
-    ParenthesizedCaptureParam,
-    ExtentModeConflict,
-    ExtentNoMode,
-    ExtentIncompleteBalanced,
-    InvalidExtentField,
-    InvalidExtentDelimiter,
-    DuplicateExtentField,
-    ExtentAtColumnWithoutTerminator,
-    InvalidExtentAtColumn,
-    TooManyExtentTables,
-    InvalidExtensionsList,
-    WrongValueType,
-};
+pub const CommentConfig = types.CommentConfig;
+pub const GrammarError = types.GrammarError;
 
 const delimiter_chars = "(){}[]";
 const symbol_chars = ",;:.@?";
