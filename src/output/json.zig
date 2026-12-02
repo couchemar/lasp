@@ -1579,20 +1579,12 @@ fn buildEventSalted(m: EventModel, alts: []const AltModel, salt: ?[]const u8, al
     };
 }
 
-fn buildEventsAlloc(pairs: []const EventPair, allocator: std.mem.Allocator) ![]StructuralEvent {
-    return buildEventsSalted(pairs, null, allocator);
-}
-
 fn buildEventsSalted(pairs: []const EventPair, salt: ?[]const u8, allocator: std.mem.Allocator) ![]StructuralEvent {
     const events = try allocator.alloc(StructuralEvent, pairs.len);
     for (pairs, 0..) |p, i| {
         events[i] = try buildEventSalted(p.model, p.alts, salt, allocator);
     }
     return events;
-}
-
-fn buildDirResultsAlloc(models: []const DirModel, allocator: std.mem.Allocator) ![]DirResult {
-    return buildDirResultsSalted(models, null, allocator);
 }
 
 fn buildDirResultsSalted(models: []const DirModel, salt: ?[]const u8, allocator: std.mem.Allocator) ![]DirResult {
@@ -1614,7 +1606,7 @@ test "property: byte-identical output when the flag is off (refactor guard)" {
         fn prop(pairs: []const EventPair) !void {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
-            const events = try buildEventsAlloc(pairs, arena.allocator());
+            const events = try buildEventsSalted(pairs, null, arena.allocator());
             const actual = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{true});
             defer testing.allocator.free(actual);
             const expected = try referenceWrappedEvents(events, true, testing.allocator);
@@ -1638,7 +1630,7 @@ test "property: byte-identical output when the flag is off (refactor guard)" {
         fn prop(models: []const DirModel) !void {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
-            const entries = try buildDirResultsAlloc(models, arena.allocator());
+            const entries = try buildDirResultsSalted(models, null, arena.allocator());
             const actual = try serializeToBytes(serializeDirResults, DirResult, entries, .{true});
             defer testing.allocator.free(actual);
             const expected = try referenceWrappedDirResults(entries, true, testing.allocator);
@@ -1701,7 +1693,7 @@ test "property: each NDJSON record is one complete JSON value on one line" {
         fn prop(pairs: []const EventPair) !void {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
-            const events = try buildEventsAlloc(pairs, arena.allocator());
+            const events = try buildEventsSalted(pairs, null, arena.allocator());
             const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{true});
             defer testing.allocator.free(out);
             var it = std.mem.splitScalar(u8, out, '\n');
@@ -1725,7 +1717,7 @@ test "property: Wrapped to NDJSON event-set equivalence" {
         fn prop(pairs: []const EventPair) !void {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
-            const events = try buildEventsAlloc(pairs, arena.allocator());
+            const events = try buildEventsSalted(pairs, null, arena.allocator());
 
             const wrapped = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{true});
             defer testing.allocator.free(wrapped);
@@ -1787,7 +1779,7 @@ test "property: exact line framing — N events ⇒ N newlines, zero ⇒ zero by
         fn prop(pairs: []const EventPair) !void {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
-            const events = try buildEventsAlloc(pairs, arena.allocator());
+            const events = try buildEventsSalted(pairs, null, arena.allocator());
             const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{false});
             defer testing.allocator.free(out);
             var nl: usize = 0;
@@ -1810,7 +1802,7 @@ test "property: Dir_Mode flattened lines carry correct envelope" {
         fn prop(models: []const DirModel) !void {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
-            const entries = try buildDirResultsAlloc(models, arena.allocator());
+            const entries = try buildDirResultsSalted(models, null, arena.allocator());
             const total_events = blk: {
                 var n: usize = 0;
                 for (entries) |e| n += e.events.len;
