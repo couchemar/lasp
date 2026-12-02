@@ -622,10 +622,10 @@ zig build test       # unit + property + integration tests
 zig build features   # only the .feature scenarios, one PASS line per Scenario
 nix build            # ReleaseSafe build via the flake (./result/bin/lasp)
 nix run . -- --version
-zig build lint -Dlint=true   # zlinter no_unused over src/ (findings fail the step)
+zig build lint -Dlint=true   # zlinter over src/ (findings fail the step)
 ```
 
-`zig build lint -Dlint=true` runs only the zlinter `no_unused` rule over `src/`. The flag is required: plain `zig build lint` fails with a message naming the right command. zlinter is a lazy, lint-only dependency, so ordinary builds never fetch it; the first lint run needs `git` and network access (zlinter's transitive `zls` dependency is pinned via `git+https`).
+`zig build lint -Dlint=true` runs zlinter over `src/`: `no_unused` plus the currently finding-free rules `require_fmt`, `require_braces`, `no_panic`, `no_todo`, `no_comment_out_code`, `no_empty_block`, `no_orelse_unreachable`, `no_literal_only_bool_expression`, `no_hidden_allocations`, `switch_case_ordering`. The flag is required: plain `zig build lint` fails with a message naming the right command. zlinter is a lazy, lint-only dependency, so ordinary builds never fetch it; the first lint run needs `git` and network access (zlinter's transitive `zls` dependency is pinned via `git+https`).
 
 A dead-code report built on LASP itself: `tests/scripts/dead_code.sh [LASP_BINARY]` (see `AGENTS.md`). `tests/scripts/union_reads.sh` lists direct TOML union reads in the grammar loader. `tests/scripts/scale_check.sh <old> <new>` times parsing on 20k, 40k and 80k-line generated files and prints the ratio per doubling (a human check, not a test gate). `tests/scripts/hot_paths.sh` ranks hot functions and flags duplicate bodies as factoring candidates.
 

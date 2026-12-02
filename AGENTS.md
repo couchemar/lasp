@@ -16,11 +16,11 @@ zig build            # binary at zig-out/bin/lasp
 zig build test       # ALL tests — bare `zig test src/*.zig` does NOT work
 zig build features   # only the .feature scenarios, one PASS line per Scenario
 nix build            # ReleaseSafe build at ./result/bin/lasp
-zig build lint -Dlint=true   # zlinter `no_unused` over src/; findings fail the step
+zig build lint -Dlint=true   # zlinter over src/ (no_unused + clean rules); findings fail the step
 lasp --version       # semver, sourced from build.zig.zon
 ```
 
-`zig build lint -Dlint=true` runs only the zlinter `no_unused` rule over `src/`. The `-Dlint=true` flag is required (plain `zig build lint` fails and names the right command) because Zig 0.16 build scripts cannot see the requested step name, so the flag guards the lazy zlinter dependency. The first run needs `git` and network (zlinter's transitive `zls` dependency is pinned via `git+https`); ordinary `zig build`, `zig build test`, and `nix build` never fetch it.
+`zig build lint -Dlint=true` runs zlinter over `src/`: `no_unused` (error) plus the currently finding-free rules `require_fmt`, `require_braces`, `no_panic`, `no_todo`, `no_comment_out_code`, `no_empty_block`, `no_orelse_unreachable`, `no_literal_only_bool_expression`, `no_hidden_allocations`, `switch_case_ordering` — so they guard against regressions without churn. The `-Dlint=true` flag is required (plain `zig build lint` fails and names the right command) because Zig 0.16 build scripts cannot see the requested step name, so the flag guards the lazy zlinter dependency. The first run needs `git` and network (zlinter's transitive `zls` dependency is pinned via `git+https`); ordinary `zig build`, `zig build test`, and `nix build` never fetch it.
 
 `.bin/lasp` is a prebuilt snapshot; after changing parser/grammar/query code, exercise the freshly built `zig-out/bin/lasp`, not the stale copy.
 

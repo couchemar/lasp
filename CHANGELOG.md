@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `tests/scripts/hot_paths.sh [LASP_BINARY]`: a LASP dogfooding report over `src/**/*.zig` ranking callees by production call sites, ranking production functions by distinct callees, and grouping production functions with identical normalized token sequences as factoring candidates. Uses `tests/fixtures/grammars/zig_extent.toml` for function extents and the test-block grammar to exclude tests. Name-based; clone detection is token-shape based (finds clones, not near-misses). Not part of `zig build test`.
+- `zig build lint -Dlint=true` now also runs the zlinter rules `require_fmt`, `require_braces`, `no_panic`, `no_todo`, `no_comment_out_code`, `no_empty_block`, `no_orelse_unreachable`, `no_literal_only_bool_expression`, `no_hidden_allocations`, `switch_case_ordering`. All are finding-free on this tree, so they guard against regressions without churn; `no_unused` stays an error.
 
 ### Changed
 - Internal: the seven identical `serialize*ToString` test helpers in `src/output/json.zig` collapsed into one generic `serializeToBytes`. No production code or output changes.

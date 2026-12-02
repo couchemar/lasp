@@ -184,9 +184,11 @@ pub fn build(b: *std.Build) void {
     const features_step = b.step("features", "Run only the .feature scenarios and print a PASS line per Scenario");
     features_step.dependOn(&run_features.step);
 
-    // Lint step (zlinter, `no_unused` only, `src/` only). zlinter is a lazy
-    // dependency, resolved only when `-Dlint=true` is passed, so ordinary
-    // `zig build`, `zig build test` and `nix build` never fetch it.
+    // Lint step (zlinter, `src/` only). Rules enabled here are currently
+    // finding-free on this tree, so they guard against regressions without
+    // churn. zlinter is a lazy dependency, resolved only when `-Dlint=true` is
+    // passed, so ordinary `zig build`, `zig build test` and `nix build` never
+    // fetch it.
     const lint_step = b.step("lint", "Lint src/ with zlinter (requires -Dlint=true)");
     const lint_enabled = b.option(bool, "lint", "Resolve the lazy zlinter dependency for the lint step") orelse false;
     if (!lint_enabled) {
@@ -194,6 +196,16 @@ pub fn build(b: *std.Build) void {
     } else if (b.lazyImport(@This(), "zlinter")) |zlinter| {
         var builder = zlinter.builder(b, .{});
         builder.addRule(.{ .builtin = .no_unused }, .{ .container_declaration = .@"error" });
+        builder.addRule(.{ .builtin = .require_fmt }, .{});
+        builder.addRule(.{ .builtin = .require_braces }, .{});
+        builder.addRule(.{ .builtin = .no_panic }, .{});
+        builder.addRule(.{ .builtin = .no_todo }, .{});
+        builder.addRule(.{ .builtin = .no_comment_out_code }, .{});
+        builder.addRule(.{ .builtin = .no_empty_block }, .{});
+        builder.addRule(.{ .builtin = .no_orelse_unreachable }, .{});
+        builder.addRule(.{ .builtin = .no_literal_only_bool_expression }, .{});
+        builder.addRule(.{ .builtin = .no_hidden_allocations }, .{});
+        builder.addRule(.{ .builtin = .switch_case_ordering }, .{});
         builder.addPaths(.{ .include = &.{b.path("src/")} });
         lint_step.dependOn(builder.build());
     }
