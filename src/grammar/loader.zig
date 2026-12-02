@@ -471,7 +471,39 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
 
     const root = Node.wrap(doc.root);
 
-    // --- [language] (optional) ---
+    const language = try parseLanguageSection(r, root, allocator);
+    const keywords = try parseKeywordsSection(r, root, allocator);
+    const tokens_vocab = try parseTokensSection(r, root, allocator);
+    const patterns = try parsePatternsSection(r, root, allocator, tokens_vocab);
+    const blocks = try parseBlocksSection(r, root, allocator);
+    const comments = try parseCommentsSection(r, root, allocator);
+
+    return Grammar{
+        .language_name = language.name,
+        .keyword_categories = keywords.categories,
+        .keyword_table = keywords.keywords,
+        .patterns = patterns,
+        .blocks = blocks,
+        .weights = try parseWeightsSection(r, root),
+        .comments = comments,
+        .tokens = tokens_vocab,
+        .extensions = language.extensions,
+    };
+}
+
+/// The `[language]` section: an optional name and an optional extension list.
+const LanguageSection = struct {
+    name: ?[]const u8,
+    extensions: []const []const u8,
+};
+
+/// The `[keywords]` section: per-category tables plus the flattened table.
+const KeywordsSection = struct {
+    categories: []const KeywordCategory,
+    keywords: []const []const u8,
+};
+
+fn parseLanguageSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!LanguageSection {
     const lang_table = try r.optTable(root, .{ .name = "language", .path = "language" });
     const language_name: ?[]const u8 = if (lang_table) |lt| blk: {
         if (try r.optString(lt, .{ .name = "name", .path = "[language] name" })) |name_val| {
@@ -494,7 +526,10 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
         }
         break :blk &.{};
     };
-    // --- [keywords] (optional) ---
+    return .{ .name = language_name, .extensions = extensions };
+}
+
+fn parseKeywordsSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!KeywordsSection {
     var categories: std.ArrayList(KeywordCategory) = .empty;
     var all_keywords: std.ArrayList([]const u8) = .empty;
 
@@ -518,10 +553,18 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
             });
         }
     }
+    return .{
+        .categories = try categories.toOwnedSlice(allocator),
+        .keywords = try all_keywords.toOwnedSlice(allocator),
+    };
+}
 
-    const tokens_vocab = try parseTokensSection(r, root, allocator);
-
-    // --- [[patterns]] (required) ---
+fn parsePatternsSection(
+    r: Reader,
+    root: Node,
+    allocator: std.mem.Allocator,
+    tokens_vocab: ?tokenizer.KindVocabulary,
+) GrammarError![]const Pattern {
     const patterns_list = try r.reqTableArray(root, .{ .name = "patterns", .path = "patterns" }, error.MissingPatterns);
     var patterns: std.ArrayList(Pattern) = .empty;
 
@@ -700,8 +743,10 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
             },
         });
     }
+    return try patterns.toOwnedSlice(allocator);
+}
 
-    // --- [blocks] (optional) ---
+fn parseBlocksSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!BlockConfig {
     var blocks = BlockConfig{};
     if (try r.optTable(root, .{ .name = "blocks", .path = "blocks" })) |blocks_table| {
         if (try r.optString(blocks_table, .{ .name = "open", .path = "[blocks] open" })) |v| {
@@ -712,8 +757,10 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
         }
         if (try r.optBool(blocks_table, .{ .name = "indentation", .path = "[blocks] indentation" })) |v| blocks.indentation = v;
     }
+    return blocks;
+}
 
-    // --- [comments] (optional) ---
+fn parseCommentsSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!CommentConfig {
     var comments = CommentConfig{};
     if (try r.optTable(root, .{ .name = "comments", .path = "comments" })) |comments_node| {
         // Explicit [comments] section exists, so we start with empty config
@@ -768,43 +815,34 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
         // else: no block keys -> null (already set above)
     }
     // else: no [comments] section -> use default CommentConfig{}
+    return comments;
+}
 
-    return Grammar{
-        .language_name = language_name,
-        .keyword_categories = try categories.toOwnedSlice(allocator),
-        .keyword_table = try all_keywords.toOwnedSlice(allocator),
-        .patterns = try patterns.toOwnedSlice(allocator),
-        .blocks = blocks,
-        .weights = blk: {
-            var w = EvidenceWeights{};
-            if (try r.optTable(root, .{ .name = "weights", .path = "weights" })) |wn| {
-                if (try r.optNumber(wn, .{ .name = "keyword", .invalid = error.InvalidWeightValue })) |val| {
-                    if (val < 0.0) return error.InvalidWeightValue;
-                    w.keyword = val;
-                }
-                if (try r.optNumber(wn, .{ .name = "identifier", .invalid = error.InvalidWeightValue })) |val| {
-                    if (val < 0.0) return error.InvalidWeightValue;
-                    w.identifier = val;
-                }
-                if (try r.optNumber(wn, .{ .name = "symbol", .invalid = error.InvalidWeightValue })) |val| {
-                    if (val < 0.0) return error.InvalidWeightValue;
-                    w.symbol = val;
-                }
-                if (try r.optNumber(wn, .{ .name = "block", .invalid = error.InvalidWeightValue })) |val| {
-                    if (val < 0.0) return error.InvalidWeightValue;
-                    w.block = val;
-                }
-                if (try r.optNumber(wn, .{ .name = "relaxed_keyword", .invalid = error.InvalidWeightValue })) |val| {
-                    if (val < 0.0) return error.InvalidWeightValue;
-                    w.relaxed_keyword = val;
-                }
-            }
-            break :blk w;
-        },
-        .comments = comments,
-        .tokens = tokens_vocab,
-        .extensions = extensions,
-    };
+fn parseWeightsSection(r: Reader, root: Node) GrammarError!EvidenceWeights {
+    var w = EvidenceWeights{};
+    if (try r.optTable(root, .{ .name = "weights", .path = "weights" })) |wn| {
+        if (try r.optNumber(wn, .{ .name = "keyword", .invalid = error.InvalidWeightValue })) |val| {
+            if (val < 0.0) return error.InvalidWeightValue;
+            w.keyword = val;
+        }
+        if (try r.optNumber(wn, .{ .name = "identifier", .invalid = error.InvalidWeightValue })) |val| {
+            if (val < 0.0) return error.InvalidWeightValue;
+            w.identifier = val;
+        }
+        if (try r.optNumber(wn, .{ .name = "symbol", .invalid = error.InvalidWeightValue })) |val| {
+            if (val < 0.0) return error.InvalidWeightValue;
+            w.symbol = val;
+        }
+        if (try r.optNumber(wn, .{ .name = "block", .invalid = error.InvalidWeightValue })) |val| {
+            if (val < 0.0) return error.InvalidWeightValue;
+            w.block = val;
+        }
+        if (try r.optNumber(wn, .{ .name = "relaxed_keyword", .invalid = error.InvalidWeightValue })) |val| {
+            if (val < 0.0) return error.InvalidWeightValue;
+            w.relaxed_keyword = val;
+        }
+    }
+    return w;
 }
 
 /// Formats a Grammar struct back into a TOML string.
@@ -812,8 +850,17 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
 pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8 {
     var aw: std.Io.Writer.Allocating = .init(allocator);
     const w = &aw.writer;
+    try writeLanguageSection(w, grammar);
+    try writeKeywordsSection(w, grammar);
+    try writePatternsSection(w, grammar);
+    try writeBlocksSection(w, grammar);
+    try writeCommentsSection(w, grammar);
+    try writeWeightsSection(w, grammar);
+    try writeTokensSection(w, grammar);
+    return aw.toOwnedSlice();
+}
 
-    // [language]
+fn writeLanguageSection(w: anytype, grammar: Grammar) !void {
     if (grammar.language_name) |name| {
         try w.writeAll("[language]\nname = \"");
         try w.writeAll(name);
@@ -830,8 +877,9 @@ pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8
         }
         try w.writeAll("\n");
     }
+}
 
-    // [keywords]
+fn writeKeywordsSection(w: anytype, grammar: Grammar) !void {
     if (grammar.keyword_categories.len > 0) {
         try w.writeAll("[keywords]\n");
         for (grammar.keyword_categories) |cat| {
@@ -847,177 +895,181 @@ pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8
         }
         try w.writeAll("\n");
     }
+}
 
-    // [[patterns]]
-    for (grammar.patterns) |pattern| {
-        try w.writeAll("[[patterns]]\ntype = \"");
-        try w.writeAll(pattern.type_name);
-        try w.writeAll("\"\nsequence = [");
-        for (pattern.sequence, 0..) |elem, i| {
-            if (i > 0) try w.writeAll(", ");
-            try w.writeAll("\"");
-            const m = elem.matcher;
-            if (m.capture) |cap| {
-                // Capture: bare $field:KIND (the separator/suffix parameter form
-                // was removed; modifiers emit as [[patterns.capture]] tables).
-                try w.writeAll("$");
-                try w.writeAll(cap.field_name);
-                try w.writeAll(":");
-                if (m.kind == .one) {
-                    switch (m.kind.one) {
-                        .identifier => try w.writeAll("IDENTIFIER"),
-                        .number => try w.writeAll("NUMBER"),
-                        .string => try w.writeAll("STRING"),
-                        else => {},
-                    }
-                } else if (m.kind == .id) {
-                    try w.writeAll(vocabKindName(grammar, m.kind.id));
-                }
-            } else switch (m.kind) {
-                .any => {},
-                .one => |k| switch (k) {
-                    .identifier => switch (m.text) {
-                        .any => try w.writeAll("identifier"),
-                        .exact => |t| {
-                            try w.writeAll(t);
-                            try w.writeAll(":IDENTIFIER");
-                        },
-                    },
-                    .number => switch (m.text) {
-                        .any => try w.writeAll("number"),
-                        .exact => |t| {
-                            try w.writeAll(t);
-                            try w.writeAll(":NUMBER");
-                        },
-                    },
-                    .string => switch (m.text) {
-                        .any => try w.writeAll("string"),
-                        .exact => |t| {
-                            try w.writeAll(t);
-                            try w.writeAll(":STRING");
-                        },
-                    },
-                    .keyword => {
-                        if (m.text == .exact) try w.writeAll(m.text.exact);
-                    },
-                    .operator, .symbol, .delimiter => {
-                        if (m.text == .exact) try w.writeAll(m.text.exact);
-                    },
+fn writePatternsSection(w: anytype, grammar: Grammar) !void {
+    for (grammar.patterns) |pattern| try writePattern(w, grammar, pattern);
+}
+
+fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
+    try w.writeAll("[[patterns]]\ntype = \"");
+    try w.writeAll(pattern.type_name);
+    try w.writeAll("\"\nsequence = [");
+    for (pattern.sequence, 0..) |elem, i| {
+        if (i > 0) try w.writeAll(", ");
+        try w.writeAll("\"");
+        const m = elem.matcher;
+        if (m.capture) |cap| {
+            // Capture: bare $field:KIND (the separator/suffix parameter form
+            // was removed; modifiers emit as [[patterns.capture]] tables).
+            try w.writeAll("$");
+            try w.writeAll(cap.field_name);
+            try w.writeAll(":");
+            if (m.kind == .one) {
+                switch (m.kind.one) {
+                    .identifier => try w.writeAll("IDENTIFIER"),
+                    .number => try w.writeAll("NUMBER"),
+                    .string => try w.writeAll("STRING"),
                     else => {},
+                }
+            } else if (m.kind == .id) {
+                try w.writeAll(vocabKindName(grammar, m.kind.id));
+            }
+        } else switch (m.kind) {
+            .any => {},
+            .one => |k| switch (k) {
+                .identifier => switch (m.text) {
+                    .any => try w.writeAll("identifier"),
+                    .exact => |t| {
+                        try w.writeAll(t);
+                        try w.writeAll(":IDENTIFIER");
+                    },
                 },
-                .punctuation => {
+                .number => switch (m.text) {
+                    .any => try w.writeAll("number"),
+                    .exact => |t| {
+                        try w.writeAll(t);
+                        try w.writeAll(":NUMBER");
+                    },
+                },
+                .string => switch (m.text) {
+                    .any => try w.writeAll("string"),
+                    .exact => |t| {
+                        try w.writeAll(t);
+                        try w.writeAll(":STRING");
+                    },
+                },
+                .keyword => {
                     if (m.text == .exact) try w.writeAll(m.text.exact);
                 },
-                .id => |id| {
-                    try w.writeAll(vocabKindName(grammar, id));
+                .operator, .symbol, .delimiter => {
+                    if (m.text == .exact) try w.writeAll(m.text.exact);
                 },
-            }
-            if (elem.is_optional) try w.writeAll("?");
+                else => {},
+            },
+            .punctuation => {
+                if (m.text == .exact) try w.writeAll(m.text.exact);
+            },
+            .id => |id| {
+                try w.writeAll(vocabKindName(grammar, id));
+            },
+        }
+        if (elem.is_optional) try w.writeAll("?");
+        try w.writeAll("\"");
+    }
+    try w.writeAll("]\n");
+
+    // position field
+    if (pattern.position) |pos| {
+        switch (pos) {
+            .start => try w.writeAll("position = \"start\"\n"),
+        }
+    }
+
+    // prior field (only when non-default)
+    if (pattern.prior != 1.0) {
+        try w.print("prior = {d}\n", .{pattern.prior});
+    }
+
+    // constraints
+    for (pattern.constraints) |constraint| {
+        try w.writeAll("\n[[patterns.constraints]]\n");
+        try w.writeAll("type = \"");
+        switch (constraint.type) {
+            .not => try w.writeAll("not"),
+        }
+        try w.writeAll("\"\n");
+        try w.print("depth = {d}\n", .{constraint.depth});
+        if (constraint.field) |field| {
+            try w.writeAll("field = \"");
+            try w.writeAll(field);
+            try w.writeAll("\"\n");
+        }
+        try w.writeAll("values = [");
+        for (constraint.values, 0..) |val, j| {
+            if (j > 0) try w.writeAll(", ");
+            try w.writeAll("\"");
+            try w.writeAll(val);
             try w.writeAll("\"");
         }
         try w.writeAll("]\n");
-
-        // position field
-        if (pattern.position) |pos| {
-            switch (pos) {
-                .start => try w.writeAll("position = \"start\"\n"),
-            }
-        }
-
-        // prior field (only when non-default)
-        if (pattern.prior != 1.0) {
-            try w.print("prior = {d}\n", .{pattern.prior});
-        }
-
-        // constraints
-        for (pattern.constraints) |constraint| {
-            try w.writeAll("\n[[patterns.constraints]]\n");
-            try w.writeAll("type = \"");
-            switch (constraint.type) {
-                .not => try w.writeAll("not"),
-            }
-            try w.writeAll("\"\n");
-            try w.print("depth = {d}\n", .{constraint.depth});
-            if (constraint.field) |field| {
-                try w.writeAll("field = \"");
-                try w.writeAll(field);
-                try w.writeAll("\"\n");
-            }
-            try w.writeAll("values = [");
-            for (constraint.values, 0..) |val, j| {
-                if (j > 0) try w.writeAll(", ");
-                try w.writeAll("\"");
-                try w.writeAll(val);
-                try w.writeAll("\"");
-            }
-            try w.writeAll("]\n");
-        }
-
-        // Capture modifier tables ([[patterns.capture]]).
-        captures: for (pattern.captures) |cap| {
-            if (cap.separator == null and cap.suffix_set == null) continue :captures;
-            try w.writeAll("\n[[patterns.capture]]\n");
-            try w.writeAll("field = \"");
-            try w.writeAll(cap.field_name);
-            try w.writeAll("\"\n");
-            if (cap.separator) |sep| {
-                try w.writeAll("separator = \"");
-                try writeEscaped(w, sep);
-                try w.writeAll("\"\n");
-            }
-            if (cap.suffix_set) |suf| {
-                try w.writeAll("suffix = \"");
-                try writeEscaped(w, suf);
-                try w.writeAll("\"\n");
-            }
-        }
-
-        // Count tables ([[patterns.count]]).
-        for (pattern.count_specs) |spec| {
-            try w.writeAll("\n[[patterns.count]]\n");
-            try w.writeAll("field = \"");
-            try w.writeAll(spec.field);
-            try w.writeAll("\"\n");
-            try w.writeAll("open = \"");
-            try writeEscaped(w, spec.open);
-            try w.writeAll("\"\n");
-            try w.writeAll("close = \"");
-            try writeEscaped(w, spec.close);
-            try w.writeAll("\"\n");
-            try w.writeAll("separator = \"");
-            try writeEscaped(w, spec.separator);
-            try w.writeAll("\"\n");
-        }
-
-        // Extent table ([[patterns.extent]]).
-        if (pattern.extent) |ext| {
-            try w.writeAll("\n[[patterns.extent]]\n");
-            try w.writeAll("field = \"");
-            try w.writeAll(ext.field);
-            try w.writeAll("\"\n");
-            switch (ext.mode) {
-                .balanced => |b| {
-                    try w.writeAll("open = \"");
-                    try writeEscaped(w, b.open);
-                    try w.writeAll("\"\n");
-                    try w.writeAll("close = \"");
-                    try writeEscaped(w, b.close);
-                    try w.writeAll("\"\n");
-                },
-                .terminator => |t| {
-                    try w.writeAll("terminator = \"");
-                    try writeEscaped(w, t.terminator);
-                    try w.writeAll("\"\n");
-                    if (t.at_column) |c| {
-                        try w.print("at_column = {d}\n", .{c});
-                    }
-                },
-            }
-        }
-        try w.writeAll("\n");
     }
 
-    // [blocks]
+    // Capture modifier tables ([[patterns.capture]]).
+    captures: for (pattern.captures) |cap| {
+        if (cap.separator == null and cap.suffix_set == null) continue :captures;
+        try w.writeAll("\n[[patterns.capture]]\n");
+        try w.writeAll("field = \"");
+        try w.writeAll(cap.field_name);
+        try w.writeAll("\"\n");
+        if (cap.separator) |sep| {
+            try w.writeAll("separator = \"");
+            try writeEscaped(w, sep);
+            try w.writeAll("\"\n");
+        }
+        if (cap.suffix_set) |suf| {
+            try w.writeAll("suffix = \"");
+            try writeEscaped(w, suf);
+            try w.writeAll("\"\n");
+        }
+    }
+
+    // Count tables ([[patterns.count]]).
+    for (pattern.count_specs) |spec| {
+        try w.writeAll("\n[[patterns.count]]\n");
+        try w.writeAll("field = \"");
+        try w.writeAll(spec.field);
+        try w.writeAll("\"\n");
+        try w.writeAll("open = \"");
+        try writeEscaped(w, spec.open);
+        try w.writeAll("\"\n");
+        try w.writeAll("close = \"");
+        try writeEscaped(w, spec.close);
+        try w.writeAll("\"\n");
+        try w.writeAll("separator = \"");
+        try writeEscaped(w, spec.separator);
+        try w.writeAll("\"\n");
+    }
+
+    // Extent table ([[patterns.extent]]).
+    if (pattern.extent) |ext| {
+        try w.writeAll("\n[[patterns.extent]]\n");
+        try w.writeAll("field = \"");
+        try w.writeAll(ext.field);
+        try w.writeAll("\"\n");
+        switch (ext.mode) {
+            .balanced => |b| {
+                try w.writeAll("open = \"");
+                try writeEscaped(w, b.open);
+                try w.writeAll("\"\n");
+                try w.writeAll("close = \"");
+                try writeEscaped(w, b.close);
+                try w.writeAll("\"\n");
+            },
+            .terminator => |t| {
+                try w.writeAll("terminator = \"");
+                try writeEscaped(w, t.terminator);
+                try w.writeAll("\"\n");
+                if (t.at_column) |c| {
+                    try w.print("at_column = {d}\n", .{c});
+                }
+            },
+        }
+    }
+    try w.writeAll("\n");
+}
+
+fn writeBlocksSection(w: anytype, grammar: Grammar) !void {
     if (grammar.blocks.open != null or grammar.blocks.close != null or grammar.blocks.indentation) {
         try w.writeAll("[blocks]\n");
         if (grammar.blocks.open) |open| {
@@ -1034,8 +1086,10 @@ pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8
             try w.writeAll("indentation = true\n");
         }
     }
+}
 
-    // [comments] — always serialize when present (even if equals default)
+fn writeCommentsSection(w: anytype, grammar: Grammar) !void {
+    // always serialize when present (even if equals default)
     if (grammar.comments.line_prefixes.len > 0 or grammar.comments.block_open != null) {
         try w.writeAll("\n[comments]\n");
 
@@ -1082,37 +1136,39 @@ pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8
             try w.writeAll("\"\n");
         }
     }
+}
 
-    // [weights] — only serialize when values differ from defaults
+fn writeWeightsSection(w: anytype, grammar: Grammar) !void {
+    // only serialize when values differ from defaults
+    const defaults = EvidenceWeights{};
+    const wts = grammar.weights;
+    if (wts.keyword != defaults.keyword or
+        wts.identifier != defaults.identifier or
+        wts.symbol != defaults.symbol or
+        wts.block != defaults.block or
+        wts.relaxed_keyword != defaults.relaxed_keyword)
     {
-        const defaults = EvidenceWeights{};
-        const wts = grammar.weights;
-        if (wts.keyword != defaults.keyword or
-            wts.identifier != defaults.identifier or
-            wts.symbol != defaults.symbol or
-            wts.block != defaults.block or
-            wts.relaxed_keyword != defaults.relaxed_keyword)
-        {
-            try w.writeAll("\n[weights]\n");
-            if (wts.keyword != defaults.keyword) {
-                try w.print("keyword = {d}\n", .{wts.keyword});
-            }
-            if (wts.identifier != defaults.identifier) {
-                try w.print("identifier = {d}\n", .{wts.identifier});
-            }
-            if (wts.symbol != defaults.symbol) {
-                try w.print("symbol = {d}\n", .{wts.symbol});
-            }
-            if (wts.block != defaults.block) {
-                try w.print("block = {d}\n", .{wts.block});
-            }
-            if (wts.relaxed_keyword != defaults.relaxed_keyword) {
-                try w.print("relaxed_keyword = {d}\n", .{wts.relaxed_keyword});
-            }
+        try w.writeAll("\n[weights]\n");
+        if (wts.keyword != defaults.keyword) {
+            try w.print("keyword = {d}\n", .{wts.keyword});
+        }
+        if (wts.identifier != defaults.identifier) {
+            try w.print("identifier = {d}\n", .{wts.identifier});
+        }
+        if (wts.symbol != defaults.symbol) {
+            try w.print("symbol = {d}\n", .{wts.symbol});
+        }
+        if (wts.block != defaults.block) {
+            try w.print("block = {d}\n", .{wts.block});
+        }
+        if (wts.relaxed_keyword != defaults.relaxed_keyword) {
+            try w.print("relaxed_keyword = {d}\n", .{wts.relaxed_keyword});
         }
     }
+}
 
-    // [tokens] — serialize the grammar-declared vocabulary when present
+fn writeTokensSection(w: anytype, grammar: Grammar) !void {
+    // serialize the grammar-declared vocabulary when present
     if (grammar.tokens) |vocab| {
         try w.writeAll("\n[tokens]\n");
         for (vocab.kinds) |def| {
@@ -1159,8 +1215,6 @@ pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8
             }
         }
     }
-
-    return aw.toOwnedSlice();
 }
 
 // --- Unit Tests ---
