@@ -80,12 +80,17 @@ fn writeJsonString(w: anytype, s: []const u8) !void {
     try w.writeByte('"');
 }
 
-/// Writes `, "name": "value"` with both strings escaped.
-fn writeStringField(w: anytype, name: []const u8, value: []const u8) !void {
-    try w.writeAll(", ");
+/// Writes `"name": "value"` with both strings escaped.
+fn writeField(w: anytype, name: []const u8, value: []const u8) !void {
     try writeJsonString(w, name);
     try w.writeAll(": ");
     try writeJsonString(w, value);
+}
+
+/// Writes `, "name": "value"` with both strings escaped.
+fn writeStringField(w: anytype, name: []const u8, value: []const u8) !void {
+    try w.writeAll(", ");
+    try writeField(w, name, value);
 }
 
 /// Writes every capture as a `, "field": "value"` pair (events and alternatives).
@@ -95,10 +100,8 @@ fn writeCaptureFields(w: anytype, captures: []const CaptureEntry) !void {
 
 /// Writes `"file": S, "grammar": S`; callers supply the surrounding punctuation.
 fn writeEnvelopeFields(w: anytype, file: []const u8, grammar: []const u8) !void {
-    try w.writeAll("\"file\": ");
-    try writeJsonString(w, file);
-    try w.writeAll(", \"grammar\": ");
-    try writeJsonString(w, grammar);
+    try writeField(w, "file", file);
+    try writeStringField(w, "grammar", grammar);
 }
 
 const events_mod = @import("../parser/events.zig");

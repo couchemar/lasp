@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Internal: the identical `lessThan`/`pathLessThan`/`pathLess` byte-order comparators in `src/cli/grammar_set.zig`, `src/cli/pipeline.zig` and `src/main_test.zig` collapsed into one exported `grammar_set.byteLessThan`. No behavior changes.
 - Internal: the identical `readTargetOrFatal`/`readFileOrFatal` wrappers in `src/cli/source.zig` collapsed into one generic `readOrFatal(read, …)`; the three call sites pass `readSourceOrStdin` or `readSourceFile`. No behavior changes.
 - Internal: the duplicated position loop in `src/main_test.zig` (`lineCol`) and `src/parser/tokenizer.zig` (`expectedPos`) now shares one implementation; `lineCol` keeps its 1-based column by adding one to the 0-based `expectedPos` result. No behavior changes.
+- Internal: `writeStringField`/`writeEnvelopeFields` in `src/output/json.zig` now share one `writeField` for the escaped `"name": "value"` pair; the two keep their own punctuation contracts. Output is byte-identical.
 
 ## [0.7.0] - 2026-12-02
 ### Added
