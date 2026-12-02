@@ -166,7 +166,7 @@ fn runParseDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs,
             // Paths are relative to the walked root; read through the
             // target path so cwd-relative and absolute targets both work.
             const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, rel });
-            const source = source_reader.readFileOrFatal(io, allocator, full_path);
+            const source = source_reader.readOrFatal(source_reader.readSourceFile, io, allocator, full_path);
             const events_list = try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, parsed.alternatives, parsed.resemble);
             try entries.append(allocator, .{
                 .file = rel,

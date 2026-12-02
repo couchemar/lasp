@@ -29,7 +29,7 @@ pub const Inputs = struct {
 /// then the source is read.
 pub fn loadInputs(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, policy: GrammarPolicy) !Inputs {
     if (parsed.grammar_path) |gp| {
-        const source = source_reader.readTargetOrFatal(io, allocator, parsed.target_path);
+        const source = source_reader.readOrFatal(source_reader.readSourceOrStdin, io, allocator, parsed.target_path);
         const lg = try grammar_set.loadGrammarFile(io, allocator, gp, gp);
         const one = try allocator.alloc(LoadedGrammar, 1);
         one[0] = lg;
@@ -39,7 +39,7 @@ pub fn loadInputs(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedAr
     if (set.len == 0 and policy == .require_grammar) {
         fatalError("query command requires --grammar/-g flag", .{});
     }
-    const source = source_reader.readTargetOrFatal(io, allocator, parsed.target_path);
+    const source = source_reader.readOrFatal(source_reader.readSourceOrStdin, io, allocator, parsed.target_path);
     return .{ .source = source, .grammars = set };
 }
 
