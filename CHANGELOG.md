@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Internal: `isOperator`/`isDelimiter`/`isSymbol` in `src/parser/tokenizer.zig` are gone; the tokenizer calls the shared `oneOf(c, set)` with the byte set inline. No behavior changes.
 - Internal: `parseGrammarDiag` and `formatGrammar` in `src/grammar/loader.zig` split into per-section functions (`parseLanguageSection`, `parseKeywordsSection`, `parsePatternsSection`, `parseBlocksSection`, `parseCommentsSection`, `parseWeightsSection`; `writeLanguageSection` … `writeTokensSection`, plus `writePattern`). The largest function fell from 17.6 KB to 10.0 KB and `formatGrammar` from 13.3 KB to 5.9 KB. No behavior changes.
 - Internal: `parsePatternsSection` in `src/grammar/loader.zig` now delegates each `[[patterns]]` table to a new `parsePattern`; the section function is a loop over the table array. No behavior changes.
+- Internal: `parsePattern` in `src/grammar/loader.zig` split into phase functions (`applyCaptureTables`, `parseCountTables`, `parsePatternPosition`, `parsePatternPrior`, `parsePatternConstraints`); it now only parses the type and sequence, then assembles the `Pattern`. No behavior changes.
 
 ## [0.7.0] - 2026-12-02
 ### Added
