@@ -467,7 +467,7 @@ fn lineEndAt(source: []const u8, pos: usize) usize {
 }
 
 /// Parses `source` in-process and decodes it. Any problem is `error.LoadFailed` with `diag` filled.
-/// Phases, in order: cross-line and quote-closure checks with decoding (D1-A, D2-A), the
+/// Phases, in order: event decoding, quote-closure and cross-line checks (D1-A, D2-A), the
 /// Coverage_Check, then Feature/Scenario/Step assembly.
 pub fn loadFeature(
     allocator: std.mem.Allocator,
@@ -477,8 +477,20 @@ pub fn loadFeature(
     diag: *LoadError,
     env: Env,
 ) !Feature {
-    const grammar = parser.grammar;
-    _ = grammar.tokens orelse return error.MissingVocabulary;
+    _ = parser.grammar.tokens orelse return error.MissingVocabulary;
+    const evs = try decodeFeatureEvents(allocator, parser, source);
+    const forms = try checkQuoteClosureAndCrossLine(allocator, evs, source, diag, path, env);
+    try checkCoverage(allocator, evs, source, diag, path);
+    return assembleFeature(allocator, evs, forms, source, diag, path);
+}
+
+/// Parses `source` and keeps the events that carry structure, dropping the events
+/// that start inside a structural name (the rest of its line).
+fn decodeFeatureEvents(
+    allocator: std.mem.Allocator,
+    parser: Parser,
+    source: []const u8,
+) ![]const events.StructuralEvent {
     const sorted = try parseSorted(allocator, parser, source);
 
     // A name is the rest of its line, so events that start inside it are part of the name.
@@ -491,11 +503,22 @@ pub fn loadFeature(
         if (isStructural(ev.type_name)) name_event = ev;
         try evs.append(allocator, ev);
     }
+    return evs.toOwnedSlice(allocator);
+}
 
-    // Phase A: quote-closure checks and decoding, then the cross-line check.
-    const forms = try allocator.alloc(?StepForm, evs.items.len);
+/// Phase A: quote-closure checks and decoding, then the cross-line check. Returns
+/// one decoded form per event (null where the event is not a step).
+fn checkQuoteClosureAndCrossLine(
+    allocator: std.mem.Allocator,
+    evs: []const events.StructuralEvent,
+    source: []const u8,
+    diag: *LoadError,
+    path: []const u8,
+    env: Env,
+) ![]?StepForm {
+    const forms = try allocator.alloc(?StepForm, evs.len);
     @memset(forms, null);
-    for (evs.items, 0..) |ev, idx| {
+    for (evs, 0..) |ev, idx| {
         const structural = isStructural(ev.type_name);
         if (!structural and !isStepType(ev.type_name)) continue;
         const span = source[ev.start..ev.end];
@@ -527,11 +550,20 @@ pub fn loadFeature(
             if (!allowed) return fail(diag, path, ev.line, .cross_line, span);
         }
     }
+    return forms;
+}
 
-    // Phase B: Coverage_Check. Structural events cover the rest of their line (the name).
+/// Phase B: Coverage_Check. Structural events cover the rest of their line (the name).
+fn checkCoverage(
+    allocator: std.mem.Allocator,
+    evs: []const events.StructuralEvent,
+    source: []const u8,
+    diag: *LoadError,
+    path: []const u8,
+) !void {
     const covered = try allocator.alloc(bool, source.len);
     @memset(covered, false);
-    for (evs.items) |ev| {
+    for (evs) |ev| {
         const end = if (isStructural(ev.type_name)) lineEndAt(source, ev.end) else ev.end;
         @memset(covered[ev.start..end], true);
     }
@@ -569,13 +601,22 @@ pub fn loadFeature(
         line_start = line_end + 1;
         line_no += 1;
     }
+}
 
-    // Phase C: assemble.
+/// Phase C: assemble the Feature from the decoded events and forms.
+fn assembleFeature(
+    allocator: std.mem.Allocator,
+    evs: []const events.StructuralEvent,
+    forms: []const ?StepForm,
+    source: []const u8,
+    diag: *LoadError,
+    path: []const u8,
+) !Feature {
     var feature_name: ?[]const u8 = null;
     var scenarios: std.ArrayList(Scenario) = .empty;
     var steps: std.ArrayList(Step) = .empty;
     var scenario_name: ?[]const u8 = null;
-    for (evs.items, 0..) |ev, idx| {
+    for (evs, 0..) |ev, idx| {
         if (isStructural(ev.type_name)) {
             const rest = std.mem.trim(u8, source[ev.end..lineEndAt(source, ev.end)], " \t\r");
             if (rest.len == 0) return fail(diag, path, ev.line, .empty_name, source[ev.start..ev.end]);
