@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `tests/scripts/hot_paths.sh [LASP_BINARY]`: a LASP dogfooding report over `src/**/*.zig` ranking callees by production call sites, ranking production functions by distinct callees, and grouping production functions with identical normalized token sequences as factoring candidates. Uses `tests/fixtures/grammars/zig_extent.toml` for function extents and the test-block grammar to exclude tests. Name-based; clone detection is token-shape based (finds clones, not near-misses). Not part of `zig build test`.
 
+### Changed
+- Internal: the seven identical `serialize*ToString` test helpers in `src/output/json.zig` collapsed into one generic `serializeToBytes`. No production code or output changes.
+
 ## [0.7.0] - 2026-12-02
 ### Added
 - Default-on partial parsing: when a matched proper prefix ends at a non-continuable token or EOF and the region has no full candidate, LASP can emit an event with `"partial": true`, `"matched"` (matched sequence-element count), and `"total"` (pattern sequence length). It retains captures and integer fields, requires a matched required element, and applies the usual constraints and 0.3 confidence floor. Full candidates take precedence; full event objects remain byte-identical. Partial fields appear in wrapped JSON, `--jsonl`, and directory results. (Spec: partial-parsing-events)
