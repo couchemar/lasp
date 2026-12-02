@@ -68,7 +68,7 @@ Section 1 `Hot functions` ranks callees by production call sites, section 2 `Wid
 ```bash
 tests/scripts/function_sizes.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Section 1 `Largest functions` ranks production functions by byte length (`body_end - start`), section 2 prints count, mean and median. Uses `tests/fixtures/grammars/zig_extent.toml` and the test-block grammar. Name-based; a body-less declaration has no size. Exit 0 on a report, 2 on a usage or tool failure.
+Section 1 `Largest functions (bytes)` ranks production functions by byte length (`body_end - start`), section 2 `Largest functions (lines)` ranks them by body line span, section 3 prints count, mean and median in both units. Uses `tests/fixtures/grammars/zig_extent.toml` and the test-block grammar. Name-based; a body-less declaration has no size. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Arity report (LASP on its own `src/**/*.zig`):**
 ```bash

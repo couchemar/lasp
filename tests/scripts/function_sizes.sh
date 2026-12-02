@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # LASP function-size report: uses LASP on its own src/ to rank production
-# functions by byte length, as a first pass for refactoring candidates.
+# functions by byte length and line count, as a first pass for refactoring
+# candidates.
 # Usage: tests/scripts/function_sizes.sh [LASP_BINARY]   (default .bin/lasp)
 # Run from the repository root. Not part of `zig build test`.
 #
-# Section 1 "Largest functions": production functions by `body_end - start`.
-# Section 2 "Totals": count, mean and median size.
+# Section 1 "Largest functions (bytes)": production functions by `body_end - start`.
+# Section 2 "Largest functions (lines)": the same functions by body line span.
+# Section 3 "Totals": count, mean and median size in both units.
 # Exit codes: 0 on a successful report, 2 usage/tool failure.
 #
 # The analysis is name-based. Limits: a function's extent is its balanced
@@ -67,6 +69,8 @@ if not files:
 
 rows = []
 for f in files:
+    with open(f, "rb") as fh:
+        data = fh.read()
     regions = sorted((e["start"], e["body_end"]) for e in run(["parse", f, "-g", test_grammar, "--jsonl"]) if "body_end" in e)
     starts = [r[0] for r in regions]
     ends = [r[1] for r in regions]
@@ -80,19 +84,26 @@ for f in files:
             continue
         if in_test(e["start"]):
             continue
-        rows.append((e["body_end"] - e["start"], e["name"], f, e["line"]))
+        start, end = e["start"], e["body_end"]
+        rows.append((end - start, data.count(b"\n", start, end) + 1, e["name"], f, e["line"]))
 
-rows.sort(key=lambda r: (-r[0], r[2], r[3]))
+rows.sort(key=lambda r: (-r[0], r[3], r[4]))
 print("LASP function-size report (binary: %s)" % lasp)
-print("note: name-based; size is the balanced `{...}` body extent; test blocks excluded")
+print("note: name-based; size is the balanced `{...}` body extent; lines span the body; test blocks excluded")
 print("== Largest functions (bytes) ==")
-for size, name, f, line in rows[:top]:
-    print("%7d %s %s:%d" % (size, name, f, line))
+for size, lines, name, f, line in rows[:top]:
+    print("%7d %5d %s %s:%d" % (size, lines, name, f, line))
+print("== Largest functions (lines) ==")
+for size, lines, name, f, line in sorted(rows, key=lambda r: (-r[1], r[3], r[4]))[:top]:
+    print("%5d %7d %s %s:%d" % (lines, size, name, f, line))
 sizes = sorted(r[0] for r in rows)
+line_counts = sorted(r[1] for r in rows)
 n = len(sizes)
 mean = sum(sizes) / n if n else 0.0
 median = sizes[n // 2] if n % 2 else (sizes[n // 2 - 1] + sizes[n // 2]) / 2 if n else 0
+lmean = sum(line_counts) / n if n else 0.0
+lmedian = line_counts[n // 2] if n % 2 else (line_counts[n // 2 - 1] + line_counts[n // 2]) / 2 if n else 0
 print("== Totals ==")
-print("functions: %d  mean: %.0f bytes  median: %.0f bytes" % (n, mean, median))
+print("functions: %d  mean: %.0f bytes / %.1f lines  median: %.0f bytes / %.1f lines" % (n, mean, lmean, median, lmedian))
 sys.exit(0)
 PY
