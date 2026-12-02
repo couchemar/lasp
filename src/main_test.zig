@@ -1774,11 +1774,10 @@ fn reportLine(a: std.mem.Allocator, report: *std.ArrayList(u8), comptime fmt: []
 }
 
 /// 1-based line and column of byte `offset` in `buf` (offset may equal `buf.len`).
+/// Column base differs from `tokenizer.expectedPos`, which is 0-based.
 fn lineCol(buf: []const u8, offset: usize) struct { line: usize, col: usize } {
-    const upto = buf[0..@min(offset, buf.len)];
-    const line = std.mem.count(u8, upto, "\n") + 1;
-    const col = if (std.mem.lastIndexOfScalar(u8, upto, '\n')) |nl| upto.len - nl else upto.len + 1;
-    return .{ .line = line, .col = col };
+    const p = tokenizer.expectedPos(buf, @min(offset, buf.len));
+    return .{ .line = p.line, .col = p.col + 1 };
 }
 
 fn readWholeFile(io: std.Io, a: std.mem.Allocator, path: []const u8) ![]const u8 {

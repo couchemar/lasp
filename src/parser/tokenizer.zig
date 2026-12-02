@@ -1977,8 +1977,9 @@ test "Scanner: emit stamps position and moves the cursor" {
 
 // --- Additional tests (spec: tokenizer-line-tracking, task 4) ---
 
-/// Independent ground truth: a plain loop over `source[0..start]`, not the tracker.
-fn expectedPos(source: []const u8, start: usize) struct { line: usize, col: usize } {
+/// Independent ground truth for a token position: a plain loop over
+/// `source[0..start]`, not the tracker. 1-based line, 0-based column.
+pub fn expectedPos(source: []const u8, start: usize) struct { line: usize, col: usize } {
     var line: usize = 1;
     var line_start: usize = 0;
     for (source[0..start], 0..) |b, k| {
