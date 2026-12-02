@@ -569,181 +569,189 @@ fn parsePatternsSection(
     var patterns: std.ArrayList(Pattern) = .empty;
 
     for (0..patterns_list.len()) |pattern_idx| {
-        const pattern_table = patterns_list.at(pattern_idx);
-        const type_name = if (try r.optString(pattern_table, .{ .name = "type", .path = "patterns[].type" })) |t|
-            try allocator.dupe(u8, t)
-        else
-            return error.MissingPatterns;
-
-        const seq_key: toml_access.Key = .{ .name = "sequence", .path = "patterns[].sequence" };
-        const seq_val = (try r.optArrayExpecting(pattern_table, seq_key, .string_array)) orelse return error.EmptyPatternSequence;
-        if (seq_val.len() == 0) return error.EmptyPatternSequence;
-
-        var matchers: std.ArrayList(SequenceElement) = .empty;
-        var captures: std.ArrayList(Capture) = .empty;
-
-        for (0..seq_val.len()) |idx| {
-            const item = try r.stringItemOf(seq_val.at(idx), seq_key);
-            const result = try parseSequenceElementV(item, idx, allocator, tokens_vocab);
-            try matchers.append(allocator, result.element);
-            if (result.capture) |cap| {
-                try captures.append(allocator, cap);
-            }
-        }
-
-        // Phase B: [[patterns.capture]] tables — attach separator/suffix to a
-        // field already declared bare in `sequence`.
-        if (try r.optTableArray(pattern_table, .{ .name = "capture", .path = "patterns[].capture" })) |capture_val| {
-            for (0..capture_val.len()) |ct_idx| {
-                const ct = capture_val.at(ct_idx);
-                const field = try r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCaptureTable }, error.InvalidCaptureTable);
-                if (field.len == 0) return error.InvalidCaptureTable;
-
-                var found = false;
-                for (captures.items) |*cap| {
-                    if (std.mem.eql(u8, cap.field_name, field)) {
-                        if (cap.separator != null or cap.suffix_set != null) return error.DuplicateCaptureField;
-                        const sep_has = ct.has("separator");
-                        const suf_has = ct.has("suffix");
-                        if (!sep_has and !suf_has) return error.InvalidCaptureTable;
-                        if (try r.optString(ct, .{ .name = "separator", .invalid = error.InvalidCaptureTable })) |sep| {
-                            if (sep.len == 0 or sep.len > 8) return error.InvalidCaptureTable;
-                            cap.separator = try allocator.dupe(u8, sep);
-                        }
-                        if (try r.optString(ct, .{ .name = "suffix", .invalid = error.InvalidCaptureTable })) |suf| {
-                            if (suf.len == 0 or suf.len > 8) return error.InvalidCaptureTable;
-                            cap.suffix_set = try allocator.dupe(u8, suf);
-                        }
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) return error.UnknownCaptureField;
-            }
-        }
-
-        // Phase C: [[patterns.count]] tables.
-        var count_specs: std.ArrayList(CountSpec) = .empty;
-        if (try r.optTableArray(pattern_table, .{ .name = "count", .path = "patterns[].count" })) |count_val| {
-            if (count_val.len() > 16) return error.TooManyCountTables;
-            for (0..count_val.len()) |ct_idx| {
-                const ct = count_val.at(ct_idx);
-                const field = try r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCountTable }, error.InvalidCountTable);
-                if (field.len == 0) return error.InvalidCountTable;
-
-                for (captures.items) |cap| {
-                    if (std.mem.eql(u8, cap.field_name, field)) return error.DuplicateCountField;
-                }
-                for (count_specs.items) |spec| {
-                    if (std.mem.eql(u8, spec.field, field)) return error.DuplicateCountField;
-                }
-
-                var open: []const u8 = "";
-                var close: []const u8 = "";
-                var separator: []const u8 = "";
-                if (try r.optString(ct, .{ .name = "open", .invalid = error.InvalidCountTable })) |v| {
-                    if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                    open = try allocator.dupe(u8, v);
-                } else return error.InvalidCountTable;
-                if (try r.optString(ct, .{ .name = "close", .invalid = error.InvalidCountTable })) |v| {
-                    if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                    close = try allocator.dupe(u8, v);
-                } else return error.InvalidCountTable;
-                if (try r.optString(ct, .{ .name = "separator", .invalid = error.InvalidCountTable })) |v| {
-                    if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                    separator = try allocator.dupe(u8, v);
-                } else return error.InvalidCountTable;
-
-                try count_specs.append(allocator, .{
-                    .field = try allocator.dupe(u8, field),
-                    .open = open,
-                    .close = close,
-                    .separator = separator,
-                });
-            }
-        }
-
-        // Phase D: [[patterns.extent]] tables (validated after captures and
-        // count specs exist so field collisions are caught deterministically).
-        const extent_spec = try parseExtentSpec(r, pattern_table, captures.items, count_specs.items, allocator);
-
-        try patterns.append(allocator, .{
-            .type_name = type_name,
-            .sequence = try matchers.toOwnedSlice(allocator),
-            .captures = try captures.toOwnedSlice(allocator),
-            .count_specs = try count_specs.toOwnedSlice(allocator),
-            .extent = extent_spec,
-            .position = blk: {
-                if (try r.optString(pattern_table, .{ .name = "position", .path = "patterns[].position", .invalid = error.InvalidPositionValue })) |pos_val| {
-                    if (std.mem.eql(u8, pos_val, "start")) {
-                        break :blk .start;
-                    } else {
-                        return error.InvalidPositionValue;
-                    }
-                }
-                break :blk null;
-            },
-            .prior = blk: {
-                if (try r.optNumber(pattern_table, .{ .name = "prior", .invalid = error.InvalidPriorValue })) |val| {
-                    if (val <= 0.0 or val > 2.0) return error.InvalidPriorValue;
-                    break :blk val;
-                }
-                break :blk 1.0;
-            },
-            .constraints = blk: {
-                // Reject deprecated fields
-                if (pattern_table.has("exclude")) return error.DeprecatedField;
-                if (pattern_table.has("not_preceded_by")) return error.DeprecatedField;
-
-                if (try r.optTableArray(pattern_table, .{ .name = "constraints", .path = "patterns[].constraints" })) |constraints_val| {
-                    var constraint_list: std.ArrayList(Constraint) = .empty;
-                    for (0..constraints_val.len()) |ct_idx| {
-                        const ct = constraints_val.at(ct_idx);
-                        // Parse type
-                        const type_str = try r.reqString(ct, .{ .name = "type", .invalid = error.InvalidConstraintType }, error.InvalidConstraintType);
-                        const constraint_type: ConstraintType = if (std.mem.eql(u8, type_str, "not"))
-                            .not
-                        else
-                            return error.InvalidConstraintType;
-
-                        // Parse depth
-                        const depth_val = (try r.optInt(ct, .{ .name = "depth", .invalid = error.InvalidConstraintDepth }, 0, 255)) orelse return error.InvalidConstraintDepth;
-                        const depth: u8 = std.math.cast(u8, depth_val) orelse return error.InvalidConstraintDepth;
-
-                        // Parse field (optional)
-                        const field: ?[]const u8 = if (try r.optString(ct, .{ .name = "field", .invalid = error.InvalidConstraintField })) |f|
-                            try allocator.dupe(u8, f)
-                        else
-                            null;
-
-                        // Validate depth/field combination
-                        if (depth == 0 and field == null) return error.InvalidConstraintDepth;
-                        if (depth > 0 and field != null) return error.InvalidConstraintField;
-
-                        // Parse values
-                        const values_key: toml_access.Key = .{ .name = "values", .invalid = error.InvalidConstraintValues };
-                        const values_val = (try r.optArray(ct, values_key)) orelse return error.InvalidConstraintValues;
-                        if (values_val.len() == 0) return error.InvalidConstraintValues;
-                        var vals: std.ArrayList([]const u8) = .empty;
-                        for (0..values_val.len()) |vi| {
-                            const item = try r.stringOf(values_val.at(vi), values_key);
-                            try vals.append(allocator, try allocator.dupe(u8, item));
-                        }
-
-                        try constraint_list.append(allocator, .{
-                            .type = constraint_type,
-                            .depth = depth,
-                            .field = field,
-                            .values = try vals.toOwnedSlice(allocator),
-                        });
-                    }
-                    break :blk try constraint_list.toOwnedSlice(allocator);
-                }
-                break :blk &.{};
-            },
-        });
+        try patterns.append(allocator, try parsePattern(r, patterns_list.at(pattern_idx), allocator, tokens_vocab));
     }
     return try patterns.toOwnedSlice(allocator);
+}
+
+fn parsePattern(
+    r: Reader,
+    pattern_table: Node,
+    allocator: std.mem.Allocator,
+    tokens_vocab: ?tokenizer.KindVocabulary,
+) GrammarError!Pattern {
+    const type_name = if (try r.optString(pattern_table, .{ .name = "type", .path = "patterns[].type" })) |t|
+        try allocator.dupe(u8, t)
+    else
+        return error.MissingPatterns;
+
+    const seq_key: toml_access.Key = .{ .name = "sequence", .path = "patterns[].sequence" };
+    const seq_val = (try r.optArrayExpecting(pattern_table, seq_key, .string_array)) orelse return error.EmptyPatternSequence;
+    if (seq_val.len() == 0) return error.EmptyPatternSequence;
+
+    var matchers: std.ArrayList(SequenceElement) = .empty;
+    var captures: std.ArrayList(Capture) = .empty;
+
+    for (0..seq_val.len()) |idx| {
+        const item = try r.stringItemOf(seq_val.at(idx), seq_key);
+        const result = try parseSequenceElementV(item, idx, allocator, tokens_vocab);
+        try matchers.append(allocator, result.element);
+        if (result.capture) |cap| {
+            try captures.append(allocator, cap);
+        }
+    }
+
+    // Phase B: [[patterns.capture]] tables — attach separator/suffix to a
+    // field already declared bare in `sequence`.
+    if (try r.optTableArray(pattern_table, .{ .name = "capture", .path = "patterns[].capture" })) |capture_val| {
+        for (0..capture_val.len()) |ct_idx| {
+            const ct = capture_val.at(ct_idx);
+            const field = try r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCaptureTable }, error.InvalidCaptureTable);
+            if (field.len == 0) return error.InvalidCaptureTable;
+
+            var found = false;
+            for (captures.items) |*cap| {
+                if (std.mem.eql(u8, cap.field_name, field)) {
+                    if (cap.separator != null or cap.suffix_set != null) return error.DuplicateCaptureField;
+                    const sep_has = ct.has("separator");
+                    const suf_has = ct.has("suffix");
+                    if (!sep_has and !suf_has) return error.InvalidCaptureTable;
+                    if (try r.optString(ct, .{ .name = "separator", .invalid = error.InvalidCaptureTable })) |sep| {
+                        if (sep.len == 0 or sep.len > 8) return error.InvalidCaptureTable;
+                        cap.separator = try allocator.dupe(u8, sep);
+                    }
+                    if (try r.optString(ct, .{ .name = "suffix", .invalid = error.InvalidCaptureTable })) |suf| {
+                        if (suf.len == 0 or suf.len > 8) return error.InvalidCaptureTable;
+                        cap.suffix_set = try allocator.dupe(u8, suf);
+                    }
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return error.UnknownCaptureField;
+        }
+    }
+
+    // Phase C: [[patterns.count]] tables.
+    var count_specs: std.ArrayList(CountSpec) = .empty;
+    if (try r.optTableArray(pattern_table, .{ .name = "count", .path = "patterns[].count" })) |count_val| {
+        if (count_val.len() > 16) return error.TooManyCountTables;
+        for (0..count_val.len()) |ct_idx| {
+            const ct = count_val.at(ct_idx);
+            const field = try r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCountTable }, error.InvalidCountTable);
+            if (field.len == 0) return error.InvalidCountTable;
+
+            for (captures.items) |cap| {
+                if (std.mem.eql(u8, cap.field_name, field)) return error.DuplicateCountField;
+            }
+            for (count_specs.items) |spec| {
+                if (std.mem.eql(u8, spec.field, field)) return error.DuplicateCountField;
+            }
+
+            var open: []const u8 = "";
+            var close: []const u8 = "";
+            var separator: []const u8 = "";
+            if (try r.optString(ct, .{ .name = "open", .invalid = error.InvalidCountTable })) |v| {
+                if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
+                open = try allocator.dupe(u8, v);
+            } else return error.InvalidCountTable;
+            if (try r.optString(ct, .{ .name = "close", .invalid = error.InvalidCountTable })) |v| {
+                if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
+                close = try allocator.dupe(u8, v);
+            } else return error.InvalidCountTable;
+            if (try r.optString(ct, .{ .name = "separator", .invalid = error.InvalidCountTable })) |v| {
+                if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
+                separator = try allocator.dupe(u8, v);
+            } else return error.InvalidCountTable;
+
+            try count_specs.append(allocator, .{
+                .field = try allocator.dupe(u8, field),
+                .open = open,
+                .close = close,
+                .separator = separator,
+            });
+        }
+    }
+
+    // Phase D: [[patterns.extent]] tables (validated after captures and
+    // count specs exist so field collisions are caught deterministically).
+    const extent_spec = try parseExtentSpec(r, pattern_table, captures.items, count_specs.items, allocator);
+
+    return .{
+        .type_name = type_name,
+        .sequence = try matchers.toOwnedSlice(allocator),
+        .captures = try captures.toOwnedSlice(allocator),
+        .count_specs = try count_specs.toOwnedSlice(allocator),
+        .extent = extent_spec,
+        .position = blk: {
+            if (try r.optString(pattern_table, .{ .name = "position", .path = "patterns[].position", .invalid = error.InvalidPositionValue })) |pos_val| {
+                if (std.mem.eql(u8, pos_val, "start")) {
+                    break :blk .start;
+                } else {
+                    return error.InvalidPositionValue;
+                }
+            }
+            break :blk null;
+        },
+        .prior = blk: {
+            if (try r.optNumber(pattern_table, .{ .name = "prior", .invalid = error.InvalidPriorValue })) |val| {
+                if (val <= 0.0 or val > 2.0) return error.InvalidPriorValue;
+                break :blk val;
+            }
+            break :blk 1.0;
+        },
+        .constraints = blk: {
+            // Reject deprecated fields
+            if (pattern_table.has("exclude")) return error.DeprecatedField;
+            if (pattern_table.has("not_preceded_by")) return error.DeprecatedField;
+
+            if (try r.optTableArray(pattern_table, .{ .name = "constraints", .path = "patterns[].constraints" })) |constraints_val| {
+                var constraint_list: std.ArrayList(Constraint) = .empty;
+                for (0..constraints_val.len()) |ct_idx| {
+                    const ct = constraints_val.at(ct_idx);
+                    // Parse type
+                    const type_str = try r.reqString(ct, .{ .name = "type", .invalid = error.InvalidConstraintType }, error.InvalidConstraintType);
+                    const constraint_type: ConstraintType = if (std.mem.eql(u8, type_str, "not"))
+                        .not
+                    else
+                        return error.InvalidConstraintType;
+
+                    // Parse depth
+                    const depth_val = (try r.optInt(ct, .{ .name = "depth", .invalid = error.InvalidConstraintDepth }, 0, 255)) orelse return error.InvalidConstraintDepth;
+                    const depth: u8 = std.math.cast(u8, depth_val) orelse return error.InvalidConstraintDepth;
+
+                    // Parse field (optional)
+                    const field: ?[]const u8 = if (try r.optString(ct, .{ .name = "field", .invalid = error.InvalidConstraintField })) |f|
+                        try allocator.dupe(u8, f)
+                    else
+                        null;
+
+                    // Validate depth/field combination
+                    if (depth == 0 and field == null) return error.InvalidConstraintDepth;
+                    if (depth > 0 and field != null) return error.InvalidConstraintField;
+
+                    // Parse values
+                    const values_key: toml_access.Key = .{ .name = "values", .invalid = error.InvalidConstraintValues };
+                    const values_val = (try r.optArray(ct, values_key)) orelse return error.InvalidConstraintValues;
+                    if (values_val.len() == 0) return error.InvalidConstraintValues;
+                    var vals: std.ArrayList([]const u8) = .empty;
+                    for (0..values_val.len()) |vi| {
+                        const item = try r.stringOf(values_val.at(vi), values_key);
+                        try vals.append(allocator, try allocator.dupe(u8, item));
+                    }
+
+                    try constraint_list.append(allocator, .{
+                        .type = constraint_type,
+                        .depth = depth,
+                        .field = field,
+                        .values = try vals.toOwnedSlice(allocator),
+                    });
+                }
+                break :blk try constraint_list.toOwnedSlice(allocator);
+            }
+            break :blk &.{};
+        },
+    };
 }
 
 fn parseBlocksSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!BlockConfig {
