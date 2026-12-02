@@ -1,23 +1,23 @@
-const std = @import("std");
+const build_options = @import("build_options");
 pub const cli = @import("cli/args.zig");
-pub const tokenizer = @import("parser/tokenizer.zig");
-pub const json = @import("output/json.zig");
-pub const grammar_loader = @import("grammar/loader.zig");
-pub const grammar_compiler = @import("grammar/compiler.zig");
-pub const events = @import("parser/events.zig");
+pub const diagnostics = @import("cli/diagnostics.zig");
 pub const engine = @import("parser/engine.zig");
-pub const resemblance = @import("parser/resemblance.zig");
+pub const events = @import("parser/events.zig");
+pub const grammar_compiler = @import("grammar/compiler.zig");
+pub const grammar_loader = @import("grammar/loader.zig");
+pub const json = @import("output/json.zig");
+pub const query_evaluator = @import("query/evaluator.zig");
 pub const query_filter = @import("query/filter.zig");
 pub const query_parser = @import("query/parser.zig");
-pub const query_evaluator = @import("query/evaluator.zig");
-const build_options = @import("build_options");
-pub const diagnostics = @import("cli/diagnostics.zig");
+pub const resemblance = @import("parser/resemblance.zig");
+const std = @import("std");
+pub const tokenizer = @import("parser/tokenizer.zig");
 const reportError = diagnostics.reportError;
 const fatalError = diagnostics.fatalError;
-pub const source_reader = @import("cli/source.zig");
 pub const grammar_set = @import("cli/grammar_set.zig");
-pub const pipeline = @import("cli/pipeline.zig");
 pub const output = @import("cli/output.zig");
+pub const pipeline = @import("cli/pipeline.zig");
+pub const source_reader = @import("cli/source.zig");
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
@@ -161,8 +161,8 @@ fn runParseDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs,
     const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
     for (paths) |rel| {
         const base = grammar_set.fileBasename(rel);
-        for (loaded) |lg| {
-            if (!grammar_set.grammarMatches(lg.grammar, base)) continue;
+        loaded: for (loaded) |lg| {
+            if (!grammar_set.grammarMatches(lg.grammar, base)) continue :loaded;
             // Paths are relative to the walked root; read through the
             // target path so cwd-relative and absolute targets both work.
             const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, rel });

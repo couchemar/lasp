@@ -217,8 +217,8 @@ fn scanFlags(
     var i: usize = start;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
-        for (specs) |spec| {
-            if (!matchesAny(spec.spellings, arg)) continue;
+        specs: for (specs) |spec| {
+            if (!matchesAny(spec.spellings, arg)) continue :specs;
             switch (spec.kind) {
                 .value => |slot| {
                     i += 1;

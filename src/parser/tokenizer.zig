@@ -1,5 +1,5 @@
-const std = @import("std");
 const CommentConfig = @import("../grammar/loader.zig").CommentConfig;
+const std = @import("std");
 
 pub const TokenKind = enum {
     identifier,
@@ -343,10 +343,10 @@ pub fn tokenize(
         // String literals: "..." or '...'
         if (c == '"' or c == '\'') {
             var j = i + 1;
-            while (j < source.len) {
+            scan: while (j < source.len) {
                 if (source[j] == '\\') {
                     j = @min(j + 2, source.len); // skip escaped char; never past EOF
-                    continue;
+                    continue :scan;
                 }
                 if (source[j] == c) {
                     j += 1;

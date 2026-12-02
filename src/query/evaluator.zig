@@ -1,5 +1,5 @@
-const std = @import("std");
 const events_mod = @import("../parser/events.zig");
+const std = @import("std");
 const StructuralEvent = events_mod.StructuralEvent;
 const CaptureEntry = events_mod.CaptureEntry;
 const IntegerField = events_mod.IntegerField;

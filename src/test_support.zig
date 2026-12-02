@@ -34,14 +34,13 @@ pub const Sandbox = struct {
         return .{ .allocator = allocator, .tmp = tmp, .abs = abs, .bin = bin };
     }
 
-    /// Makes `runLasp`/`runLaspWithStdin`/`runLaspEarlyClose` spawn with this
-    /// sandbox as cwd until `deinit`. Tests run serially, so one active at a time.
-    pub fn enter(self: *const Sandbox) void {
-        active_sandbox = .{ .cwd = self.abs, .bin = self.bin };
+    /// The sandbox as the value `runLasp`/`runLaspWithStdin`/`runLaspEarlyClose`
+    /// take, so spawns use this sandbox as cwd.
+    pub fn active(self: *const Sandbox) ActiveSandbox {
+        return .{ .cwd = self.abs, .bin = self.bin };
     }
 
     pub fn deinit(self: *Sandbox) void {
-        active_sandbox = null;
         self.tmp.cleanup();
         self.allocator.free(self.abs);
         self.allocator.free(self.bin);
@@ -55,22 +54,20 @@ pub const Sandbox = struct {
 
 pub const ActiveSandbox = struct { cwd: []const u8, bin: []const u8 };
 
-pub var active_sandbox: ?ActiveSandbox = null;
-
-pub fn laspBinary() []const u8 {
-    return if (active_sandbox) |a| a.bin else "zig-out/bin/lasp";
+pub fn laspBinary(sandbox: ?ActiveSandbox) []const u8 {
+    return if (sandbox) |a| a.bin else "zig-out/bin/lasp";
 }
 
-pub fn laspCwd() std.process.Child.Cwd {
-    return if (active_sandbox) |a| .{ .path = a.cwd } else .inherit;
+pub fn laspCwd(sandbox: ?ActiveSandbox) std.process.Child.Cwd {
+    return if (sandbox) |a| .{ .path = a.cwd } else .inherit;
 }
 
-pub fn runLasp(allocator: std.mem.Allocator, args: []const []const u8) !struct { stdout: []u8, stderr: []u8, term: std.process.Child.Term } {
+pub fn runLasp(allocator: std.mem.Allocator, args: []const []const u8, sandbox: ?ActiveSandbox) !struct { stdout: []u8, stderr: []u8, term: std.process.Child.Term } {
     var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(allocator);
-    try argv.append(allocator, laspBinary());
+    try argv.append(allocator, laspBinary(sandbox));
     for (args) |a| try argv.append(allocator, a);
-    const result = try std.process.run(allocator, std.testing.io, .{ .argv = argv.items, .cwd = laspCwd() });
+    const result = try std.process.run(allocator, std.testing.io, .{ .argv = argv.items, .cwd = laspCwd(sandbox) });
     return .{ .stdout = result.stdout, .stderr = result.stderr, .term = result.term };
 }
 
@@ -142,14 +139,15 @@ pub fn runLaspEarlyClose(
     allocator: std.mem.Allocator,
     args: []const []const u8,
     prefix_len: usize,
+    sandbox: ?ActiveSandbox,
 ) !struct { term: std.process.Child.Term, stderr: []u8 } {
     var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(allocator);
-    try argv.append(allocator, laspBinary());
+    try argv.append(allocator, laspBinary(sandbox));
     for (args) |a| try argv.append(allocator, a);
     var child = try std.process.spawn(std.testing.io, .{
         .argv = argv.items,
-        .cwd = laspCwd(),
+        .cwd = laspCwd(sandbox),
         .stdout = .pipe,
         .stderr = .pipe,
     });
@@ -183,15 +181,15 @@ pub fn runLaspEarlyClose(
     return .{ .term = term, .stderr = stderr_out };
 }
 
-pub fn runLaspWithStdin(allocator: std.mem.Allocator, args: []const []const u8, stdin_data: []const u8) !struct { stdout: []u8, stderr: []u8, term: std.process.Child.Term } {
+pub fn runLaspWithStdin(allocator: std.mem.Allocator, args: []const []const u8, stdin_data: []const u8, sandbox: ?ActiveSandbox) !struct { stdout: []u8, stderr: []u8, term: std.process.Child.Term } {
     const io = std.testing.io;
     var argv: std.ArrayList([]const u8) = .empty;
     defer argv.deinit(allocator);
-    try argv.append(allocator, laspBinary());
+    try argv.append(allocator, laspBinary(sandbox));
     for (args) |a| try argv.append(allocator, a);
     var child = try std.process.spawn(io, .{
         .argv = argv.items,
-        .cwd = laspCwd(),
+        .cwd = laspCwd(sandbox),
         .stdin = .pipe,
         .stdout = .pipe,
         .stderr = .pipe,

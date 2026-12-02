@@ -1,14 +1,14 @@
-const std = @import("std");
-const tokenizer = @import("parser/tokenizer.zig");
-const json = @import("output/json.zig");
-const grammar_loader = @import("grammar/loader.zig");
-const events = @import("parser/events.zig");
-const output = @import("cli/output.zig");
-const source_reader = @import("cli/source.zig");
-const grammar_set = @import("cli/grammar_set.zig");
-const pipeline = @import("cli/pipeline.zig");
-const support = @import("test_support.zig");
 const build_options = @import("build_options");
+const events = @import("parser/events.zig");
+const grammar_loader = @import("grammar/loader.zig");
+const grammar_set = @import("cli/grammar_set.zig");
+const json = @import("output/json.zig");
+const output = @import("cli/output.zig");
+const pipeline = @import("cli/pipeline.zig");
+const source_reader = @import("cli/source.zig");
+const std = @import("std");
+const support = @import("test_support.zig");
+const tokenizer = @import("parser/tokenizer.zig");
 const Sandbox = support.Sandbox;
 const runLasp = support.runLasp;
 const writeFixtureFile = support.writeFixtureFile;
@@ -23,8 +23,8 @@ test "readSourceFile returns file contents" {
     const content = try source_reader.readSourceFile(std.testing.io, allocator, "src/main.zig");
     defer allocator.free(content);
     try std.testing.expect(content.len > 0);
-    // The file should start with "const std"
-    try std.testing.expect(std.mem.startsWith(u8, content, "const std"));
+    // A stable marker, not the first line (import order is lint-enforced).
+    try std.testing.expect(std.mem.indexOf(u8, content, "pub const cli = @import(\"cli/args.zig\");") != null);
 }
 
 test "readSourceFile returns FileNotFound for missing file" {
@@ -76,7 +76,6 @@ test "parse-dir: walks tree, parses matching files, skips unmatched (P1)" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
     defer sb.deinit();
-    sb.enter();
     const fixture = try makeParseDirFixture(allocator, &sb);
     // The no-grammar-dir form below expects [] (Req 2.12); that holds because
     // the sandbox cwd has no default .lasp/grammars.
@@ -93,7 +92,7 @@ test "parse-dir: walks tree, parses matching files, skips unmatched (P1)" {
     };
 
     for (forms, 0..) |form, i| {
-        const result = try runLasp(allocator, form.args);
+        const result = try runLasp(allocator, form.args, sb.active());
         defer {
             allocator.free(result.stdout);
             allocator.free(result.stderr);
@@ -145,8 +144,8 @@ test "property: single-file parse/query is deterministic and well-formed (P2)" {
                 else => &.{ "query", "*", tmp_path, "-g", "examples/grammars/zig.toml" },
             };
 
-            const r1 = try runLasp(allocator, args);
-            const r2 = try runLasp(allocator, args);
+            const r1 = try runLasp(allocator, args, null);
+            const r2 = try runLasp(allocator, args, null);
             defer {
                 allocator.free(r1.stdout);
                 allocator.free(r1.stderr);
@@ -203,7 +202,6 @@ test "property: parse-dir equals single-file per-grammar union (P3)" {
             const io = std.testing.io;
             var sb = try Sandbox.init(allocator);
             defer sb.deinit();
-            sb.enter();
             const dir = sb.tmp.dir;
             const tree = "test_parsedir_prop3_tree";
             const grammars = "test_parsedir_prop3_grammars";
@@ -230,7 +228,7 @@ test "property: parse-dir equals single-file per-grammar union (P3)" {
             try writeFixtureFile(dir, io, grammars ++ "/python.toml", python);
 
             const args = [_][]const u8{ "parse-dir", tree, "--grammar-dir", grammars };
-            const result = try runLasp(allocator, &args);
+            const result = try runLasp(allocator, &args, sb.active());
             defer {
                 allocator.free(result.stdout);
                 allocator.free(result.stderr);
@@ -254,7 +252,7 @@ test "property: parse-dir equals single-file per-grammar union (P3)" {
                 const fpath = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ tree, file });
                 defer allocator.free(fpath);
                 const sargs = [_][]const u8{ "parse", fpath, "-g", gpath };
-                const single = try runLasp(allocator, &sargs);
+                const single = try runLasp(allocator, &sargs, sb.active());
                 defer {
                     allocator.free(single.stdout);
                     allocator.free(single.stderr);
@@ -308,12 +306,11 @@ test "broken pipe: parse (JSON) with early-closing reader exits cleanly" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
     defer sb.deinit();
-    sb.enter();
     const fixture = try makeLargeZigFixture(std.testing.io, &sb);
 
     const result = try runLaspEarlyClose(allocator, &.{
         "parse", fixture, "-g", "examples/grammars/zig.toml",
-    }, 64);
+    }, 64, sb.active());
     defer allocator.free(result.stderr);
 
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
@@ -324,12 +321,11 @@ test "broken pipe: query with early-closing reader exits cleanly" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
     defer sb.deinit();
-    sb.enter();
     const fixture = try makeLargeZigFixture(std.testing.io, &sb);
 
     const result = try runLaspEarlyClose(allocator, &.{
         "query", "*", fixture, "-g", "examples/grammars/zig.toml",
-    }, 64);
+    }, 64, sb.active());
     defer allocator.free(result.stderr);
 
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
@@ -340,12 +336,11 @@ test "broken pipe: --jsonl with early-closing reader exits cleanly" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
     defer sb.deinit();
-    sb.enter();
     const fixture = try makeLargeZigFixture(std.testing.io, &sb);
 
     const result = try runLaspEarlyClose(allocator, &.{
         "parse", fixture, "-g", "examples/grammars/zig.toml", "--jsonl",
-    }, 64);
+    }, 64, sb.active());
     defer allocator.free(result.stderr);
 
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
@@ -356,12 +351,11 @@ test "broken pipe: --names-only with early-closing reader exits cleanly" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
     defer sb.deinit();
-    sb.enter();
     const fixture = try makeLargeZigFixture(std.testing.io, &sb);
 
     const result = try runLaspEarlyClose(allocator, &.{
         "parse", fixture, "-g", "examples/grammars/zig.toml", "--names-only",
-    }, 64);
+    }, 64, sb.active());
     defer allocator.free(result.stderr);
 
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
@@ -387,7 +381,7 @@ test "property: full-read parse preserves complete output and exit 0" {
             try writer.interface.writeAll(src);
             try writer.interface.flush();
             file.close(io);
-            const result = try runLasp(allocator, &.{ "parse", tmp_path, "-g", "examples/grammars/zig.toml" });
+            const result = try runLasp(allocator, &.{ "parse", tmp_path, "-g", "examples/grammars/zig.toml" }, null);
             defer allocator.free(result.stdout);
             defer allocator.free(result.stderr);
             try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
@@ -785,7 +779,7 @@ test "integration: Erlang % comment via stdin tokenizes as single comment token"
 // charset-escape-and-nonascii-ranges: CLI / integration test (I3).
 test "charset I3: example and valid fixture grammars still load" {
     const allocator = std.testing.allocator;
-    const dir = try runLasp(allocator, &.{ "parse-dir", "tests/fixtures", "--grammar-dir", "examples/grammars" });
+    const dir = try runLasp(allocator, &.{ "parse-dir", "tests/fixtures", "--grammar-dir", "examples/grammars" }, null);
     defer {
         allocator.free(dir.stdout);
         allocator.free(dir.stderr);
@@ -803,7 +797,7 @@ test "charset I3: example and valid fixture grammars still load" {
     for (valid) |name| {
         const path = try std.fmt.allocPrint(allocator, "tests/fixtures/grammars/{s}.toml", .{name});
         defer allocator.free(path);
-        const r = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", path });
+        const r = try runLasp(allocator, &.{ "parse", "tests/fixtures/sample.zig", "-g", path }, null);
         defer {
             allocator.free(r.stdout);
             allocator.free(r.stderr);
@@ -1624,9 +1618,8 @@ fn expectCrashRejected(toml: []const u8, key: []const u8, expected: []const u8) 
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
     defer sb.deinit();
-    sb.enter();
     try writeFixtureFile(sb.tmp.dir, std.testing.io, "crash_g.toml", toml);
-    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "crash_g.toml" }, "fn add(a) {}");
+    const r = try runLaspWithStdin(allocator, &.{ "parse", "-", "-g", "crash_g.toml" }, "fn add(a) {}", sb.active());
     defer {
         allocator.free(r.stdout);
         allocator.free(r.stderr);
@@ -1839,7 +1832,7 @@ fn checkWorkdirs(io: std.Io, feat: feature.Feature) !?struct { line: usize, path
 
 /// Returns null when the step passes, else the failure detail (arena-owned).
 /// `base` is the Scenario's working directory (relative paths resolve against it).
-fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord, base: ?[]const u8) !?[]const u8 {
+fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord, base: ?[]const u8, sandbox: ?support.ActiveSandbox) !?[]const u8 {
     const form = step.form.?;
     switch (form) {
         .step_workdir => return null,
@@ -1853,19 +1846,19 @@ fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord, b
             return null;
         },
         .step_run_no_args => {
-            const r = runLasp(a, &.{}) catch |err|
+            const r = runLasp(a, &.{}, sandbox) catch |err|
                 return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
             last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
             return null;
         },
         .step_run => |argv| {
-            const r = runLasp(a, argv) catch |err|
+            const r = runLasp(a, argv, sandbox) catch |err|
                 return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
             last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
             return null;
         },
         .step_run_stdin => |r_in| {
-            const r = runLaspWithStdin(a, r_in.argv, r_in.body) catch |err|
+            const r = runLaspWithStdin(a, r_in.argv, r_in.body, sandbox) catch |err|
                 return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
             last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
             return null;
@@ -1974,7 +1967,7 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
             var failure: ?[]const u8 = null;
             var failed_step: ?feature.Step = null;
             var base: ?[]const u8 = null;
-            defer support.active_sandbox = null;
+            var sandbox: ?support.ActiveSandbox = null;
             if (scenarioWorkdir(sc)) |wd| {
                 var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
                 var d = try std.Io.Dir.cwd().openDir(io, wd, .{});
@@ -1982,11 +1975,11 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
                 const abs = try a.dupe(u8, buf[0..try d.realPath(io, &buf)]);
                 const repo = buf[0..try std.Io.Dir.cwd().realPathFile(io, ".", &buf)];
                 const bin = try std.fmt.allocPrint(a, "{s}/zig-out/bin/lasp", .{repo});
-                support.active_sandbox = .{ .cwd = abs, .bin = bin };
+                sandbox = .{ .cwd = abs, .bin = bin };
                 base = abs;
             }
             for (sc.steps) |step| {
-                if (try runFeatureStep(a, step, &last, base)) |msg| {
+                if (try runFeatureStep(a, step, &last, base, sandbox)) |msg| {
                     failure = msg;
                     failed_step = step;
                     break;
@@ -2052,7 +2045,7 @@ fn writeTmpFeature(dir: std.Io.Dir, name: []const u8, text: []const u8) !void {
     try support.writeFixtureFile(dir, std.testing.io, name, text);
 }
 
-test "feature runner: missing working directory is a load error, other files still run, sandbox is reset" {
+test "feature runner: missing working directory is a load error, other files still run" {
     const a = std.testing.allocator;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
@@ -2094,7 +2087,6 @@ test "feature runner: missing working directory is a load error, other files sti
     try std.testing.expectEqual(@as(usize, 1), summary.failed);
     try std.testing.expect(std.mem.indexOf(u8, report.items, "a_missing.feature:3: workdir_missing: tests/fixtures/no_such_dir_fv2") != null);
     try std.testing.expect(std.mem.indexOf(u8, report.items, "expected exit code 7, got 0") != null);
-    try std.testing.expect(support.active_sandbox == null);
 }
 
 test "feature runner: checkWorkdirs rejects a directory that resolves outside tests/fixtures" {

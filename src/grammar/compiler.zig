@@ -1,5 +1,5 @@
-const std = @import("std");
 const loader = @import("loader.zig");
+const std = @import("std");
 const tokenizer = @import("../parser/tokenizer.zig");
 
 const ComposableMatcher = loader.ComposableMatcher;

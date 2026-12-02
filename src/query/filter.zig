@@ -70,7 +70,7 @@ pub fn format(filter: QueryFilter, allocator: std.mem.Allocator) ![]const u8 {
             },
             .number => |n| {
                 var num_buf: [32]u8 = undefined;
-                const num_str = std.fmt.bufPrint(&num_buf, "{d:.2}", .{n}) catch unreachable;
+                const num_str = try std.fmt.bufPrint(&num_buf, "{d:.2}", .{n});
                 try buf.appendSlice(allocator, num_str);
             },
         }

@@ -1,9 +1,9 @@
-const std = @import("std");
-const tokenizer = @import("tokenizer.zig");
-const events_mod = @import("events.zig");
 const compiler = @import("../grammar/compiler.zig");
+const events_mod = @import("events.zig");
 const loader = @import("../grammar/loader.zig");
 const resemblance = @import("resemblance.zig");
+const std = @import("std");
+const tokenizer = @import("tokenizer.zig");
 
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;

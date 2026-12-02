@@ -1,5 +1,5 @@
-const std = @import("std");
 const filter = @import("filter.zig");
+const std = @import("std");
 const QueryFilter = filter.QueryFilter;
 const TypeSelector = filter.TypeSelector;
 const AttributeCondition = filter.AttributeCondition;

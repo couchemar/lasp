@@ -1,17 +1,17 @@
-const std = @import("std");
 const cli = @import("args.zig");
 const diagnostics = @import("diagnostics.zig");
+const std = @import("std");
 const fatalError = diagnostics.fatalError;
 const selectorErrorMessage = diagnostics.selectorErrorMessage;
-const source_reader = @import("source.zig");
 const grammar_set = @import("grammar_set.zig");
 const output = @import("output.zig");
+const source_reader = @import("source.zig");
 const LoadedGrammar = grammar_set.LoadedGrammar;
-const tokenizer = @import("../parser/tokenizer.zig");
 const engine = @import("../parser/engine.zig");
 const events = @import("../parser/events.zig");
 const query_filter = @import("../query/filter.zig");
 const query_parser = @import("../query/parser.zig");
+const tokenizer = @import("../parser/tokenizer.zig");
 
 /// What `loadInputs` does when no grammar applies to the target.
 pub const GrammarPolicy = enum { raw_tokens_if_none, require_grammar };
@@ -131,8 +131,8 @@ test "parseEvents equals the inline query sequence" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const grammar_loader = @import("../grammar/loader.zig");
     const grammar_compiler = @import("../grammar/compiler.zig");
+    const grammar_loader = @import("../grammar/loader.zig");
     const grammar_source =
         \\[[patterns]]
         \\type = "function"

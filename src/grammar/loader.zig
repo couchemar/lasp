@@ -1013,8 +1013,8 @@ pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8
         }
 
         // Capture modifier tables ([[patterns.capture]]).
-        for (pattern.captures) |cap| {
-            if (cap.separator == null and cap.suffix_set == null) continue;
+        captures: for (pattern.captures) |cap| {
+            if (cap.separator == null and cap.suffix_set == null) continue :captures;
             try w.writeAll("\n[[patterns.capture]]\n");
             try w.writeAll("field = \"");
             try w.writeAll(cap.field_name);

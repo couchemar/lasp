@@ -1,5 +1,5 @@
-const std = @import("std");
 const diagnostics = @import("diagnostics.zig");
+const std = @import("std");
 const reportError = diagnostics.reportError;
 /// Reads entire file into arena-allocated buffer.
 /// Returns the file content as a byte slice.

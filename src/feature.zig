@@ -4,12 +4,12 @@
 //! `.feature` source in-process with the Gherkin grammar (LASP parses; Zig
 //! executes), decodes the event stream into Features, Scenarios and Steps, and
 //! rejects malformed input loudly. It performs no process I/O.
-const std = @import("std");
-const loader = @import("grammar/loader.zig");
 const compiler = @import("grammar/compiler.zig");
-const tokenizer = @import("parser/tokenizer.zig");
 const engine = @import("parser/engine.zig");
 const events = @import("parser/events.zig");
+const loader = @import("grammar/loader.zig");
+const std = @import("std");
+const tokenizer = @import("parser/tokenizer.zig");
 
 pub const Keyword = enum { given, when_, then, and_ };
 
@@ -643,10 +643,10 @@ pub fn formatSteps(allocator: std.mem.Allocator, f: Feature) ![]u8 {
         try w.print("scenario ", .{});
         try writeQuoted(w, sc.name);
         try w.writeByte('\n');
-        for (sc.steps) |st| {
+        steps: for (sc.steps) |st| {
             const form = st.form orelse {
                 try w.print("{d} {s} unknown\n", .{ st.line, keywordWord(st.effective) });
-                continue;
+                continue :steps;
             };
             try w.print("{d} {s} {s}", .{ st.line, keywordWord(st.effective), @tagName(form) });
             switch (form) {

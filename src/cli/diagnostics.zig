@@ -1,6 +1,6 @@
-const std = @import("std");
 const grammar_loader = @import("../grammar/loader.zig");
 const query_parser = @import("../query/parser.zig");
+const std = @import("std");
 
 /// The one place the `error: ` prefix is spliced in. Message strings carry none.
 const error_prefix = "error: ";

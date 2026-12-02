@@ -1,7 +1,7 @@
-const std = @import("std");
 const cli = @import("args.zig");
-const json = @import("../output/json.zig");
 const events = @import("../parser/events.zig");
+const json = @import("../output/json.zig");
+const std = @import("std");
 const tokenizer = @import("../parser/tokenizer.zig");
 
 /// How output is written: one JSON document plus a final newline (`wrapped`),

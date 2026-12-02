@@ -206,6 +206,10 @@ pub fn build(b: *std.Build) void {
         builder.addRule(.{ .builtin = .no_literal_only_bool_expression }, .{});
         builder.addRule(.{ .builtin = .no_hidden_allocations }, .{});
         builder.addRule(.{ .builtin = .switch_case_ordering }, .{});
+        builder.addRule(.{ .builtin = .import_ordering }, .{});
+        builder.addRule(.{ .builtin = .require_labeled_continue }, .{});
+        builder.addRule(.{ .builtin = .no_global_vars }, .{});
+        builder.addRule(.{ .builtin = .no_swallow_error }, .{});
         builder.addPaths(.{ .include = &.{b.path("src/")} });
         lint_step.dependOn(builder.build());
     }
