@@ -64,6 +64,24 @@ tests/scripts/hot_paths.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Section 1 `Hot functions` ranks callees by production call sites, section 2 `Widest functions` ranks production functions by distinct callees, section 3 `Duplicate bodies` groups production functions whose normalized token sequences are identical (identifiers, keywords, strings and numbers collapsed) as factoring candidates. It uses `tests/fixtures/grammars/zig_extent.toml` for function extents and the test-block grammar to exclude tests. Name-based, so same-name collisions and method-style calls count per name; clone detection finds token-shape clones, not near-misses. Exit 0 on a report, 2 on a usage or tool failure.
 
+**Function-size report (LASP on its own `src/**/*.zig`):**
+```bash
+tests/scripts/function_sizes.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Section 1 `Largest functions` ranks production functions by byte length (`body_end - start`), section 2 prints count, mean and median. Uses `tests/fixtures/grammars/zig_extent.toml` and the test-block grammar. Name-based; a body-less declaration has no size. Exit 0 on a report, 2 on a usage or tool failure.
+
+**Arity report (LASP on its own `src/**/*.zig`):**
+```bash
+tests/scripts/arity_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Lists production functions with at least `MIN_COMMAS` (default 4) commas in their parameter list, descending, plus totals. Uses `tests/fixtures/grammars/zig_arity.toml` (a `[[patterns.count]]` table) and the test-block grammar. N parameters ⇒ N-1 commas. Name-based. Exit 0 on a report, 2 on a usage or tool failure.
+
+**Import-cycle report (LASP on its own `src/**/*.zig`):**
+```bash
+tests/scripts/import_cycles.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Builds the module graph from `@import("*.zig")` and lists strongly-connected components (cycles), then the most-imported modules. Uses `tests/fixtures/grammars/zig_imports.toml`. Non-relative imports (`std`, `build_options`) and paths outside the scan glob are ignored. Exit 0 no cycles, 1 at least one cycle, 2 on a usage or tool failure.
+
 **Union-read report (LASP on `src/grammar/loader.zig`):**
 ```bash
 bash tests/scripts/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig

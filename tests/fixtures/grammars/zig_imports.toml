@@ -1,0 +1,10 @@
+# Import-capture grammar for tests/scripts/import_cycles.sh.
+# Emits one event per `@import("...")` with the imported path as `path`
+# (quotes included) and the declared constant name as `name`.
+[language]
+name = "zig-imports"
+extensions = [".zig"]
+
+[[patterns]]
+type = "import"
+sequence = ["$name:IDENTIFIER", "=", "@", "import", "(", "$path:STRING", ")"]
