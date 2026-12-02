@@ -41,9 +41,9 @@ This pattern matches functions in many languages:
 
 ## Key Features
 1. **Language-Agnostic**: No dedicated parser per language is required. It uses universal syntax patterns, configurable keyword lists, and structural delimiter tracking.
-2. **Partial Code Support**: Tolerates incomplete code. For example, `fn add(a, b)` produces `Function(name="add", args=["a","b"], body=incomplete)`.
+2. **Partial Code Support**: Tolerates incomplete code. `fn add(a, b)` still emits a `function` event with `name: "add"` and the match position; a `[[patterns.count]]` table reports the argument count as an integer field (`"args": 2`) and a `[[patterns.extent]]` table reports the body end (or end-of-file when the body never closes).
 3. **Agent-Defined Parsing Specs**: Agents can dynamically define parsing rules for unknown languages or DSLs.
-4. **Nested Parsing**: Parsing is performed in **layers**. Nodes may store block ranges rather than fully parsed children, keeping the initial parse fast and modular.
+4. **Block Boundaries**: Every event records `block_start`, the byte offset of the enclosing `{}` (or indentation) block, so consumers can reconstruct nesting without a tree. Layered/nested parsing is a Phase 2 item, not implemented.
 5. **Linear Performance**: Tokenization, index building, and pattern matching run in `O(N)` complexity where `N` is the number of tokens.
 6. **NDJSON output**: `--jsonl` emits one JSON value per line (no document wrapper) for `parse`, `parse-dir`, and `query` — each record is the same object as the wrapped-JSON element (`file`/`grammar` lead in dir mode), records end in exactly one `\n`, zero records ⇒ zero bytes, and the trailing document newline is suppressed. Mutually exclusive with `--names-only`; rejected on `version`/`help`; flag off ⇒ byte-identical wrapped JSON.
 
@@ -72,7 +72,7 @@ Parser Engine
 Event Stream
     │
     ▼
-JSON Output / Partial AST
+JSON / NDJSON Output
 ```
 
 ### 1. Tokenizer
@@ -80,18 +80,26 @@ The tokenizer reads characters and produces structural tokens using slice indice
 
 Example token structure (Zig):
 ```zig
-const TokenKind = enum { identifier, keyword, string, comment, symbol };
+const TokenKind = enum {
+    identifier, keyword, symbol, string, number,
+    operator, newline, indent, comment, delimiter,
+};
 
 const Token = struct {
     kind: TokenKind,
     start: usize,
     end: usize,
+    line: usize,
+    col: usize,
+    /// Index into the grammar's KindVocabulary (0 for structural tokens).
+    kind_id: usize = 0,
 };
 
-const TokenPattern = union(enum) {
-    keyword: []const u8,
-    identifier,
-    symbol: u8,
+/// One element of a pattern sequence.
+const ComposableMatcher = struct {
+    kind: KindRef,                // .any | .one: TokenKind | .punctuation | .id: usize
+    text: TextConstraint = .any,  // .any | .exact: []const u8
+    capture: ?Capture = null,
 };
 ```
 
@@ -116,9 +124,9 @@ blocks:
 
 The Parser maintains a block stack for determining logic boundaries:
 ```zig
-const Block = struct {
-    kind: BlockKind, // e.g., braces, indentation
-    start: usize,
+const BlockStack = struct {
+    offsets: std.ArrayList(usize) = .empty,
+    // push/pop/top over open delimiter byte offsets.
 };
 ```
 
@@ -130,7 +138,6 @@ The design inherently favors speed and memory efficiency. Large repositories can
 | tokenization   | O(N)         |
 | index building | O(N)         |
 | parsing        | O(N)         |
-| nested parsing | O(matches)   |
 
 ### 4. Pattern Compilation & Automaton Builder
 During startup, instead of matching patterns repeatedly, the parser performs a one-time compilation:
@@ -179,17 +186,21 @@ MATCH → emit(Function)
 **Zig Automaton Structures:**
 ```zig
 const Transition = struct {
-    token: TokenPattern,
+    matcher: ComposableMatcher,
     next_state: usize,
+    capture: ?Capture = null,
+    is_optional: bool = false,
 };
 
 const State = struct {
-    transitions: []Transition,
-    event: ?EventKind,
+    transitions: []const Transition,
+    /// Non-empty only on a terminal state; identical-sequence patterns keep
+    /// every event here, in grammar order.
+    events: []const EventInfo = &.{},
 };
 
 const Automaton = struct {
-    states: []State, // State 0 is the root.
+    states: []const State, // State 0 is the root.
 };
 ```
 
@@ -200,7 +211,8 @@ fn addPattern(auto: *Automaton, pattern: Pattern) void {
     for (pattern.sequence) |token| {
         state = findOrCreateTransition(state, token);
     }
-    auto.states[state].event = pattern.event;
+    // Terminals accumulate events, so identical sequences coexist.
+    auto.states[state].events = append(auto.states[state].events, pattern.event);
 }
 ```
 
@@ -211,35 +223,29 @@ The Parser processes streaming tokens sequentially against the compiled root aut
 ```zig
 state = 0;
 
-for token in tokens {
-    if transition exists {
-        state = next_state
-    } else {
-        state = 0 // Reset to root safely
-    }
-
-    if state has event {
-        emit event
-    }
+for (tokens) |token| {
+    if (transition is optional and does not match) continue; // skip, keep state
+    state = step(state, token) orelse 0;                     // reset to root
+    if (state is terminal) bufferCandidate(state);           // no emit yet
 }
+
+// When the region ends, the best buffered candidate wins:
+// highest confidence → longest match → grammar order.
+emit(selectBestCandidate(buffered));
 ```
 This loop ensures the parser steps exactly once per token, maximizing speed and scaling effortlessly across massive repositories.
 
-### 6. Memory Strategy & Parallelization
-To stay highly performing, the parser uses Zig's Arena Allocator (`std.heap.ArenaAllocator`) for fast allocation and cheap deallocation without the memory footprint of classical ASTs.
-Repository parsing can be deeply parallelized:
-```zig
-std.Thread.spawn(...) // each worker thread indexes separate files.
-```
+### 6. Memory Strategy
+To stay highly performing, the parser uses Zig's Arena Allocator (`std.heap.ArenaAllocator`) for fast allocation and cheap deallocation without the memory footprint of classical ASTs. `parse-dir` is sequential today; parallel repository parsing is a future optimization and does not change output.
 
 ---
 
 ## 📜 Grammar DSL Specification
 
-The system uses a simple YAML/TOML structured DSL for defining **structural elements** over robust language parsing logic.
+The system uses a TOML DSL for defining **structural elements** over robust language parsing logic.
 
 ### Grammar File Layout
-The system supports a literal mapping pattern (TOML) or an explicit node capture mapping (YAML).
+Grammars are TOML files: a `[language]` table, a `[keywords]` table, and `[[patterns]]` entries.
 
 The `[language]` table may declare `extensions` — an array of file-extension
 strings used by `lasp parse-dir <dir> --grammar-dir <gdir>` to pick which files
@@ -286,17 +292,6 @@ type = "struct"
 sequence = ["struct", "identifier"]
 ```
 
-**Example (YAML Tree Capture Mapping):**
-```yaml
-nodes:
-  Function:
-    start: ["fn", "def", "function", "func"]
-    capture:
-      name: identifier
-      args: parentheses
-      body: block
-```
-
 ### Grammar-Defined Token Kinds (`[tokens]`)
 Without `[tokens]`, LASP tokenizes with a built-in C-family profile (identifiers, numbers, strings, single-character operators/symbols/delimiters). A grammar may replace that vocabulary with its own ordered kinds — each key declares exactly one recognizer:
 
@@ -321,7 +316,9 @@ See `examples/grammars/erlang_tokens.toml` and `examples/grammars/forth_tokens.t
 - **Keywords**: `"fn"`, `"class"`, `"import"`.
 - **Identifiers**: `IDENTIFIER`.
 - **Numbers**: `number` — matches any numeric token; supports `number?`; captures nothing; scores with the symbol weight.
+- **Strings**: `"string"` — any string token; `$s:STRING` captures one.
 - **Exact Identifiers**: `"Config:IDENTIFIER"` — matches an identifier token with exact text (no capture).
+- **Punctuation**: `"("`, `"{"`, `"-"`, `"@"` — matches an operator, symbol, or delimiter token by exact text (single character only).
 
 ### Identifier Captures
 Captures allow patterns to extract values from tokens. Represented by `$name:IDENTIFIER`.
@@ -369,7 +366,7 @@ prior = 0.5
 Multiple `[[patterns]]` entries sharing the same `type` name act as **alternatives of one type**: an occurrence matching any alternative emits a single event of that shared type. Overlapping alternatives collapse to one primary event (highest confidence → longest match → grammar order); if one alternative's sequence is a prefix of another's and the source matches the longer form, the longer form wins. A union of alternatives and an equivalent optional-tail pattern produce the same type, captures, and source region. Works for any type name — no new flags, grammar keys, or JSON fields.
 
 ### Block Definitions
-Blocks describe structural scopes either by tokens (`{ }`) or explicitly mapped for python/YAML logic:
+Blocks describe structural scopes either by tokens (`{ }`) or by indentation:
 ```
 block indentation: true
 ```
@@ -434,7 +431,7 @@ A score below 1.0 is a hint to check the grammar, not a verdict on the source:
 - Any change to the `confidence` value itself waits for an actionability study of how agents use the score. Frequency-based scoring across files is rejected for the core path, because it would make one file's output depend on other files
 
 ### Alternatives output (`--alternatives`)
-
+Parse-only flag: attaches an `alternatives` array to each event listing the losing competing candidates of the same region (`type`, `confidence`, captures). Off ⇒ byte-identical output; rejected on `query`; ignored by `--names-only`. With `--resemble`, advisory resemblance candidates appear in the same array with `"source": "resemblance"`.
 
 ### Resemblance output (`--resemble`)
 Opt-in parse-only flag: scores each token's partial membership against the grammar's own `char_class_run` kinds (relaxed recognition) and surfaces the best above-floor match as an advisory alternative. `0x01` under a `number` kind whose set is `0-9` surfaces as a low-confidence `number` candidate — the grammar is the feature basis, the binary supplies only the scoring. Implies alternatives collection; resemblance candidates carry `"source": "resemblance"`, `"resembled_kind"`, and `"membership"` (score == confidence). Never changes the winner or emits structure the grammar did not license. Rejected on `query`; ignored by `--names-only`; no char-class kinds ⇒ no resemblance; flag off ⇒ byte-identical output.
@@ -447,39 +444,39 @@ The parser functions as a CLI that generates JSON Event Streams, enabling simple
 
 **Commands:**
 ```bash
-lasp parse file.rs --grammar grammars/rust.toml
-lasp parse-dir ./repo --grammar-dir grammars/
+lasp parse file.rs --grammar examples/grammars/zig.toml
+lasp parse-dir ./repo --grammar-dir examples/grammars/
 
 # Stdin pipe support
-echo 'fn add() {}' | lasp parse - --grammar grammars/rust.toml
+echo 'fn add() {}' | lasp parse - --grammar examples/grammars/zig.toml
 
 # Node type filtering
-lasp parse file.rs --grammar grammars/rust.toml --node function
-lasp parse file.rs --grammar grammars/rust.toml -n call
+lasp parse file.rs --grammar examples/grammars/zig.toml --node function
+lasp parse file.rs --grammar examples/grammars/zig.toml -n call
 
 # Names-only output (plain text, one per line)
-lasp parse file.rs --grammar grammars/rust.toml --names-only
+lasp parse file.rs --grammar examples/grammars/zig.toml --names-only
 
 # Structural query (CSS-selector-inspired)
-lasp query 'function' file.rs -g grammars/rust.toml
-lasp query 'function[name="foo"]' file.rs -g grammars/rust.toml
-lasp query '*[confidence>0.8]' file.rs -g grammars/rust.toml
-lasp query 'call[name!="print"]' file.rs -g grammars/rust.toml --names-only
-lasp query 'function[name~="deadline"]' file.rs -g grammars/rust.toml  # contains
-lasp query 'function[name^="test_"]' file.rs -g grammars/rust.toml   # prefix
-lasp query 'call[callee$="export_quotes"]' file.rs -g grammars/rust.toml --names-only  # suffix (dotted captures)
+lasp query 'function' file.rs -g examples/grammars/zig.toml
+lasp query 'function[name="foo"]' file.rs -g examples/grammars/zig.toml
+lasp query '*[confidence>0.8]' file.rs -g examples/grammars/zig.toml
+lasp query 'call[name!="print"]' file.rs -g examples/grammars/zig.toml --names-only
+lasp query 'function[name~="deadline"]' file.rs -g examples/grammars/zig.toml  # contains
+lasp query 'function[name^="test_"]' file.rs -g examples/grammars/zig.toml   # prefix
+lasp query 'call[callee$="export_quotes"]' file.rs -g examples/grammars/zig.toml --names-only  # suffix (dotted captures)
 
 # NDJSON output (one JSON value per line, --jsonl)
-lasp parse file.rs -g grammars/rust.toml --jsonl
-lasp parse-dir ./repo --grammar-dir grammars/ --jsonl
-lasp query 'function' file.rs -g grammars/rust.toml --jsonl
+lasp parse file.rs -g examples/grammars/zig.toml --jsonl
+lasp parse-dir ./repo --grammar-dir examples/grammars/ --jsonl
+lasp query 'function' file.rs -g examples/grammars/zig.toml --jsonl
 
 # Count events exactly (one JSON value per line) and filter with jq
-lasp parse file.rs -g grammars/rust.toml --jsonl | wc -l
-lasp parse file.rs -g grammars/rust.toml --jsonl | jq -c 'select(.type == "function")'
+lasp parse file.rs -g examples/grammars/zig.toml --jsonl | wc -l
+lasp parse file.rs -g examples/grammars/zig.toml --jsonl | jq -c 'select(.type == "function")'
 
 # Composable pipeline
-echo 'fn add() {}' | lasp parse - -g grammars/rust.toml --node function --names-only
+echo 'fn add() {}' | lasp parse - -g examples/grammars/zig.toml --node function --names-only
 
 # Version: released builds print plain semver (requires a matching git tag + clean tree); dev builds print X.Y.Z-dev+<short-commit>
 lasp --version
@@ -516,7 +513,7 @@ LASP provides built-in help for discoverability:
 
 Help takes precedence over other flags: `lasp --help --version` shows help, not version. When no arguments are given (`lasp`), general help is printed to stderr and the exit code is 1 (see the Exit Codes section of `AGENT_USAGE.md`).
 
-**Output JSON Code snippet Events:**
+**Output JSON Events:**
 ```json
 {
   "events": [
@@ -525,17 +522,25 @@ Help takes precedence over other flags: `lasp --help --version` shows help, not 
       "name": "login",
       "start": 120,
       "end": 240,
-      "confidence": 0.94
+      "line": 5,
+      "confidence": 1.00,
+      "col": 0,
+      "block_start": null
     },
     {
       "type": "call",
       "callee": "validate",
-      "pos": 180,
-      "parent_range": [120, 240]
+      "start": 180,
+      "end": 195,
+      "line": 7,
+      "confidence": 1.00,
+      "col": 4,
+      "block_start": 120
     }
   ]
 }
 ```
+`end` is the end of the matched sequence (just past the last matched token). Add a `[[patterns.extent]]` table to emit the construct's body end as an integer field; add `[[patterns.count]]` tables for integer counts such as `args`.
 
 ### 🤖 AI Agent Workflow & MCP Integration
 
@@ -543,8 +548,8 @@ The exact problem this tool solves is empowering AI agents to understand sprawli
 
 **The Autonomous Agent Loop:**
 1. **Discovery:** The AI Agent encounters an unknown language, framework, or massive file.
-2. **Grammar Generation:** The Agent dynamically writes a lightweight `.toml` or `.yaml` syntax grammar defining exactly what key structural boundaries it needs to see (e.g. `pattern sql = "SELECT" IDENTIFIER`).
-3. **Execution (MCP Tool):** The Agent dispatches LASP via an MCP Tool, executing the engine against the codebase using the newly drafted grammar.
+2. **Grammar Generation:** The Agent dynamically writes a lightweight `.toml` syntax grammar defining exactly what key structural boundaries it needs to see (e.g. a `SELECT` + identifier pattern).
+3. **Execution:** The Agent runs the LASP CLI against the codebase using the newly drafted grammar. (An MCP server is planned, not implemented — the CLI is the interface today.)
 ```json
 {
   "spec": "my_sql_extraction_rule",
@@ -552,39 +557,44 @@ The exact problem this tool solves is empowering AI agents to understand sprawli
 }
 ```
 4. **Structured Evaluation:** LASP extremely quickly returns the localized JSON outputs, feeding the structured data immediately back to the Agent.
-5. **Insights:** The Agent evaluates the exact lines, context scores, and parent ranges without reading the raw code text, looping back to refine its queries or vectorizing the results for Long Term Memory organically.
+5. **Insights:** The Agent evaluates the exact lines, confidence scores, and block boundaries without reading the raw code text, looping back to refine its queries or vectorizing the results for Long Term Memory organically.
 
 ---
 
-## 📂 Project Structure Example
+## 📂 Project Structure
 ```text
 src/
- ├─ main.zig
- ├─ main_test.zig
- ├─ test_support.zig
+ ├─ main.zig              # Entry point, CLI dispatch
+ ├─ main_test.zig         # Integration tests + the `.feature` runner
+ ├─ feature.zig           # Test-only: `.feature` model and step decoding
+ ├─ test_support.zig      # Shared test fixtures
  ├─ cli/
- │   ├─ args.zig
- │   ├─ diagnostics.zig
- │   ├─ source.zig
- │   ├─ grammar_set.zig
- │   ├─ pipeline.zig
- │   └─ output.zig
+ │   ├─ args.zig           # CLI argument parsing
+ │   ├─ diagnostics.zig    # error: line reporter and message tables
+ │   ├─ source.zig         # Source readers
+ │   ├─ grammar_set.zig    # Default grammar search (.lasp/grammars)
+ │   ├─ pipeline.zig       # One grammar pipeline
+ │   └─ output.zig         # One output step (framing, names-only)
  ├─ grammar/
- │   ├─ loader.zig
- │   ├─ toml_access.zig
- │   └─ compiler.zig
+ │   ├─ loader.zig         # TOML grammar loading
+ │   ├─ toml_access.zig    # Typed TOML accessors
+ │   └─ compiler.zig       # Pattern → Automaton compilation
  ├─ parser/
- │   ├─ tokenizer.zig
- │   ├─ automaton.zig
- │   ├─ engine.zig
- │   └─ events.zig
+ │   ├─ tokenizer.zig      # Character → Token stream
+ │   ├─ engine.zig         # Streaming parse loop, competing patterns
+ │   ├─ events.zig         # Event types, confidence scoring
+ │   └─ resemblance.zig    # Grammar-projected resemblance scorer
+ ├─ query/
+ │   ├─ filter.zig         # QueryFilter data model
+ │   ├─ parser.zig         # Selector string → QueryFilter
+ │   └─ evaluator.zig      # Events × QueryFilter → filtered events
  └─ output/
-     └─ json.zig
-grammars/
- ├─ python.toml
- ├─ rust.toml
- ├─ javascript.toml
- └─ go.toml
+     └─ json.zig           # JSON / NDJSON serialization
+examples/
+ └─ grammars/              # erlang.toml, erlang_tokens.toml, forth_tokens.toml, markdown_tasks.toml, zig.toml
+tests/
+ ├─ features/              # Executable CLI contract: *.feature scenarios + gherkin.toml
+ └─ fixtures/              # Sample sources and test grammars
 ```
 
 ---
