@@ -58,6 +58,12 @@ tests/scripts/dead_code.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Section 1 `Unreferenced functions` lists production functions nothing mentions; exit 1 means section 1 is non-empty (outside the script's `ALLOWLIST`, initially `main`). Section 2 `Test-only functions` lists production functions mentioned only inside test blocks (informational). Exit 2 is a usage or tool failure (missing or failing binary). It uses `tests/fixtures/grammars/zig_test_blocks.toml` to find test blocks. The report is name-based, so it cannot see same-name collisions, write-only locals, test-only fields, transitively dead types, discarded parameters, or duplicate shapes.
 
+**Hot-path report (LASP on its own `src/**/*.zig`):**
+```bash
+tests/scripts/hot_paths.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Section 1 `Hot functions` ranks callees by production call sites, section 2 `Widest functions` ranks production functions by distinct callees, section 3 `Duplicate bodies` groups production functions whose normalized token sequences are identical (identifiers, keywords, strings and numbers collapsed) as factoring candidates. It uses `tests/fixtures/grammars/zig_extent.toml` for function extents and the test-block grammar to exclude tests. Name-based, so same-name collisions and method-style calls count per name; clone detection finds token-shape clones, not near-misses. Exit 0 on a report, 2 on a usage or tool failure.
+
 **Union-read report (LASP on `src/grammar/loader.zig`):**
 ```bash
 bash tests/scripts/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig

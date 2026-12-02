@@ -1,0 +1,32 @@
+# Function-extent grammar for tests/scripts/hot_paths.sh.
+# Emits one event per Zig function; `start` .. `body_end` is the body region.
+[language]
+name = "zig-extent"
+extensions = [".zig"]
+
+[keywords]
+function = ["fn", "pub"]
+struct = ["struct", "enum", "union"]
+call = ["if", "while", "for", "switch", "return"]
+
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]
