@@ -197,28 +197,6 @@ const MatchView = struct {
     positions: []const usize,
 };
 
-fn matchView(
-    origin: MatchOrigin,
-    tail: MatchTail,
-    prev_token: ?[]const u8,
-    kinds: []const TokenKind,
-    texts: []const []const u8,
-    qualities: []const MatchResult,
-    captures: []const CaptureEntry,
-    positions: []const usize,
-) MatchView {
-    return .{
-        .origin = origin,
-        .tail = tail,
-        .prev_token = prev_token,
-        .kinds = kinds,
-        .texts = texts,
-        .qualities = qualities,
-        .captures = captures,
-        .positions = positions,
-    };
-}
-
 /// Per-run, read-only context of the buffering code, built once per loop body.
 const BufferEnv = struct {
     patterns: []const loader.Pattern,
@@ -616,7 +594,16 @@ const ParseState = struct {
     }
 
     fn view(self: *ParseState) MatchView {
-        return matchView(self.origin, self.tail, self.match_start_prev_token, self.matched_kinds.items, self.matched_texts.items, self.matched_qualities.items, self.pending_captures.items, self.matched_positions.items);
+        return .{
+            .origin = self.origin,
+            .tail = self.tail,
+            .prev_token = self.match_start_prev_token,
+            .kinds = self.matched_kinds.items,
+            .texts = self.matched_texts.items,
+            .qualities = self.matched_qualities.items,
+            .captures = self.pending_captures.items,
+            .positions = self.matched_positions.items,
+        };
     }
 
     /// Buffers every event of the current terminal state. With `min_evidence`
@@ -7432,7 +7419,16 @@ test "bufferCandidateWithMinEvidence: rejects no required element, otherwise for
     const kinds = [_]TokenKind{.keyword};
     const texts = [_][]const u8{"fn"};
     const qualities = [_]MatchResult{.full_match};
-    const view = matchView(originAt(&unit_tokens, 0), tailAfter(&unit_tokens, 0, null), null, &kinds, &texts, &qualities, &.{}, &.{0});
+    const view = MatchView{
+        .origin = originAt(&unit_tokens, 0),
+        .tail = tailAfter(&unit_tokens, 0, null),
+        .prev_token = null,
+        .kinds = &kinds,
+        .texts = &texts,
+        .qualities = &qualities,
+        .captures = &.{},
+        .positions = &.{0},
+    };
     var candidates: std.ArrayList(CandidateEvent) = .empty;
 
     try testing.expect(!try bufferCandidateWithMinEvidence(true, env, &candidates, .{ .type_name = "only_optional", .pattern_index = 0 }, view));
@@ -7853,7 +7849,16 @@ test "minimum evidence rejects matched optional before unmatched required" {
     }, .captures = &.{} }};
     var stats: ScanStats = .{};
     const env = BufferEnv{ .patterns = patterns, .tokens = &unit_tokens, .source = "fn add !! x", .weights = .{}, .lookback = try LookbackBuffer.init(a, 0), .block_stack = .{}, .allocator = a, .stats = &stats };
-    const view = matchView(originAt(&unit_tokens, 0), tailAfter(&unit_tokens, 0, null), null, &.{.keyword}, &.{"fn"}, &.{.full_match}, &.{}, &.{0});
+    const view = MatchView{
+        .origin = originAt(&unit_tokens, 0),
+        .tail = tailAfter(&unit_tokens, 0, null),
+        .prev_token = null,
+        .kinds = &.{.keyword},
+        .texts = &.{"fn"},
+        .qualities = &.{.full_match},
+        .captures = &.{},
+        .positions = &.{0},
+    };
     var candidates: std.ArrayList(CandidateEvent) = .empty;
     try testing.expect(!try bufferCandidateWithMinEvidence(true, env, &candidates, .{ .type_name = "p", .pattern_index = 0 }, view));
 }

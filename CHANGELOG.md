@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Internal: `parseImpl` now takes a `ParseConfig` (the nine read-only inputs) plus `count`, `allocator`, and `stats` — 12 parameters down to 4. `ParseState` gained `blocks`/`weights` fields and a `makeEnv()` with no argument; the public `parse` signature is unchanged. No behavior changes.
 - Internal: the public `parse` now takes a `ParseConfig` plus the allocator (10 parameters down to 2); all 182 call sites build the config literal. The `ParseConfig` type is the single description of a parse run's read-only inputs. No behavior changes.
 - Internal: `flushCandidates` is now a `ParseState` method (`self` plus the comptime `count`) instead of a 10-parameter free function; `ParseState.flush` is gone and its four call sites call `flushCandidates` directly. The test helper builds a `ParseState`. No behavior changes.
+- Internal: the 8-parameter `matchView` helper is gone; `ParseState.view` and two tests build the `MatchView` struct literal directly. No behavior changes.
 - `tests/scripts/function_sizes.sh` reports line span alongside bytes; `tests/scripts/arity_report.sh` reports parameter counts (the grammar stops before the `(`, and a trailing comma is not counted, so `parse` shows 10 parameters, not 12).
 
 ## [0.7.0] - 2026-12-02
