@@ -140,13 +140,11 @@ pub const enclosing_help_text =
 
 /// Returns the help text for a given topic. null → general help.
 pub fn helpText(topic: ?Command) []const u8 {
-    return switch (topic orelse return general_help_text) {
-        .parse => parse_help_text,
-        .parse_dir => parse_dir_help_text,
-        .query => query_help_text,
-        .enclosing => enclosing_help_text,
-        else => general_help_text,
-    };
+    const t = topic orelse return general_help_text;
+    for (command_specs) |s| {
+        if (s.command == t) return s.help;
+    }
+    return general_help_text;
 }
 
 /// Returns a human-readable error message for a CliError.
@@ -222,6 +220,106 @@ const enclosing_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 
+/// One positional argument's destination and the error when it is absent.
+const PositionalSlot = enum { target_path, query_selector, line_text };
+
+const PositionalSpec = struct {
+    slot: PositionalSlot,
+    missing: CliError,
+};
+
+/// Two boolean slots that may not both be set.
+const ConflictSpec = struct {
+    a: BoolSlot,
+    b: BoolSlot,
+    err: CliError,
+};
+
+/// A boolean slot a command does not accept. Checked after the conflicts, so a
+/// conflict outranks a forbid (design D6).
+const ForbidSpec = struct {
+    slot: BoolSlot,
+    err: CliError,
+};
+
+/// The single description of a command: name, positionals, flags, conflicts,
+/// forbids and help.
+const CommandSpec = struct {
+    command: Command,
+    name: []const u8,
+    /// Extra spellings that resolve to this command (`--version`, `-V`).
+    aliases: []const []const u8 = &.{},
+    /// True for `version`/`help`: no positionals, no flags, no help topic.
+    global: bool = false,
+    positionals: []const PositionalSpec = &.{},
+    flags: []const FlagSpec = &.{},
+    conflicts: []const ConflictSpec = &.{},
+    forbids: []const ForbidSpec = &.{},
+    help: []const u8,
+    /// Accepted spellings deliberately absent from `help`; the help-coverage
+    /// test skips them (design D8-C).
+    help_exempt: []const []const u8 = &.{},
+};
+
+const command_specs = [_]CommandSpec{
+    .{
+        .command = .parse,
+        .name = "parse",
+        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingFilePath }},
+        .flags = &parse_flag_specs,
+        .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
+        .help = parse_help_text,
+        // Accepted and ignored on `parse` (D8 table).
+        .help_exempt = &.{ "--grammar-dir", "--alternatives" },
+    },
+    .{
+        .command = .parse_dir,
+        .name = "parse-dir",
+        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingDirectoryPath }},
+        .flags = &parse_flag_specs,
+        .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
+        .forbids = &.{.{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }},
+        .help = parse_dir_help_text,
+        // Accepted via the shared `parse_flag_specs` but absent from help (D8 table).
+        .help_exempt = &.{ "-g", "--grammar", "-n", "--node", "--alternatives", "--resemble" },
+    },
+    .{
+        .command = .query,
+        .name = "query",
+        .positionals = &.{
+            .{ .slot = .query_selector, .missing = error.MissingSelectorString },
+            .{ .slot = .target_path, .missing = error.MissingFilePath },
+        },
+        .flags = &query_flag_specs,
+        .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
+        .help = query_help_text,
+    },
+    .{
+        .command = .enclosing,
+        .name = "enclosing",
+        .positionals = &.{
+            .{ .slot = .target_path, .missing = error.MissingFilePath },
+            .{ .slot = .line_text, .missing = error.MissingLineNumber },
+        },
+        .flags = &enclosing_flag_specs,
+        .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
+        .help = enclosing_help_text,
+    },
+    .{
+        .command = .version,
+        .name = "version",
+        .aliases = &.{ "--version", "-V" },
+        .global = true,
+        .help = general_help_text,
+    },
+    .{
+        .command = .help,
+        .name = "help",
+        .global = true,
+        .help = general_help_text,
+    },
+};
+
 fn matchesAny(spellings: []const []const u8, arg: []const u8) bool {
     for (spellings) |s| {
         if (std.mem.eql(u8, s, arg)) return true;
@@ -245,6 +343,34 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .resemble => out.resemble = value,
         .list_all => out.list_all = value,
     }
+}
+
+fn setPositional(out: *ParsedArgs, slot: PositionalSlot, value: []const u8) void {
+    switch (slot) {
+        .target_path => out.target_path = value,
+        .query_selector => out.query_selector = value,
+        .line_text => out.line_text = value,
+    }
+}
+
+fn slotEnabled(out: *const ParsedArgs, slot: BoolSlot) bool {
+    return switch (slot) {
+        .names_only => out.names_only,
+        .jsonl => out.jsonl,
+        .alternatives => out.alternatives,
+        .resemble => out.resemble,
+        .list_all => out.list_all,
+    };
+}
+
+fn findSpec(name: []const u8) ?CommandSpec {
+    for (command_specs) |s| {
+        if (std.mem.eql(u8, s.name, name)) return s;
+        for (s.aliases) |a| {
+            if (std.mem.eql(u8, a, name)) return s;
+        }
+    }
+    return null;
 }
 
 /// Scans `args[start..]` against `specs`, writing each flag into `out`.
@@ -287,13 +413,10 @@ fn scanFlags(
 pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
     if (args.len == 0) return error.NoCommand;
 
-    // Help pre-scan: a Help_Flag anywhere wins over everything except NoCommand,
-    // and takes precedence over Version_Flag (Requirement 5, 6).
-    // `--jsonl` conflicts with version/help output regardless of where the
-    // flags appear (R5/R6) — including argv where the first token is not a
-    // recognized command (e.g. `--jsonl --version`).
-    if (hasJsonl(args) and (hasVersionFlag(args) or helpScan(args))) return error.JsonlOnNonOutputCommand;
-
+    // Global prescan — unchanged: help/version precedence and the
+    // `--jsonl`-with-help/version rejection run before command lookup.
+    if (hasJsonl(args) and (hasVersionFlag(args) or helpScan(args)))
+        return error.JsonlOnNonOutputCommand;
     if (helpScan(args)) {
         if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
         return ParsedArgs{
@@ -303,107 +426,32 @@ pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
         };
     }
 
-    // Parse command
-    const command = parseCommand(args[0]) orelse return error.UnrecognizedCommand;
-
-    // Version and help are global commands: report and exit before any positional parsing.
-    if (command == .version) {
+    const spec = findSpec(args[0]) orelse return error.UnrecognizedCommand;
+    if (spec.global) {
         if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
-        return ParsedArgs{ .command = .version, .target_path = "" };
-    }
-    if (command == .help) {
-        if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
-        return ParsedArgs{ .command = .help, .target_path = "", .help_topic = null };
+        return ParsedArgs{ .command = spec.command, .target_path = "" };
     }
 
-    // Query command has different positional arg structure:
-    //   query <selector> <file_path> [flags]
-    // Parse/parse-dir:
-    //   parse <file_path> [flags]
-    if (command == .query) {
-        return parseQueryArgs(args);
+    var parsed = ParsedArgs{ .command = spec.command, .target_path = "" };
+    var i: usize = 1;
+    for (spec.positionals) |p| {
+        if (i >= args.len) return p.missing;
+        setPositional(&parsed, p.slot, args[i]);
+        i += 1;
     }
-    if (command == .enclosing) {
-        return parseEnclosingArgs(args);
+    if (try scanFlags(args, i, spec.flags, &parsed)) |early| return early;
+
+    for (spec.conflicts) |c| {
+        if (slotEnabled(&parsed, c.a) and slotEnabled(&parsed, c.b)) return c.err;
     }
-
-    // Must have at least a target path after the command
-    if (args.len < 2) {
-        return switch (command) {
-            .parse => error.MissingFilePath,
-            .parse_dir => error.MissingDirectoryPath,
-            .query, .enclosing, .version, .help => unreachable,
-        };
+    for (spec.forbids) |f| {
+        if (slotEnabled(&parsed, f.slot)) return f.err;
     }
-
-    const target_path = args[1];
-
-    var parsed = ParsedArgs{
-        .command = command,
-        .target_path = target_path,
-    };
-    if (try scanFlags(args, 2, &parse_flag_specs, &parsed)) |early| return early;
-
-    if (parsed.names_only and parsed.jsonl) return error.JsonlWithNamesOnly;
-    if (parsed.names_only and command == .parse_dir) return error.NamesOnlyOnParseDir;
-
-    return parsed;
-}
-
-/// Parses arguments for the `query` command.
-/// Expected format: query <selector> <file_path> [--grammar/-g <path>] [--names-only]
-fn parseQueryArgs(args: []const []const u8) CliError!ParsedArgs {
-    // args[0] is "query", need at least selector at args[1]
-    if (args.len < 2) return error.MissingSelectorString;
-
-    const query_selector = args[1];
-
-    // Need file path at args[2]
-    if (args.len < 3) return error.MissingFilePath;
-
-    const target_path = args[2];
-
-    var parsed = ParsedArgs{
-        .command = .query,
-        .target_path = target_path,
-        .query_selector = query_selector,
-    };
-    if (try scanFlags(args, 3, &query_flag_specs, &parsed)) |early| return early;
-
-    if (parsed.names_only and parsed.jsonl) return error.JsonlWithNamesOnly;
-
-    return parsed;
-}
-
-/// Parses arguments for the `enclosing` command.
-/// Expected format: enclosing <file_path> <line> [flags]
-fn parseEnclosingArgs(args: []const []const u8) CliError!ParsedArgs {
-    // args[0] is "enclosing"
-    if (args.len < 2) return error.MissingFilePath;
-    if (args.len < 3) return error.MissingLineNumber;
-
-    var parsed = ParsedArgs{
-        .command = .enclosing,
-        .target_path = args[1],
-        .line_text = args[2],
-    };
-    if (try scanFlags(args, 3, &enclosing_flag_specs, &parsed)) |early| return early;
-
-    if (parsed.names_only and parsed.jsonl) return error.JsonlWithNamesOnly;
-
     return parsed;
 }
 
 fn parseCommand(arg: []const u8) ?Command {
-    if (std.mem.eql(u8, arg, "parse")) return .parse;
-    if (std.mem.eql(u8, arg, "parse-dir")) return .parse_dir;
-    if (std.mem.eql(u8, arg, "query")) return .query;
-    if (std.mem.eql(u8, arg, "enclosing")) return .enclosing;
-    if (std.mem.eql(u8, arg, "version")) return .version;
-    if (std.mem.eql(u8, arg, "--version")) return .version;
-    if (std.mem.eql(u8, arg, "-V")) return .version;
-    if (std.mem.eql(u8, arg, "help")) return .help;
-    return null;
+    return (findSpec(arg) orelse return null).command;
 }
 
 /// Returns true if `arg` is the `--help` or `-h` flag (exact string equality).
@@ -440,11 +488,8 @@ fn hasVersionFlag(args: []const []const u8) bool {
 /// Maps a token to a subcommand topic (only `parse`/`parse-dir`/`query`).
 /// Returns `null` for any other input (including `help`, `version`, `--help`, etc.).
 pub fn parseSubcommand(arg: []const u8) ?Command {
-    if (std.mem.eql(u8, arg, "parse")) return .parse;
-    if (std.mem.eql(u8, arg, "parse-dir")) return .parse_dir;
-    if (std.mem.eql(u8, arg, "query")) return .query;
-    if (std.mem.eql(u8, arg, "enclosing")) return .enclosing;
-    return null;
+    const s = findSpec(arg) orelse return null;
+    return if (s.global) null else s.command;
 }
 
 // --- Unit Tests ---
@@ -1425,4 +1470,88 @@ test "enclosing: help topic and message" {
     try testing.expect(parseSubcommand("enclosing") == .enclosing);
     try testing.expectEqualStrings(enclosing_help_text, helpText(.enclosing));
     try testing.expectEqualStrings("enclosing command requires a line number", formatCliError(error.MissingLineNumber));
+}
+
+test "command_specs: every command has one spec and names round-trip" {
+    for (command_specs) |s| {
+        try testing.expect(parseCommand(s.name) == s.command);
+        for (s.aliases) |a| try testing.expect(parseCommand(a) == s.command);
+        if (s.global) {
+            try testing.expect(parseSubcommand(s.name) == null);
+        } else {
+            try testing.expect(parseSubcommand(s.name) == s.command);
+        }
+    }
+    var seen = [_]bool{false} ** 6;
+    for (command_specs) |s| seen[@intFromEnum(s.command)] = true;
+    for (seen) |v| try testing.expect(v);
+}
+
+test "command_specs: every flag spelling is accepted by its command" {
+    for (command_specs) |s| {
+        if (s.global) continue;
+        for (s.flags) |f| {
+            for (f.spellings) |sp| {
+                var buf: [2][]const u8 = undefined;
+                buf[0] = sp;
+                var n: usize = 1;
+                switch (f.kind) {
+                    .value => {
+                        buf[1] = "V";
+                        n = 2;
+                    },
+                    else => {},
+                }
+                const argv = buf[0..n];
+                var out = ParsedArgs{ .command = s.command, .target_path = "" };
+                switch (f.kind) {
+                    .reject => |e| try testing.expectError(e, scanFlags(argv, 0, s.flags, &out)),
+                    .version => {},
+                    else => try testing.expect((try scanFlags(argv, 0, s.flags, &out)) == null),
+                }
+            }
+        }
+    }
+}
+
+test "command_specs: a spelling a command does not list is rejected" {
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "query", "sel", "F", "--grammar-dir" }));
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "parse", "F", "--all" }));
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "enclosing", "F", "1", "--grammar-dir" }));
+}
+
+test "command_specs: conflicts and forbids yield their declared errors" {
+    try testing.expectError(error.JsonlWithNamesOnly, parseArgs(&.{ "parse", "F", "--jsonl", "--names-only" }));
+    try testing.expectError(error.JsonlWithNamesOnly, parseArgs(&.{ "query", "sel", "F", "--jsonl", "--names-only" }));
+    try testing.expectError(error.NamesOnlyOnParseDir, parseArgs(&.{ "parse-dir", "d", "--names-only" }));
+    // D6 precedence: conflict before forbid, unrecognized flag before forbid.
+    try testing.expectError(error.JsonlWithNamesOnly, parseArgs(&.{ "parse-dir", "d", "--names-only", "--jsonl" }));
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "parse-dir", "d", "--names-only", "--bogus" }));
+}
+
+test "command_specs: help lists every documented flag spelling" {
+    specs: for (command_specs) |s| {
+        if (s.global) continue :specs;
+        flags: for (s.flags) |f| {
+            switch (f.kind) {
+                .reject, .version => continue :flags,
+                .flag => |slot| {
+                    var forbidden = false;
+                    for (s.forbids) |fb| {
+                        if (fb.slot == slot) forbidden = true;
+                    }
+                    if (forbidden) continue :flags;
+                },
+                .value => {},
+            }
+            spellings: for (f.spellings) |sp| {
+                var exempt = false;
+                for (s.help_exempt) |e| {
+                    if (std.mem.eql(u8, e, sp)) exempt = true;
+                }
+                if (exempt) continue :spellings;
+                try testing.expect(std.mem.indexOf(u8, s.help, sp) != null);
+            }
+        }
+    }
 }
