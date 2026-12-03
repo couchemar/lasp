@@ -260,3 +260,87 @@ Feature: query results
       { "events": [ { "type": "val", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0, "n": "2" }, { "type": "val", "start": 6, "end": 11, "line": 1, "confidence": 1.00, "col": 6, "n": "3" }, { "type": "val", "start": 12, "end": 19, "line": 1, "confidence": 1.00, "col": 12, "n": "2.0" } ] }
       """
     And stderr is empty
+
+  Scenario: a directory query filters every matching file
+    When I run "query function tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      """
+    And stderr is empty
+
+  Scenario: a directory query with --jsonl writes one record per event
+    When I run "query function tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "file": "a.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "b.py", "grammar": "python.toml", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "sub/c.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      """
+    And stderr is empty
+
+  Scenario: a directory query with no match is an empty array
+    When I run "query nosuchtype tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      []
+      """
+    And stderr is empty
+
+  Scenario: a directory query applies --node before evaluation
+    When I run "query function tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --node function"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      """
+    And stderr is empty
+
+  Scenario: a file matched by two grammars lists both entries
+    When I run "query function tests/fixtures/dir_order --grammar-dir tests/fixtures/grammars_multi_dir --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "file": "Z.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "Z.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a-b/x.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a-b/x.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a/x.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a/x.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "b.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "b.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      """
+    And stderr is empty
+
+  Scenario: --names-only is rejected for a directory target
+    When I run "query function tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --names-only is not supported when the target is a directory\n"
+
+  Scenario: -g is rejected for a directory target
+    When I run "query function tests/fixtures/dir_sample -g examples/grammars/zig.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --grammar/-g is not supported when the target is a directory; use --grammar-dir\n"
+
+  Scenario: a missing directory keeps the single-file error
+    When I run "query function tests/fixtures/nope_dir -g examples/grammars/zig.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: file not found: tests/fixtures/nope_dir\nerror: failed to read file: tests/fixtures/nope_dir\n"
+
+  Scenario: a directory query uses a default grammar from .lasp/grammars
+    Given the working directory "tests/fixtures/cwd/default_single"
+    When I run "query function ."
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      """
+    And stderr is empty

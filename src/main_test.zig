@@ -2198,3 +2198,112 @@ test "enclosing: a missing grammar is reported before a past-the-end line" {
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, "failed to read grammar file") != null);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, "past the end") == null);
 }
+
+const cfqFiles = [_]struct { path: []const u8, grammar: []const u8 }{
+    .{ .path = "tests/fixtures/dir_sample/a.erl", .grammar = "tests/fixtures/grammars_dir/erlang.toml" },
+    .{ .path = "tests/fixtures/dir_sample/b.py", .grammar = "tests/fixtures/grammars_dir/python.toml" },
+    .{ .path = "tests/fixtures/dir_sample/sub/c.erl", .grammar = "tests/fixtures/grammars_dir/erlang.toml" },
+};
+
+fn cfqExpected(allocator: std.mem.Allocator, selector: []const u8, sandbox: ?support.ActiveSandbox) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (cfqFiles) |f| {
+        const r = try runLasp(allocator, &.{ "query", selector, f.path, "-g", f.grammar, "--jsonl" }, sandbox);
+        defer allocator.free(r.stdout);
+        defer allocator.free(r.stderr);
+        try out.appendSlice(allocator, r.stdout);
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+fn cfqStripPrefix(allocator: std.mem.Allocator, stream: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var lines = std.mem.splitScalar(u8, stream, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        const idx = std.mem.indexOf(u8, line, "\"type\"") orelse return error.ExpectedType;
+        try out.appendSlice(allocator, "{ ");
+        try out.appendSlice(allocator, line[idx..]);
+        try out.append(allocator, '\n');
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+test "query directory mode equals the per-file query events" {
+    const allocator = std.testing.allocator;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+
+    const dir = try runLasp(allocator, &.{
+        "query", "function", "tests/fixtures/dir_sample", "--grammar-dir", "tests/fixtures/grammars_dir", "--jsonl",
+    }, sb.active());
+    defer allocator.free(dir.stdout);
+    defer allocator.free(dir.stderr);
+
+    const expected = try cfqExpected(allocator, "function", sb.active());
+    defer allocator.free(expected);
+    const stripped = try cfqStripPrefix(allocator, dir.stdout);
+    defer allocator.free(stripped);
+
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, dir.term);
+    try std.testing.expectEqualStrings(expected, stripped);
+}
+
+test "property: directory mode events equal per-file query for every selector" {
+    const allocator = std.testing.allocator;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+
+    const selectors = [_][]const u8{ "function", "call", "*", "nosuchtype" };
+    for (selectors) |sel| {
+        const dir = try runLasp(allocator, &.{
+            "query", sel, "tests/fixtures/dir_sample", "--grammar-dir", "tests/fixtures/grammars_dir", "--jsonl",
+        }, sb.active());
+        defer allocator.free(dir.stdout);
+        defer allocator.free(dir.stderr);
+        const expected = try cfqExpected(allocator, sel, sb.active());
+        defer allocator.free(expected);
+        const stripped = try cfqStripPrefix(allocator, dir.stdout);
+        defer allocator.free(stripped);
+        try std.testing.expectEqualStrings(expected, stripped);
+    }
+}
+
+test "query directory mode omits pairs without matches" {
+    const allocator = std.testing.allocator;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+
+    const r = try runLasp(allocator, &.{
+        "query", "nosuchtype", "tests/fixtures/dir_sample", "--grammar-dir", "tests/fixtures/grammars_dir",
+    }, sb.active());
+    defer allocator.free(r.stdout);
+    defer allocator.free(r.stderr);
+
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
+    try std.testing.expectEqualStrings("[]\n", r.stdout);
+}
+
+test "query directory mode rejects --names-only and -g" {
+    const allocator = std.testing.allocator;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+
+    const names = try runLasp(allocator, &.{
+        "query", "function", "tests/fixtures/dir_sample", "--grammar-dir", "tests/fixtures/grammars_dir", "--names-only",
+    }, sb.active());
+    defer allocator.free(names.stdout);
+    defer allocator.free(names.stderr);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 1 }, names.term);
+    try std.testing.expectEqual(@as(usize, 0), names.stdout.len);
+    try std.testing.expect(std.mem.indexOf(u8, names.stderr, "not supported when the target is a directory") != null);
+
+    const g = try runLasp(allocator, &.{
+        "query", "function", "tests/fixtures/dir_sample", "-g", "examples/grammars/zig.toml",
+    }, sb.active());
+    defer allocator.free(g.stdout);
+    defer allocator.free(g.stderr);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 1 }, g.term);
+    try std.testing.expectEqual(@as(usize, 0), g.stdout.len);
+    try std.testing.expect(std.mem.indexOf(u8, g.stderr, "use --grammar-dir") != null);
+}

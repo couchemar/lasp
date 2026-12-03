@@ -350,6 +350,16 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 - Wildcard type (`*`)
 - Grammar is always required (no raw token mode)
 
+### Directory mode
+
+`lasp query` also takes a directory. `lasp query <selector> <dir> --grammar-dir <dir>` walks the tree, loads grammars exactly as `parse-dir` (from `--grammar-dir` or `.lasp/grammars` when omitted), evaluates the selector per file, and writes one `{ "file", "grammar", "events" }` record per matching `(file, grammar)` pair — the same array `parse-dir` writes. A pair with no matching event is omitted, so an empty result is `[]` with exit 0. `--jsonl` writes the same flattened one-record-per-event stream as `parse-dir`.
+
+```bash
+lasp query 'function[name="parseArgs"]' src --grammar-dir examples/grammars
+```
+
+`-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged; `--grammar-dir` and `-n`/`--node` are accepted there and ignored.
+
 ## `lasp enclosing`
 
 `lasp enclosing <file> <line>` prints the innermost structural event whose region covers a 1-based line. It answers "grep found a line — which construct is it in?".

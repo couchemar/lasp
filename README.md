@@ -465,6 +465,7 @@ lasp query 'function' file.rs -g examples/grammars/zig.toml
 lasp query 'function[name="foo"]' file.rs -g examples/grammars/zig.toml
 lasp query '*[confidence>0.8]' file.rs -g examples/grammars/zig.toml
 lasp query 'function[line>=10][line<=20]' file.rs -g examples/grammars/zig.toml  # position range
+lasp query 'function[name="parseArgs"]' src --grammar-dir examples/grammars  # repo-wide
 
 lasp query 'call[name!="print"]' file.rs -g examples/grammars/zig.toml --names-only
 lasp query 'function[name~="deadline"]' file.rs -g examples/grammars/zig.toml  # contains

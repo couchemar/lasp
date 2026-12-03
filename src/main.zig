@@ -115,6 +115,13 @@ fn run(
 }
 
 fn runQuery(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
+    // A directory target selects directory mode; anything else (a file, `-`,
+    // or a missing path) falls through to the single-file path.
+    const root = std.Io.Dir.cwd().openDir(io, parsed.target_path, .{ .iterate = true }) catch null;
+    if (root) |r| {
+        defer r.close(io);
+        return runQueryDir(io, allocator, parsed, stdout, r);
+    }
     const inputs = try pipeline.loadInputs(io, allocator, parsed, .require_grammar);
     const filter = pipeline.parseSelectorOrFatal(allocator, parsed.query_selector);
     const framing = output.framingOf(parsed);
@@ -129,6 +136,40 @@ fn runQuery(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, st
         });
     }
     try output.write(stdout, output.forGrammars(results.items, false), framing);
+}
+
+fn runQueryDir(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    parsed: cli.ParsedArgs,
+    stdout: *std.Io.Writer,
+    root: std.Io.Dir,
+) !void {
+    if (parsed.grammar_path != null)
+        fatalError("--grammar/-g is not supported when the target is a directory; use --grammar-dir", .{});
+    const framing = output.framingOf(parsed);
+    if (framing == .names_only)
+        fatalError("--names-only is not supported when the target is a directory", .{});
+    const filter = pipeline.parseSelectorOrFatal(allocator, parsed.query_selector);
+    const loaded = try pipeline.loadDirGrammars(io, allocator, parsed.grammar_dir);
+    const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
+
+    var entries: std.ArrayList(json.DirResult) = .empty;
+    for (paths) |rel| {
+        const base = grammar_set.fileBasename(rel);
+        loaded: for (loaded) |lg| {
+            if (!grammar_set.grammarMatches(lg.grammar, base)) continue :loaded;
+            // Paths are relative to the target; read through the target path so
+            // cwd-relative and absolute targets both work.
+            const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, rel });
+            const source = source_reader.readOrFatal(source_reader.readSourceFile, io, allocator, full_path);
+            const structural_events = try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, false, false);
+            const matched = try query_evaluator.evaluate(structural_events, filter, allocator);
+            if (matched.len == 0) continue :loaded; // only pairs with matches (D3)
+            try entries.append(allocator, .{ .file = rel, .grammar = lg.name, .events = matched });
+        }
+    }
+    try output.write(stdout, .{ .dir_results = .{ .entries = entries.items, .include_alternatives = false } }, framing);
 }
 
 fn runEnclosing(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {

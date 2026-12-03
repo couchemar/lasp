@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Query operators `<`, `<=`, `>=` for every numeric field, and the built-in numeric fields `line`, `col`, `start`, `end` (`function[line>=10][line<=20]`). Integer and position fields compare exactly; `confidence` keeps its float path. (Spec: query-position-conditions)
 - `lasp enclosing <file> <line>` prints the innermost structural event covering a line (`--all` for the whole chain, `-n/--node`, `--jsonl`, `--names-only`, default-grammar support). The engine records each event's `region_end` from its own pattern's `[[patterns.extent]]` table; it is not serialized. (Spec: enclosing-lookup)
 - Internal: `src/cli/args.zig` derives command parsing, name lookup and help from one `CommandSpec` table (positionals, flags, conflicts, forbids, help); `parseQueryArgs`/`parseEnclosingArgs` and the duplicated conflict checks are gone. No behavior change.
+- `query` accepts a directory: `query <selector> <dir> --grammar-dir <dir>` evaluates the selector per file and writes the same `{ file, grammar, events }` records as `parse-dir` (spec: cross-file-query).
 
 ### Fixed
 - `examples/grammars/erlang_tokens.toml` now declares `%` line comments, so an apostrophe inside a `%` comment no longer opens a quoted atom. (Spec: query-position-conditions)

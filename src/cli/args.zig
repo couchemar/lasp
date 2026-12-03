@@ -203,6 +203,8 @@ const query_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
     .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
     .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
+    .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
+    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
     .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
     .{ .spellings = &.{"--resemble"}, .kind = .{ .reject = error.ResembleOnQuery } },
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
@@ -293,6 +295,8 @@ const command_specs = [_]CommandSpec{
         .flags = &query_flag_specs,
         .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
         .help = query_help_text,
+        // Accepted for directory mode; absent from help (D8 table).
+        .help_exempt = &.{ "--grammar-dir", "-n", "--node" },
     },
     .{
         .command = .enclosing,
@@ -660,7 +664,7 @@ test "query with stdin pipe" {
 }
 
 test "query unrecognized flag returns UnrecognizedFlag" {
-    const args = &[_][]const u8{ "query", "function", "file.zig", "--node", "call" };
+    const args = &[_][]const u8{ "query", "function", "file.zig", "--bogus" };
     const result = parseArgs(args);
     try testing.expectError(error.UnrecognizedFlag, result);
 }
@@ -1515,7 +1519,7 @@ test "command_specs: every flag spelling is accepted by its command" {
 }
 
 test "command_specs: a spelling a command does not list is rejected" {
-    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "query", "sel", "F", "--grammar-dir" }));
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "query", "sel", "F", "--bogus" }));
     try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "parse", "F", "--all" }));
     try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "enclosing", "F", "1", "--grammar-dir" }));
 }

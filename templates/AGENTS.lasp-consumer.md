@@ -110,7 +110,7 @@ lasp query 'function[name="foo"]' <file> -g .lasp/grammars/<lang>.toml
 lasp query 'call[callee!="print"]' <file> -g .lasp/grammars/<lang>.toml
 lasp query '*[confidence>0.8]' <file> -g .lasp/grammars/<lang>.toml
 ```
-`query` always requires a grammar and supports `--names-only` and stdin (`-`).
+`query` takes a file, `-` (stdin), or a directory; a single file needs `-g` (or a matching default grammar), and supports `--names-only` and stdin.
 
 | Selector | Meaning |
 |----------|---------|
@@ -124,6 +124,8 @@ lasp query '*[confidence>0.8]' <file> -g .lasp/grammars/<lang>.toml
 | `function[line>=10][line<=20]` | position fields `line`/`col`/`start`/`end` (1-based line, 0-based column, byte offsets); a grammar integer field or capture of the same name shadows them |
 
 `lasp enclosing <file> <line>` prints the innermost event whose region covers a line (region = `start..@max(end, extent)`); add `--node function` so a nested `call` on the line does not win, and `--all` for the whole chain outermost first.
+
+**Directory mode:** `lasp query <selector> <dir> --grammar-dir .lasp/grammars` walks the tree, evaluates the selector per matching file, and writes the same `{ "file", "grammar", "events" }` records as `parse-dir` — only pairs with at least one match, so an empty result is `[]` with exit 0. `--jsonl` writes the flattened one-record-per-event stream. `-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged.
 
 ### Stdin
 Use `-` as the file path to read source from stdin:
