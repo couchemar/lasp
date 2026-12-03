@@ -82,6 +82,13 @@ tests/scripts/import_cycles.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Builds the module graph from `@import("*.zig")` and lists strongly-connected components (cycles), then the most-imported modules. Uses `tests/fixtures/grammars/zig_imports.toml`. Non-relative imports (`std`, `build_options`) and paths outside the scan glob are ignored. Exit 0 no cycles, 1 at least one cycle, 2 on a usage or tool failure.
 
+**Callers report (transitive callers of a symbol, any tree):**
+```bash
+tests/scripts/callers.sh [--exclude-tests] <symbol> <path> [lasp flags]   # default binary: zig-out/bin/lasp
+# single file: -g <grammar.toml>;  directory: --grammar-dir <dir>
+```
+Runs one `lasp query '*' <path> … --jsonl`, attributes each `call` to the innermost enclosing `function`/`pub_function` by region (`start`..`@max(end, body_end)`), then walks the reverse call graph. Prints `file:line name` per transitive caller definition site, then distinct names and sites. `--exclude-tests` drops events inside a `test` block using `tests/fixtures/grammars/zig_test_blocks.toml` (Zig), which removes the test-local `prop` closures. Name-based: same-name functions in different files are conflated and method-style calls count under the method name. Exit 0 on a report (including none), 2 on a usage or tool failure.
+
 **Union-read report (LASP on `src/grammar/loader.zig`):**
 ```bash
 bash tests/scripts/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig

@@ -1180,17 +1180,37 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\type = "function"
     \\sequence = ["fn", "$name:IDENTIFIER", "("]
     \\
+    \\[[patterns.extent]]
+    \\field = "body_end"
+    \\open = "{"
+    \\close = "}"
+    \\
     \\[[patterns]]
     \\type = "pub_function"
     \\sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+    \\
+    \\[[patterns.extent]]
+    \\field = "body_end"
+    \\open = "{"
+    \\close = "}"
     \\
     \\[[patterns]]
     \\type = "struct"
     \\sequence = ["$name:IDENTIFIER", "=", "struct"]
     \\
+    \\[[patterns.extent]]
+    \\field = "body_end"
+    \\open = "{"
+    \\close = "}"
+    \\
     \\[[patterns]]
     \\type = "enum"
     \\sequence = ["$name:IDENTIFIER", "=", "enum"]
+    \\
+    \\[[patterns.extent]]
+    \\field = "body_end"
+    \\open = "{"
+    \\close = "}"
     \\
     \\[[patterns]]
     \\type = "call"

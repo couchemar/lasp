@@ -4,7 +4,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" } ] }
+      { "events": [ { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 } ] }
       """
     And stderr is empty
 
@@ -14,7 +14,7 @@ Feature: parse output framing
     And stdout is:
       """
       { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }
-      { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" }
+      { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 }
       """
     And stderr is empty
 
@@ -32,7 +32,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" } ] }
+      { "events": [ { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 } ] }
       """
 
   Scenario: node filter with no match prints nothing in jsonl
@@ -48,7 +48,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add" } ] }
+      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add", "body_end": 7 } ] }
       """
     And stderr is empty
 
@@ -60,7 +60,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "name": "add" } ] }
+      { "events": [ { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "name": "add", "body_end": 9 } ] }
       """
     And stderr is empty
 
@@ -73,8 +73,8 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "name": "add" }
-      { "type": "function", "start": 17, "end": 24, "line": 2, "confidence": 1.00, "col": 0, "name": "sub" }
+      { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "name": "add", "body_end": 16 }
+      { "type": "function", "start": 17, "end": 24, "line": 2, "confidence": 1.00, "col": 0, "name": "sub", "body_end": 33 }
       """
 
   Scenario: stdin payload with node and names-only
@@ -369,7 +369,7 @@ Feature: parse output framing
     And stdout is:
       """
       { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }
-      { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" }
+      { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 }
       """
     And stderr is empty
   Scenario: raw tokens jsonl print one token per line

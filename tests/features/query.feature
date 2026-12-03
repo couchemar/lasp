@@ -4,7 +4,7 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add" } ] }
+      { "events": [ { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 } ] }
       """
 
   Scenario: names-only result
@@ -103,7 +103,7 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 7, "end": 14, "line": 2, "confidence": 1.00, "col": 0, "name": "sub" } ] }
+      { "events": [ { "type": "function", "start": 7, "end": 14, "line": 2, "confidence": 1.00, "col": 0, "name": "sub", "body_end": 16 } ] }
       """
     And stderr is empty
   Scenario: partial field selects partial events
@@ -115,7 +115,7 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add" } ] }
+      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add", "body_end": 16 } ] }
       """
     And stderr is empty
   Scenario: stdin query over the committed Erlang grammar is one line ending in one newline
