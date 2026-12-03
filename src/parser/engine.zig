@@ -467,79 +467,6 @@ fn appendResemblanceCandidates(
     }
 }
 
-/// Flushes buffered candidates into result. Selects the winner by Tiebreak_Order.
-/// When collect_alternatives is true, attaches the other candidates (ordered by
-/// Tiebreak_Order) to the winner as alternatives before appending.
-/// Clears the candidates list. No-op when the list is empty.
-fn flushCandidates(
-    comptime count: bool,
-    result: *std.ArrayList(StructuralEvent),
-    candidates: *std.ArrayList(CandidateEvent),
-    tokens: []const Token,
-    source: []const u8,
-    vocab: ?tokenizer.KindVocabulary,
-    resemble: bool,
-    collect_alternatives: bool,
-    allocator: std.mem.Allocator,
-    stats: *ScanStats,
-) !void {
-    if (candidates.items.len == 0) return;
-    if (comptime count) std.debug.assert(regionSharesOrigin(candidates.items));
-
-    // Resemblance augments only a region holding a full candidate: an advisory
-    // candidate must never become the primary of a partial-only region.
-    if (resemble and regionHasFull(candidates.items)) {
-        if (vocab) |v| {
-            try appendResemblanceCandidates(count, candidates, tokens, source, v, allocator, stats);
-        }
-    }
-
-    if (!collect_alternatives) {
-        // Exact current behavior: argmax winner, no allocation.
-        if (selectBestCandidate(candidates.items)) |winner| {
-            try result.append(allocator, winner.event);
-        }
-        candidates.clearRetainingCapacity();
-        return;
-    }
-
-    // Collecting: sort a copy by Tiebreak_Order so [0] is the winner and
-    // [1..] are the alternatives in ranked order.
-    const ordered = try allocator.alloc(CandidateEvent, candidates.items.len);
-    @memcpy(ordered, candidates.items);
-    std.mem.sort(CandidateEvent, ordered, {}, candidateLessThan);
-
-    // Grammar candidates are authoritative: a resemblance candidate can only be
-    // a non-winning alternative (Requirement 4.4). The first grammar-source
-    // entry in the sorted order is the best licensed candidate.
-    var winner_idx: usize = 0;
-    for (ordered, 0..) |cand, ix| {
-        if (cand.source == .grammar) {
-            winner_idx = ix;
-            break;
-        }
-    }
-
-    var winner = ordered[winner_idx].event;
-    const alts = try allocator.alloc(events_mod.Alternative, ordered.len - 1);
-    var alt_idx: usize = 0;
-    for (ordered, 0..) |cand, ix| {
-        if (ix == winner_idx) continue;
-        alts[alt_idx] = .{
-            .type_name = cand.event.type_name,
-            .confidence = cand.event.confidence,
-            .captures = cand.event.captures,
-            .source = cand.source,
-            .partial = cand.partial,
-        };
-        alt_idx += 1;
-    }
-    winner.alternatives = alts;
-
-    try result.append(allocator, winner);
-    candidates.clearRetainingCapacity();
-}
-
 pub fn parse(cfg: ParseConfig, allocator: std.mem.Allocator) ![]StructuralEvent {
     var throwaway: ScanStats = .{};
     return parseImpl(false, cfg, allocator, &throwaway);
@@ -626,11 +553,66 @@ const ParseState = struct {
         self.matched_positions.clearRetainingCapacity();
     }
 
-    /// Emits the region's buffered candidates, then empties the buffer.
-    fn flush(self: *ParseState, comptime count: bool) !void {
-        if (self.candidates.items.len > 0) {
-            try flushCandidates(count, &self.result, &self.candidates, self.tokens, self.source, self.vocab, self.resemble, self.collect_alternatives, self.allocator, self.stats);
+    /// Flushes buffered candidates into `result`. Selects the winner by
+    /// Tiebreak_Order; with `collect_alternatives` attaches the other
+    /// candidates to the winner as alternatives. Clears the candidate list.
+    /// No-op when the list is empty.
+    fn flushCandidates(self: *ParseState, comptime count: bool) !void {
+        if (self.candidates.items.len == 0) return;
+        if (comptime count) std.debug.assert(regionSharesOrigin(self.candidates.items));
+
+        // Resemblance augments only a region holding a full candidate: an
+        // advisory candidate must never become the primary of a partial-only region.
+        if (self.resemble and regionHasFull(self.candidates.items)) {
+            if (self.vocab) |v| {
+                try appendResemblanceCandidates(count, &self.candidates, self.tokens, self.source, v, self.allocator, self.stats);
+            }
         }
+
+        if (!self.collect_alternatives) {
+            // Exact current behavior: argmax winner, no allocation.
+            if (selectBestCandidate(self.candidates.items)) |winner| {
+                try self.result.append(self.allocator, winner.event);
+            }
+            self.candidates.clearRetainingCapacity();
+            return;
+        }
+
+        // Collecting: sort a copy by Tiebreak_Order so [0] is the winner and
+        // [1..] are the alternatives in ranked order.
+        const ordered = try self.allocator.alloc(CandidateEvent, self.candidates.items.len);
+        @memcpy(ordered, self.candidates.items);
+        std.mem.sort(CandidateEvent, ordered, {}, candidateLessThan);
+
+        // Grammar candidates are authoritative: a resemblance candidate can
+        // only be a non-winning alternative (Requirement 4.4). The first
+        // grammar-source entry in the sorted order is the best licensed candidate.
+        var winner_idx: usize = 0;
+        for (ordered, 0..) |cand, ix| {
+            if (cand.source == .grammar) {
+                winner_idx = ix;
+                break;
+            }
+        }
+
+        var winner = ordered[winner_idx].event;
+        const alts = try self.allocator.alloc(events_mod.Alternative, ordered.len - 1);
+        var alt_idx: usize = 0;
+        for (ordered, 0..) |cand, ix| {
+            if (ix == winner_idx) continue;
+            alts[alt_idx] = .{
+                .type_name = cand.event.type_name,
+                .confidence = cand.event.confidence,
+                .captures = cand.event.captures,
+                .source = cand.source,
+                .partial = cand.partial,
+            };
+            alt_idx += 1;
+        }
+        winner.alternatives = alts;
+
+        try self.result.append(self.allocator, winner);
+        self.candidates.clearRetainingCapacity();
     }
 
     fn view(self: *ParseState) MatchView {
@@ -722,7 +704,7 @@ const ParseState = struct {
         i: usize,
         saved_prev: ?[]const u8,
     ) !usize {
-        try self.flush(count);
+        try self.flushCandidates(count);
         self.clearRegion();
         var next_i = i;
 
@@ -817,7 +799,7 @@ fn parseImpl(
         if (st.automaton.step(st.state, token, st.source)) |step_result| {
             if (st.state == 0) {
                 // Starting a new match — flush any buffered candidates from previous region
-                try st.flush(count);
+                try st.flushCandidates(count);
                 st.origin = originAt(st.tokens, i);
                 st.match_start_prev_token = saved_prev;
             }
@@ -847,7 +829,7 @@ fn parseImpl(
 
                 if (!any_buffered) {
                     // Constraint check failed — flush any existing candidates and reset
-                    try st.flush(count);
+                    try st.flushCandidates(count);
                     st.clearRegion();
                     continue;
                 }
@@ -876,7 +858,7 @@ fn parseImpl(
                         // The region ends without a full candidate: a proper prefix becomes partial.
                         try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
                         // The current token was consumed; a rejected candidate ends the region.
-                        try st.flush(count);
+                        try st.flushCandidates(count);
                         st.clearRegion();
                         continue;
                     }
@@ -908,7 +890,7 @@ fn parseImpl(
     }
 
     // Flush any remaining candidates at end of token stream
-    try st.flush(count);
+    try st.flushCandidates(count);
 
     return st.result.toOwnedSlice(allocator);
 }
@@ -6265,7 +6247,27 @@ fn flushForTest(
     alloc: std.mem.Allocator,
 ) !void {
     var stats: ScanStats = .{};
-    try flushCandidates(false, result, candidates, &.{}, "", null, false, collect_alternatives, alloc, &stats);
+    var st: ParseState = .{
+        .allocator = alloc,
+        .automaton = .{ .states = &.{} },
+        .tokens = &.{},
+        .source = "",
+        .patterns = &.{},
+        .vocab = null,
+        .blocks = .{},
+        .weights = .{},
+        .resemble = false,
+        .collect_alternatives = collect_alternatives,
+        .stats = &stats,
+        .lookback = try LookbackBuffer.init(alloc, 0),
+        .result = result.*,
+        .candidates = candidates.*,
+    };
+    defer {
+        result.* = st.result;
+        candidates.* = st.candidates;
+    }
+    try st.flushCandidates(false);
 }
 test "flushCandidates: not collecting emits winner with no alternatives" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
