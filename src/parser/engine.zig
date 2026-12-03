@@ -353,12 +353,13 @@ fn memberOf(c: u8, set: []const u8) bool {
 // Separator continuation uses source-byte adjacency; the captured value is the exact source
 // span. Forward-only: next_index is always >= first_token_index + 1.
 fn spanScan(
-    tokens: []const Token,
-    source: []const u8,
+    env: BufferEnv,
     first_token_index: usize,
     separator: ?[]const u8,
     suffix_set: ?[]const u8,
 ) SpanResult {
+    const tokens = env.tokens;
+    const source = env.source;
     const first = tokens[first_token_index];
     var last_end = first.end;
     var cursor = first_token_index;
@@ -407,13 +408,12 @@ fn candidateLessThan(_: void, a: CandidateEvent, b: CandidateEvent) bool {
 /// normal selection path), and only char-class kinds can be resembled.
 fn appendResemblanceCandidates(
     comptime count: bool,
-    candidates: *std.ArrayList(CandidateEvent),
-    tokens: []const Token,
-    source: []const u8,
+    env: BufferEnv,
     vocab: tokenizer.KindVocabulary,
-    allocator: std.mem.Allocator,
-    stats: *ScanStats,
+    candidates: *std.ArrayList(CandidateEvent),
 ) !void {
+    const tokens = env.tokens;
+    const source = env.source;
     var region_start: usize = std.math.maxInt(usize);
     var region_end: usize = 0;
     for (candidates.items) |cand| {
@@ -423,11 +423,11 @@ fn appendResemblanceCandidates(
     if (region_end <= region_start) return;
 
     const origin_index = candidates.items[0].origin_index;
-    const range = regionTokenRange(count, tokens, origin_index, .{ .start = region_start, .end = region_end }, stats);
+    const range = regionTokenRange(count, tokens, origin_index, .{ .start = region_start, .end = region_end }, env.stats);
     for (tokens[range.begin..range.end]) |tok| {
         if (tok.end <= region_start or tok.start >= region_end) continue;
         const hit = resemblance.resembledKind(source[tok.start..tok.end], vocab) orelse continue;
-        try candidates.append(allocator, .{
+        try candidates.append(env.allocator, .{
             .event = .{
                 .type_name = vocab.kinds[hit.kind_index].name,
                 .captures = &.{},
@@ -543,7 +543,7 @@ const ParseState = struct {
         // advisory candidate must never become the primary of a partial-only region.
         if (self.resemble and regionHasFull(self.candidates.items)) {
             if (self.vocab) |v| {
-                try appendResemblanceCandidates(count, &self.candidates, self.tokens, self.source, v, self.allocator, self.stats);
+                try appendResemblanceCandidates(count, self.makeEnv(), v, &self.candidates);
             }
         }
 
@@ -623,7 +623,7 @@ const ParseState = struct {
 
     /// Advances past optional transitions. On success the token was matched, or a
     /// terminal was reached by skipping optionals without consuming the token.
-    fn skipOptionals(self: *ParseState, token: Token, text: []const u8, i: usize) !SkipOutcome {
+    fn skipOptionals(self: *ParseState, env: BufferEnv, token: Token, text: []const u8, i: usize) !SkipOutcome {
         var skipped = false;
         var terminal_unconsumed = false;
         var next_i = i;
@@ -665,7 +665,7 @@ const ParseState = struct {
                             .value = cap.value,
                         });
                         if (cap.separator != null or cap.suffix_set != null) {
-                            const span = spanScan(self.tokens, self.source, i, cap.separator, cap.suffix_set);
+                            const span = spanScan(env, i, cap.separator, cap.suffix_set);
                             self.matched_texts.items[self.matched_texts.items.len - 1] = span.value;
                             self.tail = tailAfter(self.tokens, i, span);
                             next_i = span.next_index - 1;
@@ -712,7 +712,7 @@ const ParseState = struct {
                     .value = cap.value,
                 });
                 if (cap.separator != null or cap.suffix_set != null) {
-                    const span = spanScan(self.tokens, self.source, i, cap.separator, cap.suffix_set);
+                    const span = spanScan(env, i, cap.separator, cap.suffix_set);
                     self.matched_texts.items[self.matched_texts.items.len - 1] = span.value;
                     self.tail = tailAfter(self.tokens, i, span);
                     next_i = span.next_index - 1;
@@ -803,7 +803,7 @@ fn parseImpl(
                     .value = cap.value,
                 });
                 if (cap.separator != null or cap.suffix_set != null) {
-                    const span = spanScan(st.tokens, st.source, i, cap.separator, cap.suffix_set);
+                    const span = spanScan(env, i, cap.separator, cap.suffix_set);
                     st.matched_texts.items[st.matched_texts.items.len - 1] = span.value;
                     st.tail = tailAfter(st.tokens, i, span);
                     i = span.next_index - 1;
@@ -832,7 +832,7 @@ fn parseImpl(
                 // fails to match and we flush then.
             }
         } else {
-            const outcome = try st.skipOptionals(token, text, i);
+            const outcome = try st.skipOptionals(env, token, text, i);
             i = outcome.next_i;
 
             var retry_from_root = !outcome.skipped;
@@ -1071,26 +1071,23 @@ fn computeExtent(
 /// non-null). Empty when the pattern declares neither (byte-identical path).
 fn buildIntFields(
     comptime count: bool,
+    env: BufferEnv,
     pattern: loader.Pattern,
-    tokens: []const Token,
-    source: []const u8,
     tail: MatchTail,
-    allocator: std.mem.Allocator,
-    stats: *ScanStats,
 ) ![]const events_mod.IntegerField {
     if (pattern.count_specs.len == 0 and pattern.extent == null) return &.{};
-    const search_from = scanStartIndex(count, tokens, tail, stats);
+    const search_from = scanStartIndex(count, env.tokens, tail, env.stats);
 
     var fields: std.ArrayList(events_mod.IntegerField) = .empty;
     for (pattern.count_specs) |spec| {
-        const cr = countRegionScan(tokens, source, search_from, spec);
-        try fields.append(allocator, .{ .field_name = spec.field, .value = cr.count });
+        const cr = countRegionScan(env.tokens, env.source, search_from, spec);
+        try fields.append(env.allocator, .{ .field_name = spec.field, .value = cr.count });
     }
     if (pattern.extent) |ext| {
-        const extent = computeExtent(ext, tokens, source, search_from);
-        try fields.append(allocator, .{ .field_name = ext.field, .value = @intCast(extent) });
+        const extent = computeExtent(ext, env.tokens, env.source, search_from);
+        try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(extent) });
     }
-    return fields.toOwnedSlice(allocator);
+    return fields.toOwnedSlice(env.allocator);
 }
 /// Checks constraints (position) and confidence,
 /// then buffers a candidate event if all checks pass. Used for the normal
@@ -1179,7 +1176,7 @@ fn bufferCandidate(
     const pattern_line = lineOfMatch(count, env.tokens, view.origin, env.stats);
 
     const int_fields = if (pattern) |p|
-        try buildIntFields(count, p, env.tokens, env.source, view.tail, allocator, env.stats)
+        try buildIntFields(count, env, p, view.tail)
     else
         &.{};
 
@@ -5956,8 +5953,22 @@ test "property: single-token backward compatibility is byte-identical" {
     }.prop, .{ .num_runs = 100 });
 }
 
+fn scanEnv(tokens: []const Token, source: []const u8, stats: *ScanStats, alloc: std.mem.Allocator) !BufferEnv {
+    return .{
+        .patterns = &.{},
+        .tokens = tokens,
+        .source = source,
+        .weights = .{},
+        .lookback = try LookbackBuffer.init(alloc, 0),
+        .block_stack = .{},
+        .allocator = alloc,
+        .stats = stats,
+    };
+}
+
 // Feature: multi-token-captures, Property 10: span scan advances the token index monotonically
 // **Validates: Requirements 6.1, 6.2, 6.3**
+
 test "property: span scan advances the token index monotonically" {
     const P10Input = struct {
         segments: u8,
@@ -5988,7 +5999,8 @@ test "property: span scan advances the token index monotonically" {
                 try items.append(alloc, tokenItem(.identifier, "x"));
             }
             const stream = try buildStream(alloc, items.items);
-            const scan = spanScan(stream.tokens, stream.source, 0, seps10[inp.sep_idx], null);
+            var stats: ScanStats = .{};
+            const scan = spanScan(try scanEnv(stream.tokens, stream.source, &stats, alloc), 0, seps10[inp.sep_idx], null);
             try testing.expect(scan.next_index >= 1);
             if (scan.next_index < stream.tokens.len) {
                 try testing.expect(stream.tokens[scan.next_index].start >= scan.span_end);
