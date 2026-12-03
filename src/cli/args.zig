@@ -4,6 +4,7 @@ pub const Command = enum {
     parse,
     parse_dir,
     query,
+    enclosing,
     version,
     help,
 };
@@ -20,6 +21,10 @@ pub const ParsedArgs = struct {
     help_topic: ?Command = null,
     alternatives: bool = false,
     resemble: bool = false,
+    /// enclosing only: raw <line> argument (validated in the command arm).
+    line_text: ?[]const u8 = null,
+    /// enclosing only: the --all flag.
+    list_all: bool = false,
 };
 
 pub const CliError = error{
@@ -30,6 +35,7 @@ pub const CliError = error{
     MissingDirectoryPath,
     MissingFlagValue,
     MissingSelectorString,
+    MissingLineNumber,
     AlternativesOnQuery,
     ResembleOnQuery,
     JsonlWithNamesOnly,
@@ -44,6 +50,7 @@ pub const general_help_text =
     \\  lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
     \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
     \\  lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
+    \\  lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
     \\  lasp version
     \\  lasp help
     \\
@@ -110,12 +117,34 @@ pub const query_help_text =
     \\
 ;
 
+pub const enclosing_help_text =
+    \\lasp enclosing - find the innermost structural event covering a line
+    \\
+    \\Usage:
+    \\  lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
+    \\
+    \\Arguments:
+    \\  <file|->   Source file path, or '-' to read from standard input
+    \\  <line>     1-based line number
+    \\
+    \\Flags:
+    \\  -g, --grammar <path>   Grammar TOML file (required, or a matching default)
+    \\  -n, --node <type>      Consider only events of this type (case-insensitive)
+    \\      --all              Print every containing event, outermost first
+    \\      --names-only       Print the first capture of each event, one per line
+    \\      --jsonl            Emit NDJSON (one JSON value per line)
+    \\
+    \\No containing event is an empty result with exit code 0.
+    \\
+;
+
 /// Returns the help text for a given topic. null → general help.
 pub fn helpText(topic: ?Command) []const u8 {
     return switch (topic orelse return general_help_text) {
         .parse => parse_help_text,
         .parse_dir => parse_dir_help_text,
         .query => query_help_text,
+        .enclosing => enclosing_help_text,
         else => general_help_text,
     };
 }
@@ -130,6 +159,7 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.MissingDirectoryPath => "parse-dir command requires a directory path",
         error.MissingFlagValue => "flag requires a value",
         error.MissingSelectorString => "query command requires a selector string",
+        error.MissingLineNumber => "enclosing command requires a line number",
         error.AlternativesOnQuery => "--alternatives is supported on the parse command only",
         error.ResembleOnQuery => "--resemble is supported on the parse command only",
         error.JsonlWithNamesOnly => "--jsonl and --names-only are mutually exclusive",
@@ -151,7 +181,7 @@ const FlagKind = union(enum) {
 };
 
 const ValueSlot = enum { grammar_path, grammar_dir, node_filter };
-const BoolSlot = enum { names_only, jsonl, alternatives, resemble };
+const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all };
 
 const FlagSpec = struct {
     spellings: []const []const u8,
@@ -180,6 +210,18 @@ const query_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 
+/// Flags accepted by `enclosing` (which rejects the parse-only annotations).
+const enclosing_flag_specs = [_]FlagSpec{
+    .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
+    .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
+    .{ .spellings = &.{"--all"}, .kind = .{ .flag = .list_all } },
+    .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
+    .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
+    .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
+    .{ .spellings = &.{"--resemble"}, .kind = .{ .reject = error.ResembleOnQuery } },
+    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
+};
+
 fn matchesAny(spellings: []const []const u8, arg: []const u8) bool {
     for (spellings) |s| {
         if (std.mem.eql(u8, s, arg)) return true;
@@ -201,6 +243,7 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .jsonl => out.jsonl = value,
         .alternatives => out.alternatives = value,
         .resemble => out.resemble = value,
+        .list_all => out.list_all = value,
     }
 }
 
@@ -280,13 +323,16 @@ pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
     if (command == .query) {
         return parseQueryArgs(args);
     }
+    if (command == .enclosing) {
+        return parseEnclosingArgs(args);
+    }
 
     // Must have at least a target path after the command
     if (args.len < 2) {
         return switch (command) {
             .parse => error.MissingFilePath,
             .parse_dir => error.MissingDirectoryPath,
-            .query, .version, .help => unreachable,
+            .query, .enclosing, .version, .help => unreachable,
         };
     }
 
@@ -329,10 +375,30 @@ fn parseQueryArgs(args: []const []const u8) CliError!ParsedArgs {
     return parsed;
 }
 
+/// Parses arguments for the `enclosing` command.
+/// Expected format: enclosing <file_path> <line> [flags]
+fn parseEnclosingArgs(args: []const []const u8) CliError!ParsedArgs {
+    // args[0] is "enclosing"
+    if (args.len < 2) return error.MissingFilePath;
+    if (args.len < 3) return error.MissingLineNumber;
+
+    var parsed = ParsedArgs{
+        .command = .enclosing,
+        .target_path = args[1],
+        .line_text = args[2],
+    };
+    if (try scanFlags(args, 3, &enclosing_flag_specs, &parsed)) |early| return early;
+
+    if (parsed.names_only and parsed.jsonl) return error.JsonlWithNamesOnly;
+
+    return parsed;
+}
+
 fn parseCommand(arg: []const u8) ?Command {
     if (std.mem.eql(u8, arg, "parse")) return .parse;
     if (std.mem.eql(u8, arg, "parse-dir")) return .parse_dir;
     if (std.mem.eql(u8, arg, "query")) return .query;
+    if (std.mem.eql(u8, arg, "enclosing")) return .enclosing;
     if (std.mem.eql(u8, arg, "version")) return .version;
     if (std.mem.eql(u8, arg, "--version")) return .version;
     if (std.mem.eql(u8, arg, "-V")) return .version;
@@ -377,6 +443,7 @@ pub fn parseSubcommand(arg: []const u8) ?Command {
     if (std.mem.eql(u8, arg, "parse")) return .parse;
     if (std.mem.eql(u8, arg, "parse-dir")) return .parse_dir;
     if (std.mem.eql(u8, arg, "query")) return .query;
+    if (std.mem.eql(u8, arg, "enclosing")) return .enclosing;
     return null;
 }
 
@@ -1320,4 +1387,42 @@ test "--names-only is accepted on parse and query, rejected on parse-dir" {
 }
 test "formatCliError: NamesOnlyOnParseDir message" {
     try testing.expectEqualStrings("--names-only is not supported on parse-dir", formatCliError(error.NamesOnlyOnParseDir));
+}
+
+test "enclosing: positionals and flags" {
+    const parsed = try parseArgs(&.{ "enclosing", "file.zig", "12", "-g", "g.toml", "--all", "--node", "function" });
+    try testing.expect(parsed.command == .enclosing);
+    try testing.expectEqualStrings("file.zig", parsed.target_path);
+    try testing.expectEqualStrings("12", parsed.line_text.?);
+    try testing.expect(parsed.list_all);
+    try testing.expectEqualStrings("function", parsed.node_filter.?);
+}
+
+test "enclosing: flags in any order after the two positionals; flags first are rejected as on query" {
+    const a = try parseArgs(&.{ "enclosing", "f.zig", "3", "--all", "-n", "function", "-g", "g.toml", "--names-only" });
+    const b = try parseArgs(&.{ "enclosing", "f.zig", "3", "--names-only", "-g", "g.toml", "-n", "function", "--all" });
+    for ([_]ParsedArgs{ a, b }) |p| {
+        try testing.expectEqualStrings("f.zig", p.target_path);
+        try testing.expectEqualStrings("3", p.line_text.?);
+        try testing.expectEqualStrings("g.toml", p.grammar_path.?);
+        try testing.expectEqualStrings("function", p.node_filter.?);
+        try testing.expect(p.list_all);
+        try testing.expect(p.names_only);
+    }
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "enclosing", "-g", "g.toml", "f.zig", "3" }));
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "enclosing", "f.zig", "-g", "g.toml", "3" }));
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "query", "-g", "g.toml", "function", "f.zig" }));
+}
+test "enclosing: missing positionals and reused rejections" {
+    try testing.expectError(error.MissingFilePath, parseArgs(&.{"enclosing"}));
+    try testing.expectError(error.MissingLineNumber, parseArgs(&.{ "enclosing", "file.zig" }));
+    try testing.expectError(error.AlternativesOnQuery, parseArgs(&.{ "enclosing", "f", "1", "-g", "g", "--alternatives" }));
+    try testing.expectError(error.ResembleOnQuery, parseArgs(&.{ "enclosing", "f", "1", "-g", "g", "--resemble" }));
+    try testing.expectError(error.JsonlWithNamesOnly, parseArgs(&.{ "enclosing", "f", "1", "-g", "g", "--jsonl", "--names-only" }));
+}
+
+test "enclosing: help topic and message" {
+    try testing.expect(parseSubcommand("enclosing") == .enclosing);
+    try testing.expectEqualStrings(enclosing_help_text, helpText(.enclosing));
+    try testing.expectEqualStrings("enclosing command requires a line number", formatCliError(error.MissingLineNumber));
 }

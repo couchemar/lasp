@@ -2120,3 +2120,81 @@ test "feature runner: checkWorkdirs rejects a directory that resolves outside te
     const good = [_]feature.Scenario{.{ .name = "s", .steps = &good_steps }};
     try std.testing.expect((try checkWorkdirs(io, .{ .path = "x.feature", .name = "x", .scenarios = &good })) == null);
 }
+
+test "broken pipe: enclosing with early-closing reader exits cleanly" {
+    const allocator = std.testing.allocator;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+    const fixture = try makeLargeZigFixture(std.testing.io, &sb);
+
+    const result = try runLaspEarlyClose(allocator, &.{
+        "enclosing", fixture, "1", "-g", "examples/grammars/zig.toml",
+    }, 64, sb.active());
+    defer allocator.free(result.stderr);
+
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, result.term);
+    try std.testing.expectEqual(@as(usize, 0), result.stderr.len);
+}
+
+test "enclosing --all --jsonl emits the same event bytes as parse" {
+    const allocator = std.testing.allocator;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+
+    const parsed = try runLasp(allocator, &.{
+        "parse", "tests/fixtures/enclosing/nested.zig", "-g", "tests/fixtures/grammars/zig_extent.toml", "--jsonl",
+    }, sb.active());
+    defer allocator.free(parsed.stdout);
+    defer allocator.free(parsed.stderr);
+
+    const enclosed = try runLasp(allocator, &.{
+        "enclosing", "tests/fixtures/enclosing/nested.zig", "3", "-g", "tests/fixtures/grammars/zig_extent.toml", "--all", "--jsonl",
+    }, sb.active());
+    defer allocator.free(enclosed.stdout);
+    defer allocator.free(enclosed.stderr);
+
+    const single = try runLasp(allocator, &.{
+        "enclosing", "tests/fixtures/enclosing/nested.zig", "3", "-g", "tests/fixtures/grammars/zig_extent.toml", "--jsonl",
+    }, sb.active());
+    defer allocator.free(single.stdout);
+    defer allocator.free(single.stderr);
+
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, parsed.term);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, enclosed.term);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, single.term);
+
+    // Every listed event is one of parse's events, byte for byte.
+    var lines = std.mem.splitScalar(u8, enclosed.stdout, '\n');
+    var count: usize = 0;
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        count += 1;
+        try std.testing.expect(std.mem.indexOf(u8, parsed.stdout, line) != null);
+    }
+    try std.testing.expect(count > 1);
+
+    // The default result is the last (innermost) entry of the list.
+    var last: []const u8 = "";
+    lines = std.mem.splitScalar(u8, enclosed.stdout, '\n');
+    while (lines.next()) |line| {
+        if (line.len != 0) last = line;
+    }
+    try std.testing.expectEqualStrings(last, single.stdout[0 .. single.stdout.len - 1]);
+}
+
+test "enclosing: a missing grammar is reported before a past-the-end line" {
+    const allocator = std.testing.allocator;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+
+    const result = try runLasp(allocator, &.{
+        "enclosing", "tests/fixtures/enclosing/nested.zig", "99", "-g", "tests/fixtures/grammars/nope.toml",
+    }, sb.active());
+    defer allocator.free(result.stdout);
+    defer allocator.free(result.stderr);
+
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 1 }, result.term);
+    try std.testing.expectEqual(@as(usize, 0), result.stdout.len);
+    try std.testing.expect(std.mem.indexOf(u8, result.stderr, "failed to read grammar file") != null);
+    try std.testing.expect(std.mem.indexOf(u8, result.stderr, "past the end") == null);
+}

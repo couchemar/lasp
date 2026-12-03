@@ -350,6 +350,42 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 - Wildcard type (`*`)
 - Grammar is always required (no raw token mode)
 
+## `lasp enclosing`
+
+`lasp enclosing <file> <line>` prints the innermost structural event whose region covers a 1-based line. It answers "grep found a line — which construct is it in?".
+
+```bash
+lasp enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --node function
+```
+
+| Argument / flag | Meaning |
+|---|---|
+| `<file\|->` | Source file, or `-` for standard input |
+| `<line>` | 1-based line number (a positive decimal integer) |
+| `-g`, `--grammar <path>` | Grammar TOML file; omit to use a matching default grammar from `.lasp/grammars` |
+| `-n`, `--node <type>` | Consider only events of that type (case-insensitive), applied before ranking |
+| `--all` | Print every containing event, outermost first |
+| `--names-only`, `--jsonl` | Output framing, as for `parse` |
+
+An event's region is `[start, region_end)`. `region_end` is `@max(end, extent)` when the event's own pattern declares a `[[patterns.extent]]` table, and `end` otherwise. A grammar without an extent table therefore gives a region that covers only the matched header:
+
+```toml
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+```
+
+A line's span runs from its first byte to just past its terminating `\n` (or to end of file). An event contains the line when its region and the span share at least one byte, so a closing brace or the last bytes of a region still count.
+
+The default result is the containing event with the smallest region length (`region_end - start`); ties go to the later `start`, then to the earlier event in the event stream. Without `--node`, a short event on the line (for example a `call`) can be the innermost, so use `--node function` to get the enclosing function. `--all` prints every containing event, outermost first; its last entry is the default result.
+
+Output is the same event bytes `parse` writes, in wrapped JSON, `--jsonl`, or `--names-only`. No containing event is an empty result with exit code 0. A missing file or grammar reports what `parse` reports; an invalid `<line>` reports `error: invalid line '<line>', expected a positive integer`; a line past the end reports `error: line <line> is past the end of the file (<count> lines)`. All exit 1.
+
 ## Writing a Grammar
 
 Grammars are TOML files. You can write one for any language without recompiling LASP.
@@ -837,10 +873,10 @@ LASP uses two exit codes.
 
 | Code | Meaning |
 |------|---------|
-| 0 | Success: output written, including a `parse` or `query` with no matches (empty result), `help`/`--help`/`-h`, `version`/`--version`/`-V`, and a downstream reader closing the pipe early (EPIPE) |
+| 0 | Success: output written, including a `parse`, `query` or `enclosing` with no matches (empty result), `help`/`--help`/`-h`, `version`/`--version`/`-V`, and a downstream reader closing the pipe early (EPIPE) |
 | 1 | Any error: no arguments, unknown command or flag, missing file, grammar or directory, malformed grammar, bad selector, conflicting flags, other stdout write failures. The message is one `error: ...` line on stderr (no arguments prints the help text) |
 
-A `parse` or `query` with no matches exits 0, unlike `grep`. Scripts should test the output (for example `| wc -l`), not the exit code.
+A `parse`, `query` or `enclosing` with no matches exits 0, unlike `grep`. Scripts should test the output (for example `| wc -l`), not the exit code.
 
 ## Error Cases
 
@@ -863,7 +899,7 @@ A `parse` or `query` with no matches exits 0, unlike `grep`. Scripts should test
 | Deprecated `exclude`/`not_preceded_by` field | stderr message, exit 1 |
 | `--node` without value | stderr message, exit 1 |
 | `query` without selector | stderr message, exit 1 |
-| `query` without grammar | stderr message, exit 1 |
+| `query` or `enclosing` without a resolvable grammar | `error: <command> command requires --grammar/-g flag` on stderr, exit 1 |
 | Malformed query selector | stderr message, exit 1 |
 | No args | Usage message on stderr, exit 1 (the help text is the same as `--help`, which exits 0) |
 | Downstream reader closes the pipe early (e.g. `\| head`, `\| less` quit) | Broken pipe (EPIPE) is a clean exit: nothing on stderr, exit 0, like `grep`/`jq`. Other stdout write failures (disk full, I/O error) are errors and exit 1 |
@@ -875,3 +911,6 @@ A `parse` or `query` with no matches exits 0, unlike `grep`. Scripts should test
 | `--jsonl` combined with `--names-only` | `error: --jsonl and --names-only are mutually exclusive` on stderr, exit 1 (order-independent) |
 | `--jsonl` with `version`/`help` output | `error: --jsonl is only supported on parse, parse-dir, and query commands` on stderr, exit 1 (incl. `--jsonl --version` / `--jsonl --help`) |
 | Substring operator (`~=`, `^=`, `$=`) with an unquoted value | stderr message, exit 1 |
+| `enclosing` `<line>` missing | `error: enclosing command requires a line number` on stderr, exit 1 |
+| `enclosing` `<line>` is `0`, negative, non-integer or overflows `u64` | `error: invalid line '<line>', expected a positive integer` on stderr, exit 1 |
+| `enclosing` `<line>` past the end of the file | `error: line <line> is past the end of the file (<count> lines)` on stderr, exit 1 (empty source reports 0 lines) |

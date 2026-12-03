@@ -2246,3 +2246,22 @@ test "preservation: value-class bytes pinned (quote, backslash, slash, DEL, high
         out,
     );
 }
+
+test "serializeEvents: region_end is never serialized" {
+    const base = StructuralEvent{
+        .type_name = "function",
+        .captures = &.{},
+        .start = 0,
+        .end = 10,
+        .line = 1,
+        .col = 0,
+        .confidence = 1.0,
+    };
+    var with_region = base;
+    with_region.region_end = 99;
+    const a = try serializeToBytes(serializeEvents, StructuralEvent, &.{base}, .{});
+    defer testing.allocator.free(a);
+    const b = try serializeToBytes(serializeEvents, StructuralEvent, &.{with_region}, .{});
+    defer testing.allocator.free(b);
+    try testing.expectEqualStrings(a, b);
+}

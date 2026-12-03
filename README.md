@@ -465,10 +465,14 @@ lasp query 'function' file.rs -g examples/grammars/zig.toml
 lasp query 'function[name="foo"]' file.rs -g examples/grammars/zig.toml
 lasp query '*[confidence>0.8]' file.rs -g examples/grammars/zig.toml
 lasp query 'function[line>=10][line<=20]' file.rs -g examples/grammars/zig.toml  # position range
+
 lasp query 'call[name!="print"]' file.rs -g examples/grammars/zig.toml --names-only
 lasp query 'function[name~="deadline"]' file.rs -g examples/grammars/zig.toml  # contains
 lasp query 'function[name^="test_"]' file.rs -g examples/grammars/zig.toml   # prefix
 lasp query 'call[callee$="export_quotes"]' file.rs -g examples/grammars/zig.toml --names-only  # suffix (dotted captures)
+
+# Which construct covers a line? (region = header..extent end)
+lasp enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --node function
 
 # NDJSON output (one JSON value per line, --jsonl)
 lasp parse file.rs -g examples/grammars/zig.toml --jsonl

@@ -123,6 +123,8 @@ lasp query '*[confidence>0.8]' <file> -g .lasp/grammars/<lang>.toml
 | `call[confidence>=0.8]` | confidence at or above 0.8 (`>`, `<`, `<=` also work) |
 | `function[line>=10][line<=20]` | position fields `line`/`col`/`start`/`end` (1-based line, 0-based column, byte offsets); a grammar integer field or capture of the same name shadows them |
 
+`lasp enclosing <file> <line>` prints the innermost event whose region covers a line (region = `start..@max(end, extent)`); add `--node function` so a nested `call` on the line does not win, and `--all` for the whole chain outermost first.
+
 ### Stdin
 Use `-` as the file path to read source from stdin:
 ```bash

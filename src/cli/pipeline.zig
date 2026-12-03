@@ -37,7 +37,7 @@ pub fn loadInputs(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedAr
     }
     const set = try grammar_set.resolveDefaultGrammars(io, allocator, parsed.target_path);
     if (set.len == 0 and policy == .require_grammar) {
-        fatalError("query command requires --grammar/-g flag", .{});
+        fatalError("{s} command requires --grammar/-g flag", .{@tagName(parsed.command)});
     }
     const source = source_reader.readOrFatal(source_reader.readSourceOrStdin, io, allocator, parsed.target_path);
     return .{ .source = source, .grammars = set };

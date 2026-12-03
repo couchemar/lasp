@@ -1,0 +1,6 @@
+[language]
+name = "calls"
+extensions = [".zig"]
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]

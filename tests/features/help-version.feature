@@ -84,6 +84,7 @@ Feature: help and usage output
         lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
         lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
         lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
+        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
         lasp version
         lasp help
 
@@ -113,6 +114,7 @@ Feature: help and usage output
         lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
         lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
         lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
+        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
         lasp version
         lasp help
 
@@ -166,6 +168,7 @@ Feature: help and usage output
         lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
         lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
         lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
+        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
         lasp version
         lasp help
 
@@ -241,3 +244,8 @@ Feature: help and usage output
     And stdout contains "lasp"
     And stdout does not contain "error:"
     And stderr is empty
+
+  Scenario: general help lists the enclosing command
+    When I run "help"
+    Then the exit code is 0
+    And stdout contains "lasp enclosing <file|-> <line>"

@@ -50,6 +50,10 @@ pub const StructuralEvent = struct {
     matched: u16 = 0,
     /// Pattern sequence-element count (partial only).
     total: u16 = 0,
+    /// End of the region the event covers: `@max(end, extent)` when the event's
+    /// own pattern declares a [[patterns.extent]] table, otherwise null (the
+    /// region ends at `end`). Zig-only: no serializer reads it.
+    region_end: ?usize = null,
 };
 
 /// Default noise penalty constants.

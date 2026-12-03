@@ -1066,6 +1066,14 @@ fn computeExtent(
     };
 }
 
+/// The integer-field list for a buffered candidate's pattern plus the region
+/// end the event covers. `region_end` is null unless the pattern declares an
+/// extent table (a count field never sets it).
+const IntFieldsResult = struct {
+    fields: []const events_mod.IntegerField,
+    region_end: ?usize,
+};
+
 /// Builds the integer-field list for a buffered candidate's pattern: count
 /// fields first, then the optional extent field (when `pattern.extent` is
 /// non-null). Empty when the pattern declares neither (byte-identical path).
@@ -1074,8 +1082,9 @@ fn buildIntFields(
     env: BufferEnv,
     pattern: loader.Pattern,
     tail: MatchTail,
-) ![]const events_mod.IntegerField {
-    if (pattern.count_specs.len == 0 and pattern.extent == null) return &.{};
+) !IntFieldsResult {
+    if (pattern.count_specs.len == 0 and pattern.extent == null)
+        return .{ .fields = &.{}, .region_end = null };
     const search_from = scanStartIndex(count, env.tokens, tail, env.stats);
 
     var fields: std.ArrayList(events_mod.IntegerField) = .empty;
@@ -1083,11 +1092,14 @@ fn buildIntFields(
         const cr = countRegionScan(env.tokens, env.source, search_from, spec);
         try fields.append(env.allocator, .{ .field_name = spec.field, .value = cr.count });
     }
+    var region_end: ?usize = null;
     if (pattern.extent) |ext| {
         const extent = computeExtent(ext, env.tokens, env.source, search_from);
+        std.debug.assert(extent >= tail.end); // scans start at or after the match end
         try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(extent) });
+        region_end = @max(tail.end, extent);
     }
-    return fields.toOwnedSlice(env.allocator);
+    return .{ .fields = try fields.toOwnedSlice(env.allocator), .region_end = region_end };
 }
 /// Checks constraints (position) and confidence,
 /// then buffers a candidate event if all checks pass. Used for the normal
@@ -1175,15 +1187,16 @@ fn bufferCandidate(
     // Line number of the first token in the pattern
     const pattern_line = lineOfMatch(count, env.tokens, view.origin, env.stats);
 
-    const int_fields = if (pattern) |p|
+    const built: IntFieldsResult = if (pattern) |p|
         try buildIntFields(count, env, p, view.tail)
     else
-        &.{};
+        .{ .fields = &.{}, .region_end = null };
 
     const event = StructuralEvent{
         .type_name = event_info.type_name,
         .captures = try event_captures.toOwnedSlice(allocator),
-        .int_fields = int_fields,
+        .int_fields = built.fields,
+        .region_end = built.region_end,
         .start = view.origin.start,
         .end = view.tail.end,
         .line = pattern_line,
@@ -8327,4 +8340,127 @@ test "property: complete constructs produce no partial event" {
             for (run.events) |ev| try testing.expect(!ev.partial);
         }
     }.prop, .{ .num_runs = 100 });
+}
+
+test "region_end: set from the pattern extent, null without an extent table" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const grammar_source =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["identifier", "$n:IDENTIFIER"]
+        \\
+        \\[[patterns.extent]]
+        \\field = "body"
+        \\open = "{"
+        \\close = "}"
+    ;
+    const grammar = try loader.parseGrammar(grammar_source, alloc);
+    const automaton = try compiler.compile(grammar.patterns, alloc);
+    const src = "fn foo(a) { if (x) { y(); } }";
+    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    try testing.expectEqual(@as(usize, 1), result.len);
+    const expected = std.mem.lastIndexOfScalar(u8, src, '}').? + 1;
+    try testing.expectEqual(@as(?usize, expected), result[0].region_end);
+
+    // A count-only pattern records no region.
+    const count_only =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["identifier", "$n:IDENTIFIER"]
+        \\
+        \\[[patterns.count]]
+        \\field = "args"
+        \\open = "("
+        \\close = ")"
+        \\separator = ","
+    ;
+    const g2 = try loader.parseGrammar(count_only, alloc);
+    const a2 = try compiler.compile(g2.patterns, alloc);
+    const r2 = try parse(.{ .automaton = a2, .tokens = tokens, .source = src, .patterns = g2.patterns, .vocab = g2.tokens, .blocks = g2.blocks, .weights = g2.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    try testing.expectEqual(@as(usize, 1), r2.len);
+    try testing.expect(r2[0].region_end == null);
+}
+
+test "region_end: a partial event records the extent scanned from its matched prefix" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const grammar_source =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["fn", "$n:IDENTIFIER", "(", "x"]
+        \\
+        \\[[patterns.extent]]
+        \\field = "body"
+        \\open = "{"
+        \\close = "}"
+    ;
+    const grammar = try loader.parseGrammar(grammar_source, alloc);
+    const automaton = try compiler.compile(grammar.patterns, alloc);
+    const src = "fn add(\n{\n a\n}\nz\n";
+    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    try testing.expectEqual(@as(usize, 1), result.len);
+    try testing.expect(result[0].partial);
+    try testing.expectEqual(@as(?usize, 14), result[0].region_end);
+}
+test "region_end: terminator mode records the end of the terminator token" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const grammar_source =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["identifier", "$n:IDENTIFIER"]
+        \\
+        \\[[patterns.extent]]
+        \\field = "stop"
+        \\terminator = ";"
+    ;
+    const grammar = try loader.parseGrammar(grammar_source, alloc);
+    const automaton = try compiler.compile(grammar.patterns, alloc);
+    const src = "fn foo;\nz";
+    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    try testing.expectEqual(@as(usize, 1), result.len);
+    try testing.expectEqual(@as(?usize, 7), result[0].region_end);
+}
+test "region_end: a same-type union gives each event its own alternative's region" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const grammar_source =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["identifier", "$n:IDENTIFIER"]
+        \\
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["identifier", "$n:IDENTIFIER", "("]
+        \\
+        \\[[patterns.extent]]
+        \\field = "body"
+        \\open = "{"
+        \\close = "}"
+    ;
+    const grammar = try loader.parseGrammar(grammar_source, alloc);
+    const automaton = try compiler.compile(grammar.patterns, alloc);
+    const src = "fn a\nfn b() { }";
+    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    try testing.expectEqual(@as(usize, 2), result.len);
+    for (result) |e| {
+        if (e.start == 0) {
+            try testing.expect(e.region_end == null); // first alternative has no extent
+        } else if (e.start == 5) {
+            try testing.expectEqual(@as(?usize, src.len), e.region_end); // second alternative
+        } else {
+            return error.UnexpectedStart;
+        }
+    }
 }

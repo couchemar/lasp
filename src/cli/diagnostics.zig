@@ -150,3 +150,13 @@ test "selectorErrorMessage: nine-operator and generic numeric text" {
     );
     try std.testing.expectEqualStrings("invalid numeric value", selectorErrorMessage(error.InvalidNumericValue));
 }
+
+/// One-line fatal for a `<line>` that is not a positive integer.
+pub fn fatalInvalidLine(text: []const u8) noreturn {
+    fatalError("invalid line '{s}', expected a positive integer", .{text});
+}
+
+/// One-line fatal for a `<line>` past the end of the source.
+pub fn fatalLinePastEnd(line: u64, count: u64) noreturn {
+    fatalError("line {d} is past the end of the file ({d} lines)", .{ line, count });
+}

@@ -1,0 +1,30 @@
+[language]
+name = "zig-extent"
+extensions = [".zig"]
+
+[keywords]
+function = ["fn", "pub"]
+struct = ["struct", "enum", "union"]
+call = ["if", "while", "for", "switch", "return"]
+
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]

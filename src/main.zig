@@ -1,6 +1,7 @@
 const build_options = @import("build_options");
 pub const cli = @import("cli/args.zig");
 pub const diagnostics = @import("cli/diagnostics.zig");
+pub const enclosing = @import("cli/enclosing.zig");
 pub const engine = @import("parser/engine.zig");
 pub const events = @import("parser/events.zig");
 pub const grammar_compiler = @import("grammar/compiler.zig");
@@ -106,6 +107,7 @@ fn run(
         .query => try runQuery(io, allocator, parsed, stdout),
         .parse => try runParse(io, allocator, parsed, stdout),
         .parse_dir => try runParseDir(io, allocator, parsed, stdout),
+        .enclosing => try runEnclosing(io, allocator, parsed, stdout),
         .version => unreachable,
         .help => unreachable,
     }
@@ -125,6 +127,30 @@ fn runQuery(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, st
             .grammar = lg.name,
             .events = try query_evaluator.evaluate(structural_events, filter, allocator),
         });
+    }
+    try output.write(stdout, output.forGrammars(results.items, false), framing);
+}
+
+fn runEnclosing(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
+    const inputs = try pipeline.loadInputs(io, allocator, parsed, .require_grammar);
+    const framing = output.framingOf(parsed);
+    pipeline.rejectNamesOnlyMulti(framing, inputs.grammars.len);
+    const line = enclosing.parseLine(parsed.line_text.?) orelse
+        diagnostics.fatalInvalidLine(parsed.line_text.?);
+    const span = switch (enclosing.lineSpan(inputs.source, line)) {
+        .span => |s| s,
+        .past_end => |count| diagnostics.fatalLinePastEnd(line, count),
+    };
+    var results: std.ArrayList(json.DirResult) = .empty;
+    for (inputs.grammars) |lg| {
+        const found = try pipeline.parseEvents(allocator, lg, inputs.source, parsed.node_filter, false, false);
+        const chosen: []const events.StructuralEvent = if (parsed.list_all)
+            try enclosing.containing(allocator, found, span)
+        else if (enclosing.innermost(found, span)) |e|
+            try allocator.dupe(events.StructuralEvent, &.{e})
+        else
+            &.{};
+        try results.append(allocator, .{ .file = parsed.target_path, .grammar = lg.name, .events = chosen });
     }
     try output.write(stdout, output.forGrammars(results.items, false), framing);
 }
