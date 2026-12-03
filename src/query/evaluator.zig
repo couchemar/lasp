@@ -9,6 +9,7 @@ const TypeSelector = filter_mod.TypeSelector;
 const AttributeCondition = filter_mod.AttributeCondition;
 const ComparisonOp = filter_mod.ComparisonOp;
 const AttributeValue = filter_mod.AttributeValue;
+const NumberValue = filter_mod.NumberValue;
 
 /// Filters events against a query filter.
 /// Returns a new slice containing only matching events.
@@ -55,40 +56,47 @@ fn matchesFilter(event: StructuralEvent, query_filter: QueryFilter) bool {
 
 /// Tests whether a single event matches a single attribute condition.
 /// Resolved_Value: what Field_Resolution yields for a field on an event — a
-/// string (capture), an integer (count/extent field), a float (the `confidence`
-/// built-in), or absent.
+/// string (capture), an integer (count/extent field), a position (line/col/
+/// start/end), a float (the `confidence` built-in), or absent.
 const ResolvedValue = union(enum) {
     string: []const u8,
     integer: u32,
+    position: usize,
     floating: f32,
     absent,
 };
 
 /// The single place that maps a condition field name to its value on an event.
 /// Resolution order preserves today's precedence: integer fields, the
-/// `confidence` built-in, then string captures (a name present nowhere is
-/// absent). No per-language or grammar-specific branching (Req 1).
+/// `confidence` built-in, `partial`, string captures, then the position
+/// built-ins (a name present nowhere is absent). No per-language or
+/// grammar-specific branching (Req 1).
 fn resolveField(event: StructuralEvent, name: []const u8) ResolvedValue {
     if (lookupInt(event.int_fields, name)) |v| return .{ .integer = v };
     if (std.mem.eql(u8, name, "confidence")) return .{ .floating = event.confidence };
     if (event.partial and std.mem.eql(u8, name, "partial")) return .{ .string = "true" };
     if (lookupCapture(event.captures, name)) |s| return .{ .string = s };
+    if (std.mem.eql(u8, name, "line")) return .{ .position = event.line };
+    if (std.mem.eql(u8, name, "col")) return .{ .position = event.col };
+    if (std.mem.eql(u8, name, "start")) return .{ .position = event.start };
+    if (std.mem.eql(u8, name, "end")) return .{ .position = event.end };
     return .absent;
 }
 
 /// Tests whether a single event matches a single attribute condition.
 /// Dispatch is by operator family over the resolved value: string operators
-/// (eq/neq/contains/prefix/suffix) apply a text predicate; numeric operators
-/// (gt, plus numeric eq/neq) apply a numeric predicate.
+/// (eq/neq/contains/prefix/suffix) apply a text predicate; ordering operators
+/// (gt/gte/lt/lte) and numeric eq/neq apply one numeric predicate.
 fn matchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
     const resolved = resolveField(event, cond.field);
     return switch (cond.op) {
         // String operators: compare the resolved STRING value.
         .eq, .neq, .contains, .prefix, .suffix => blk: {
-            // Numeric eq/neq against an unquoted number keep the integer path
-            // (Req 3.3).
+            // Numeric eq/neq against an unquoted number keep the numeric path
+            // (Req 3.3). A string capture is never equal to a number (Req 6.1).
             if ((cond.op == .eq or cond.op == .neq) and cond.value == .number) {
-                break :blk matchNumericEq(resolved, cond.op, cond.value.number);
+                if (resolved == .string) break :blk cond.op == .neq;
+                break :blk numericCompare(resolved, cond.op, cond.value.number);
             }
             const needle = cond.value.string; // substring ops are always .string (parser-enforced)
             break :blk switch (resolved) {
@@ -97,8 +105,8 @@ fn matchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
                 else => cond.op == .neq,
             };
         },
-        // Numeric operators: compare the resolved NUMERIC value.
-        .gt => numericGt(resolved, cond.value.number),
+        // Ordering operators: compare the resolved NUMERIC value.
+        .gt, .gte, .lt, .lte => numericCompare(resolved, cond.op, cond.value.number),
     };
 }
 
@@ -113,27 +121,44 @@ fn stringPredicate(op: ComparisonOp, haystack: []const u8, needle: []const u8) b
     };
 }
 
-/// gt preserves today's resolution: integer field, then confidence, then a
-/// capture parsed as float. resolveField already encodes int→confidence→string.
-fn numericGt(resolved: ResolvedValue, threshold: f32) bool {
-    return switch (resolved) {
-        .integer => |v| @as(f32, @floatFromInt(v)) > threshold,
-        .floating => |f| f > threshold,
-        .string => |s| (std.fmt.parseFloat(f32, s) catch return false) > threshold,
-        .absent => false,
+/// One numeric comparison for every ordering operator and numeric eq/neq.
+/// Integer and position fields compare exactly through i64 when the numeral
+/// had an exact integer form; every other source uses the f32 path.
+fn numericCompare(resolved: ResolvedValue, op: ComparisonOp, n: NumberValue) bool {
+    const exact_cmp: ?std.math.Order = blk: {
+        const exact = n.exact orelse break :blk null;
+        const lhs: i64 = switch (resolved) {
+            .integer => |v| @intCast(v),
+            .position => |v| @intCast(v), // LASP offsets fit in i64
+            else => break :blk null,
+        };
+        break :blk std.math.order(lhs, exact);
+    };
+    const order: std.math.Order = exact_cmp orelse blk: {
+        const lhs: f32 = switch (resolved) {
+            .integer => |v| @floatFromInt(v),
+            .position => |v| @floatFromInt(v),
+            .floating => |f| f,
+            .string => |s| std.fmt.parseFloat(f32, s) catch return isAbsentResult(op),
+            .absent => return isAbsentResult(op),
+        };
+        break :blk std.math.order(lhs, n.float);
+    };
+    return switch (op) {
+        .gt => order == .gt,
+        .gte => order != .lt,
+        .lt => order == .lt,
+        .lte => order != .gt,
+        .eq => order == .eq,
+        .neq => order != .eq,
+        else => unreachable,
     };
 }
 
-/// Numeric eq/neq against an unquoted number: compare the integer field;
-/// absent → eq false / neq true (Req 3.3, unchanged).
-fn matchNumericEq(resolved: ResolvedValue, op: ComparisonOp, n: f32) bool {
-    const v: ?f32 = switch (resolved) {
-        .integer => |i| @as(f32, @floatFromInt(i)),
-        .floating => |f| f,
-        else => null,
-    };
-    if (v) |fv| return if (op == .eq) fv == n else fv != n;
-    return op == .neq; // absent: eq excludes, neq includes
+/// An absent or non-numeric value satisfies only `!=`; every other numeric
+/// operator excludes the event.
+fn isAbsentResult(op: ComparisonOp) bool {
+    return op == .neq;
 }
 
 /// Looks up a field name in the integer-field slice.
@@ -353,7 +378,7 @@ test "confidence gt condition includes events above threshold" {
         makeEvent("function", &.{}, 0.5),
     };
     const conds = [_]AttributeCondition{
-        .{ .field = "confidence", .op = .gt, .value = .{ .number = 0.7 } },
+        .{ .field = "confidence", .op = .gt, .value = .{ .number = .{ .float = 0.7 } } },
     };
     const f = QueryFilter{
         .type_selector = .wildcard,
@@ -371,7 +396,7 @@ test "confidence gt condition excludes events at or below threshold" {
         makeEvent("function", &.{}, 0.3),
     };
     const conds = [_]AttributeCondition{
-        .{ .field = "confidence", .op = .gt, .value = .{ .number = 0.7 } },
+        .{ .field = "confidence", .op = .gt, .value = .{ .number = .{ .float = 0.7 } } },
     };
     const f = QueryFilter{
         .type_selector = .wildcard,
@@ -392,7 +417,7 @@ test "multiple conditions use AND semantics" {
     };
     const conds = [_]AttributeCondition{
         .{ .field = "name", .op = .eq, .value = .{ .string = "foo" } },
-        .{ .field = "confidence", .op = .gt, .value = .{ .number = 0.7 } },
+        .{ .field = "confidence", .op = .gt, .value = .{ .number = .{ .float = 0.7 } } },
     };
     const f = QueryFilter{
         .type_selector = .{ .named = "function" },
@@ -729,7 +754,7 @@ test "property: confidence threshold correctness" {
             }
 
             const conds = try alloc.alloc(AttributeCondition, 1);
-            conds[0] = .{ .field = "confidence", .op = .gt, .value = .{ .number = threshold } };
+            conds[0] = .{ .field = "confidence", .op = .gt, .value = .{ .number = .{ .float = threshold } } };
 
             const f = QueryFilter{
                 .type_selector = .wildcard,
@@ -796,7 +821,7 @@ test "property: AND semantics — adding conditions never increases results" {
             // Filter with N+1 conditions (add confidence threshold)
             const conds_n1 = try alloc.alloc(AttributeCondition, 2);
             conds_n1[0] = .{ .field = "name", .op = .eq, .value = .{ .string = "foo" } };
-            conds_n1[1] = .{ .field = "confidence", .op = .gt, .value = .{ .number = threshold } };
+            conds_n1[1] = .{ .field = "confidence", .op = .gt, .value = .{ .number = .{ .float = threshold } } };
 
             const filter_n1 = QueryFilter{
                 .type_selector = .wildcard,
@@ -933,7 +958,7 @@ test "numeric conditions on count fields" {
     {
         const f = QueryFilter{
             .type_selector = .{ .named = "fn" },
-            .conditions = &.{.{ .field = "args", .op = .eq, .value = .{ .number = 2 } }},
+            .conditions = &.{.{ .field = "args", .op = .eq, .value = .{ .number = .{ .float = 2 } } }},
         };
         const result = try evaluate(&ev, f, testing.allocator);
         defer testing.allocator.free(result);
@@ -944,7 +969,7 @@ test "numeric conditions on count fields" {
     {
         const f = QueryFilter{
             .type_selector = .{ .named = "fn" },
-            .conditions = &.{.{ .field = "args", .op = .gt, .value = .{ .number = 1 } }},
+            .conditions = &.{.{ .field = "args", .op = .gt, .value = .{ .number = .{ .float = 1 } } }},
         };
         const result = try evaluate(&ev, f, testing.allocator);
         defer testing.allocator.free(result);
@@ -954,7 +979,7 @@ test "numeric conditions on count fields" {
     {
         const f = QueryFilter{
             .type_selector = .{ .named = "fn" },
-            .conditions = &.{.{ .field = "args", .op = .neq, .value = .{ .number = 0 } }},
+            .conditions = &.{.{ .field = "args", .op = .neq, .value = .{ .number = .{ .float = 0 } } }},
         };
         const result = try evaluate(&ev, f, testing.allocator);
         defer testing.allocator.free(result);
@@ -969,7 +994,7 @@ test "numeric conditions: absent field excludes for eq, includes for neq, exclud
     {
         const f = QueryFilter{
             .type_selector = .{ .named = "fn" },
-            .conditions = &.{.{ .field = "args", .op = .eq, .value = .{ .number = 2 } }},
+            .conditions = &.{.{ .field = "args", .op = .eq, .value = .{ .number = .{ .float = 2 } } }},
         };
         const result = try evaluate(&ev, f, testing.allocator);
         defer testing.allocator.free(result);
@@ -978,7 +1003,7 @@ test "numeric conditions: absent field excludes for eq, includes for neq, exclud
     {
         const f = QueryFilter{
             .type_selector = .{ .named = "fn" },
-            .conditions = &.{.{ .field = "args", .op = .neq, .value = .{ .number = 2 } }},
+            .conditions = &.{.{ .field = "args", .op = .neq, .value = .{ .number = .{ .float = 2 } } }},
         };
         const result = try evaluate(&ev, f, testing.allocator);
         defer testing.allocator.free(result);
@@ -987,7 +1012,7 @@ test "numeric conditions: absent field excludes for eq, includes for neq, exclud
     {
         const f = QueryFilter{
             .type_selector = .{ .named = "fn" },
-            .conditions = &.{.{ .field = "args", .op = .gt, .value = .{ .number = 1 } }},
+            .conditions = &.{.{ .field = "args", .op = .gt, .value = .{ .number = .{ .float = 1 } } }},
         };
         const result = try evaluate(&ev, f, testing.allocator);
         defer testing.allocator.free(result);
@@ -1022,9 +1047,9 @@ test "property: numeric query comparison on count fields" {
 
             const threshold: f32 = @floatFromInt(args +% 2);
             const cond = switch (cond_idx) {
-                0 => AttributeCondition{ .field = "args", .op = .eq, .value = .{ .number = threshold } },
-                1 => AttributeCondition{ .field = "args", .op = .gt, .value = .{ .number = @as(f32, @floatFromInt(args -% 1)) } },
-                else => AttributeCondition{ .field = "args", .op = .neq, .value = .{ .number = threshold } },
+                0 => AttributeCondition{ .field = "args", .op = .eq, .value = .{ .number = .{ .float = threshold } } },
+                1 => AttributeCondition{ .field = "args", .op = .gt, .value = .{ .number = .{ .float = @as(f32, @floatFromInt(args -% 1)) } } },
+                else => AttributeCondition{ .field = "args", .op = .neq, .value = .{ .number = .{ .float = threshold } } },
             };
             const f = QueryFilter{ .type_selector = .{ .named = "fn" }, .conditions = &.{cond} };
             const result = try evaluate(&events, f, testing.allocator);
@@ -1069,7 +1094,7 @@ fn refMatchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
         .eq => blk: {
             if (cond.value == .number) {
                 const iv = lookupInt(event.int_fields, cond.field);
-                break :blk if (iv) |v| @as(f32, @floatFromInt(v)) == cond.value.number else false;
+                break :blk if (iv) |v| @as(f32, @floatFromInt(v)) == cond.value.number.float else false;
             }
             const cv = lookupCapture(event.captures, cond.field);
             if (cv) |val| break :blk std.mem.eql(u8, val, cond.value.string);
@@ -1078,14 +1103,14 @@ fn refMatchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
         .neq => blk: {
             if (cond.value == .number) {
                 const iv = lookupInt(event.int_fields, cond.field);
-                break :blk if (iv) |v| @as(f32, @floatFromInt(v)) != cond.value.number else true;
+                break :blk if (iv) |v| @as(f32, @floatFromInt(v)) != cond.value.number.float else true;
             }
             const cv = lookupCapture(event.captures, cond.field);
             if (cv) |val| break :blk !std.mem.eql(u8, val, cond.value.string);
             break :blk true;
         },
         .gt => blk: {
-            const threshold = cond.value.number;
+            const threshold = cond.value.number.float;
             if (lookupInt(event.int_fields, cond.field)) |v| break :blk @as(f32, @floatFromInt(v)) > threshold;
             if (std.mem.eql(u8, cond.field, "confidence")) break :blk event.confidence > threshold;
             const cv = lookupCapture(event.captures, cond.field);
@@ -1095,7 +1120,7 @@ fn refMatchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
             }
             break :blk false;
         },
-        .contains, .prefix, .suffix => unreachable,
+        .contains, .prefix, .suffix, .gte, .lt, .lte => unreachable,
     };
 }
 
@@ -1134,9 +1159,9 @@ fn condFromSeed(seed: u8, idx: usize) !AttributeCondition {
         else => if (idx % 3 == 0) int_names_pool[idx % int_names_pool.len] else cap_names_pool[idx % cap_names_pool.len],
     };
     const value: AttributeValue = switch (op) {
-        .gt => .{ .number = @as(f32, @floatFromInt(seed % 10)) },
+        .gt => .{ .number = .{ .float = @as(f32, @floatFromInt(seed % 10)) } },
         .contains, .prefix, .suffix => .{ .string = string_pool[(seed +% @as(u8, @intCast(idx * 2))) % string_pool.len] },
-        else => if (idx % 3 == 0) .{ .number = @as(f32, @floatFromInt(seed % 10)) } else .{ .string = string_pool[(seed +% @as(u8, @intCast(idx))) % string_pool.len] },
+        else => if (idx % 3 == 0) .{ .number = .{ .float = @as(f32, @floatFromInt(seed % 10)) } } else .{ .string = string_pool[(seed +% @as(u8, @intCast(idx))) % string_pool.len] },
     };
     return .{ .field = field, .op = op, .value = value };
 }
@@ -1318,6 +1343,175 @@ test "property: field resolution is single-sourced (P7)" {
                     try testing.expect(r == .absent);
                 },
             }
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+
+// --- Feature: query-position-conditions ---
+
+fn makePosEvent(line: usize, col: usize, start: usize, end: usize) StructuralEvent {
+    return .{
+        .type_name = "function",
+        .captures = &.{},
+        .start = start,
+        .end = end,
+        .line = line,
+        .col = col,
+        .confidence = 1.0,
+    };
+}
+
+fn runOne(event: StructuralEvent, cond: AttributeCondition) !bool {
+    const events = [_]StructuralEvent{event};
+    const conds = [_]AttributeCondition{cond};
+    const result = try evaluate(&events, .{ .type_selector = .wildcard, .conditions = &conds }, testing.allocator);
+    defer testing.allocator.free(result);
+    return result.len == 1;
+}
+
+test "position fields resolve to the event's own value" {
+    const ev = makePosEvent(7, 3, 100, 200);
+    try testing.expect(resolveField(ev, "line") == .position);
+    try testing.expectEqual(@as(usize, 7), resolveField(ev, "line").position);
+    try testing.expectEqual(@as(usize, 3), resolveField(ev, "col").position);
+    try testing.expectEqual(@as(usize, 100), resolveField(ev, "start").position);
+    try testing.expectEqual(@as(usize, 200), resolveField(ev, "end").position);
+}
+
+test "position fields are shadowed by captures, integer fields and partial" {
+    const caps = [_]CaptureEntry{.{ .field_name = "line", .value = "cap" }};
+    var ev = makePosEvent(7, 3, 100, 200);
+    ev.captures = &caps;
+    try testing.expect(resolveField(ev, "line") == .string);
+
+    const ints = [_]IntegerField{.{ .field_name = "col", .value = 42 }};
+    ev = makePosEvent(7, 3, 100, 200);
+    ev.int_fields = &ints;
+    try testing.expect(resolveField(ev, "col") == .integer);
+
+    ev = makePosEvent(7, 3, 100, 200);
+    ev.partial = true;
+    try testing.expect(resolveField(ev, "partial") == .string);
+}
+
+test "ordering operators partition events at the boundary" {
+    const ev = makePosEvent(10, 0, 0, 0);
+    const n = NumberValue{ .float = 10, .exact = 10 };
+    const mk = struct {
+        fn c(op: ComparisonOp) AttributeCondition {
+            return .{ .field = "line", .op = op, .value = .{ .number = n } };
+        }
+    }.c;
+    try testing.expect(try runOne(ev, mk(.gt)) == false);
+    try testing.expect(try runOne(ev, mk(.gte)) == true);
+    try testing.expect(try runOne(ev, mk(.lt)) == false);
+    try testing.expect(try runOne(ev, mk(.lte)) == true);
+}
+
+test "integer and position comparisons are exact above 2^24" {
+    const ints = [_]IntegerField{.{ .field_name = "args", .value = 16777217 }};
+    var ev = makePosEvent(1, 0, 16777217, 0);
+    ev.int_fields = &ints;
+    const n = NumberValue{ .float = 16777216, .exact = 16777216 };
+    const gt = AttributeCondition{ .field = "args", .op = .gt, .value = .{ .number = n } };
+    try testing.expect(try runOne(ev, gt));
+    const gt_pos = AttributeCondition{ .field = "start", .op = .gt, .value = .{ .number = n } };
+    try testing.expect(try runOne(ev, gt_pos));
+    const lt = AttributeCondition{ .field = "start", .op = .lt, .value = .{ .number = n } };
+    try testing.expect(try runOne(ev, lt) == false);
+}
+
+test "fractional and negative thresholds never match a position field" {
+    const ev = makePosEvent(2, 0, 0, 0);
+    const frac = AttributeCondition{ .field = "line", .op = .gt, .value = .{ .number = .{ .float = 2.5 } } };
+    try testing.expect(try runOne(ev, frac) == false);
+    const neg = AttributeCondition{ .field = "line", .op = .gt, .value = .{ .number = .{ .float = -1, .exact = -1 } } };
+    try testing.expect(try runOne(ev, neg));
+}
+
+test "quoted values never satisfy a numeric comparison against a position field" {
+    const ev = makePosEvent(3, 0, 0, 0);
+    const eq = AttributeCondition{ .field = "line", .op = .eq, .value = .{ .string = "3" } };
+    const neq = AttributeCondition{ .field = "line", .op = .neq, .value = .{ .string = "3" } };
+    const contains = AttributeCondition{ .field = "line", .op = .contains, .value = .{ .string = "3" } };
+    try testing.expect(try runOne(ev, eq) == false);
+    try testing.expect(try runOne(ev, neq));
+    try testing.expect(try runOne(ev, contains) == false);
+}
+
+test "absent and non-numeric fields are excluded by ordering operators" {
+    const ev = makePosEvent(3, 0, 0, 0);
+    const n = NumberValue{ .float = 1, .exact = 1 };
+    for ([_]ComparisonOp{ .gt, .gte, .lt, .lte }) |op| {
+        const absent = AttributeCondition{ .field = "nosuch", .op = op, .value = .{ .number = n } };
+        try testing.expect(try runOne(ev, absent) == false);
+    }
+    const caps = [_]CaptureEntry{.{ .field_name = "name", .value = "abc" }};
+    var ev2 = ev;
+    ev2.captures = &caps;
+    const nonnum = AttributeCondition{ .field = "name", .op = .gt, .value = .{ .number = n } };
+    try testing.expect(try runOne(ev2, nonnum) == false);
+}
+
+test "numeric = and != never match a string capture" {
+    const caps = [_]CaptureEntry{.{ .field_name = "n", .value = "2" }};
+    var ev = makePosEvent(3, 0, 0, 0);
+    ev.captures = &caps;
+    const eq = AttributeCondition{ .field = "n", .op = .eq, .value = .{ .number = .{ .float = 2, .exact = 2 } } };
+    const neq = AttributeCondition{ .field = "n", .op = .neq, .value = .{ .number = .{ .float = 2, .exact = 2 } } };
+    try testing.expect(try runOne(ev, eq) == false);
+    try testing.expect(try runOne(ev, neq));
+}
+
+// Feature: query-position-conditions, Property 1
+test "property: position fields resolve to the event's own value" {
+    const tuple_gen = comptime gen.tuple2(u32, u32, gen.intRange(u32, 0, 1000), gen.intRange(u32, 0, 1000));
+    try minish.check(testing.allocator, tuple_gen, struct {
+        fn prop(vals: struct { u32, u32 }) !void {
+            const ev = makePosEvent(@intCast(vals[0]), @intCast(vals[1]), @intCast(vals[0]), @intCast(vals[1]));
+            try testing.expectEqual(@as(usize, vals[0]), resolveField(ev, "line").position);
+            try testing.expectEqual(@as(usize, vals[1]), resolveField(ev, "col").position);
+            try testing.expectEqual(@as(usize, vals[0]), resolveField(ev, "start").position);
+            try testing.expectEqual(@as(usize, vals[1]), resolveField(ev, "end").position);
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+
+// Feature: query-position-conditions, Property 3
+test "property: ordering operators match the direct numeric comparison" {
+    const tuple_gen = comptime gen.tuple2(u32, u32, gen.intRange(u32, 0, 1000), gen.intRange(u32, 0, 1000));
+    try minish.check(testing.allocator, tuple_gen, struct {
+        fn prop(vals: struct { u32, u32 }) !void {
+            const value = vals[0];
+            const threshold = vals[1];
+            const ev = makePosEvent(@intCast(value), 0, 0, 0);
+            const n = NumberValue{ .float = @floatFromInt(threshold), .exact = threshold };
+            const mk = struct {
+                fn c(op: ComparisonOp, nv: NumberValue) AttributeCondition {
+                    return .{ .field = "line", .op = op, .value = .{ .number = nv } };
+                }
+            }.c;
+            try testing.expect(try runOne(ev, mk(.gt, n)) == (value > threshold));
+            try testing.expect(try runOne(ev, mk(.gte, n)) == (value >= threshold));
+            try testing.expect(try runOne(ev, mk(.lt, n)) == (value < threshold));
+            try testing.expect(try runOne(ev, mk(.lte, n)) == (value <= threshold));
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+
+// Feature: query-position-conditions, Property 5
+test "property: exact comparison above 2^24 matches integer arithmetic" {
+    const tuple_gen = comptime gen.tuple2(u32, u32, gen.intRange(u32, 0, 1000), gen.intRange(u32, 0, 1000));
+    try minish.check(testing.allocator, tuple_gen, struct {
+        fn prop(vals: struct { u32, u32 }) !void {
+            const value = 16777216 + vals[0] % 1000;
+            const threshold = 16777216 + vals[1] % 1000;
+            const ev = makePosEvent(0, 0, @intCast(value), 0);
+            const n = NumberValue{ .float = @floatFromInt(threshold), .exact = threshold };
+            const gt = AttributeCondition{ .field = "start", .op = .gt, .value = .{ .number = n } };
+            const lt = AttributeCondition{ .field = "start", .op = .lt, .value = .{ .number = n } };
+            try testing.expect(try runOne(ev, gt) == (value > threshold));
+            try testing.expect(try runOne(ev, lt) == (value < threshold));
         }
     }.prop, .{ .num_runs = 100 });
 }

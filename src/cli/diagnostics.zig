@@ -106,9 +106,9 @@ pub fn selectorErrorMessage(err: query_parser.ParseError) []const u8 {
         error.MissingOperator => "missing or invalid operator in attribute condition",
         error.MissingValue => "missing value in attribute condition",
         error.UnclosedQuote => "unclosed quote in attribute value",
-        error.InvalidOperator => "invalid operator, expected '=', '!=', '>', '~=', '^=', or '$='",
+        error.InvalidOperator => "invalid operator, expected '=', '!=', '>', '>=', '<', '<=', '~=', '^=', or '$='",
         error.ExpectedQuotedValue => "substring operators (~=, ^=, $=) require a quoted string value",
-        error.InvalidNumericValue => "invalid numeric value for '>' operator",
+        error.InvalidNumericValue => "invalid numeric value",
         error.UnexpectedCharacter => "unexpected character in selector",
         error.OutOfMemory => "out of memory",
     };
@@ -141,4 +141,12 @@ test "grammarErrorDetail: small buffer falls back, other errors unchanged" {
     d.set("patterns[].type", .string, 0, 0);
     try std.testing.expectEqualStrings("invalid value type", grammarErrorDetail(error.WrongValueType, &d, &small));
     try std.testing.expectEqualStrings(grammarErrorMessage(error.InvalidConstraintDepth), grammarErrorDetail(error.InvalidConstraintDepth, &d, &small));
+}
+
+test "selectorErrorMessage: nine-operator and generic numeric text" {
+    try std.testing.expectEqualStrings(
+        "invalid operator, expected '=', '!=', '>', '>=', '<', '<=', '~=', '^=', or '$='",
+        selectorErrorMessage(error.InvalidOperator),
+    );
+    try std.testing.expectEqualStrings("invalid numeric value", selectorErrorMessage(error.InvalidNumericValue));
 }

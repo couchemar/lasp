@@ -127,3 +127,136 @@ Feature: query results
     Then the exit code is 0
     And stdout is "{ \"events\": [ { \"type\": \"function\", \"start\": 0, \"end\": 4, \"line\": 1, \"confidence\": 1.00, \"col\": 0 } ] }\n"
     And stderr is empty
+
+  Scenario: a line less-than condition selects the function above the threshold
+    When I run "query function[line<50] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: a closed line range selects the function inside it
+    When I run "query function[line>=1][line<=10] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: a line greater-than condition is not silently empty
+    When I run "query function[line>2] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: a column greater-than condition selects the indented function
+    When I run "query function[col>0] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: a start greater-equal condition selects the function
+    When I run "query function[start>=0] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: an end less-equal condition selects the function
+    When I run "query function[end<=100] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: an empty line range selects nothing and still exits 0
+    When I run "query function[line>=100][line<=0] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+
+  Scenario: a quoted value against a position field excludes with equality
+    When I run "query function[line=\"3\"] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+
+  Scenario: a quoted value against a position field is included by inequality
+    When I run "query function[line!=\"3\"] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: confidence greater-equal includes the exact boundary
+    When I run "query *[confidence>=1] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
+
+  Scenario: confidence less-than excludes the exact boundary
+    When I run "query *[confidence<1] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+
+  Scenario: a non-numeric value after an ordering operator is an error
+    When I run "query function[line<abc] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid numeric value\n"
+
+  Scenario: an invalid operator lists every operator that exists
+    When I run "query function[line~3] tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid operator, expected '=', '!=', '>', '>=', '<', '<=', '~=', '^=', or '$='\n"
+  Scenario: numeric equality never matches a string capture
+    When I run "query val[n=2] - -g tests/fixtures/grammars/number_capture.toml" with stdin:
+      """
+      val 2 val 3 val 2.0
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+  Scenario: numeric inequality includes every string capture
+    When I run "query val[n!=2] - -g tests/fixtures/grammars/number_capture.toml" with stdin:
+      """
+      val 2 val 3 val 2.0
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "val", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0, "n": "2" }, { "type": "val", "start": 6, "end": 11, "line": 1, "confidence": 1.00, "col": 6, "n": "3" }, { "type": "val", "start": 12, "end": 19, "line": 1, "confidence": 1.00, "col": 12, "n": "2.0" } ] }
+      """
+    And stderr is empty

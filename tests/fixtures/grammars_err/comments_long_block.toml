@@ -1,0 +1,7 @@
+[[patterns]]
+type = "t"
+sequence = ["ident"]
+
+[comments]
+block_open = "123456789"
+block_close = "987654321"

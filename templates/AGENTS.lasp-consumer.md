@@ -120,6 +120,8 @@ lasp query '*[confidence>0.8]' <file> -g .lasp/grammars/<lang>.toml
 | `call[callee!="print"]` | `callee` is absent or not equal to `print` |
 | `*[confidence>0.7]` | confidence strictly above 0.7 |
 | `function[args>1]` | numeric condition on an integer count field (`[[patterns.count]]`) — unquoted number compares against the field; `=`/`!=` also work |
+| `call[confidence>=0.8]` | confidence at or above 0.8 (`>`, `<`, `<=` also work) |
+| `function[line>=10][line<=20]` | position fields `line`/`col`/`start`/`end` (1-based line, 0-based column, byte offsets); a grammar integer field or capture of the same name shadows them |
 
 ### Stdin
 Use `-` as the file path to read source from stdin:

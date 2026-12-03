@@ -425,7 +425,7 @@ A score below 1.0 may indicate an incomplete match or a grammar choice:
 3. Absent optional: check whether the `?` element should be required.
 4. `prior`: check whether a `prior` below 1.0 is lowering the score on purpose.
 
-`[confidence>N]` filters by score, not by completeness; partial or relaxed matches can pass a threshold. Do not read the number as the chance that a match is correct.
+`[confidence>N]` (and `>=`, `<`, `<=`) filters by score, not by completeness; partial or relaxed matches can pass a threshold. Do not read the number as the chance that a match is correct.
 
 ### Future Scoring Enhancements (Planned)
 - **Noise penalty** (not wired): `computeConfidence` accepts a capped noise input, but the engine does not supply it, so no match is penalized for skipped tokens today
@@ -464,6 +464,7 @@ lasp parse file.rs --grammar examples/grammars/zig.toml --names-only
 lasp query 'function' file.rs -g examples/grammars/zig.toml
 lasp query 'function[name="foo"]' file.rs -g examples/grammars/zig.toml
 lasp query '*[confidence>0.8]' file.rs -g examples/grammars/zig.toml
+lasp query 'function[line>=10][line<=20]' file.rs -g examples/grammars/zig.toml  # position range
 lasp query 'call[name!="print"]' file.rs -g examples/grammars/zig.toml --names-only
 lasp query 'function[name~="deadline"]' file.rs -g examples/grammars/zig.toml  # contains
 lasp query 'function[name^="test_"]' file.rs -g examples/grammars/zig.toml   # prefix

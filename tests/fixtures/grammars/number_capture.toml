@@ -1,0 +1,9 @@
+[language]
+name = "number_capture"
+
+[keywords]
+declaration = ["val"]
+
+[[patterns]]
+type = "val"
+sequence = ["val", "$n:NUMBER"]

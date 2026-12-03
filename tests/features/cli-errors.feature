@@ -133,3 +133,54 @@ Feature: CLI usage errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --jsonl and --names-only are mutually exclusive\n"
+
+  Scenario: a negative weight value is one error line
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/neg_weight.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid weight value, weights must be non-negative: tests/fixtures/grammars_err/neg_weight.toml\n"
+  Scenario: a comments section with only block_open is one error line
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comments_one_block.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [comments] block_open and block_close must both be present or both absent: tests/fixtures/grammars_err/comments_one_block.toml\n"
+  Scenario: a comments line prefix longer than eight characters is one error line
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comments_long_prefix.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [comments] line prefix too long (max 8 characters): tests/fixtures/grammars_err/comments_long_prefix.toml\n"
+  Scenario: more than sixteen comments line prefixes is one error line
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comments_many_prefixes.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [comments] too many line prefixes (max 16): tests/fixtures/grammars_err/comments_many_prefixes.toml\n"
+  Scenario: a comments block delimiter longer than eight characters is one error line
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comments_long_block.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [comments] block delimiter too long (max 8 characters): tests/fixtures/grammars_err/comments_long_block.toml\n"
+  Scenario: a deprecated exclude field is one error line
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/deprecated_exclude.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: deprecated field (exclude/not_preceded_by), use [[patterns.constraints]] instead: tests/fixtures/grammars_err/deprecated_exclude.toml\n"
+  Scenario: language extensions that is not an array is one error line
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/extensions_not_array.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [language] extensions must be an array of non-empty strings: tests/fixtures/grammars_err/extensions_not_array.toml\n"
+  Scenario: node without a value is one error line
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/good.toml --node"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: flag requires a value\n"
+  Scenario: an unknown command is one error line
+    When I run "frobnicate"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: unrecognized command\n"
+  Scenario: jsonl with help is one error line
+    When I run "--jsonl --help"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --jsonl is only supported on parse, parse-dir, and query commands\n"

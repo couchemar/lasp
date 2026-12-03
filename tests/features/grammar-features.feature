@@ -290,3 +290,16 @@ Feature: grammar features end to end
       { "type": "a\"b", "start": 0, "end": 6, "line": 1, "confidence": 0.43, "col": 0, "name": "foo" }
       """
     And stderr is empty
+
+  Scenario: erlang tokens grammar skips a percent comment with an apostrophe
+    When I run "parse - -g examples/grammars/erlang_tokens.toml" with stdin:
+      """
+      % it's a comment
+      foo(bar)
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "call", "start": 17, "end": 25, "line": 2, "confidence": 1.00, "col": 0 } ] }
+      """
+    And stderr is empty

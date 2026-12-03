@@ -5,6 +5,7 @@ const types = @import("types.zig");
 
 pub const ComparisonOp = types.ComparisonOp;
 pub const AttributeValue = types.AttributeValue;
+pub const NumberValue = types.NumberValue;
 pub const AttributeCondition = types.AttributeCondition;
 pub const TypeSelector = types.TypeSelector;
 pub const QueryFilter = types.QueryFilter;
@@ -33,6 +34,9 @@ pub fn format(filter: QueryFilter, allocator: std.mem.Allocator) ![]const u8 {
             .eq => try buf.append(allocator, '='),
             .neq => try buf.appendSlice(allocator, "!="),
             .gt => try buf.append(allocator, '>'),
+            .gte => try buf.appendSlice(allocator, ">="),
+            .lt => try buf.append(allocator, '<'),
+            .lte => try buf.appendSlice(allocator, "<="),
             .contains => try buf.appendSlice(allocator, "~="),
             .prefix => try buf.appendSlice(allocator, "^="),
             .suffix => try buf.appendSlice(allocator, "$="),
@@ -47,7 +51,12 @@ pub fn format(filter: QueryFilter, allocator: std.mem.Allocator) ![]const u8 {
             },
             .number => |n| {
                 var num_buf: [32]u8 = undefined;
-                const num_str = try std.fmt.bufPrint(&num_buf, "{d:.2}", .{n});
+                // Render the exact integer when present so a round trip keeps
+                // exactness; non-integers keep the two-decimal form.
+                const num_str = if (n.exact) |e|
+                    try std.fmt.bufPrint(&num_buf, "{d}", .{e})
+                else
+                    try std.fmt.bufPrint(&num_buf, "{d:.2}", .{n.float});
                 try buf.appendSlice(allocator, num_str);
             },
         }
@@ -120,7 +129,7 @@ test "format: negation operator with string value" {
 
 test "format: greater-than operator with numeric value" {
     const conditions = [_]AttributeCondition{
-        .{ .field = "confidence", .op = .gt, .value = .{ .number = 0.7 } },
+        .{ .field = "confidence", .op = .gt, .value = .{ .number = .{ .float = 0.7 } } },
     };
     const filter = QueryFilter{
         .type_selector = .{ .named = "call" },
@@ -133,7 +142,7 @@ test "format: greater-than operator with numeric value" {
 
 test "format: wildcard with condition" {
     const conditions = [_]AttributeCondition{
-        .{ .field = "confidence", .op = .gt, .value = .{ .number = 0.9 } },
+        .{ .field = "confidence", .op = .gt, .value = .{ .number = .{ .float = 0.9 } } },
     };
     const filter = QueryFilter{
         .type_selector = .wildcard,
@@ -147,7 +156,7 @@ test "format: wildcard with condition" {
 test "format: multiple conditions" {
     const conditions = [_]AttributeCondition{
         .{ .field = "name", .op = .eq, .value = .{ .string = "foo" } },
-        .{ .field = "confidence", .op = .gt, .value = .{ .number = 0.8 } },
+        .{ .field = "confidence", .op = .gt, .value = .{ .number = .{ .float = 0.8 } } },
     };
     const filter = QueryFilter{
         .type_selector = .{ .named = "function" },
@@ -216,25 +225,31 @@ test "property: QueryFilter round-trip (parse -> format -> parse)" {
             // Build conditions
             var cond_buf: [3]AttributeCondition = undefined;
             for (0..num_conditions) |i| {
-                // Derive op from seed bits: each condition uses 3 bits, 6 ops
-                const op_bits: u3 = @truncate(seed >> @intCast(i * 3));
-                const op: ComparisonOp = switch (op_bits % 6) {
+                // Derive the operator from the seed: all nine operators.
+                const op: ComparisonOp = switch ((seed +% @as(u8, @intCast(i))) % 9) {
                     0 => .eq,
                     1 => .neq,
                     2 => .gt,
                     3 => .contains,
                     4 => .prefix,
                     5 => .suffix,
+                    6 => .gte,
+                    7 => .lt,
+                    8 => .lte,
                     else => unreachable,
                 };
 
                 const field = field_names[i];
+                const pct: u8 = @intCast((@as(u16, seed) * @as(u16, @intCast(i + 1))) % 100);
                 const value: AttributeValue = switch (op) {
                     .eq, .neq, .contains, .prefix, .suffix => .{ .string = string_values[i] },
-                    .gt => blk: {
-                        // Use seed to pick a percentage (0-99) for a clean 2-decimal float
-                        const pct: u8 = @intCast((@as(u16, seed) * @as(u16, @intCast(i + 1))) % 100);
-                        break :blk .{ .number = @as(f32, @floatFromInt(pct)) / 100.0 };
+                    .gt, .gte, .lt, .lte => blk: {
+                        // Half the time use an exact integer, otherwise a clean
+                        // two-decimal float.
+                        if ((seed +% @as(u8, @intCast(i))) % 2 == 0) {
+                            break :blk .{ .number = .{ .float = @floatFromInt(pct), .exact = @intCast(pct) } };
+                        }
+                        break :blk .{ .number = .{ .float = @as(f32, @floatFromInt(pct)) / 100.0 } };
                     },
                 };
 
@@ -286,11 +301,29 @@ test "property: QueryFilter round-trip (parse -> format -> parse)" {
                     .number => |n| {
                         try testing.expect(parsed_cond.value == .number);
                         // Compare with tolerance for float formatting round-trip
-                        const diff = @abs(n - parsed_cond.value.number);
+                        const diff = @abs(n.float - parsed_cond.value.number.float);
                         try testing.expect(diff < 0.01);
                     },
                 }
             }
         }
     }.prop, .{ .num_runs = 100 });
+}
+
+test "format: exact integer renders as a bare integer" {
+    const conditions = [_]AttributeCondition{
+        .{ .field = "line", .op = .gte, .value = .{ .number = .{ .float = 50, .exact = 50 } } },
+    };
+    const result = try format(.{ .type_selector = .{ .named = "function" }, .conditions = &conditions }, testing.allocator);
+    defer testing.allocator.free(result);
+    try testing.expectEqualStrings("function[line>=50]", result);
+}
+
+test "format: non-integer keeps the two-decimal form" {
+    const conditions = [_]AttributeCondition{
+        .{ .field = "confidence", .op = .lt, .value = .{ .number = .{ .float = 0.5 } } },
+    };
+    const result = try format(.{ .type_selector = .wildcard, .conditions = &conditions }, testing.allocator);
+    defer testing.allocator.free(result);
+    try testing.expectEqualStrings("*[confidence<0.50]", result);
 }

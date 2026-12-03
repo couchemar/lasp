@@ -5,6 +5,7 @@ const TypeSelector = types.TypeSelector;
 const AttributeCondition = types.AttributeCondition;
 const ComparisonOp = types.ComparisonOp;
 const AttributeValue = types.AttributeValue;
+const NumberValue = types.NumberValue;
 
 pub const ParseError = error{
     EmptySelector,
@@ -30,7 +31,19 @@ fn readOperator(trimmed: []const u8, pos: *usize) ParseError!ComparisonOp {
             pos.* += 1;
             return .eq;
         },
+        '<' => {
+            if (pos.* + 1 < trimmed.len and trimmed[pos.* + 1] == '=') {
+                pos.* += 2;
+                return .lte;
+            }
+            pos.* += 1;
+            return .lt;
+        },
         '>' => {
+            if (pos.* + 1 < trimmed.len and trimmed[pos.* + 1] == '=') {
+                pos.* += 2;
+                return .gte;
+            }
             pos.* += 1;
             return .gt;
         },
@@ -69,6 +82,15 @@ fn readQuotedString(trimmed: []const u8, pos: *usize, allocator: std.mem.Allocat
     const val_str = trimmed[val_start..pos.*];
     pos.* += 1; // skip closing quote
     return allocator.dupe(u8, val_str) catch ParseError.OutOfMemory;
+}
+
+/// Reads one unquoted numeral: `float` always, plus `exact` when the numeral
+/// is an integer that fits in i64 (no fraction, no exponent).
+fn readNumber(raw: []const u8) ParseError!NumberValue {
+    if (raw.len == 0) return ParseError.MissingValue;
+    const float = std.fmt.parseFloat(f32, raw) catch return ParseError.InvalidNumericValue;
+    const exact: ?i64 = std.fmt.parseInt(i64, raw, 10) catch null;
+    return .{ .float = float, .exact = exact };
 }
 
 /// Parses a selector string into a QueryFilter.
@@ -141,20 +163,16 @@ pub fn parse(selector: []const u8, allocator: std.mem.Allocator) ParseError!Quer
                     const val_start = pos;
                     while (pos < trimmed.len and trimmed[pos] != ']') : (pos += 1) {}
                     const val_raw = std.mem.trim(u8, trimmed[val_start..pos], " \t");
-                    if (val_raw.len == 0) return ParseError.MissingValue;
-                    const num = std.fmt.parseFloat(f32, val_raw) catch return ParseError.InvalidNumericValue;
-                    break :blk .{ .number = num };
+                    break :blk .{ .number = try readNumber(val_raw) };
                 }
                 break :blk .{ .string = try readQuotedString(trimmed, &pos, allocator) };
             },
-            .gt => blk: {
-                // Read unquoted numeric value until ']'
+            .gt, .lt, .lte, .gte => blk: {
+                // Ordering operators read one unquoted number.
                 const val_start = pos;
                 while (pos < trimmed.len and trimmed[pos] != ']') : (pos += 1) {}
                 const val_raw = std.mem.trim(u8, trimmed[val_start..pos], " \t");
-                if (val_raw.len == 0) return ParseError.MissingValue;
-                const num = std.fmt.parseFloat(f32, val_raw) catch return ParseError.InvalidNumericValue;
-                break :blk .{ .number = num };
+                break :blk .{ .number = try readNumber(val_raw) };
             },
             .contains, .prefix, .suffix => blk: {
                 // Substring operators accept a quoted string value ONLY (Req 7).
@@ -256,7 +274,7 @@ test "parse: type + greater-than condition" {
     try testing.expectEqual(@as(usize, 1), f.conditions.len);
     try testing.expectEqualStrings("confidence", f.conditions[0].field);
     try testing.expectEqual(ComparisonOp.gt, f.conditions[0].op);
-    try testing.expect(f.conditions[0].value.number == 0.7);
+    try testing.expect(f.conditions[0].value.number.float == 0.7);
 }
 
 test "parse: wildcard + condition" {
@@ -267,7 +285,7 @@ test "parse: wildcard + condition" {
     try testing.expectEqual(@as(usize, 1), f.conditions.len);
     try testing.expectEqualStrings("confidence", f.conditions[0].field);
     try testing.expectEqual(ComparisonOp.gt, f.conditions[0].op);
-    try testing.expect(f.conditions[0].value.number == 0.9);
+    try testing.expect(f.conditions[0].value.number.float == 0.9);
 }
 
 test "parse: multiple conditions" {
@@ -283,7 +301,7 @@ test "parse: multiple conditions" {
 
     try testing.expectEqualStrings("confidence", f.conditions[1].field);
     try testing.expectEqual(ComparisonOp.gt, f.conditions[1].op);
-    try testing.expect(f.conditions[1].value.number == 0.8);
+    try testing.expect(f.conditions[1].value.number.float == 0.8);
 }
 
 test "parse error: empty string" {
@@ -337,7 +355,7 @@ test "parse: unquoted numeric values for eq/neq" {
         const f = try parse("fn[args=2]", alloc);
         try testing.expectEqual(.eq, f.conditions[0].op);
         try testing.expect(f.conditions[0].value == .number);
-        try testing.expectApproxEqRel(@as(f32, 2.0), f.conditions[0].value.number, 0.001);
+        try testing.expectApproxEqRel(@as(f32, 2.0), f.conditions[0].value.number.float, 0.001);
     }
     {
         const f = try parse("fn[args!=0]", alloc);
@@ -477,4 +495,46 @@ test "property: invalid operator sigils are rejected without crashing (P6)" {
             }
         }
     }.prop, .{ .num_runs = 100 });
+}
+
+test "parser: >= and <= lex as one operator" {
+    const f = try parse("function[line>=3]", testing.allocator);
+    defer freeFilter(f, testing.allocator);
+    try testing.expect(f.conditions[0].op == .gte);
+    const f2 = try parse("function[line<=3]", testing.allocator);
+    defer freeFilter(f2, testing.allocator);
+    try testing.expect(f2.conditions[0].op == .lte);
+}
+
+test "parser: < and > alone still lex" {
+    const f = try parse("function[line<3]", testing.allocator);
+    defer freeFilter(f, testing.allocator);
+    try testing.expect(f.conditions[0].op == .lt);
+    const f2 = try parse("function[line>3]", testing.allocator);
+    defer freeFilter(f2, testing.allocator);
+    try testing.expect(f2.conditions[0].op == .gt);
+}
+
+test "parser: exact integer tracking" {
+    const f = try parse("function[line>50]", testing.allocator);
+    defer freeFilter(f, testing.allocator);
+    try testing.expectEqual(@as(?i64, 50), f.conditions[0].value.number.exact);
+    const f2 = try parse("function[line>2.5]", testing.allocator);
+    defer freeFilter(f2, testing.allocator);
+    try testing.expect(f2.conditions[0].value.number.exact == null);
+    const f3 = try parse("function[line>1e3]", testing.allocator);
+    defer freeFilter(f3, testing.allocator);
+    try testing.expect(f3.conditions[0].value.number.exact == null);
+    const f4 = try parse("function[line>-3]", testing.allocator);
+    defer freeFilter(f4, testing.allocator);
+    try testing.expectEqual(@as(?i64, -3), f4.conditions[0].value.number.exact);
+    const f5 = try parse("function[line>16777217]", testing.allocator);
+    defer freeFilter(f5, testing.allocator);
+    try testing.expectEqual(@as(?i64, 16777217), f5.conditions[0].value.number.exact);
+}
+
+test "parser: ordering operator value errors" {
+    try testing.expectError(error.MissingValue, parse("function[line<]", testing.allocator));
+    try testing.expectError(error.InvalidNumericValue, parse("function[line<abc]", testing.allocator));
+    try testing.expectError(error.InvalidNumericValue, parse("function[line<\"3\"]", testing.allocator));
 }

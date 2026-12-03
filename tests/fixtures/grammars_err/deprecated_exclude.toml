@@ -1,0 +1,4 @@
+[[patterns]]
+type = "t"
+sequence = ["ident"]
+exclude = ["x"]

@@ -1,6 +1,9 @@
 [language]
 name = "Erlang (configurable tokens)"
 
+[comments]
+line = ["%"]
+
 # Grammar-declared token vocabulary: each kind maps to exactly one recognizer.
 # Declaration order is matching priority. Custom kinds (variable, atom,
 # quoted_atom) are referenced by name in patterns below.

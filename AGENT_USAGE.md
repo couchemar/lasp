@@ -288,6 +288,9 @@ lasp query '<selector>' <file> -g <grammar.toml> [--names-only] [--jsonl]
 | `function[name!="print"]` | Functions where `name` is NOT "print" (or field absent) |
 | `call[confidence>0.7]` | Calls with confidence above 0.7 |
 | `*[confidence>0.9]` | All events with high confidence |
+| `call[confidence>=0.8]` | Calls with confidence at or above 0.8 |
+| `function[line>=10][line<=20]` | Functions whose start line is between 10 and 20 (inclusive) |
+| `function[line<50]` | Functions that start above line 50 |
 | `*[partial="true"]` | Only partial events |
 | `*[partial!="true"]` | Only full events (partial events excluded) |
 | `function[name="foo"][confidence>0.8]` | Multiple conditions (AND) |
@@ -303,6 +306,9 @@ lasp query '<selector>' <file> -g <grammar.toml> [--names-only] [--jsonl]
 
 # Find high-confidence events
 .bin/lasp query '*[confidence>0.8]' file.zig -g examples/grammars/zig.toml
+
+# Find constructs in a line range (position fields)
+.bin/lasp query 'function[line>=10][line<=20]' file.zig -g examples/grammars/zig.toml
 
 # Exclude known built-in calls
 .bin/lasp query 'call[name!="print"]' file.dart -g grammars/dart.toml
@@ -326,9 +332,10 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 
 - `[field="value"]` — equality: include events where capture `field` equals `value`
 - `[field!="value"]` — negation: include events where `field` is absent or differs from `value`
-- `[confidence>N]` — threshold: include events with confidence strictly above N (0.0–1.0)
+- `[confidence>N]` / `[confidence>=N]` / `[confidence<N]` / `[confidence<=N]` — confidence thresholds: `>` and `<` are strict, `>=` and `<=` include the boundary (0.0–1.0)
 - `[partial="true"]` / `[partial!="true"]` — `partial` resolves to the string `"true"` on a partial event; a full event has no such field (unless a grammar capture is named `partial`), so `!=` includes it
-- `[field>N]` / `[field=N]` / `[field!=N]` — numeric conditions on integer count fields (`[[patterns.count]]`): unquoted numeric values compare against the event's integer fields; `!=` includes events lacking the field, `=`/`>` exclude them (a `"..."`-quoted value always compares against string captures)
+- `[field>N]` / `[field>=N]` / `[field<N]` / `[field<=N]` / `[field=N]` / `[field!=N]` — numeric conditions on integer count fields (`[[patterns.count]]`) and on the position fields below: unquoted numeric values compare against the event's numeric fields; `!=` includes events lacking the field, `=`/`>`/`>=`/`<`/`<=` exclude them (a `"..."`-quoted value always compares against string captures). An unquoted number with `=` or `!=` never equals a string capture, so `[n=2]` excludes and `[n!=2]` includes an event whose capture `n` is `"2"`; only `>`, `>=`, `<` and `<=` read a capture as a number
+- `[line]` / `[col]` / `[start]` / `[end]` — position fields, usable with every numeric operator: `line` is the 1-based line of the match start, `col` the 0-based byte column of the match start, `start` and `end` the byte offsets of the match start and of its end, exactly as the JSON output reports them. A grammar integer field, `confidence`, `partial` or capture of the same name shadows the built-in. A quoted value with `=` excludes the event, with `!=` includes it, and `~=`, `^=`, `$=` exclude it. An unknown field name excludes the event and is not an error.
 - `[field~="text"]` — contains: include events whose capture `field` contains `text` as a substring (empty `text` includes every present-string field)
 - `[field^="text"]` — prefix: include events whose capture `field` starts with `text`
 - `[field$="text"]` — suffix: include events whose capture `field` ends with `text` — the fix for dotted captures: `[callee$="export_quotes"]` matches a `callee` of `client.export_quotes`

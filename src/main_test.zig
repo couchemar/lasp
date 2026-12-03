@@ -1105,9 +1105,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\
     \\
     \\[comments]
-    \\line = ["//", "#"]
-    \\block_open = "/*"
-    \\block_close = "*/"
+    \\line = ["%"]
     \\
     \\[tokens]
     \\[tokens.variable]

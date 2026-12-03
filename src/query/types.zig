@@ -10,11 +10,21 @@ pub const ComparisonOp = enum {
     contains, // ~=
     prefix, // ^=
     suffix, // $=
+    lt, // <
+    lte, // <=
+    gte, // >=
+};
+
+/// A parsed numeral: the float used by the pre-existing comparison path, plus
+/// an exact integer when the numeral had no fraction or exponent.
+pub const NumberValue = struct {
+    float: f32,
+    exact: ?i64 = null,
 };
 
 pub const AttributeValue = union(enum) {
     string: []const u8, // for eq/neq comparisons
-    number: f32, // for gt comparisons
+    number: NumberValue, // for ordering comparisons and numeric eq/neq
 };
 
 pub const AttributeCondition = struct {
