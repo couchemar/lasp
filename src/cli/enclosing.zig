@@ -56,7 +56,7 @@ pub fn overlaps(region: Region, span: LineSpan) bool {
 /// The one innermost ordering (Requirements 4.1, 4.2, 11.7): true when `a` is
 /// strictly more inner than `b`. Equal on both keys means neither is inner, so
 /// stream order keeps the first seen (Requirement 4.3).
-pub fn innerThan(a: StructuralEvent, b: StructuralEvent) bool {
+pub fn innerThan(_: void, a: StructuralEvent, b: StructuralEvent) bool {
     const ra = regionOf(a);
     const rb = regionOf(b);
     const la = ra.end - ra.start;
@@ -70,7 +70,7 @@ pub fn innermost(all: []const StructuralEvent, span: LineSpan) ?StructuralEvent 
     var best: ?StructuralEvent = null;
     for (all) |e| {
         if (!overlaps(regionOf(e), span)) continue;
-        if (best == null or innerThan(e, best.?)) best = e;
+        if (best == null or innerThan({}, e, best.?)) best = e;
     }
     return best;
 }
@@ -82,11 +82,7 @@ pub fn containing(allocator: std.mem.Allocator, all: []const StructuralEvent, sp
         if (overlaps(regionOf(e), span)) try out.append(allocator, e);
     }
     const items = try out.toOwnedSlice(allocator);
-    std.sort.block(StructuralEvent, items, {}, struct {
-        fn lessThan(_: void, a: StructuralEvent, b: StructuralEvent) bool {
-            return innerThan(a, b);
-        }
-    }.lessThan); // stable: innermost first, stream order inside ties
+    std.sort.block(StructuralEvent, items, {}, innerThan); // stable: innermost first, stream order inside ties
     std.mem.reverse(StructuralEvent, items); // outermost first
     return items;
 }
@@ -322,8 +318,8 @@ test "property: containing orders outermost first and keeps reverse stream order
             defer testing.allocator.free(list);
             if (list.len < 2) return;
             for (list[0 .. list.len - 1], list[1..]) |a, b| {
-                try testing.expect(!innerThan(a, b)); // never more inner before less inner
-                if (!innerThan(b, a)) {
+                try testing.expect(!innerThan({}, a, b)); // never more inner before less inner
+                if (!innerThan({}, b, a)) {
                     // Equal start and region length: the earlier stream event is the inner one.
                     try testing.expect(a.line > b.line);
                 }

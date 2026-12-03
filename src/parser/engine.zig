@@ -288,7 +288,7 @@ fn regionHasFull(candidates: []const CandidateEvent) bool {
 /// Tiebreak_Order: a full candidate ranks ahead of a partial one. Within a class,
 /// higher confidence, then longer match_length, then lower pattern_index (grammar order).
 /// Returns true when `a` ranks ahead of `b`.
-fn candidateRanksAhead(a: CandidateEvent, b: CandidateEvent) bool {
+fn candidateRanksAhead(_: void, a: CandidateEvent, b: CandidateEvent) bool {
     if (a.partial != b.partial) return !a.partial;
     if (a.event.confidence != b.event.confidence)
         return a.event.confidence > b.event.confidence;
@@ -303,7 +303,7 @@ fn selectBestCandidate(candidates: []const CandidateEvent) ?CandidateEvent {
     if (candidates.len == 0) return null;
     var best = candidates[0];
     for (candidates[1..]) |c| {
-        if (candidateRanksAhead(c, best)) best = c;
+        if (candidateRanksAhead({}, c, best)) best = c;
     }
     return best;
 }
@@ -393,11 +393,6 @@ fn spanScan(
         .next_index = next_index,
         .value = source[first.start..last_end],
     };
-}
-
-/// Strict ordering matching Tiebreak_Order (see `candidateRanksAhead`). `true` means a ranks ahead of b.
-fn candidateLessThan(_: void, a: CandidateEvent, b: CandidateEvent) bool {
-    return candidateRanksAhead(a, b);
 }
 
 /// Appends advisory resemblance candidates for the tokens overlapping a region
@@ -560,7 +555,7 @@ const ParseState = struct {
         // [1..] are the alternatives in ranked order.
         const ordered = try self.allocator.alloc(CandidateEvent, self.candidates.items.len);
         @memcpy(ordered, self.candidates.items);
-        std.mem.sort(CandidateEvent, ordered, {}, candidateLessThan);
+        std.mem.sort(CandidateEvent, ordered, {}, candidateRanksAhead);
 
         // Grammar candidates are authoritative: a resemblance candidate can
         // only be a non-winning alternative (Requirement 4.4). The first
@@ -8070,8 +8065,8 @@ test "selectBestCandidate: full outranks a partial with higher confidence" {
     const full_c = makeCandidate("full", 0.4, 2, 1);
     const candidates = [_]CandidateEvent{ partial_c, full_c };
     try testing.expectEqualStrings("full", selectBestCandidate(&candidates).?.event.type_name);
-    try testing.expect(candidateLessThan({}, full_c, partial_c));
-    try testing.expect(!candidateLessThan({}, partial_c, full_c));
+    try testing.expect(candidateRanksAhead({}, full_c, partial_c));
+    try testing.expect(!candidateRanksAhead({}, partial_c, full_c));
 }
 
 // --- partial-parsing noise policy (D1), labels (D2), saturation (D5), linearity (D7) ---
