@@ -123,11 +123,32 @@ $L parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml | head    # 
 
 **When adding grammar-DSL features** (captures, constraints, weights): extend `examples/grammars/*.toml` if applicable, then prove the feature with a real `parse`/`query` invocation, not just unit tests.
 
+**Compare the two binaries** while working on a change: `.bin/lasp` is the last known-good build and `zig-out/bin/lasp` the current one, so diffing their output catches regressions. If you notice quirks, unexpected output or missing token kinds, note them and propose an improvement; [AGENT_FEEDBACK.md](AGENT_FEEDBACK.md) describes how to record dogfooding feedback.
+
 ## Scenarios for CLI behavior
 
 CLI behavior is pinned by `.feature` scenarios in `tests/features/`, one file per command, and `zig build test` runs them. When you fix a bug or change CLI behavior, add or update a Scenario in the file for that command; write a bug-fix Scenario first and see it fail. Scenarios use a closed step vocabulary and observe only argv, stdin, exit code, stdout and stderr. The vocabulary, quoting rules, working-directory step and load errors are in [AGENT_USAGE.md](AGENT_USAGE.md#executable-contract-feature-scenarios). `zig build test` installs a fresh `zig-out/bin/lasp` first, because the scenarios run that binary.
 
+## Prefer general solutions over ad hoc fixes
+
+When fixing a bug or adding a feature, ask first whether the problem points at a missing abstraction. If it does, build the abstraction; do not add one more special case.
+
+- **Look for the shared cause.** Before patching a symptom, find every place that repeats the same logic (for example, two tokenizers that each kept their own line counter, or three operators that each re-derived where a field value comes from). A fix that must be copied to each site is a sign the logic belongs in one place.
+- **Make correctness structural.** Prefer designs where the wrong result cannot be produced: one position tracker that stamps every token, one field-resolution function that every operator uses, one serializer primitive that every output framing calls. New cases then work without extra code.
+- **Refactor first when it gives a better basis.** A behavior-preserving refactor guarded by existing tests, followed by the change on top of it, is preferred over a patch that adds a branch. Order the work that way: refactor, prove it changes nothing, then add behavior.
+- **Generalize along the axis the problem lives on, no further.** Choose the abstraction the actual duplication calls for. Do not add speculative generality. When unsure how far to go, list the options with their risk and let the user choose.
+- **Keep the engine language-agnostic.** Language-, delimiter- and field-specific behavior is a grammar input, never a code branch.
+- **An ad hoc fix is acceptable only when stated as such.** If the user asks for a quick patch, or the general design would be disproportionate, say so, keep the patch minimal, and record the follow-up in the backlog.
+- **Specs reflect this.** Requirements state the structural goal (for example "computed in exactly one place"), designs compare the general option against the patch, and tasks schedule the refactor and its regression guard before the new behavior.
+
+## No backward compatibility
+
+LASP is pre-release. Do not keep compatibility with earlier formats or APIs: remove legacy code when a new implementation supersedes it, do not add format sniffing to support old formats alongside new ones, and update or remove the old tests. A breaking change to grammar TOML, CLI flags or output format updates the docs (`README.md`, `AGENT_USAGE.md`) in the same change.
+
 ## Conventions
+
+- When a fix or feature lands, add an entry under `[Unreleased]` in `CHANGELOG.md` (Keep a Changelog format), referencing the issue number when there is one.
+- The last step of every implementation cycle is baking the stable binary: `zig build && cp zig-out/bin/lasp .bin/lasp`.
 
 - Full CLI reference and the executable contract's step vocabulary: [AGENT_USAGE.md](AGENT_USAGE.md). Architecture overview and project structure: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md).
 - Keep the module import graph acyclic: `tests/scripts/import_cycles.sh zig-out/bin/lasp` must exit 0. A test-only helper module (`*_test_helpers.zig`) must NEVER be imported by the production module it serves — move that module's tests into a sibling `*_test.zig` (registered from `main.zig`'s test block) instead, so the dependency stays one-way.
