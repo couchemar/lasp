@@ -148,6 +148,24 @@ fn writeEventObject(
         try writeEnvelopeFields(writer, env.file, env.grammar);
         try writer.writeAll(",");
     }
+    try writeEventHeader(writer, event);
+    if (event.partial) try writePartialFields(writer, event);
+    try writeBlockFields(writer, event);
+    try writeCaptureFields(writer, event.captures);
+
+    // Integer fields render as bare JSON numbers — never quoted (Req 7.1).
+    for (event.int_fields) |f| {
+        try writer.writeAll(", ");
+        try writeJsonString(writer, f.field_name);
+        try writer.writeAll(": ");
+        try writer.print("{d}", .{f.value});
+    }
+    if (include_alternatives) try writeAlternatives(writer, event);
+
+    try writer.writeAll(" }");
+}
+
+fn writeEventHeader(writer: anytype, event: StructuralEvent) !void {
     try writer.writeAll(" \"type\": ");
     try writeJsonString(writer, event.type_name);
     try writer.writeAll(", \"start\": ");
@@ -158,67 +176,53 @@ fn writeEventObject(
     try writer.print("{d}", .{event.line});
     try writer.writeAll(", \"confidence\": ");
     try writer.print("{d:.2}", .{event.confidence});
-
     // Include col field
     try writer.writeAll(", \"col\": ");
     try writer.print("{d}", .{event.col});
+}
 
-    // Partial-event fields: emitted only for a proper-prefix match (Req 2).
-    if (event.partial) {
-        try writer.writeAll(", \"partial\": true, \"matched\": ");
-        try writer.print("{d}", .{event.matched});
-        try writer.writeAll(", \"total\": ");
-        try writer.print("{d}", .{event.total});
-    }
+/// Partial-event fields: emitted only for a proper-prefix match (Req 2).
+fn writePartialFields(writer: anytype, event: StructuralEvent) !void {
+    try writer.writeAll(", \"partial\": true, \"matched\": ");
+    try writer.print("{d}", .{event.matched});
+    try writer.writeAll(", \"total\": ");
+    try writer.print("{d}", .{event.total});
+}
 
-    // Include block_start when present
+fn writeBlockFields(writer: anytype, event: StructuralEvent) !void {
     if (event.block_start) |bs| {
         try writer.writeAll(", \"block_start\": ");
         try writer.print("{d}", .{bs});
     }
-
-    // Include block_end when present
     if (event.block_end) |be| {
         try writer.writeAll(", \"block_end\": ");
         try writer.print("{d}", .{be});
     }
+}
 
-    // Include capture fields
-    try writeCaptureFields(writer, event.captures);
-
-    // Integer fields render as bare JSON numbers — never quoted (Req 7.1).
-    for (event.int_fields) |f| {
-        try writer.writeAll(", ");
-        try writeJsonString(writer, f.field_name);
-        try writer.writeAll(": ");
-        try writer.print("{d}", .{f.value});
-    }
-    if (include_alternatives) {
-        try writer.writeAll(", \"alternatives\": [");
-        for (event.alternatives, 0..) |alt, j| {
-            if (j > 0) try writer.writeAll(",");
-            try writer.writeAll(" { \"type\": ");
+fn writeAlternatives(writer: anytype, event: StructuralEvent) !void {
+    try writer.writeAll(", \"alternatives\": [");
+    for (event.alternatives, 0..) |alt, j| {
+        if (j > 0) try writer.writeAll(",");
+        try writer.writeAll(" { \"type\": ");
+        try writeJsonString(writer, alt.type_name);
+        try writer.writeAll(", \"confidence\": ");
+        try writer.print("{d:.2}", .{alt.confidence});
+        if (alt.partial) try writer.writeAll(", \"partial\": true");
+        if (alt.source == .resemblance) {
+            // Advisory grammar-projected resemblance: mark the source and
+            // repeat the resembled kind name + membership score (the
+            // score IS the confidence).
+            try writer.writeAll(", \"source\": \"resemblance\", \"resembled_kind\": ");
             try writeJsonString(writer, alt.type_name);
-            try writer.writeAll(", \"confidence\": ");
+            try writer.writeAll(", \"membership\": ");
             try writer.print("{d:.2}", .{alt.confidence});
-            if (alt.partial) try writer.writeAll(", \"partial\": true");
-            if (alt.source == .resemblance) {
-                // Advisory grammar-projected resemblance: mark the source and
-                // repeat the resembled kind name + membership score (the
-                // score IS the confidence).
-                try writer.writeAll(", \"source\": \"resemblance\", \"resembled_kind\": ");
-                try writeJsonString(writer, alt.type_name);
-                try writer.writeAll(", \"membership\": ");
-                try writer.print("{d:.2}", .{alt.confidence});
-            }
-            try writeCaptureFields(writer, alt.captures);
-            try writer.writeAll(" }");
         }
-        if (event.alternatives.len > 0) try writer.writeAll(" ");
-        try writer.writeAll("]");
+        try writeCaptureFields(writer, alt.captures);
+        try writer.writeAll(" }");
     }
-
-    try writer.writeAll(" }");
+    if (event.alternatives.len > 0) try writer.writeAll(" ");
+    try writer.writeAll("]");
 }
 
 /// Writes the `"events": [ ... ]` array body (without the wrapper object or

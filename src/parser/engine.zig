@@ -747,6 +747,100 @@ pub const ParseState = struct {
     }
 };
 
+const StepOutcome = struct { next_i: usize, reset: bool };
+const SkipStepOutcome = struct { next_i: usize, restart: bool };
+
+/// One successful automaton step: record the matched element, buffer a terminal
+/// candidate, and report whether the region reset (caller `continue`s).
+fn applyStep(
+    st: *ParseState,
+    comptime count: bool,
+    token: Token,
+    text: []const u8,
+    i: usize,
+    saved_prev: ?[]const u8,
+    env: BufferEnv,
+    step_result: anytype,
+    allocator: std.mem.Allocator,
+) !StepOutcome {
+    if (st.state == 0) {
+        // Starting a new match — flush any buffered candidates from previous region
+        try st.flushCandidates(count);
+        st.origin = originAt(st.tokens, i);
+        st.match_start_prev_token = saved_prev;
+    }
+    st.state = step_result.next;
+    try st.matched_kinds.append(allocator, token.kind);
+    try st.matched_texts.append(allocator, text);
+    try st.matched_qualities.append(allocator, step_result.match_quality);
+    try st.matched_positions.append(allocator, step_result.seq_index);
+    st.tail = tailAfter(st.tokens, i, null);
+
+    var next_i = i;
+    if (step_result.capture) |cap| {
+        try st.pending_captures.append(allocator, .{
+            .field_name = cap.field_name,
+            .value = cap.value,
+        });
+        if (cap.separator != null or cap.suffix_set != null) {
+            const span = spanScan(env, i, cap.separator, cap.suffix_set);
+            st.matched_texts.items[st.matched_texts.items.len - 1] = span.value;
+            st.tail = tailAfter(st.tokens, i, span);
+            next_i = span.next_index - 1;
+        }
+    }
+
+    if (st.automaton.states[st.state].events.len > 0) {
+        const any_buffered = try st.bufferTerminal(count, env, false);
+        if (!any_buffered) {
+            // Constraint check failed — flush any existing candidates and reset
+            try st.flushCandidates(count);
+            st.clearRegion();
+            return .{ .next_i = next_i, .reset = true };
+        }
+        // INVARIANT (same-type-pattern-union): a buffered terminal SHALL NOT
+        // flush the region or reset the state; keep advancing so a longer
+        // same-start alternative can buffer too.
+    }
+    return .{ .next_i = next_i, .reset = false };
+}
+
+/// One failed automaton step: skip optionals, then either end the region
+/// (partial candidate) or retry the triggering token from the root.
+fn applySkip(
+    st: *ParseState,
+    comptime count: bool,
+    token: Token,
+    text: []const u8,
+    i: usize,
+    saved_prev: ?[]const u8,
+    env: BufferEnv,
+) !SkipStepOutcome {
+    const outcome = try st.skipOptionals(env, token, text, i);
+    var next_i = outcome.next_i;
+    var retry_from_root = !outcome.skipped;
+    if (outcome.skipped) {
+        if (st.automaton.states[st.state].events.len > 0) {
+            const any_buffered = try st.bufferTerminal(count, env, true);
+            if (!any_buffered and !outcome.terminal_unconsumed) {
+                // The region ends without a full candidate: a proper prefix becomes partial.
+                try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
+                try st.flushCandidates(count);
+                st.clearRegion();
+                return .{ .next_i = next_i, .restart = true };
+            }
+            // Skipping did not consume the triggering token; retry it from the root.
+            if (outcome.terminal_unconsumed) retry_from_root = true;
+        }
+    }
+    if (retry_from_root) {
+        if (st.state > 0 and !regionHasFull(st.candidates.items)) {
+            try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
+        }
+        next_i = try st.retryFromRoot(count, env, token, text, next_i, saved_prev);
+    }
+    return .{ .next_i = next_i, .restart = false };
+}
 /// `parse` with an optional work counter: with `count == true` the per-candidate
 /// and per-region lookups add to `stats`; with `false` the increments are
 /// compiled out.
@@ -798,94 +892,17 @@ pub fn parseImpl(
         const saved_prev = st.prev_token_text;
         st.prev_token_text = text;
 
-        // Read-only buffering context for this token (lookback and block stack
-        // do not change again before the end of this loop body).
+        // Read-only buffering context for this token.
         const env = st.makeEnv();
 
         if (st.automaton.step(st.state, token, st.source)) |step_result| {
-            if (st.state == 0) {
-                // Starting a new match — flush any buffered candidates from previous region
-                try st.flushCandidates(count);
-                st.origin = originAt(st.tokens, i);
-                st.match_start_prev_token = saved_prev;
-            }
-            st.state = step_result.next;
-            try st.matched_kinds.append(allocator, token.kind);
-            try st.matched_texts.append(allocator, text);
-            try st.matched_qualities.append(allocator, step_result.match_quality);
-            try st.matched_positions.append(allocator, step_result.seq_index);
-            st.tail = tailAfter(st.tokens, i, null);
-
-            if (step_result.capture) |cap| {
-                try st.pending_captures.append(allocator, .{
-                    .field_name = cap.field_name,
-                    .value = cap.value,
-                });
-                if (cap.separator != null or cap.suffix_set != null) {
-                    const span = spanScan(env, i, cap.separator, cap.suffix_set);
-                    st.matched_texts.items[st.matched_texts.items.len - 1] = span.value;
-                    st.tail = tailAfter(st.tokens, i, span);
-                    i = span.next_index - 1;
-                }
-            }
-
-            // Check terminal state
-            if (st.automaton.states[st.state].events.len > 0) {
-                const any_buffered = try st.bufferTerminal(count, env, false);
-
-                if (!any_buffered) {
-                    // Constraint check failed — flush any existing candidates and reset
-                    try st.flushCandidates(count);
-                    st.clearRegion();
-                    continue;
-                }
-
-                // INVARIANT (same-type-pattern-union): while the st.automaton
-                // advances a match from a fixed pattern_start (state never
-                // returns to 0), buffering a terminal candidate SHALL NOT flush
-                // the region or reset the state. The region flushes only at a
-                // true reset, a new independent match start, a post-buffer
-                // constraint rejection, or end-of-stream. Keep advancing so a
-                // longer same-start alternative (prefix case) can buffer too;
-                // if this terminal has no outgoing transitions, the next token
-                // fails to match and we flush then.
-            }
-        } else {
-            const outcome = try st.skipOptionals(env, token, text, i);
+            const outcome = try applyStep(&st, count, token, text, i, saved_prev, env, step_result, allocator);
             i = outcome.next_i;
-
-            var retry_from_root = !outcome.skipped;
-            if (outcome.skipped) {
-                // After skipping, check if we landed on a terminal state
-                if (st.automaton.states[st.state].events.len > 0) {
-                    const any_buffered = try st.bufferTerminal(count, env, true);
-
-                    if (!any_buffered and !outcome.terminal_unconsumed) {
-                        // The region ends without a full candidate: a proper prefix becomes partial.
-                        try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
-                        // The current token was consumed; a rejected candidate ends the region.
-                        try st.flushCandidates(count);
-                        st.clearRegion();
-                        continue;
-                    }
-
-                    // Skipping did not consume the triggering token, even if
-                    // the candidate was rejected; retry it from the root.
-                    if (outcome.terminal_unconsumed) retry_from_root = true;
-
-                    // When the token WAS consumed after the skip, the region stays
-                    // open (same invariant as the main terminal path) so a longer
-                    // same-start alternative can still buffer.
-                }
-            }
-
-            if (retry_from_root) {
-                // The region ends without a full candidate: a proper prefix becomes partial.
-                if (st.state > 0 and !regionHasFull(st.candidates.items)) {
-                    try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
-                }
-                i = try st.retryFromRoot(count, env, token, text, i, saved_prev);
-            }
+            if (outcome.reset) continue;
+        } else {
+            const outcome = try applySkip(&st, count, token, text, i, saved_prev, env);
+            i = outcome.next_i;
+            if (outcome.restart) continue;
         }
     }
 
@@ -1132,11 +1149,7 @@ pub fn bufferCandidate(
     view: MatchView,
 ) !bool {
     const allocator = env.allocator;
-    const weights = env.weights;
-    const pattern: ?loader.Pattern = if (event_info.pattern_index < env.patterns.len)
-        env.patterns[event_info.pattern_index]
-    else
-        findPattern(env.patterns, event_info.type_name);
+    const pattern = candidatePattern(env, event_info);
 
     // Position constraint check
     if (pattern) |p| {
@@ -1149,59 +1162,17 @@ pub fn bufferCandidate(
         }
     }
 
-    // Build event captures from pattern definition using matched token texts
-    var event_captures: std.ArrayList(CaptureEntry) = .empty;
-    if (pattern) |p| {
-        for (p.captures) |cap| {
-            // Captures name sequence positions; texts are in match order, so map
-            // through `positions`. A skipped optional element has no text and no capture.
-            if (matchedIndexOf(view.positions, cap.position)) |k| {
-                try event_captures.append(allocator, .{
-                    .field_name = cap.field_name,
-                    .value = view.texts[k],
-                });
-            }
-        }
-    } else {
-        for (view.captures) |cap| {
-            try event_captures.append(allocator, cap);
-        }
-    }
+    const event_captures = try candidateCaptures(allocator, pattern, view);
 
     // Unified constraint evaluation (replaces exclude + not_preceded_by)
     if (pattern) |p| {
-        if (!evaluateConstraints(p, event_captures.items, view.prev_token, env.lookback)) {
+        if (!evaluateConstraints(p, event_captures, view.prev_token, env.lookback)) {
             return false;
         }
     }
 
-    // Compute confidence
-    const max_score = if (pattern) |p| patternMaxScore(p.sequence, weights) else 1.0;
-    var matched_weights: f32 = 0.0;
-    for (view.kinds, view.qualities) |kind, quality| {
-        if (quality == .relaxed_match) {
-            matched_weights += weights.relaxed_keyword;
-        } else {
-            matched_weights += switch (kind) {
-                .keyword => weights.keyword,
-                .identifier => weights.identifier,
-                .delimiter, .symbol, .operator => weights.symbol,
-                .number => weights.symbol,
-                .string => weights.symbol,
-                else => 0.0,
-            };
-        }
-    }
-    // Compute evidence confidence, then apply the per-pattern prior as a multiplier
-    // clamped to [0, 1]. Prior defaults to 1.0 (no-op) when the pattern is not found
-    // or declares no prior.
-    const evidence_confidence = events_mod.computeConfidence(matched_weights, max_score, 0, events_mod.default_noise_penalty_per_token, events_mod.default_max_noise_penalty);
-    const prior: f32 = if (pattern) |p| p.prior else 1.0;
-    const confidence = std.math.clamp(evidence_confidence * prior, 0.0, 1.0);
-
-    if (confidence < 0.3) {
-        return false;
-    }
+    const confidence = candidateConfidence(pattern, view, env.weights);
+    if (confidence < 0.3) return false;
 
     // Line number of the first token in the pattern
     const pattern_line = lineOfMatch(count, env.tokens, view.origin, env.stats);
@@ -1213,7 +1184,7 @@ pub fn bufferCandidate(
 
     const event = StructuralEvent{
         .type_name = event_info.type_name,
-        .captures = try event_captures.toOwnedSlice(allocator),
+        .captures = event_captures,
         .int_fields = built.fields,
         .region_end = built.region_end,
         .start = view.origin.start,
@@ -1232,6 +1203,57 @@ pub fn bufferCandidate(
     });
 
     return true;
+}
+
+fn candidatePattern(env: BufferEnv, event_info: compiler.EventInfo) ?loader.Pattern {
+    if (event_info.pattern_index < env.patterns.len) return env.patterns[event_info.pattern_index];
+    return findPattern(env.patterns, event_info.type_name);
+}
+
+/// Event captures from the pattern definition, mapped through the matched positions.
+fn candidateCaptures(allocator: std.mem.Allocator, pattern: ?loader.Pattern, view: MatchView) ![]CaptureEntry {
+    var out: std.ArrayList(CaptureEntry) = .empty;
+    errdefer out.deinit(allocator);
+    if (pattern) |p| {
+        for (p.captures) |cap| {
+            // Captures name sequence positions; texts are in match order, so map
+            // through `positions`. A skipped optional element has no text and no capture.
+            if (matchedIndexOf(view.positions, cap.position)) |k| {
+                try out.append(allocator, .{
+                    .field_name = cap.field_name,
+                    .value = view.texts[k],
+                });
+            }
+        }
+    } else {
+        for (view.captures) |cap| {
+            try out.append(allocator, cap);
+        }
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+/// Evidence confidence (weights ratio) times the pattern prior, clamped to [0, 1].
+fn candidateConfidence(pattern: ?loader.Pattern, view: MatchView, weights: loader.EvidenceWeights) f32 {
+    const max_score = if (pattern) |p| patternMaxScore(p.sequence, weights) else 1.0;
+    var matched_weights: f32 = 0.0;
+    for (view.kinds, view.qualities) |kind, quality| {
+        if (quality == .relaxed_match) {
+            matched_weights += weights.relaxed_keyword;
+        } else {
+            matched_weights += switch (kind) {
+                .keyword => weights.keyword,
+                .identifier => weights.identifier,
+                .delimiter, .symbol, .operator => weights.symbol,
+                .number => weights.symbol,
+                .string => weights.symbol,
+                else => 0.0,
+            };
+        }
+    }
+    const evidence_confidence = events_mod.computeConfidence(matched_weights, max_score, 0, events_mod.default_noise_penalty_per_token, events_mod.default_max_noise_penalty);
+    const prior: f32 = if (pattern) |p| p.prior else 1.0;
+    return std.math.clamp(evidence_confidence * prior, 0.0, 1.0);
 }
 
 /// Like bufferCandidate but also checks Minimum_Evidence rule (at least one

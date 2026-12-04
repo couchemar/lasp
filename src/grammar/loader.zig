@@ -938,7 +938,23 @@ fn writePatternsSection(w: anytype, grammar: Grammar) !void {
 fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
     try w.writeAll("[[patterns]]\ntype = \"");
     try w.writeAll(pattern.type_name);
-    try w.writeAll("\"\nsequence = [");
+    try w.writeAll("\"\n");
+    try writeSequence(w, grammar, pattern);
+    if (pattern.position) |pos| {
+        switch (pos) {
+            .start => try w.writeAll("position = \"start\"\n"),
+        }
+    }
+    if (pattern.prior != 1.0) try w.print("prior = {d}\n", .{pattern.prior});
+    try writeConstraints(w, pattern);
+    try writeCaptureTables(w, pattern);
+    try writeCountTables(w, pattern);
+    try writeExtentTable(w, pattern);
+    try w.writeAll("\n");
+}
+
+fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
+    try w.writeAll("sequence = [");
     for (pattern.sequence, 0..) |elem, i| {
         if (i > 0) try w.writeAll(", ");
         try w.writeAll("\"");
@@ -1002,20 +1018,9 @@ fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
         try w.writeAll("\"");
     }
     try w.writeAll("]\n");
+}
 
-    // position field
-    if (pattern.position) |pos| {
-        switch (pos) {
-            .start => try w.writeAll("position = \"start\"\n"),
-        }
-    }
-
-    // prior field (only when non-default)
-    if (pattern.prior != 1.0) {
-        try w.print("prior = {d}\n", .{pattern.prior});
-    }
-
-    // constraints
+fn writeConstraints(w: anytype, pattern: Pattern) !void {
     for (pattern.constraints) |constraint| {
         try w.writeAll("\n[[patterns.constraints]]\n");
         try w.writeAll("type = \"");
@@ -1038,8 +1043,9 @@ fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
         }
         try w.writeAll("]\n");
     }
+}
 
-    // Capture modifier tables ([[patterns.capture]]).
+fn writeCaptureTables(w: anytype, pattern: Pattern) !void {
     captures: for (pattern.captures) |cap| {
         if (cap.separator == null and cap.suffix_set == null) continue :captures;
         try w.writeAll("\n[[patterns.capture]]\n");
@@ -1057,8 +1063,9 @@ fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
             try w.writeAll("\"\n");
         }
     }
+}
 
-    // Count tables ([[patterns.count]]).
+fn writeCountTables(w: anytype, pattern: Pattern) !void {
     for (pattern.count_specs) |spec| {
         try w.writeAll("\n[[patterns.count]]\n");
         try w.writeAll("field = \"");
@@ -1074,8 +1081,9 @@ fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
         try writeEscaped(w, spec.separator);
         try w.writeAll("\"\n");
     }
+}
 
-    // Extent table ([[patterns.extent]]).
+fn writeExtentTable(w: anytype, pattern: Pattern) !void {
     if (pattern.extent) |ext| {
         try w.writeAll("\n[[patterns.extent]]\n");
         try w.writeAll("field = \"");
@@ -1100,7 +1108,6 @@ fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
             },
         }
     }
-    try w.writeAll("\n");
 }
 
 fn writeBlocksSection(w: anytype, grammar: Grammar) !void {

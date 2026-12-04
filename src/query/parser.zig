@@ -101,26 +101,10 @@ pub fn parse(selector: []const u8, allocator: std.mem.Allocator) ParseError!Quer
     if (trimmed.len == 0) return ParseError.EmptySelector;
 
     var pos: usize = 0;
+    const type_selector = try parseTypeSelector(trimmed, &pos, allocator);
 
-    // --- Step 1: Parse type selector ---
-    // Read until '[' or end-of-string
-    const type_start = pos;
-    while (pos < trimmed.len and trimmed[pos] != '[') : (pos += 1) {}
-    const type_raw = std.mem.trim(u8, trimmed[type_start..pos], " \t\r\n");
-
-    if (type_raw.len == 0) return ParseError.EmptySelector;
-
-    const type_selector: TypeSelector = if (std.mem.eql(u8, type_raw, "*"))
-        .wildcard
-    else blk: {
-        const name = allocator.dupe(u8, type_raw) catch return ParseError.OutOfMemory;
-        break :blk .{ .named = name };
-    };
-
-    // --- Step 2: Parse attribute conditions ---
     var conditions: std.ArrayList(AttributeCondition) = .empty;
     errdefer {
-        // Free any already-allocated condition strings on error
         for (conditions.items) |cond| {
             allocator.free(cond.field);
             switch (cond.value) {
@@ -129,7 +113,6 @@ pub fn parse(selector: []const u8, allocator: std.mem.Allocator) ParseError!Quer
             }
         }
         conditions.deinit(allocator);
-        // Also free type selector name if allocated
         switch (type_selector) {
             .named => |n| allocator.free(n),
             .wildcard => {},
@@ -137,75 +120,98 @@ pub fn parse(selector: []const u8, allocator: std.mem.Allocator) ParseError!Quer
     }
 
     while (pos < trimmed.len) {
-        if (trimmed[pos] != '[') return ParseError.UnexpectedCharacter;
-        pos += 1; // skip '['
-
-        // 2a. Read field name — alphanumeric and underscore only
-        const field_start = pos;
-        while (pos < trimmed.len and (std.ascii.isAlphanumeric(trimmed[pos]) or trimmed[pos] == '_')) : (pos += 1) {}
-
-        const field_name = trimmed[field_start..pos];
-        if (field_name.len == 0) return ParseError.MissingFieldName;
-
-        if (pos >= trimmed.len) return ParseError.UnclosedBracket;
-
-        // 2b. Read operator
-        if (trimmed[pos] == ']') return ParseError.MissingOperator;
-        const op = try readOperator(trimmed, &pos);
-
-        if (pos >= trimmed.len) return ParseError.UnclosedBracket;
-
-        // 2c. Read value
-        const value: AttributeValue = switch (op) {
-            .eq, .neq => blk: {
-                // Quoted string value, or unquoted numeric value (count fields).
-                if (trimmed[pos] != '"') {
-                    const val_start = pos;
-                    while (pos < trimmed.len and trimmed[pos] != ']') : (pos += 1) {}
-                    const val_raw = std.mem.trim(u8, trimmed[val_start..pos], " \t");
-                    break :blk .{ .number = try readNumber(val_raw) };
-                }
-                break :blk .{ .string = try readQuotedString(trimmed, &pos, allocator) };
-            },
-            .gt, .lt, .lte, .gte => blk: {
-                // Ordering operators read one unquoted number.
-                const val_start = pos;
-                while (pos < trimmed.len and trimmed[pos] != ']') : (pos += 1) {}
-                const val_raw = std.mem.trim(u8, trimmed[val_start..pos], " \t");
-                break :blk .{ .number = try readNumber(val_raw) };
-            },
-            .contains, .prefix, .suffix => blk: {
-                // Substring operators accept a quoted string value ONLY (Req 7).
-                if (trimmed[pos] != '"') return ParseError.ExpectedQuotedValue;
-                break :blk .{ .string = try readQuotedString(trimmed, &pos, allocator) };
-            },
-        };
-
-        // Allocate field and append condition before checking ']'
-        // so errdefer on conditions handles cleanup on failure.
-        const field_duped = allocator.dupe(u8, field_name) catch return ParseError.OutOfMemory;
-        conditions.append(allocator, .{
-            .field = field_duped,
-            .op = op,
-            .value = value,
-        }) catch {
-            allocator.free(field_duped);
-            switch (value) {
+        const cond = try parseCondition(trimmed, &pos, allocator);
+        conditions.append(allocator, cond) catch {
+            allocator.free(cond.field);
+            switch (cond.value) {
                 .string => |s| allocator.free(s),
                 .number => {},
             }
             return ParseError.OutOfMemory;
         };
-
-        // 2d. Expect ']'
-        if (pos >= trimmed.len) return ParseError.UnclosedBracket;
-        if (trimmed[pos] != ']') return ParseError.UnclosedBracket;
-        pos += 1; // skip ']'
     }
 
     return QueryFilter{
         .type_selector = type_selector,
         .conditions = conditions.toOwnedSlice(allocator) catch return ParseError.OutOfMemory,
+    };
+}
+
+/// Step 1: read the type selector up to the first `[` (or end of string).
+fn parseTypeSelector(trimmed: []const u8, pos: *usize, allocator: std.mem.Allocator) ParseError!TypeSelector {
+    const type_start = pos.*;
+    while (pos.* < trimmed.len and trimmed[pos.*] != '[') : (pos.* += 1) {}
+    const type_raw = std.mem.trim(u8, trimmed[type_start..pos.*], " \t\r\n");
+    if (type_raw.len == 0) return ParseError.EmptySelector;
+    if (std.mem.eql(u8, type_raw, "*")) return .wildcard;
+    const name = allocator.dupe(u8, type_raw) catch return ParseError.OutOfMemory;
+    return .{ .named = name };
+}
+
+/// One `[field<op>value]` condition. Allocates `field` and any string value.
+fn parseCondition(trimmed: []const u8, pos: *usize, allocator: std.mem.Allocator) ParseError!AttributeCondition {
+    if (trimmed[pos.*] != '[') return ParseError.UnexpectedCharacter;
+    pos.* += 1; // skip '['
+
+    // 2a. Read field name — alphanumeric and underscore only
+    const field_start = pos.*;
+    while (pos.* < trimmed.len and (std.ascii.isAlphanumeric(trimmed[pos.*]) or trimmed[pos.*] == '_')) : (pos.* += 1) {}
+    const field_name = trimmed[field_start..pos.*];
+    if (field_name.len == 0) return ParseError.MissingFieldName;
+    if (pos.* >= trimmed.len) return ParseError.UnclosedBracket;
+
+    // 2b. Read operator
+    if (trimmed[pos.*] == ']') return ParseError.MissingOperator;
+    const op = try readOperator(trimmed, pos);
+    if (pos.* >= trimmed.len) return ParseError.UnclosedBracket;
+
+    // 2c. Read value
+    const value = try parseValue(op, trimmed, pos, allocator);
+
+    // 2d. Expect ']'
+    if (pos.* >= trimmed.len or trimmed[pos.*] != ']') {
+        switch (value) {
+            .string => |s| allocator.free(s),
+            .number => {},
+        }
+        return ParseError.UnclosedBracket;
+    }
+    pos.* += 1; // skip ']'
+
+    const field_duped = allocator.dupe(u8, field_name) catch {
+        switch (value) {
+            .string => |s| allocator.free(s),
+            .number => {},
+        }
+        return ParseError.OutOfMemory;
+    };
+    return .{ .field = field_duped, .op = op, .value = value };
+}
+
+fn parseValue(op: ComparisonOp, trimmed: []const u8, pos: *usize, allocator: std.mem.Allocator) ParseError!AttributeValue {
+    return switch (op) {
+        .eq, .neq => blk: {
+            // Quoted string value, or unquoted numeric value (count fields).
+            if (trimmed[pos.*] != '"') {
+                const val_start = pos.*;
+                while (pos.* < trimmed.len and trimmed[pos.*] != ']') : (pos.* += 1) {}
+                const val_raw = std.mem.trim(u8, trimmed[val_start..pos.*], " \t");
+                break :blk .{ .number = try readNumber(val_raw) };
+            }
+            break :blk .{ .string = try readQuotedString(trimmed, pos, allocator) };
+        },
+        .gt, .lt, .lte, .gte => blk: {
+            // Ordering operators read one unquoted number.
+            const val_start = pos.*;
+            while (pos.* < trimmed.len and trimmed[pos.*] != ']') : (pos.* += 1) {}
+            const val_raw = std.mem.trim(u8, trimmed[val_start..pos.*], " \t");
+            break :blk .{ .number = try readNumber(val_raw) };
+        },
+        .contains, .prefix, .suffix => blk: {
+            // Substring operators accept a quoted string value ONLY (Req 7).
+            if (trimmed[pos.*] != '"') return ParseError.ExpectedQuotedValue;
+            break :blk .{ .string = try readQuotedString(trimmed, pos, allocator) };
+        },
     };
 }
 
