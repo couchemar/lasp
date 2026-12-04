@@ -90,6 +90,28 @@ for name, f, start, colon_end, comma_end in fields:
     if best is None:
         continue
     src = srcs[f]
+    # Only depth 0 outside parentheses is a declared field; method locals,
+    # nested blocks and method parameters are excluded. Naive brace/paren
+    # count: delimiters inside strings/comments are not parsed.
+    open_idx = src.find("{", best[2], start)
+    if open_idx < 0:
+        continue
+    depth = 0
+    paren = 0
+    i = open_idx + 1
+    while i < start:
+        c = src[i]
+        if c == '{':
+            depth += 1
+        elif c == '}':
+            depth -= 1
+        elif c == '(':
+            paren += 1
+        elif c == ')':
+            paren -= 1
+        i += 1
+    if depth != 0 or paren != 0:
+        continue
     stop = comma_end if comma_end is not None else best[3]
     type_text = src[colon_end:stop].strip().rstrip(",").strip()
     # Method `self` parameters and pointer receivers are not declared fields.
@@ -98,7 +120,7 @@ for name, f, start, colon_end, comma_end in fields:
     struct_fields[(f, best[0])].append((name, type_text))
 
 print("LASP struct report (binary: %s)" % lasp)
-print("note: name-based; fields attributed to the innermost enclosing struct by region; method `self` params excluded, but local `const x: T` declarations inside methods are still counted")
+print("note: name-based; fields attributed to the innermost enclosing struct by region; only depth-0 fields outside parentheses are counted (method locals, nested blocks and method parameters excluded; delimiters in strings/comments are not parsed)")
 print("== Largest structs (fields) ==")
 ranked = sorted(struct_fields.items(), key=lambda kv: -len(kv[1]))
 for (f, name), fs in ranked[:top]:
