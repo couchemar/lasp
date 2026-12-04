@@ -2,7 +2,7 @@
 # LASP function-size report: uses LASP on its own src/ to rank production
 # functions by byte length and line count, as a first pass for refactoring
 # candidates.
-# Usage: tests/scripts/function_sizes.sh [LASP_BINARY]   (default .bin/lasp)
+# Usage: ./tools/function_sizes.sh [LASP_BINARY]   (default .bin/lasp)
 # Run from the repository root. Not part of `zig build test`.
 #
 # Section 1 "Largest functions (bytes)": production functions by `body_end - start`.

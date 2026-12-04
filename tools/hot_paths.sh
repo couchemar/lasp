@@ -2,7 +2,7 @@
 # LASP hot-path report: uses LASP on its own src/ to rank functions by how
 # often they are called, how many distinct callees they contain, and to surface
 # duplicate function bodies that are factoring candidates.
-# Usage: tests/scripts/hot_paths.sh [LASP_BINARY]   (default .bin/lasp)
+# Usage: ./tools/hot_paths.sh [LASP_BINARY]   (default .bin/lasp)
 # Run from the repository root. Not part of `zig build test`.
 #
 # Section 1 "Hot functions": production call sites per callee name, desc.

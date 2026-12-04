@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LASP dead-code report: uses LASP on its own src/ to list functions nothing
 # references.
-# Usage: tests/scripts/dead_code.sh [LASP_BINARY]   (default .bin/lasp)
+# Usage: ./tools/dead_code.sh [LASP_BINARY]   (default .bin/lasp)
 # Run from the repository root. Not part of `zig build test`.
 #
 # Section 1 "Unreferenced functions": no mention outside the definition and no

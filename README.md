@@ -77,14 +77,14 @@ JSON / NDJSON Output
 
 ### Module dependency graph
 
-The graph below is generated from LASP's own `@import("*.zig")` edges over production modules (`tests/scripts/dep_graph.sh`, the same grammar as the import-cycle report).
+The graph below is generated from LASP's own `@import("*.zig")` edges over production modules (`./tools/dep_graph.sh`, the same grammar as the import-cycle report).
 
 <img src="deps.svg" alt="Module dependency graph of LASP's production source" width="100%">
 
 Regenerate after changing imports (graphviz is in the dev shell):
 
 ```bash
-nix develop --command bash -c './tests/scripts/dep_graph.sh zig-out/bin/lasp -o deps.dot && dot -Tsvg deps.dot -o deps.svg'
+nix develop --command bash -c './tools/dep_graph.sh zig-out/bin/lasp -o deps.dot && dot -Tsvg deps.dot -o deps.svg'
 ```
 
 The function-level call graph seeds with the most-connected functions (`--top`, default 50; `main` is always included) and adds their direct callers/callees so edges are not lost. Calls are attributed to the innermost enclosing function; same-name functions in different files are conflated.
@@ -92,7 +92,7 @@ The function-level call graph seeds with the most-connected functions (`--top`, 
 <img src="deps-functions.svg" alt="Function call graph of LASP's production source" width="100%">
 
 ```bash
-nix develop --command bash -c './tests/scripts/dep_graph.sh zig-out/bin/lasp --functions -o deps-functions.dot && dot -Tsvg deps-functions.dot -o deps-functions.svg'
+nix develop --command bash -c './tools/dep_graph.sh zig-out/bin/lasp --functions -o deps-functions.dot && dot -Tsvg deps-functions.dot -o deps-functions.svg'
 ```
 
 ### 1. Tokenizer
@@ -653,7 +653,7 @@ zig build lint -Dlint=true   # zlinter over src/ (findings fail the step)
 
 `zig build lint -Dlint=true` runs zlinter over `src/`: `no_unused` plus the currently finding-free rules `require_fmt`, `require_braces`, `no_panic`, `no_todo`, `no_comment_out_code`, `no_empty_block`, `no_orelse_unreachable`, `no_literal_only_bool_expression`, `no_hidden_allocations`, `switch_case_ordering`, `import_ordering`, `require_labeled_continue`, `no_global_vars`, `no_swallow_error`. The flag is required: plain `zig build lint` fails with a message naming the right command. zlinter is a lazy, lint-only dependency, so ordinary builds never fetch it; the first lint run needs `git` and network access (zlinter's transitive `zls` dependency is pinned via `git+https`).
 
-A dead-code report built on LASP itself: `tests/scripts/dead_code.sh [LASP_BINARY]` (see `AGENTS.md`). `tests/scripts/union_reads.sh` lists direct TOML union reads in the grammar loader. `tests/scripts/scale_check.sh <old> <new>` times parsing on 20k, 40k, and 80k-line generated files and prints the ratio per doubling (a human check, not a test gate). `tests/scripts/hot_paths.sh` ranks hot functions and flags duplicate bodies as factoring candidates. `tests/scripts/function_sizes.sh` ranks functions by byte length, `tests/scripts/arity_report.sh` lists wide parameter lists, and `tests/scripts/import_cycles.sh` reports import cycles (exit 1 when any exist).
+A dead-code report built on LASP itself: `./tools/dead_code.sh [LASP_BINARY]` (see `AGENTS.md`). `./tools/union_reads.sh` lists direct TOML union reads in the grammar loader. `./tools/scale_check.sh <old> <new>` times parsing on 20k, 40k, and 80k-line generated files and prints the ratio per doubling (a human check, not a test gate). `./tools/hot_paths.sh` ranks hot functions and flags duplicate bodies as factoring candidates. `./tools/function_sizes.sh` ranks functions by byte length, `./tools/arity_report.sh` lists wide parameter lists, and `./tools/import_cycles.sh` reports import cycles (exit 1 when any exist).
 
 Note: tests must run through `zig build test`. Plain `zig test src/*.zig` fails because module imports (`minish`, `toml`, `build_options`) are wired by `build.zig`, not discoverable standalone.
 

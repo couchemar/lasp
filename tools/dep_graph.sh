@@ -2,7 +2,7 @@
 # LASP dependency-graph report: uses LASP on its own src/ to build the module
 # import graph (or, with --functions, the function call graph) and emit
 # Graphviz DOT. Rendering is a separate step (`make deps` / `dot -Tsvg`).
-# Usage: tests/scripts/dep_graph.sh [options] [LASP_BINARY]   (default .bin/lasp)
+# Usage: ./tools/dep_graph.sh [options] [LASP_BINARY]   (default .bin/lasp)
 #   -o, --output FILE   write DOT to FILE (default: stdout)
 #   --functions         emit the function call graph instead of the module graph
 #   --top N             function graph only: seed with the N most-connected

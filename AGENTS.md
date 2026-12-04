@@ -59,70 +59,70 @@ $L parse <path-to-dependency>/src/root.zig -g examples/grammars/zig.toml --node 
 
 **Dead-code report (LASP on its own `src/**/*.zig`):**
 ```bash
-tests/scripts/dead_code.sh zig-out/bin/lasp   # default binary: .bin/lasp
+./tools/dead_code.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Section 1 `Unreferenced functions` lists production functions nothing mentions; exit 1 means section 1 is non-empty (outside the script's `ALLOWLIST`, initially `main`). Section 2 `Test-only functions` lists production functions mentioned only inside test blocks (informational). Exit 2 is a usage or tool failure (missing or failing binary). It uses `tests/fixtures/grammars/zig_test_blocks.toml` to find test blocks. The report is name-based, so it cannot see same-name collisions, write-only locals, test-only fields, transitively dead types, discarded parameters, or duplicate shapes.
 
 **Hot-path report (LASP on its own `src/**/*.zig`):**
 ```bash
-tests/scripts/hot_paths.sh zig-out/bin/lasp   # default binary: .bin/lasp
+./tools/hot_paths.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Section 1 `Hot functions` ranks callees by production call sites, section 2 `Widest functions` ranks production functions by distinct callees, section 3 `Duplicate bodies` groups production functions whose normalized token sequences are identical (identifiers, keywords, strings and numbers collapsed) as factoring candidates. It uses `tests/fixtures/grammars/zig_extent.toml` for function extents and the test-block grammar to exclude tests. Name-based, so same-name collisions and method-style calls count per name; clone detection finds token-shape clones, not near-misses. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Function-size report (LASP on its own `src/**/*.zig`):**
 ```bash
-tests/scripts/function_sizes.sh zig-out/bin/lasp   # default binary: .bin/lasp
+./tools/function_sizes.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Section 1 `Largest functions (bytes)` ranks production functions by byte length (`body_end - start`), section 2 `Largest functions (lines)` ranks them by body line span, section 3 prints count, mean and median in both units. Uses `tests/fixtures/grammars/zig_extent.toml` and the test-block grammar. Name-based; a body-less declaration has no size. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Arity report (LASP on its own `src/**/*.zig`):**
 ```bash
-tests/scripts/arity_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
+./tools/arity_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Lists production functions with at least `MIN_PARAMS` (default 4) parameters, descending, plus totals. Uses `tests/fixtures/grammars/zig_arity.toml` (a `[[patterns.count]]` table plus an extent for the closing `)`) and the test-block grammar. The count table yields the parameter-list item count; the report drops a trailing comma. Name-based. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Import-cycle report (LASP on its own `src/**/*.zig`):**
 ```bash
-tests/scripts/import_cycles.sh zig-out/bin/lasp   # default binary: .bin/lasp
+./tools/import_cycles.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Builds the module graph from `@import("*.zig")` and lists strongly-connected components (cycles), then the most-imported modules. Uses `tests/fixtures/grammars/zig_imports.toml`. Non-relative imports (`std`, `build_options`) and paths outside the scan glob are ignored. Exit 0 no cycles, 1 at least one cycle, 2 on a usage or tool failure.
 
 **Struct report (LASP on its own `src/**/*.zig`):**
 ```bash
-tests/scripts/struct_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
+./tools/struct_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Lists structs by declared field count, repeated field groups (same-typed field names co-occurring in at least two structs), and same-type clusters (at least three fields of one type). Uses `tests/fixtures/grammars/zig_structs.toml`. Name-based: fields are attributed to the innermost enclosing `struct` by region, so method `self` parameters and nested structs are conflated. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Dependency-graph report (LASP on its own `src/**/*.zig`):**
 ```bash
-tests/scripts/dep_graph.sh zig-out/bin/lasp                 # module DOT to stdout
-tests/scripts/dep_graph.sh zig-out/bin/lasp -o deps.dot     # checked-in artifact
-tests/scripts/dep_graph.sh zig-out/bin/lasp --functions -o deps-functions.dot
+./tools/dep_graph.sh zig-out/bin/lasp                 # module DOT to stdout
+./tools/dep_graph.sh zig-out/bin/lasp -o deps.dot     # checked-in artifact
+./tools/dep_graph.sh zig-out/bin/lasp --functions -o deps-functions.dot
 ```
-Builds the module graph from `@import("*.zig")` (same grammar as the import-cycle report), or with `--functions` the function call graph (`call` events attributed to the innermost enclosing `function`/`pub_function`; `--top N`, default 50, seeds the most-connected functions, always keeps `main`, then adds their direct callers/callees so edges are not lost). Emits Graphviz DOT only; `-o` writes to a file, `--include-tests` adds `*_test.zig`/`*_test_helpers.zig`/`test_support.zig`, `--no-cluster` drops the per-directory clusters. Production nodes only by default. The repo keeps `deps.dot`/`deps.svg` and `deps-functions.dot`/`deps-functions.svg` (embedded in `README.md`); regenerate after changing imports with `nix develop --command bash -c './tests/scripts/dep_graph.sh zig-out/bin/lasp -o deps.dot && dot -Tsvg deps.dot -o deps.svg'` (and the same with `--functions -o deps-functions.dot … deps-functions.svg`), or with `nix develop --command make deps` / `make deps-functions` (`make all` does both; `make ENGINE=fdp …` picks the Graphviz layout engine); graphviz is in the dev shell. Exit 0 on success, 2 on a usage or tool failure.
+Builds the module graph from `@import("*.zig")` (same grammar as the import-cycle report), or with `--functions` the function call graph (`call` events attributed to the innermost enclosing `function`/`pub_function`; `--top N`, default 50, seeds the most-connected functions, always keeps `main`, then adds their direct callers/callees so edges are not lost). Emits Graphviz DOT only; `-o` writes to a file, `--include-tests` adds `*_test.zig`/`*_test_helpers.zig`/`test_support.zig`, `--no-cluster` drops the per-directory clusters. Production nodes only by default. The repo keeps `deps.dot`/`deps.svg` and `deps-functions.dot`/`deps-functions.svg` (embedded in `README.md`); regenerate after changing imports with `nix develop --command bash -c '././tools/dep_graph.sh zig-out/bin/lasp -o deps.dot && dot -Tsvg deps.dot -o deps.svg'` (and the same with `--functions -o deps-functions.dot … deps-functions.svg`), or with `nix develop --command make deps` / `make deps-functions` (`make all` does both; `make ENGINE=fdp …` picks the Graphviz layout engine); graphviz is in the dev shell. Exit 0 on success, 2 on a usage or tool failure.
 
 **Callers report (transitive callers of a symbol, any tree):**
 ```bash
-tests/scripts/callers.sh [--exclude-tests] <symbol> <path> [lasp flags]   # default binary: zig-out/bin/lasp
+./tools/callers.sh [--exclude-tests] <symbol> <path> [lasp flags]   # default binary: zig-out/bin/lasp
 # single file: -g <grammar.toml>;  directory: --grammar-dir <dir>
 ```
 Runs one `lasp query '*' <path> … --jsonl`, attributes each `call` to the innermost enclosing `function`/`pub_function` by region (`start`..`@max(end, body_end)`), then walks the reverse call graph. Prints `file:line name` per transitive caller definition site, then distinct names and sites. `--exclude-tests` drops events inside a `test` block using `tests/fixtures/grammars/zig_test_blocks.toml` (Zig), which removes the test-local `prop` closures. Name-based: same-name functions in different files are conflated and method-style calls count under the method name. Exit 0 on a report (including none), 2 on a usage or tool failure.
 
 **Union-read report (LASP on `src/grammar/loader.zig`):**
 ```bash
-bash tests/scripts/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig
+bash ./tools/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig
 ```
 Lists direct TOML union reads outside test blocks, using `tests/fixtures/grammars/zig_union_reads.toml` and the test-block grammar. Exit 0 means none (every typed read goes through `src/grammar/toml_access.zig`), exit 1 means some were found, exit 2 is a usage or tool failure.
 
 **Scaling check (LASP on generated Zig files):**
 ```bash
-tests/scripts/scale_check.sh .bin/lasp zig-out/bin/lasp
+./tools/scale_check.sh .bin/lasp zig-out/bin/lasp
 ```
 Times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines for an old and a new binary and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). Run it after engine changes that touch per-candidate bookkeeping. Timing is noisy, so it is a human check, not a gate; the `ScanStats` counter tests in `src/parser/engine.zig` are the gate.
 
 **Byte-diff of two binaries (optional):**
 ```bash
-bash tests/scripts/cli_diff.sh .bin/lasp zig-out/bin/lasp [inputs-list-file]
+bash ./tools/cli_diff.sh .bin/lasp zig-out/bin/lasp [inputs-list-file]
 ```
 Runs about 1750 input x grammar x mode cases through both binaries and compares stdout and exit code. It is slow and is not a default gate; the `.feature` scenarios and the unit and property tests pin intended behavior. Use it for refactors that must be byte-identical (engine, loader, serializers), where breadth over unchosen inputs matters. Do not run it when behavior changes on purpose.
 **After changing tokenizer, engine, loader, compiler, or query modules:** don't stop at `zig build test`. Smoke-test observable behavior end-to-end:
@@ -172,6 +172,6 @@ LASP is pre-release. Do not keep compatibility with earlier formats or APIs: rem
 - The last step of every implementation cycle is baking the stable binary: `zig build && cp zig-out/bin/lasp .bin/lasp`.
 
 - Full CLI reference and the executable contract's step vocabulary: [AGENT_USAGE.md](AGENT_USAGE.md). Architecture overview and project structure: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md).
-- Keep the module import graph acyclic: `tests/scripts/import_cycles.sh zig-out/bin/lasp` must exit 0. A test-only helper module (`*_test_helpers.zig`) must NEVER be imported by the production module it serves — move that module's tests into a sibling `*_test.zig` (registered from `main.zig`'s test block) instead, so the dependency stays one-way.
+- Keep the module import graph acyclic: `./tools/import_cycles.sh zig-out/bin/lasp` must exit 0. A test-only helper module (`*_test_helpers.zig`) must NEVER be imported by the production module it serves — move that module's tests into a sibling `*_test.zig` (registered from `main.zig`'s test block) instead, so the dependency stays one-way.
 - Version releases: bump `version` in `build.zig.zon` + add a `CHANGELOG.md` section ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, [semver](https://semver.org/spec/v2.0.0.html)).
 - Dependencies are pinned to immutable commit archives in `build.zig.zon`; when updating one, find the commit whose tree hashes to the target package hash (`git archive <sha> | tar -x -C dir && zig fetch dir`) and re-verify with a clean `ZIG_GLOBAL_CACHE_DIR`.

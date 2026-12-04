@@ -9,11 +9,11 @@ ENGINE ?= dot
 all: deps deps-functions
 
 deps:
-	./tests/scripts/dep_graph.sh $(LASP) -o deps.dot
+	./tools/dep_graph.sh $(LASP) -o deps.dot
 	$(DOT) -K$(ENGINE) -Tsvg deps.dot -o deps.svg
 
 deps-functions:
-	./tests/scripts/dep_graph.sh $(LASP) --functions -o deps-functions.dot
+	./tools/dep_graph.sh $(LASP) --functions -o deps-functions.dot
 	$(DOT) -K$(ENGINE) -Tsvg deps-functions.dot -o deps-functions.svg
 
 clean-deps:

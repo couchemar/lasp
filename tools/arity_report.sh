@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LASP arity report: uses LASP on its own src/ to list production functions
 # with wide parameter lists, as a refactoring signal.
-# Usage: tests/scripts/arity_report.sh [LASP_BINARY]   (default .bin/lasp)
+# Usage: ./tools/arity_report.sh [LASP_BINARY]   (default .bin/lasp)
 # Run from the repository root. Not part of `zig build test`.
 #
 # Section 1 "Widest parameter lists": production functions with at least

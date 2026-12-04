@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LASP struct report: uses LASP on its own src/ to list struct definitions,
 # their fields, and factoring candidates (data clumps / same-type clusters).
-# Usage: tests/scripts/struct_report.sh [LASP_BINARY]   (default .bin/lasp)
+# Usage: ./tools/struct_report.sh [LASP_BINARY]   (default .bin/lasp)
 # Run from the repository root. Not part of `zig build test`.
 #
 # Section 1 "Largest structs (fields)": structs by declared field count.

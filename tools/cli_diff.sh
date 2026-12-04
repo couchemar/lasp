@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Byte-diff the CLI output of two lasp binaries (stdout + exit code).
-# Usage: tests/scripts/cli_diff.sh <old-binary> <new-binary> [inputs-list-file]
+# Usage: ./tools/cli_diff.sh <old-binary> <new-binary> [inputs-list-file]
 # Run from the repository root. Not part of `zig build test`.
 #
 # Every (input file x grammar) pair is run through `parse --jsonl`, plus raw

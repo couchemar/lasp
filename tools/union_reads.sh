@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LASP union-read check: lists direct toml.Value union reads (`base.field` with
 # field in string/array/integer/float/bool/table) outside test blocks.
-# Usage: tests/scripts/union_reads.sh [LASP_BINARY] [FILE...]
+# Usage: ./tools/union_reads.sh [LASP_BINARY] [FILE...]
 #   defaults: .bin/lasp  src/grammar/loader.zig
 # Run from the repository root. Not part of `zig build test`.
 # Output: one `file:line base.field` per hit.

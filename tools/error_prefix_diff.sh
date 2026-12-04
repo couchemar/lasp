@@ -2,7 +2,7 @@
 # Replay the error-invocation manifest against a lasp binary and compare with
 # saved baselines (stdout, stderr, exit code per case).
 #
-# Usage: tests/scripts/error_prefix_diff.sh <binary> <outdir> [baseline-dir]
+# Usage: ./tools/error_prefix_diff.sh <binary> <outdir> [baseline-dir]
 #   baseline-dir defaults to /tmp/before and must hold manifest.txt with
 #   `name|cwd|args` lines (args are shell words; fixtures live at the cwds).
 #   Results land in <outdir>/<name>.{stdout,stderr,exit}.

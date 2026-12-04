@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Coarse scaling check: times `parse --jsonl | wc -l` on generated Zig files of
 # 20k, 40k and 80k lines for two lasp binaries and prints the time ratios.
-# Usage: tests/scripts/scale_check.sh <old-binary> <new-binary>
+# Usage: ./tools/scale_check.sh <old-binary> <new-binary>
 # Run from the repository root. Human-facing only: timing is noisy and is not a
 # test gate (the ScanStats counter tests are). Linear parsing gives a ratio
 # near 2 per doubling; quadratic gives near 4.

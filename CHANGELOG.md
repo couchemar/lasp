@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Dogfooding report scripts moved from `tests/scripts/` to `tools/` (they are not part of `zig build test`); `Makefile`, `AGENTS.md`, `README.md` and the steering docs updated.
+
 ## [0.8.0] - 2026-12-04
 ### Added
 - Dogfooding reports over `src/**/*.zig`, all name-based and not part of `zig build test`: `tests/scripts/hot_paths.sh` (hot callees, widest functions, duplicate bodies), `tests/scripts/function_sizes.sh` (functions by byte length and line span), `tests/scripts/arity_report.sh` (parameter counts), `tests/scripts/import_cycles.sh` (import-graph cycles, exit 1 when any exist). Grammars: `tests/fixtures/grammars/zig_extent.toml`, `zig_arity.toml`, `zig_imports.toml`, plus the test-block grammar.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LASP import-cycle report: uses LASP on its own src/ to build the module
 # import graph and list strongly-connected components (cycles).
-# Usage: tests/scripts/import_cycles.sh [LASP_BINARY]   (default .bin/lasp)
+# Usage: ./tools/import_cycles.sh [LASP_BINARY]   (default .bin/lasp)
 # Run from the repository root. Not part of `zig build test`.
 #
 # Section 1 "Import cycles": every cycle of two or more modules.

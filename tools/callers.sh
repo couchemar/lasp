@@ -1,8 +1,8 @@
 #!/bin/sh
 # callers.sh — transitive callers of a symbol, from one LASP cross-file query.
 #
-# Usage: tests/scripts/callers.sh [--exclude-tests] <symbol> <path> [lasp flags]
-#        LASP=<binary> tests/scripts/callers.sh [--exclude-tests] <symbol> <path> ...
+# Usage: ./tools/callers.sh [--exclude-tests] <symbol> <path> [lasp flags]
+#        LASP=<binary> ./tools/callers.sh [--exclude-tests] <symbol> <path> ...
 #
 # Builds a name-based call graph from the events of one `lasp query '*'`
 # run: each `call` is attributed to the innermost `function`/`pub_function`
