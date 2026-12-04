@@ -52,6 +52,11 @@ diff /tmp/before.txt <($L parse src/foo.zig -g examples/grammars/zig.toml --node
 
 Node-type note: private fns emit as `function`, `pub fn` as `pub_function` — prefer `*` selectors when you don't care about the type. Confidence filtering (`[confidence>0.8]`) helps separate real matches from relaxed guesses.
 
+**Learn a dependency's API:** run `lasp parse` on its source (for example in the Zig package cache) instead of reading it whole:
+```bash
+$L parse <path-to-dependency>/src/root.zig -g examples/grammars/zig.toml --node pub_function --names-only
+```
+
 **Dead-code report (LASP on its own `src/**/*.zig`):**
 ```bash
 tests/scripts/dead_code.sh zig-out/bin/lasp   # default binary: .bin/lasp
@@ -124,6 +129,16 @@ $L parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml | head    # 
 **When adding grammar-DSL features** (captures, constraints, weights): extend `examples/grammars/*.toml` if applicable, then prove the feature with a real `parse`/`query` invocation, not just unit tests.
 
 **Compare the two binaries** while working on a change: `.bin/lasp` is the last known-good build and `zig-out/bin/lasp` the current one, so diffing their output catches regressions. If you notice quirks, unexpected output or missing token kinds, note them and propose an improvement; [AGENT_FEEDBACK.md](AGENT_FEEDBACK.md) describes how to record dogfooding feedback.
+
+## Zig 0.16 API patterns
+
+- Main: `pub fn main(init: std.process.Init) !void` receives `init.io` for I/O
+- File I/O: `std.Io.Dir.cwd().openFile(io, path, .{})`, `file.reader(io, &buffer)`
+- Stdout: `std.Io.File.stdout().writer(io, &buffer)`
+- Arena: `std.heap.ArenaAllocator.init(std.heap.page_allocator)` (no wrapper needed)
+- Args: `std.process.Args.Iterator.initAllocator(init.minimal.args, allocator)`
+- Child processes: `std.process.run(allocator, io, .{ .argv = ... })` or `std.process.spawn(io, .{ ... })`
+- Tests: `std.testing.io` provides an `Io` instance
 
 ## Scenarios for CLI behavior
 
