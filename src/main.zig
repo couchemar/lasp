@@ -287,4 +287,9 @@ test {
     _ = @import("output/json_test.zig");
     _ = @import("grammar/loader_test.zig");
     _ = @import("parser/engine_test.zig");
+    _ = @import("cli/output_test.zig");
+    _ = @import("cli/enclosing_test.zig");
+    _ = @import("grammar/toml_access_test.zig");
+    _ = @import("parser/tokenizer_test.zig");
+    _ = @import("query/evaluator_test.zig");
 }

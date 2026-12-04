@@ -130,5 +130,6 @@ CLI behavior is pinned by `.feature` scenarios in `tests/features/`, one file pe
 ## Conventions
 
 - Full CLI reference and the executable contract's step vocabulary: [AGENT_USAGE.md](AGENT_USAGE.md). Architecture overview and project structure: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md).
+- Keep the module import graph acyclic: `tests/scripts/import_cycles.sh zig-out/bin/lasp` must exit 0. A test-only helper module (`*_test_helpers.zig`) must NEVER be imported by the production module it serves — move that module's tests into a sibling `*_test.zig` (registered from `main.zig`'s test block) instead, so the dependency stays one-way.
 - Version releases: bump `version` in `build.zig.zon` + add a `CHANGELOG.md` section ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, [semver](https://semver.org/spec/v2.0.0.html)).
 - Dependencies are pinned to immutable commit archives in `build.zig.zon`; when updating one, find the commit whose tree hashes to the target package hash (`git archive <sha> | tar -x -C dir && zig fetch dir`) and re-verify with a clean `ZIG_GLOBAL_CACHE_DIR`.
