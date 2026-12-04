@@ -490,6 +490,14 @@ pub const ParseConfig = struct {
     collect_alternatives: bool,
 };
 
+/// The parallel per-element facts of the match in progress.
+pub const MatchState = struct {
+    kinds: std.ArrayList(TokenKind) = .empty,
+    texts: std.ArrayList([]const u8) = .empty,
+    qualities: std.ArrayList(MatchResult) = .empty,
+    positions: std.ArrayList(usize) = .empty,
+};
+
 /// All mutable state of one parse run. The token loop advances `state`, `origin`,
 /// `tail` and the matched-element lists; a region ends at a reset, a new match
 /// start, a post-buffer rejection, or end of stream.
@@ -508,10 +516,7 @@ pub const ParseState = struct {
 
     result: std.ArrayList(StructuralEvent) = .empty,
     pending_captures: std.ArrayList(CaptureEntry) = .empty,
-    matched_kinds: std.ArrayList(TokenKind) = .empty,
-    matched_texts: std.ArrayList([]const u8) = .empty,
-    matched_qualities: std.ArrayList(MatchResult) = .empty,
-    matched_positions: std.ArrayList(usize) = .empty,
+    matched: MatchState = .{},
     candidates: std.ArrayList(CandidateEvent) = .empty,
 
     lookback: LookbackBuffer,
@@ -544,10 +549,10 @@ pub const ParseState = struct {
     fn clearRegion(self: *ParseState) void {
         self.state = 0;
         self.pending_captures.clearRetainingCapacity();
-        self.matched_kinds.clearRetainingCapacity();
-        self.matched_texts.clearRetainingCapacity();
-        self.matched_qualities.clearRetainingCapacity();
-        self.matched_positions.clearRetainingCapacity();
+        self.matched.kinds.clearRetainingCapacity();
+        self.matched.texts.clearRetainingCapacity();
+        self.matched.qualities.clearRetainingCapacity();
+        self.matched.positions.clearRetainingCapacity();
     }
 
     /// Flushes buffered candidates into `result`. Selects the winner by
@@ -617,11 +622,11 @@ pub const ParseState = struct {
             .origin = self.origin,
             .tail = self.tail,
             .prev_token = self.match_start_prev_token,
-            .kinds = self.matched_kinds.items,
-            .texts = self.matched_texts.items,
-            .qualities = self.matched_qualities.items,
+            .kinds = self.matched.kinds.items,
+            .texts = self.matched.texts.items,
+            .qualities = self.matched.qualities.items,
             .captures = self.pending_captures.items,
-            .positions = self.matched_positions.items,
+            .positions = self.matched.positions.items,
         };
     }
 
@@ -672,10 +677,10 @@ pub const ParseState = struct {
                 // Try matching the current token from the new state
                 if (self.automaton.step(skip_state, token, self.source)) |skip_step_result| {
                     self.state = skip_step_result.next;
-                    try self.matched_kinds.append(self.allocator, token.kind);
-                    try self.matched_texts.append(self.allocator, text);
-                    try self.matched_qualities.append(self.allocator, skip_step_result.match_quality);
-                    try self.matched_positions.append(self.allocator, skip_step_result.seq_index);
+                    try self.matched.kinds.append(self.allocator, token.kind);
+                    try self.matched.texts.append(self.allocator, text);
+                    try self.matched.qualities.append(self.allocator, skip_step_result.match_quality);
+                    try self.matched.positions.append(self.allocator, skip_step_result.seq_index);
                     self.tail = tailAfter(self.tokens, i, null);
 
                     if (skip_step_result.capture) |cap| {
@@ -685,7 +690,7 @@ pub const ParseState = struct {
                         });
                         if (cap.separator != null or cap.suffix_set != null) {
                             const span = spanScan(env, i, cap.separator, cap.suffix_set);
-                            self.matched_texts.items[self.matched_texts.items.len - 1] = span.value;
+                            self.matched.texts.items[self.matched.texts.items.len - 1] = span.value;
                             self.tail = tailAfter(self.tokens, i, span);
                             next_i = span.next_index - 1;
                         }
@@ -720,10 +725,10 @@ pub const ParseState = struct {
             self.origin = originAt(self.tokens, i);
             self.match_start_prev_token = saved_prev;
             self.state = retry_result.next;
-            try self.matched_kinds.append(self.allocator, token.kind);
-            try self.matched_texts.append(self.allocator, text);
-            try self.matched_qualities.append(self.allocator, retry_result.match_quality);
-            try self.matched_positions.append(self.allocator, retry_result.seq_index);
+            try self.matched.kinds.append(self.allocator, token.kind);
+            try self.matched.texts.append(self.allocator, text);
+            try self.matched.qualities.append(self.allocator, retry_result.match_quality);
+            try self.matched.positions.append(self.allocator, retry_result.seq_index);
             self.tail = tailAfter(self.tokens, i, null);
 
             if (retry_result.capture) |cap| {
@@ -733,7 +738,7 @@ pub const ParseState = struct {
                 });
                 if (cap.separator != null or cap.suffix_set != null) {
                     const span = spanScan(env, i, cap.separator, cap.suffix_set);
-                    self.matched_texts.items[self.matched_texts.items.len - 1] = span.value;
+                    self.matched.texts.items[self.matched.texts.items.len - 1] = span.value;
                     self.tail = tailAfter(self.tokens, i, span);
                     next_i = span.next_index - 1;
                 }
@@ -788,10 +793,10 @@ fn applyStep(comptime count: bool, st: *ParseState, input: StepInput, step_resul
         st.match_start_prev_token = saved_prev;
     }
     st.state = step_result.next;
-    try st.matched_kinds.append(allocator, token.kind);
-    try st.matched_texts.append(allocator, text);
-    try st.matched_qualities.append(allocator, step_result.match_quality);
-    try st.matched_positions.append(allocator, step_result.seq_index);
+    try st.matched.kinds.append(allocator, token.kind);
+    try st.matched.texts.append(allocator, text);
+    try st.matched.qualities.append(allocator, step_result.match_quality);
+    try st.matched.positions.append(allocator, step_result.seq_index);
     st.tail = tailAfter(st.tokens, i, null);
 
     var next_i = i;
@@ -802,7 +807,7 @@ fn applyStep(comptime count: bool, st: *ParseState, input: StepInput, step_resul
         });
         if (cap.separator != null or cap.suffix_set != null) {
             const span = spanScan(env, i, cap.separator, cap.suffix_set);
-            st.matched_texts.items[st.matched_texts.items.len - 1] = span.value;
+            st.matched.texts.items[st.matched.texts.items.len - 1] = span.value;
             st.tail = tailAfter(st.tokens, i, span);
             next_i = span.next_index - 1;
         }
