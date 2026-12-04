@@ -11,8 +11,8 @@ pub const Framing = enum { wrapped, jsonl, names_only };
 
 /// `parseArgs` guarantees `names_only` and `jsonl` are never both set.
 pub fn framingOf(parsed: cli.ParsedArgs) Framing {
-    if (parsed.names_only) return .names_only;
-    if (parsed.jsonl) return .jsonl;
+    if (parsed.flags.names_only) return .names_only;
+    if (parsed.flags.jsonl) return .jsonl;
     return .wrapped;
 }
 

@@ -9,22 +9,43 @@ pub const Command = enum {
     help,
 };
 
+pub const Grammar = union(enum) {
+    file: []const u8,
+    dir: []const u8,
+
+    pub fn filePath(self: Grammar) ?[]const u8 {
+        return switch (self) {
+            .file => |f| f,
+            .dir => null,
+        };
+    }
+
+    pub fn dirPath(self: Grammar) ?[]const u8 {
+        return switch (self) {
+            .dir => |d| d,
+            .file => null,
+        };
+    }
+};
+
+pub const Flags = struct {
+    names_only: bool = false,
+    jsonl: bool = false,
+    alternatives: bool = false,
+    resemble: bool = false,
+    list_all: bool = false,
+};
+
 pub const ParsedArgs = struct {
     command: Command,
     target_path: []const u8,
-    grammar_path: ?[]const u8 = null,
-    grammar_dir: ?[]const u8 = null,
+    grammar: ?Grammar = null,
     node_filter: ?[]const u8 = null,
-    names_only: bool = false,
-    jsonl: bool = false,
+    flags: Flags = .{},
     query_selector: ?[]const u8 = null,
     help_topic: ?Command = null,
-    alternatives: bool = false,
-    resemble: bool = false,
     /// enclosing only: raw <line> argument (validated in the command arm).
     line_text: ?[]const u8 = null,
-    /// enclosing only: the --all flag.
-    list_all: bool = false,
 };
 
 pub const CliError = error{
@@ -331,8 +352,8 @@ fn matchesAny(spellings: []const []const u8, arg: []const u8) bool {
 
 fn setSlot(out: *ParsedArgs, slot: Slot, value: []const u8) void {
     switch (slot) {
-        .grammar_path => out.grammar_path = value,
-        .grammar_dir => out.grammar_dir = value,
+        .grammar_path => out.grammar = .{ .file = value },
+        .grammar_dir => out.grammar = .{ .dir = value },
         .node_filter => out.node_filter = value,
         .target_path => out.target_path = value,
         .query_selector => out.query_selector = value,
@@ -342,21 +363,21 @@ fn setSlot(out: *ParsedArgs, slot: Slot, value: []const u8) void {
 
 fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
     switch (slot) {
-        .names_only => out.names_only = value,
-        .jsonl => out.jsonl = value,
-        .alternatives => out.alternatives = value,
-        .resemble => out.resemble = value,
-        .list_all => out.list_all = value,
+        .names_only => out.flags.names_only = value,
+        .jsonl => out.flags.jsonl = value,
+        .alternatives => out.flags.alternatives = value,
+        .resemble => out.flags.resemble = value,
+        .list_all => out.flags.list_all = value,
     }
 }
 
 fn slotEnabled(out: *const ParsedArgs, slot: BoolSlot) bool {
     return switch (slot) {
-        .names_only => out.names_only,
-        .jsonl => out.jsonl,
-        .alternatives => out.alternatives,
-        .resemble => out.resemble,
-        .list_all => out.list_all,
+        .names_only => out.flags.names_only,
+        .jsonl => out.flags.jsonl,
+        .alternatives => out.flags.alternatives,
+        .resemble => out.flags.resemble,
+        .list_all => out.flags.list_all,
     };
 }
 
@@ -394,7 +415,7 @@ fn scanFlags(
                 .flag => |slot| setBoolSlot(out, slot, true),
                 .reject => |err| return err,
                 .version => {
-                    if (out.jsonl or hasJsonl(args)) return error.JsonlOnNonOutputCommand;
+                    if (out.flags.jsonl or hasJsonl(args)) return error.JsonlOnNonOutputCommand;
                     return ParsedArgs{ .command = .version, .target_path = "" };
                 },
             }
@@ -498,8 +519,8 @@ test "parse command with file path" {
     const result = try parseArgs(args);
     try testing.expectEqual(result.command, .parse);
     try testing.expectEqualStrings(result.target_path, "file.zig");
-    try testing.expect(result.grammar_path == null);
-    try testing.expect(result.grammar_dir == null);
+    try testing.expect(result.grammar == null);
+    try testing.expect(result.grammar == null);
 }
 
 test "parse-dir command with directory path" {
@@ -512,19 +533,19 @@ test "parse-dir command with directory path" {
 test "parse with --grammar flag" {
     const args = &[_][]const u8{ "parse", "file.zig", "--grammar", "kw.txt" };
     const result = try parseArgs(args);
-    try testing.expectEqualStrings(result.grammar_path.?, "kw.txt");
+    try testing.expectEqualStrings(result.grammar.?.filePath().?, "kw.txt");
 }
 
 test "parse with -g short flag" {
     const args = &[_][]const u8{ "parse", "file.zig", "-g", "kw.txt" };
     const result = try parseArgs(args);
-    try testing.expectEqualStrings(result.grammar_path.?, "kw.txt");
+    try testing.expectEqualStrings(result.grammar.?.filePath().?, "kw.txt");
 }
 
 test "parse with --grammar-dir flag" {
     const args = &[_][]const u8{ "parse-dir", "./repo", "--grammar-dir", "grammars/" };
     const result = try parseArgs(args);
-    try testing.expectEqualStrings(result.grammar_dir.?, "grammars/");
+    try testing.expectEqualStrings(result.grammar.?.dirPath().?, "grammars/");
 }
 
 test "no command returns NoCommand" {
@@ -580,7 +601,7 @@ test "parse with -n short flag stores in node_filter" {
 test "parse with --names-only flag sets names_only true" {
     const args = &[_][]const u8{ "parse", "file.zig", "--names-only" };
     const result = try parseArgs(args);
-    try testing.expect(result.names_only == true);
+    try testing.expect(result.flags.names_only == true);
 }
 
 test "--node as last arg returns MissingFlagValue" {
@@ -604,9 +625,9 @@ test "\"-\" accepted as valid target_path" {
 test "new flags combined with existing --grammar/-g flags" {
     const args = &[_][]const u8{ "parse", "file.zig", "-g", "grammars/zig.toml", "--node", "function", "--names-only" };
     const result = try parseArgs(args);
-    try testing.expectEqualStrings(result.grammar_path.?, "grammars/zig.toml");
+    try testing.expectEqualStrings(result.grammar.?.filePath().?, "grammars/zig.toml");
     try testing.expectEqualStrings(result.node_filter.?, "function");
-    try testing.expect(result.names_only == true);
+    try testing.expect(result.flags.names_only == true);
 }
 
 // Tests for query command
@@ -617,7 +638,7 @@ test "query with selector + path + grammar" {
     try testing.expectEqual(result.command, .query);
     try testing.expectEqualStrings(result.query_selector.?, "function[name=\"foo\"]");
     try testing.expectEqualStrings(result.target_path, "file.zig");
-    try testing.expectEqualStrings(result.grammar_path.?, "grammars/zig.toml");
+    try testing.expectEqualStrings(result.grammar.?.filePath().?, "grammars/zig.toml");
 }
 
 test "query missing selector returns MissingSelectorString" {
@@ -644,8 +665,8 @@ test "query with --names-only" {
     try testing.expectEqual(result.command, .query);
     try testing.expectEqualStrings(result.query_selector.?, "function");
     try testing.expectEqualStrings(result.target_path, "file.zig");
-    try testing.expectEqualStrings(result.grammar_path.?, "grammar.toml");
-    try testing.expect(result.names_only == true);
+    try testing.expectEqualStrings(result.grammar.?.filePath().?, "grammar.toml");
+    try testing.expect(result.flags.names_only == true);
 }
 
 test "query with stdin pipe" {
@@ -701,8 +722,8 @@ test "property: valid flag parsing" {
         fn prop(grammar_path: []const u8) !void {
             const args = &[_][]const u8{ "parse", "file.zig", "--grammar", grammar_path };
             const result = try parseArgs(args);
-            try testing.expectEqualStrings(result.grammar_path.?, grammar_path);
-            try testing.expect(result.grammar_dir == null);
+            try testing.expectEqualStrings(result.grammar.?.filePath().?, grammar_path);
+            try testing.expect(result.grammar.?.dirPath() == null);
         }
     }.prop, .{ .num_runs = 100 });
 
@@ -711,7 +732,7 @@ test "property: valid flag parsing" {
         fn prop(grammar_path: []const u8) !void {
             const args = &[_][]const u8{ "parse", "file.zig", "-g", grammar_path };
             const result = try parseArgs(args);
-            try testing.expectEqualStrings(result.grammar_path.?, grammar_path);
+            try testing.expectEqualStrings(result.grammar.?.filePath().?, grammar_path);
         }
     }.prop, .{ .num_runs = 100 });
 
@@ -720,8 +741,8 @@ test "property: valid flag parsing" {
         fn prop(grammar_dir: []const u8) !void {
             const args = &[_][]const u8{ "parse-dir", "./repo", "--grammar-dir", grammar_dir };
             const result = try parseArgs(args);
-            try testing.expectEqualStrings(result.grammar_dir.?, grammar_dir);
-            try testing.expect(result.grammar_path == null);
+            try testing.expectEqualStrings(result.grammar.?.dirPath().?, grammar_dir);
+            try testing.expect(result.grammar.?.filePath() == null);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -752,7 +773,7 @@ test "property: new flag parsing round-trip" {
             const args = &[_][]const u8{ "parse", "file.zig", "--node", node_filter };
             const result = try parseArgs(args);
             try testing.expectEqualStrings(result.node_filter.?, node_filter);
-            try testing.expect(result.names_only == false);
+            try testing.expect(result.flags.names_only == false);
         }
     }.prop, .{ .num_runs = 100 });
 
@@ -771,7 +792,7 @@ test "property: new flag parsing round-trip" {
     {
         const args = &[_][]const u8{ "parse", "file.zig", "--names-only" };
         const result = try parseArgs(args);
-        try testing.expect(result.names_only == true);
+        try testing.expect(result.flags.names_only == true);
         try testing.expect(result.node_filter == null);
     }
 
@@ -781,7 +802,7 @@ test "property: new flag parsing round-trip" {
             const args = &[_][]const u8{ "parse", "file.zig", "--node", node_filter, "--names-only" };
             const result = try parseArgs(args);
             try testing.expectEqualStrings(result.node_filter.?, node_filter);
-            try testing.expect(result.names_only == true);
+            try testing.expect(result.flags.names_only == true);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -808,11 +829,11 @@ test "property: flag order independence" {
     const r6 = try parseArgs(perm6);
 
     // All should have identical values
-    try testing.expectEqualStrings(r1.grammar_path.?, r2.grammar_path.?);
-    try testing.expectEqualStrings(r1.grammar_path.?, r3.grammar_path.?);
-    try testing.expectEqualStrings(r1.grammar_path.?, r4.grammar_path.?);
-    try testing.expectEqualStrings(r1.grammar_path.?, r5.grammar_path.?);
-    try testing.expectEqualStrings(r1.grammar_path.?, r6.grammar_path.?);
+    try testing.expectEqualStrings(r1.grammar.?.filePath().?, r2.grammar.?.filePath().?);
+    try testing.expectEqualStrings(r1.grammar.?.filePath().?, r3.grammar.?.filePath().?);
+    try testing.expectEqualStrings(r1.grammar.?.filePath().?, r4.grammar.?.filePath().?);
+    try testing.expectEqualStrings(r1.grammar.?.filePath().?, r5.grammar.?.filePath().?);
+    try testing.expectEqualStrings(r1.grammar.?.filePath().?, r6.grammar.?.filePath().?);
 
     try testing.expectEqualStrings(r1.node_filter.?, r2.node_filter.?);
     try testing.expectEqualStrings(r1.node_filter.?, r3.node_filter.?);
@@ -820,11 +841,11 @@ test "property: flag order independence" {
     try testing.expectEqualStrings(r1.node_filter.?, r5.node_filter.?);
     try testing.expectEqualStrings(r1.node_filter.?, r6.node_filter.?);
 
-    try testing.expect(r1.names_only == r2.names_only);
-    try testing.expect(r1.names_only == r3.names_only);
-    try testing.expect(r1.names_only == r4.names_only);
-    try testing.expect(r1.names_only == r5.names_only);
-    try testing.expect(r1.names_only == r6.names_only);
+    try testing.expect(r1.flags.names_only == r2.flags.names_only);
+    try testing.expect(r1.flags.names_only == r3.flags.names_only);
+    try testing.expect(r1.flags.names_only == r4.flags.names_only);
+    try testing.expect(r1.flags.names_only == r5.flags.names_only);
+    try testing.expect(r1.flags.names_only == r6.flags.names_only);
 }
 
 // --- Version Command Tests ---
@@ -1285,7 +1306,7 @@ test "--union style flags are unrecognized" {
 test "--alternatives sets flag on parse" {
     const args = &[_][]const u8{ "parse", "file.zig", "--alternatives" };
     const result = try parseArgs(args);
-    try testing.expect(result.alternatives);
+    try testing.expect(result.flags.alternatives);
 }
 
 test "--alternatives=value is unrecognized" {
@@ -1301,8 +1322,8 @@ test "--alternatives on query is rejected" {
 test "--alternatives composes with other flags" {
     const args = &[_][]const u8{ "parse", "file.zig", "-g", "g.toml", "--node", "function", "--names-only", "--alternatives" };
     const result = try parseArgs(args);
-    try testing.expect(result.alternatives);
-    try testing.expect(result.names_only);
+    try testing.expect(result.flags.alternatives);
+    try testing.expect(result.flags.names_only);
     try testing.expectEqualStrings("function", result.node_filter.?);
 }
 
@@ -1315,7 +1336,7 @@ test "formatCliError: AlternativesOnQuery message" {
 test "--resemble sets flag on parse" {
     const args = &[_][]const u8{ "parse", "file.zig", "--resemble" };
     const result = try parseArgs(args);
-    try testing.expect(result.resemble);
+    try testing.expect(result.flags.resemble);
 }
 
 test "--resemble on query is rejected" {
@@ -1326,9 +1347,9 @@ test "--resemble on query is rejected" {
 test "--resemble composes with -g and --node" {
     const args = &[_][]const u8{ "parse", "file.zig", "-g", "g.toml", "--node", "function", "--resemble" };
     const result = try parseArgs(args);
-    try testing.expect(result.resemble);
+    try testing.expect(result.flags.resemble);
     try testing.expectEqualStrings("function", result.node_filter.?);
-    try testing.expectEqualStrings("g.toml", result.grammar_path.?);
+    try testing.expectEqualStrings("g.toml", result.grammar.?.filePath().?);
 }
 
 test "formatCliError: ResembleOnQuery message" {
@@ -1345,17 +1366,17 @@ test "help text mentions --resemble" {
 test "--jsonl sets jsonl on parse" {
     const args = &[_][]const u8{ "parse", "file.zig", "--jsonl" };
     const result = try parseArgs(args);
-    try testing.expect(result.jsonl);
-    try testing.expect(!result.names_only);
+    try testing.expect(result.flags.jsonl);
+    try testing.expect(!result.flags.names_only);
 }
 
 test "--jsonl accepted order-independently on parse-dir and query" {
     const r1 = try parseArgs(&.{ "parse-dir", "src", "--grammar-dir", "g", "--jsonl" });
-    try testing.expect(r1.jsonl);
+    try testing.expect(r1.flags.jsonl);
     const r2 = try parseArgs(&.{ "query", "function", "file.zig", "-g", "g.toml", "--jsonl" });
-    try testing.expect(r2.jsonl);
+    try testing.expect(r2.flags.jsonl);
     const r3 = try parseArgs(&.{ "parse", "file.zig", "--node", "fn", "--jsonl", "-g", "g.toml" });
-    try testing.expect(r3.jsonl);
+    try testing.expect(r3.flags.jsonl);
 }
 
 test "--jsonl with --names-only is a usage error on all output commands" {
@@ -1422,8 +1443,8 @@ test "property: jsonl plus names-only is a usage error (order-independent)" {
     }.prop, .{ .num_runs = 100 });
 }
 test "--names-only is accepted on parse and query, rejected on parse-dir" {
-    try testing.expect((try parseArgs(&.{ "parse", "file.zig", "--names-only" })).names_only);
-    try testing.expect((try parseArgs(&.{ "query", "function", "file.zig", "-g", "g.toml", "--names-only" })).names_only);
+    try testing.expect((try parseArgs(&.{ "parse", "file.zig", "--names-only" })).flags.names_only);
+    try testing.expect((try parseArgs(&.{ "query", "function", "file.zig", "-g", "g.toml", "--names-only" })).flags.names_only);
     try testing.expectError(error.NamesOnlyOnParseDir, parseArgs(&.{ "parse-dir", "src", "--names-only" }));
     try testing.expectError(error.NamesOnlyOnParseDir, parseArgs(&.{ "parse-dir", "src", "--grammar-dir", "g", "--names-only" }));
 }
@@ -1436,7 +1457,7 @@ test "enclosing: positionals and flags" {
     try testing.expect(parsed.command == .enclosing);
     try testing.expectEqualStrings("file.zig", parsed.target_path);
     try testing.expectEqualStrings("12", parsed.line_text.?);
-    try testing.expect(parsed.list_all);
+    try testing.expect(parsed.flags.list_all);
     try testing.expectEqualStrings("function", parsed.node_filter.?);
 }
 
@@ -1446,10 +1467,10 @@ test "enclosing: flags in any order after the two positionals; flags first are r
     for ([_]ParsedArgs{ a, b }) |p| {
         try testing.expectEqualStrings("f.zig", p.target_path);
         try testing.expectEqualStrings("3", p.line_text.?);
-        try testing.expectEqualStrings("g.toml", p.grammar_path.?);
+        try testing.expectEqualStrings("g.toml", p.grammar.?.filePath().?);
         try testing.expectEqualStrings("function", p.node_filter.?);
-        try testing.expect(p.list_all);
-        try testing.expect(p.names_only);
+        try testing.expect(p.flags.list_all);
+        try testing.expect(p.flags.names_only);
     }
     try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "enclosing", "-g", "g.toml", "f.zig", "3" }));
     try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "enclosing", "f.zig", "-g", "g.toml", "3" }));

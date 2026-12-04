@@ -28,12 +28,17 @@ pub const Inputs = struct {
 /// first (a malformed default is fatal), then `require_grammar` is checked,
 /// then the source is read.
 pub fn loadInputs(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, policy: GrammarPolicy) !Inputs {
-    if (parsed.grammar_path) |gp| {
-        const source = source_reader.readOrFatal(source_reader.readSourceOrStdin, io, allocator, parsed.target_path);
-        const lg = try grammar_set.loadGrammarFile(io, allocator, gp, gp);
-        const one = try allocator.alloc(LoadedGrammar, 1);
-        one[0] = lg;
-        return .{ .source = source, .grammars = one };
+    if (parsed.grammar) |g| {
+        switch (g) {
+            .file => |gp| {
+                const source = source_reader.readOrFatal(source_reader.readSourceOrStdin, io, allocator, parsed.target_path);
+                const lg = try grammar_set.loadGrammarFile(io, allocator, gp, gp);
+                const one = try allocator.alloc(LoadedGrammar, 1);
+                one[0] = lg;
+                return .{ .source = source, .grammars = one };
+            },
+            .dir => unreachable,
+        }
     }
     const set = try grammar_set.resolveDefaultGrammars(io, allocator, parsed.target_path);
     if (set.len == 0 and policy == .require_grammar) {
