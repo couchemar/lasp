@@ -87,6 +87,12 @@ tests/scripts/import_cycles.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Builds the module graph from `@import("*.zig")` and lists strongly-connected components (cycles), then the most-imported modules. Uses `tests/fixtures/grammars/zig_imports.toml`. Non-relative imports (`std`, `build_options`) and paths outside the scan glob are ignored. Exit 0 no cycles, 1 at least one cycle, 2 on a usage or tool failure.
 
+**Struct report (LASP on its own `src/**/*.zig`):**
+```bash
+tests/scripts/struct_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Lists structs by declared field count, repeated field groups (same-typed field names co-occurring in at least two structs), and same-type clusters (at least three fields of one type). Uses `tests/fixtures/grammars/zig_structs.toml`. Name-based: fields are attributed to the innermost enclosing `struct` by region, so method `self` parameters and nested structs are conflated. Exit 0 on a report, 2 on a usage or tool failure.
+
 **Dependency-graph report (LASP on its own `src/**/*.zig`):**
 ```bash
 tests/scripts/dep_graph.sh zig-out/bin/lasp                 # module DOT to stdout
