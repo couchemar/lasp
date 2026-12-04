@@ -122,7 +122,7 @@ fn runQuery(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, st
         r.close(io);
         return runQueryDir(io, allocator, parsed, stdout);
     }
-    return runEvents(io, allocator, parsed, stdout, .require_grammar, false, false, false, selectQuery);
+    return runEvents(.{ .io = io, .allocator = allocator, .parsed = parsed, .stdout = stdout, .policy = .require_grammar, .select = selectQuery });
 }
 
 fn runQueryDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
@@ -134,11 +134,11 @@ fn runQueryDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs,
 }
 
 fn runEnclosing(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    return runEvents(io, allocator, parsed, stdout, .require_grammar, false, false, false, selectEnclosing);
+    return runEvents(.{ .io = io, .allocator = allocator, .parsed = parsed, .stdout = stdout, .policy = .require_grammar, .select = selectEnclosing });
 }
 
 fn runParse(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    return runEvents(io, allocator, parsed, stdout, .raw_tokens_if_none, parsed.alternatives, parsed.resemble, parsed.alternatives or parsed.resemble, selectParse);
+    return runEvents(.{ .io = io, .allocator = allocator, .parsed = parsed, .stdout = stdout, .policy = .raw_tokens_if_none, .alternatives = parsed.alternatives, .resemble = parsed.resemble, .include_alternatives = parsed.alternatives or parsed.resemble, .select = selectParse });
 }
 
 fn runParseDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
@@ -155,17 +155,28 @@ const EventSelect = *const fn (
     []const u8,
 ) anyerror![]const events.StructuralEvent;
 
-fn runEvents(
+const EventConfig = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
     parsed: cli.ParsedArgs,
     stdout: *std.Io.Writer,
     policy: pipeline.GrammarPolicy,
-    alternatives: bool,
-    resemble: bool,
-    include_alternatives: bool,
+    alternatives: bool = false,
+    resemble: bool = false,
+    include_alternatives: bool = false,
     select: EventSelect,
-) !void {
+};
+
+fn runEvents(cfg: EventConfig) !void {
+    const io = cfg.io;
+    const allocator = cfg.allocator;
+    const parsed = cfg.parsed;
+    const stdout = cfg.stdout;
+    const policy = cfg.policy;
+    const alternatives = cfg.alternatives;
+    const resemble = cfg.resemble;
+    const include_alternatives = cfg.include_alternatives;
+    const select = cfg.select;
     const inputs = try pipeline.loadInputs(io, allocator, parsed, policy);
     const framing = output.framingOf(parsed);
     // Names-only with several grammars is rejected after the first payload is

@@ -705,11 +705,12 @@ pub const ParseState = struct {
         self: *ParseState,
         comptime count: bool,
         env: BufferEnv,
-        token: Token,
-        text: []const u8,
-        i: usize,
-        saved_prev: ?[]const u8,
+        input: RetryInput,
     ) !usize {
+        const token = input.token;
+        const text = input.text;
+        const i = input.i;
+        const saved_prev = input.saved_prev;
         try self.flushCandidates(count);
         self.clearRegion();
         var next_i = i;
@@ -749,20 +750,37 @@ pub const ParseState = struct {
 
 const StepOutcome = struct { next_i: usize, reset: bool };
 const SkipStepOutcome = struct { next_i: usize, restart: bool };
-
-/// One successful automaton step: record the matched element, buffer a terminal
-/// candidate, and report whether the region reset (caller `continue`s).
-fn applyStep(
-    st: *ParseState,
-    comptime count: bool,
+const StepInput = struct {
     token: Token,
     text: []const u8,
     i: usize,
     saved_prev: ?[]const u8,
     env: BufferEnv,
-    step_result: anytype,
     allocator: std.mem.Allocator,
-) !StepOutcome {
+};
+const SkipInput = struct {
+    token: Token,
+    text: []const u8,
+    i: usize,
+    saved_prev: ?[]const u8,
+    env: BufferEnv,
+};
+const RetryInput = struct {
+    token: Token,
+    text: []const u8,
+    i: usize,
+    saved_prev: ?[]const u8,
+};
+
+/// One successful automaton step: record the matched element, buffer a terminal
+/// candidate, and report whether the region reset (caller `continue`s).
+fn applyStep(comptime count: bool, st: *ParseState, input: StepInput, step_result: anytype) !StepOutcome {
+    const token = input.token;
+    const text = input.text;
+    const i = input.i;
+    const saved_prev = input.saved_prev;
+    const env = input.env;
+    const allocator = input.allocator;
     if (st.state == 0) {
         // Starting a new match — flush any buffered candidates from previous region
         try st.flushCandidates(count);
@@ -807,15 +825,12 @@ fn applyStep(
 
 /// One failed automaton step: skip optionals, then either end the region
 /// (partial candidate) or retry the triggering token from the root.
-fn applySkip(
-    st: *ParseState,
-    comptime count: bool,
-    token: Token,
-    text: []const u8,
-    i: usize,
-    saved_prev: ?[]const u8,
-    env: BufferEnv,
-) !SkipStepOutcome {
+fn applySkip(comptime count: bool, st: *ParseState, input: SkipInput) !SkipStepOutcome {
+    const token = input.token;
+    const text = input.text;
+    const i = input.i;
+    const saved_prev = input.saved_prev;
+    const env = input.env;
     const outcome = try st.skipOptionals(env, token, text, i);
     var next_i = outcome.next_i;
     var retry_from_root = !outcome.skipped;
@@ -837,7 +852,7 @@ fn applySkip(
         if (st.state > 0 and !regionHasFull(st.candidates.items)) {
             try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
         }
-        next_i = try st.retryFromRoot(count, env, token, text, next_i, saved_prev);
+        next_i = try st.retryFromRoot(count, env, .{ .token = token, .text = text, .i = next_i, .saved_prev = saved_prev });
     }
     return .{ .next_i = next_i, .restart = false };
 }
@@ -896,11 +911,11 @@ pub fn parseImpl(
         const env = st.makeEnv();
 
         if (st.automaton.step(st.state, token, st.source)) |step_result| {
-            const outcome = try applyStep(&st, count, token, text, i, saved_prev, env, step_result, allocator);
+            const outcome = try applyStep(count, &st, .{ .token = token, .text = text, .i = i, .saved_prev = saved_prev, .env = env, .allocator = allocator }, step_result);
             i = outcome.next_i;
             if (outcome.reset) continue;
         } else {
-            const outcome = try applySkip(&st, count, token, text, i, saved_prev, env);
+            const outcome = try applySkip(count, &st, .{ .token = token, .text = text, .i = i, .saved_prev = saved_prev, .env = env });
             i = outcome.next_i;
             if (outcome.restart) continue;
         }
