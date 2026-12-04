@@ -283,4 +283,8 @@ test {
     _ = @import("grammar/toml_access.zig");
     _ = @import("main_test.zig");
     _ = @import("feature.zig");
+    _ = @import("feature_test.zig");
+    _ = @import("output/json_test.zig");
+    _ = @import("grammar/loader_test.zig");
+    _ = @import("parser/engine_test.zig");
 }

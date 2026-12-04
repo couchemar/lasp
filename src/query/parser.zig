@@ -213,20 +213,8 @@ pub fn parse(selector: []const u8, allocator: std.mem.Allocator) ParseError!Quer
 
 const testing = std.testing;
 
-fn freeFilter(f: QueryFilter, allocator: std.mem.Allocator) void {
-    switch (f.type_selector) {
-        .named => |n| allocator.free(n),
-        .wildcard => {},
-    }
-    for (f.conditions) |cond| {
-        allocator.free(cond.field);
-        switch (cond.value) {
-            .string => |s| allocator.free(s),
-            .number => {},
-        }
-    }
-    allocator.free(f.conditions);
-}
+const H = @import("parser_test_helpers.zig");
+const freeFilter = H.freeFilter;
 
 test "parse: type-only selector 'function'" {
     const f = try parse("function", testing.allocator);

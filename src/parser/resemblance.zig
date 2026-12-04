@@ -71,11 +71,8 @@ pub fn resembledKind(bytes: []const u8, vocab: KindVocabulary) ?ResemblanceHit {
 
 const testing = std.testing;
 
-fn ccOf(spec: []const u8) CharClass {
-    var cc = CharClass{};
-    for (spec) |c| cc.set(c);
-    return cc;
-}
+const H = @import("resemblance_test_helpers.zig");
+const ccOf = H.ccOf;
 
 test "membership: no membership is 0.0" {
     const start = ccOf("ab");

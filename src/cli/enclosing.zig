@@ -91,51 +91,14 @@ pub fn containing(allocator: std.mem.Allocator, all: []const StructuralEvent, sp
 
 const testing = std.testing;
 
-fn ev(start: usize, end: usize, region_end: ?usize) StructuralEvent {
-    return .{
-        .type_name = "function",
-        .captures = &.{},
-        .start = start,
-        .end = end,
-        .line = 1,
-        .col = 0,
-        .confidence = 1.0,
-        .region_end = region_end,
-    };
-}
-
-fn sameEvent(a: StructuralEvent, b: StructuralEvent) bool {
-    return a.start == b.start and a.end == b.end and a.region_end == b.region_end and a.line == b.line;
-}
-const gen_event_count = 5;
-const gen_type_names = [_][]const u8{ "function", "call", "Function", "CALL" };
-/// Seeded events with independent starts and lengths, small ranges so equal
-/// starts and equal region lengths occur. `line` holds the stream index (1-based)
-/// so ties can be told apart.
-fn genEvents(seed: u32) [gen_event_count]StructuralEvent {
-    var prng = std.Random.DefaultPrng.init(seed);
-    const rnd = prng.random();
-    var out: [gen_event_count]StructuralEvent = undefined;
-    for (&out, 0..) |*slot, i| {
-        const start = rnd.uintLessThan(usize, 6) * 3;
-        // A match spans at least one token, so its region is never empty.
-        const end = start + 1 + rnd.uintLessThan(usize, 3) * 3;
-        const region_end: ?usize = if (rnd.boolean()) end + rnd.uintLessThan(usize, 3) * 3 else null;
-        slot.* = ev(start, end, region_end);
-        slot.line = i + 1;
-        slot.type_name = gen_type_names[rnd.uintLessThan(usize, gen_type_names.len)];
-    }
-    return out;
-}
-/// A one-to-eight byte span at an independent offset (multi-byte, may cover
-/// several events' regions).
-fn genSpan(seed: u32) LineSpan {
-    var prng = std.Random.DefaultPrng.init(seed +% 0x9e37);
-    const rnd = prng.random();
-    const start = rnd.uintLessThan(usize, 24);
-    return .{ .start = start, .end = start + 1 + rnd.uintLessThan(usize, 8) };
-}
-const seed_gen = minish.gen.intRange(u32, 0, 1_000_000);
+const H = @import("enclosing_test_helpers.zig");
+const ev = H.ev;
+const sameEvent = H.sameEvent;
+const genEvents = H.genEvents;
+const gen_event_count = H.gen_event_count;
+const gen_type_names = H.gen_type_names;
+const genSpan = H.genSpan;
+const seed_gen = H.seed_gen;
 
 test "regionOf: no region_end ends at end; a larger region_end wins" {
     try testing.expectEqual(@as(usize, 10), regionOf(ev(2, 10, null)).end);

@@ -1,4 +1,4 @@
-const CommentConfig = @import("../grammar/types.zig").CommentConfig;
+pub const CommentConfig = @import("../grammar/types.zig").CommentConfig;
 const std = @import("std");
 
 pub const TokenKind = enum {
@@ -505,25 +505,9 @@ pub fn tokenizeWithVocab(
 
 const testing = std.testing;
 
-fn expectTokens(source: []const u8, keyword_table: ?[]const []const u8, expected: []const struct { kind: TokenKind, text: []const u8 }) !void {
-    const tokens = try tokenize(source, keyword_table, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
-    try testing.expectEqual(expected.len, tokens.len);
-    for (expected, 0..) |exp, idx| {
-        try testing.expectEqual(exp.kind, tokens[idx].kind);
-        try testing.expectEqualStrings(exp.text, source[tokens[idx].start..tokens[idx].end]);
-    }
-}
-
-fn expectTokensWithConfig(source: []const u8, keyword_table: ?[]const []const u8, comments: CommentConfig, expected: []const struct { kind: TokenKind, text: []const u8 }) !void {
-    const tokens = try tokenize(source, keyword_table, comments, testing.allocator);
-    defer testing.allocator.free(tokens);
-    try testing.expectEqual(expected.len, tokens.len);
-    for (expected, 0..) |exp, idx| {
-        try testing.expectEqual(exp.kind, tokens[idx].kind);
-        try testing.expectEqualStrings(exp.text, source[tokens[idx].start..tokens[idx].end]);
-    }
-}
+const H = @import("tokenizer_test_helpers.zig");
+const expectTokens = H.expectTokens;
+const expectTokensWithConfig = H.expectTokensWithConfig;
 
 test "tokenize identifier" {
     try expectTokens("hello world", null, &.{
@@ -1484,7 +1468,7 @@ test "property: comment does not swallow subsequent code" {
 
 // --- Grammar vocabulary scan tests (configurable-token-kinds) ---
 
-fn ccAlpha() CharClass {
+pub fn ccAlpha() CharClass {
     var cc = CharClass{};
     cc.set('a');
     cc.set('b');
@@ -1542,19 +1526,8 @@ fn ccAlpha() CharClass {
     return cc;
 }
 
-fn ccAlphaNum() CharClass {
-    var cc = ccAlpha();
-    var d: u8 = '0';
-    while (d <= '9') : (d += 1) cc.set(d);
-    return cc;
-}
-
-fn ccDigits() CharClass {
-    var cc = CharClass{};
-    var d: u8 = '0';
-    while (d <= '9') : (d += 1) cc.set(d);
-    return cc;
-}
+const ccAlphaNum = H.ccAlphaNum;
+const ccDigits = H.ccDigits;
 
 test "tokenizeWithVocab: char_class_run greedy + start/continue split" {
     const ident = KindDefinition{
@@ -1840,22 +1813,8 @@ test "property: vocab scan is single-pass and total" {
 // --- Bug condition exploration tests (spec: tokenizer-line-tracking, task 1) ---
 // These encode the EXPECTED post-fix behavior and FAIL on the unfixed tokenizers.
 
-fn findTokenByText(source: []const u8, tokens: []const Token, text: []const u8) ?Token {
-    for (tokens) |t| {
-        if (std.mem.eql(u8, source[t.start..@min(t.end, source.len)], text)) return t;
-    }
-    return null;
-}
-
-fn exploreVocab() KindVocabulary {
-    const S = struct {
-        const kinds = [_]KindDefinition{
-            .{ .name = "word", .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlpha() } } },
-            .{ .name = "q", .recognizer = .{ .delimited_span = .{ .open = "'", .close = "'", .escape = null } } },
-        };
-    };
-    return KindVocabulary{ .kinds = &S.kinds };
-}
+const findTokenByText = H.findTokenByText;
+const exploreVocab = H.exploreVocab;
 
 // Counterexample (unfixed): `x` reports line 2; true line 4.
 test "line tracking: Repro 1 default string" {
@@ -1977,33 +1936,12 @@ pub fn expectedPos(source: []const u8, start: usize) struct { line: usize, col: 
 
 /// Every token: ground-truth line/col, bounds, ordered non-overlapping spans,
 /// non-decreasing line.
-fn checkGroundTruth(source: []const u8, tokens: []const Token) !void {
-    for (tokens, 0..) |t, k| {
-        const want = expectedPos(source, t.start);
-        try testing.expectEqual(want.line, t.line);
-        try testing.expectEqual(want.col, t.col);
-        try testing.expect(t.start <= t.end);
-        try testing.expect(t.end <= source.len);
-        if (k > 0) {
-            try testing.expect(t.start >= tokens[k - 1].end);
-            try testing.expect(t.line >= tokens[k - 1].line);
-        }
-    }
-}
+const checkGroundTruth = H.checkGroundTruth;
 
 const block_comment_config = CommentConfig{ .line_prefixes = &.{"//"}, .block_open = "/*", .block_close = "*/" };
 const gt_keywords = [_][]const u8{ "ab", "x" };
 
-fn groundTruthVocab() KindVocabulary {
-    const S = struct {
-        const kinds = [_]KindDefinition{
-            .{ .name = "word", .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlpha() } } },
-            .{ .name = "q", .recognizer = .{ .delimited_span = .{ .open = "'", .close = "'", .escape = '\\' } } },
-            .{ .name = "dq", .recognizer = .{ .delimited_span = .{ .open = "\"", .close = "\"", .escape = '\\' } } },
-        };
-    };
-    return KindVocabulary{ .kinds = &S.kinds };
-}
+const groundTruthVocab = H.groundTruthVocab;
 
 // minish draws each character index uniformly, so repeated characters in
 // `custom_chars` weight the alphabet toward quotes, escapes and newlines.

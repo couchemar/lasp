@@ -235,13 +235,9 @@ pub const Reader = struct {
 
 const testing = std.testing;
 
-fn testDoc(src: []const u8) !*toml.Document {
-    return parseDocument(testing.allocator, src);
-}
-
-fn rootNode(doc: *toml.Document) Node {
-    return Node.wrap(doc.root);
-}
+const H = @import("toml_access_test_helpers.zig");
+const testDoc = H.testDoc;
+const rootNode = H.rootNode;
 
 test "toml_access: parseDocument maps syntax errors to InvalidToml" {
     try testing.expectError(error.InvalidToml, parseDocument(testing.allocator, "a = = ["));
