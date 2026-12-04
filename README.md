@@ -75,6 +75,26 @@ Event Stream
 JSON / NDJSON Output
 ```
 
+### Module dependency graph
+
+The graph below is generated from LASP's own `@import("*.zig")` edges over production modules (`tests/scripts/dep_graph.sh`, the same grammar as the import-cycle report).
+
+<img src="deps.svg" alt="Module dependency graph of LASP's production source" width="100%">
+
+Regenerate after changing imports (graphviz is in the dev shell):
+
+```bash
+nix develop --command bash -c './tests/scripts/dep_graph.sh zig-out/bin/lasp -o deps.dot && dot -Tsvg deps.dot -o deps.svg'
+```
+
+The function-level call graph seeds with the most-connected functions (`--top`, default 50; `main` is always included) and adds their direct callers/callees so edges are not lost. Calls are attributed to the innermost enclosing function; same-name functions in different files are conflated.
+
+<img src="deps-functions.svg" alt="Function call graph of LASP's production source" width="100%">
+
+```bash
+nix develop --command bash -c './tests/scripts/dep_graph.sh zig-out/bin/lasp --functions -o deps-functions.dot && dot -Tsvg deps-functions.dot -o deps-functions.svg'
+```
+
 ### 1. Tokenizer
 The tokenizer reads characters and produces structural tokens using slice indices instead of string allocations. Token types include: `identifier`, `keyword`, `symbol`, `string`, `number`, `operator`, `newline`, `indent`, `comment`, `delimiter`.
 

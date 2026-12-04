@@ -92,7 +92,7 @@
           };
 
           devShells.default = pkgs.mkShell {
-            buildInputs = [ pkgs.zig_0_16 ];
+            buildInputs = [ pkgs.zig_0_16 pkgs.graphviz ];
           };
 
           formatter = pkgs.nixfmt-tree;

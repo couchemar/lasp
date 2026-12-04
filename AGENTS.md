@@ -82,6 +82,14 @@ tests/scripts/import_cycles.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Builds the module graph from `@import("*.zig")` and lists strongly-connected components (cycles), then the most-imported modules. Uses `tests/fixtures/grammars/zig_imports.toml`. Non-relative imports (`std`, `build_options`) and paths outside the scan glob are ignored. Exit 0 no cycles, 1 at least one cycle, 2 on a usage or tool failure.
 
+**Dependency-graph report (LASP on its own `src/**/*.zig`):**
+```bash
+tests/scripts/dep_graph.sh zig-out/bin/lasp                 # module DOT to stdout
+tests/scripts/dep_graph.sh zig-out/bin/lasp -o deps.dot     # checked-in artifact
+tests/scripts/dep_graph.sh zig-out/bin/lasp --functions -o deps-functions.dot
+```
+Builds the module graph from `@import("*.zig")` (same grammar as the import-cycle report), or with `--functions` the function call graph (`call` events attributed to the innermost enclosing `function`/`pub_function`; `--top N`, default 50, seeds the most-connected functions, always keeps `main`, then adds their direct callers/callees so edges are not lost). Emits Graphviz DOT; `-o` writes to a file, `--include-tests` adds `*_test.zig`/`*_test_helpers.zig`/`test_support.zig`, `--no-cluster` drops the per-directory clusters. Production nodes only by default. The repo keeps `deps.dot`/`deps.svg` and `deps-functions.dot`/`deps-functions.svg` (embedded in `README.md`); regenerate after changing imports with `nix develop --command bash -c './tests/scripts/dep_graph.sh zig-out/bin/lasp -o deps.dot && dot -Tsvg deps.dot -o deps.svg'` (and the same with `--functions -o deps-functions.dot … deps-functions.svg`), or with `nix develop --command make deps` / `make deps-functions` (`make all` does both); graphviz is in the dev shell. Exit 0 on success, 2 on a usage or tool failure.
+
 **Callers report (transitive callers of a symbol, any tree):**
 ```bash
 tests/scripts/callers.sh [--exclude-tests] <symbol> <path> [lasp flags]   # default binary: zig-out/bin/lasp
