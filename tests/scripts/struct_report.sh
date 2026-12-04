@@ -92,10 +92,13 @@ for name, f, start, colon_end, comma_end in fields:
     src = srcs[f]
     stop = comma_end if comma_end is not None else best[3]
     type_text = src[colon_end:stop].strip().rstrip(",").strip()
+    # Method `self` parameters and pointer receivers are not declared fields.
+    if name == "self" or type_text.startswith("*"):
+        continue
     struct_fields[(f, best[0])].append((name, type_text))
 
 print("LASP struct report (binary: %s)" % lasp)
-print("note: name-based; fields attributed to the innermost enclosing struct by region")
+print("note: name-based; fields attributed to the innermost enclosing struct by region; method `self` params excluded, but local `const x: T` declarations inside methods are still counted")
 print("== Largest structs (fields) ==")
 ranked = sorted(struct_fields.items(), key=lambda kv: -len(kv[1]))
 for (f, name), fs in ranked[:top]:
