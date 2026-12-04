@@ -9,10 +9,12 @@ digraph lasp_deps {
     color="#cccccc";
     "collectDirFiles" [label="collectDirFiles"];
     "containing" [label="containing"];
+    "dirPath" [label="dirPath"];
     "fatalError" [label="fatalError"];
     "fatalInvalidLine" [label="fatalInvalidLine"];
     "fatalLinePastEnd" [label="fatalLinePastEnd"];
     "fileBasename" [label="fileBasename"];
+    "filePath" [label="filePath"];
     "findSpec" [label="findSpec"];
     "finishWrapped" [label="finishWrapped"];
     "forGrammars" [label="forGrammars"];
@@ -495,6 +497,8 @@ digraph lasp_deps {
   "pop" -> "pop";
   "prop" -> "compile";
   "prop" -> "contains";
+  "prop" -> "dirPath";
+  "prop" -> "filePath";
   "prop" -> "init";
   "prop" -> "matchersEqual";
   "prop" -> "matchesTransition";
