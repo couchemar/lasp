@@ -115,45 +115,104 @@ fn run(
 }
 
 fn runQuery(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    // A directory target selects directory mode; anything else (a file, `-`,
-    // or a missing path) falls through to the single-file path.
+    // A directory target selects directory mode; anything else (a file, a
+    // missing path, or `-`) falls through to the single-file path.
     const root = std.Io.Dir.cwd().openDir(io, parsed.target_path, .{ .iterate = true }) catch null;
     if (root) |r| {
-        defer r.close(io);
-        return runQueryDir(io, allocator, parsed, stdout, r);
+        r.close(io);
+        return runQueryDir(io, allocator, parsed, stdout);
     }
-    const inputs = try pipeline.loadInputs(io, allocator, parsed, .require_grammar);
-    const filter = pipeline.parseSelectorOrFatal(allocator, parsed.query_selector);
-    const framing = output.framingOf(parsed);
-    pipeline.rejectNamesOnlyMulti(framing, inputs.grammars.len);
-    var results: std.ArrayList(json.DirResult) = .empty;
-    for (inputs.grammars) |lg| {
-        const structural_events = try pipeline.parseEvents(allocator, lg, inputs.source, null, false, false);
-        try results.append(allocator, .{
-            .file = parsed.target_path,
-            .grammar = lg.name,
-            .events = try query_evaluator.evaluate(structural_events, filter, allocator),
-        });
-    }
-    try output.write(stdout, output.forGrammars(results.items, false), framing);
+    return runEvents(io, allocator, parsed, stdout, .require_grammar, false, false, false, selectQuery);
 }
 
-fn runQueryDir(
+fn runQueryDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
+    if (parsed.grammar_path != null)
+        fatalError("--grammar/-g is not supported when the target is a directory; use --grammar-dir", .{});
+    if (output.framingOf(parsed) == .names_only)
+        fatalError("--names-only is not supported when the target is a directory", .{});
+    return runDir(io, allocator, parsed, stdout, selectDirQuery);
+}
+
+fn runEnclosing(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
+    return runEvents(io, allocator, parsed, stdout, .require_grammar, false, false, false, selectEnclosing);
+}
+
+fn runParse(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
+    return runEvents(io, allocator, parsed, stdout, .raw_tokens_if_none, parsed.alternatives, parsed.resemble, parsed.alternatives or parsed.resemble, selectParse);
+}
+
+fn runParseDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
+    return runDir(io, allocator, parsed, stdout, selectDirParse);
+}
+
+/// The shared shape of the single-target commands: load inputs, resolve the
+/// framing, reject names-only with several grammars, build one DirResult per
+/// grammar, write once. `select` turns a grammar's events into the payload.
+const EventSelect = *const fn (
+    std.mem.Allocator,
+    []const events.StructuralEvent,
+    cli.ParsedArgs,
+    []const u8,
+) anyerror![]const events.StructuralEvent;
+
+fn runEvents(
     io: std.Io,
     allocator: std.mem.Allocator,
     parsed: cli.ParsedArgs,
     stdout: *std.Io.Writer,
-    root: std.Io.Dir,
+    policy: pipeline.GrammarPolicy,
+    alternatives: bool,
+    resemble: bool,
+    include_alternatives: bool,
+    select: EventSelect,
 ) !void {
-    if (parsed.grammar_path != null)
-        fatalError("--grammar/-g is not supported when the target is a directory; use --grammar-dir", .{});
+    const inputs = try pipeline.loadInputs(io, allocator, parsed, policy);
     const framing = output.framingOf(parsed);
-    if (framing == .names_only)
-        fatalError("--names-only is not supported when the target is a directory", .{});
-    const filter = pipeline.parseSelectorOrFatal(allocator, parsed.query_selector);
-    const loaded = try pipeline.loadDirGrammars(io, allocator, parsed.grammar_dir);
-    const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
+    // Names-only with several grammars is rejected after the first payload is
+    // built, so a bad selector is still reported first (error precedence).
+    if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
+        // No grammar applies: raw token output.
+        const tokens = try tokenizer.tokenize(inputs.source, null, .{}, allocator);
+        return output.write(stdout, .{ .tokens = tokens }, framing);
+    }
+    var results: std.ArrayList(json.DirResult) = .empty;
+    for (inputs.grammars) |lg| {
+        const found = try pipeline.parseEvents(allocator, lg, inputs.source, parsed.node_filter, alternatives, resemble);
+        const chosen = try select(allocator, found, parsed, inputs.source);
+        if (results.items.len == 0) pipeline.rejectNamesOnlyMulti(framing, inputs.grammars.len);
+        try results.append(allocator, .{
+            .file = parsed.target_path,
+            .grammar = lg.name,
+            .events = chosen,
+        });
+    }
+    try output.write(stdout, output.forGrammars(results.items, include_alternatives), framing);
+}
 
+/// The shared shape of the directory commands: load grammars, walk the target,
+/// match each file to its grammars, read and parse it, then write the entries.
+/// `select` returns null to omit a pair.
+const DirSelect = *const fn (
+    std.mem.Allocator,
+    grammar_set.LoadedGrammar,
+    []const u8,
+    []const u8,
+    cli.ParsedArgs,
+) anyerror!?[]const events.StructuralEvent;
+
+fn runDir(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    parsed: cli.ParsedArgs,
+    stdout: *std.Io.Writer,
+    select: DirSelect,
+) !void {
+    const loaded = try pipeline.loadDirGrammars(io, allocator, parsed.grammar_dir);
+    var root = std.Io.Dir.cwd().openDir(io, parsed.target_path, .{ .iterate = true }) catch {
+        fatalError("directory not found: {s}", .{parsed.target_path});
+    };
+    defer root.close(io);
+    const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
     var entries: std.ArrayList(json.DirResult) = .empty;
     for (paths) |rel| {
         const base = grammar_set.fileBasename(rel);
@@ -163,86 +222,53 @@ fn runQueryDir(
             // cwd-relative and absolute targets both work.
             const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, rel });
             const source = source_reader.readOrFatal(source_reader.readSourceFile, io, allocator, full_path);
-            const structural_events = try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, false, false);
-            const matched = try query_evaluator.evaluate(structural_events, filter, allocator);
-            if (matched.len == 0) continue :loaded; // only pairs with matches (D3)
-            try entries.append(allocator, .{ .file = rel, .grammar = lg.name, .events = matched });
-        }
-    }
-    try output.write(stdout, .{ .dir_results = .{ .entries = entries.items, .include_alternatives = false } }, framing);
-}
-
-fn runEnclosing(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    const inputs = try pipeline.loadInputs(io, allocator, parsed, .require_grammar);
-    const framing = output.framingOf(parsed);
-    pipeline.rejectNamesOnlyMulti(framing, inputs.grammars.len);
-    const line = enclosing.parseLine(parsed.line_text.?) orelse
-        diagnostics.fatalInvalidLine(parsed.line_text.?);
-    const span = switch (enclosing.lineSpan(inputs.source, line)) {
-        .span => |s| s,
-        .past_end => |count| diagnostics.fatalLinePastEnd(line, count),
-    };
-    var results: std.ArrayList(json.DirResult) = .empty;
-    for (inputs.grammars) |lg| {
-        const found = try pipeline.parseEvents(allocator, lg, inputs.source, parsed.node_filter, false, false);
-        const chosen: []const events.StructuralEvent = if (parsed.list_all)
-            try enclosing.containing(allocator, found, span)
-        else if (enclosing.innermost(found, span)) |e|
-            try allocator.dupe(events.StructuralEvent, &.{e})
-        else
-            &.{};
-        try results.append(allocator, .{ .file = parsed.target_path, .grammar = lg.name, .events = chosen });
-    }
-    try output.write(stdout, output.forGrammars(results.items, false), framing);
-}
-
-fn runParse(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    const inputs = try pipeline.loadInputs(io, allocator, parsed, .raw_tokens_if_none);
-    const framing = output.framingOf(parsed);
-    pipeline.rejectNamesOnlyMulti(framing, inputs.grammars.len);
-    if (inputs.grammars.len == 0) {
-        // No grammar applies: raw token output.
-        const tokens = try tokenizer.tokenize(inputs.source, null, .{}, allocator);
-        return output.write(stdout, .{ .tokens = tokens }, framing);
-    }
-    var results: std.ArrayList(json.DirResult) = .empty;
-    for (inputs.grammars) |lg| {
-        try results.append(allocator, .{
-            .file = parsed.target_path,
-            .grammar = lg.name,
-            .events = try pipeline.parseEvents(allocator, lg, inputs.source, parsed.node_filter, parsed.alternatives, parsed.resemble),
-        });
-    }
-    try output.write(stdout, output.forGrammars(results.items, parsed.alternatives or parsed.resemble), framing);
-}
-
-fn runParseDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    // Grammars compiled once and reused for every file each one matches.
-    const loaded = try pipeline.loadDirGrammars(io, allocator, parsed.grammar_dir);
-    // A non-directory or missing target is an error (Req 2.8).
-    var root = std.Io.Dir.cwd().openDir(io, parsed.target_path, .{ .iterate = true }) catch {
-        fatalError("directory not found: {s}", .{parsed.target_path});
-    };
-    defer root.close(io);
-    var entries: std.ArrayList(json.DirResult) = .empty;
-    const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
-    for (paths) |rel| {
-        const base = grammar_set.fileBasename(rel);
-        loaded: for (loaded) |lg| {
-            if (!grammar_set.grammarMatches(lg.grammar, base)) continue :loaded;
-            // Paths are relative to the walked root; read through the
-            // target path so cwd-relative and absolute targets both work.
-            const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, rel });
-            const source = source_reader.readOrFatal(source_reader.readSourceFile, io, allocator, full_path);
-            const events_list = try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, parsed.alternatives, parsed.resemble);
-            try entries.append(allocator, .{
-                .file = rel,
-                .grammar = lg.name,
-                .events = events_list,
-            });
+            const chosen = try select(allocator, lg, source, rel, parsed);
+            if (chosen) |ev| try entries.append(allocator, .{ .file = rel, .grammar = lg.name, .events = ev });
         }
     }
     try output.write(stdout, .{ .dir_results = .{ .entries = entries.items, .include_alternatives = parsed.alternatives or parsed.resemble } }, output.framingOf(parsed));
+}
+
+fn selectQuery(allocator: std.mem.Allocator, found: []const events.StructuralEvent, parsed: cli.ParsedArgs, source: []const u8) ![]const events.StructuralEvent {
+    _ = source;
+    const filter = pipeline.parseSelectorOrFatal(allocator, parsed.query_selector);
+    return query_evaluator.evaluate(found, filter, allocator);
+}
+
+fn selectEnclosing(allocator: std.mem.Allocator, found: []const events.StructuralEvent, parsed: cli.ParsedArgs, source: []const u8) ![]const events.StructuralEvent {
+    const line = enclosing.parseLine(parsed.line_text.?) orelse
+        diagnostics.fatalInvalidLine(parsed.line_text.?);
+    const span = switch (enclosing.lineSpan(source, line)) {
+        .span => |s| s,
+        .past_end => |count| diagnostics.fatalLinePastEnd(line, count),
+    };
+    return if (parsed.list_all)
+        try enclosing.containing(allocator, found, span)
+    else if (enclosing.innermost(found, span)) |e|
+        try allocator.dupe(events.StructuralEvent, &.{e})
+    else
+        &.{};
+}
+
+fn selectParse(allocator: std.mem.Allocator, found: []const events.StructuralEvent, parsed: cli.ParsedArgs, source: []const u8) ![]const events.StructuralEvent {
+    _ = allocator;
+    _ = parsed;
+    _ = source;
+    return found;
+}
+
+fn selectDirQuery(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, source: []const u8, rel: []const u8, parsed: cli.ParsedArgs) !?[]const events.StructuralEvent {
+    _ = rel;
+    const filter = pipeline.parseSelectorOrFatal(allocator, parsed.query_selector);
+    const found = try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, false, false);
+    const matched = try query_evaluator.evaluate(found, filter, allocator);
+    if (matched.len == 0) return null; // only pairs with matches (D3)
+    return matched;
+}
+
+fn selectDirParse(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, source: []const u8, rel: []const u8, parsed: cli.ParsedArgs) !?[]const events.StructuralEvent {
+    _ = rel;
+    return try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, parsed.alternatives, parsed.resemble);
 }
 
 test {

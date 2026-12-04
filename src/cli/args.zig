@@ -169,7 +169,7 @@ pub fn formatCliError(err: CliError) []const u8 {
 /// One optional flag: its accepted spellings and what it does.
 const FlagKind = union(enum) {
     /// Consumes the next argument into a string slot.
-    value: ValueSlot,
+    value: Slot,
     /// Sets a boolean slot.
     flag: BoolSlot,
     /// Rejected outright on this command.
@@ -178,7 +178,7 @@ const FlagKind = union(enum) {
     version,
 };
 
-const ValueSlot = enum { grammar_path, grammar_dir, node_filter };
+const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text };
 const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all };
 
 const FlagSpec = struct {
@@ -223,10 +223,8 @@ const enclosing_flag_specs = [_]FlagSpec{
 };
 
 /// One positional argument's destination and the error when it is absent.
-const PositionalSlot = enum { target_path, query_selector, line_text };
-
 const PositionalSpec = struct {
-    slot: PositionalSlot,
+    slot: Slot,
     missing: CliError,
 };
 
@@ -331,11 +329,14 @@ fn matchesAny(spellings: []const []const u8, arg: []const u8) bool {
     return false;
 }
 
-fn setStringSlot(out: *ParsedArgs, slot: ValueSlot, value: []const u8) void {
+fn setSlot(out: *ParsedArgs, slot: Slot, value: []const u8) void {
     switch (slot) {
         .grammar_path => out.grammar_path = value,
         .grammar_dir => out.grammar_dir = value,
         .node_filter => out.node_filter = value,
+        .target_path => out.target_path = value,
+        .query_selector => out.query_selector = value,
+        .line_text => out.line_text = value,
     }
 }
 
@@ -346,14 +347,6 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .alternatives => out.alternatives = value,
         .resemble => out.resemble = value,
         .list_all => out.list_all = value,
-    }
-}
-
-fn setPositional(out: *ParsedArgs, slot: PositionalSlot, value: []const u8) void {
-    switch (slot) {
-        .target_path => out.target_path = value,
-        .query_selector => out.query_selector = value,
-        .line_text => out.line_text = value,
     }
 }
 
@@ -396,7 +389,7 @@ fn scanFlags(
                 .value => |slot| {
                     i += 1;
                     if (i >= args.len) return error.MissingFlagValue;
-                    setStringSlot(out, slot, args[i]);
+                    setSlot(out, slot, args[i]);
                 },
                 .flag => |slot| setBoolSlot(out, slot, true),
                 .reject => |err| return err,
@@ -440,7 +433,7 @@ pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
     var i: usize = 1;
     for (spec.positionals) |p| {
         if (i >= args.len) return p.missing;
-        setPositional(&parsed, p.slot, args[i]);
+        setSlot(&parsed, p.slot, args[i]);
         i += 1;
     }
     if (try scanFlags(args, i, spec.flags, &parsed)) |early| return early;
