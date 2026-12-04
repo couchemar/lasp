@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # LASP dependency-graph report: uses LASP on its own src/ to build the module
-# import graph, or (with --functions) the function-level call graph, and emit
-# Graphviz DOT. Rendering is a separate step
-# (`dot -Tsvg deps.dot -o deps.svg`).
+# import graph (or, with --functions, the function call graph) and emit
+# Graphviz DOT. Rendering is a separate step (`make deps` / `dot -Tsvg`).
 # Usage: tests/scripts/dep_graph.sh [options] [LASP_BINARY]   (default .bin/lasp)
 #   -o, --output FILE   write DOT to FILE (default: stdout)
 #   --functions         emit the function call graph instead of the module graph
@@ -17,8 +16,7 @@
 # Both graphs are name-based: module edges are `@import("*.zig")` paths that
 # resolve to a scanned file; function edges attribute each `call` to the
 # innermost enclosing `function`/`pub_function` and connect caller name to
-# callee name. Non-relative imports and same-name functions in different files
-# are conflated.
+# callee name. Non-relative imports and same-name functions are conflated.
 set -u
 
 # --- All Zig-specific knowledge lives here ---------------------------------
@@ -42,7 +40,7 @@ while [ $# -gt 0 ]; do
     --include-tests) INCLUDE_TESTS=1; shift ;;
     --no-cluster) CLUSTER=0; shift ;;
     -h|--help)
-      sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*) echo "error: unknown option: $1" >&2; exit 2 ;;
