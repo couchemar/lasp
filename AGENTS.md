@@ -57,6 +57,37 @@ Node-type note: private fns emit as `function`, `pub fn` as `pub_function` — p
 $L parse <path-to-dependency>/src/root.zig -g examples/grammars/zig.toml --node pub_function --names-only
 ```
 
+### Code-quality checks (run before finishing a change)
+
+Gates: each must pass before a change is done (`L=zig-out/bin/lasp`, freshly built).
+
+| Check | Command | Pass |
+|---|---|---|
+| Tests and scenarios | `zig build test --summary all` | `Build Summary` all steps succeeded; `features: N passed, 0 failed, 0 load errors` |
+| Format | `zig fmt --check src build.zig` | exit 0 |
+| Lint | `zig build lint -Dlint=true` | `No issues!` |
+| Dead code | `./tools/dead_code.sh $L` | exit 0 (Section 1 empty) |
+| Import cycles | `./tools/import_cycles.sh $L` | exit 0 |
+| TOML reads (when `src/grammar/` changed) | `bash ./tools/union_reads.sh $L src/grammar/loader.zig` | exit 0 |
+
+Reports: read them after a non-trivial change and act on what the change made worse (a new duplicate body, a function that grew past its peers, a new wide function or parameter list). They always exit 0 on a report, so they are review aids, not gates:
+
+| Report | Command | Look for |
+|---|---|---|
+| Hot paths and duplicates | `./tools/hot_paths.sh $L` | new entries under `Duplicate bodies`; new `Widest functions` |
+| Function sizes | `./tools/function_sizes.sh $L` | functions the change pushed into the top of either list |
+| Arity | `./tools/arity_report.sh $L` | new functions with many parameters (default threshold 4) |
+| Structs | `./tools/struct_report.sh $L` | new repeated field groups (a shared struct candidate) |
+| Callers | `./tools/callers.sh --exclude-tests <symbol> src --grammar-dir <dir>` | blast radius before changing a function's contract |
+
+Situational:
+- Engine changes that touch per-candidate bookkeeping: `./tools/scale_check.sh .bin/lasp $L` (human timing check; the `ScanStats` counter tests are the gate).
+- Changes to imports or to which functions call which: regenerate the checked-in graphs with `nix develop --command make all` (`make deps` for `deps.dot`/`deps.svg`, `make deps-functions` for `deps-functions.dot`/`deps-functions.svg`; `LASP=`, `ENGINE=` override the binary and the Graphviz layout engine).
+- Refactors that must be byte-identical (engine, loader, serializers): optionally `bash ./tools/cli_diff.sh .bin/lasp $L`. It is slow and never a default gate.
+- `tools/error_prefix_diff.sh` replays a saved error-invocation manifest against a baseline directory; it is a one-off tool from the error-prefix work and is not part of the routine checks.
+
+The report scripts are name-based and skip only `test "..." {}` blocks, so helper functions in `*_test.zig`, `*_test_helpers.zig`, `src/test_support.zig` and `src/feature.zig` can appear as production code. Read such entries as test code.
+
 **Dead-code report (LASP on its own `src/**/*.zig`):**
 ```bash
 ./tools/dead_code.sh zig-out/bin/lasp   # default binary: .bin/lasp
@@ -99,7 +130,7 @@ Lists structs by declared field count, repeated field groups (same-typed field n
 ./tools/dep_graph.sh zig-out/bin/lasp -o deps.dot     # checked-in artifact
 ./tools/dep_graph.sh zig-out/bin/lasp --functions -o deps-functions.dot
 ```
-Builds the module graph from `@import("*.zig")` (same grammar as the import-cycle report), or with `--functions` the function call graph (`call` events attributed to the innermost enclosing `function`/`pub_function`; `--top N`, default 50, seeds the most-connected functions, always keeps `main`, then adds their direct callers/callees so edges are not lost). Emits Graphviz DOT only; `-o` writes to a file, `--include-tests` adds `*_test.zig`/`*_test_helpers.zig`/`test_support.zig`, `--no-cluster` drops the per-directory clusters. Production nodes only by default. The repo keeps `deps.dot`/`deps.svg` and `deps-functions.dot`/`deps-functions.svg` (embedded in `README.md`); regenerate after changing imports with `nix develop --command bash -c '././tools/dep_graph.sh zig-out/bin/lasp -o deps.dot && dot -Tsvg deps.dot -o deps.svg'` (and the same with `--functions -o deps-functions.dot … deps-functions.svg`), or with `nix develop --command make deps` / `make deps-functions` (`make all` does both; `make ENGINE=fdp …` picks the Graphviz layout engine); graphviz is in the dev shell. Exit 0 on success, 2 on a usage or tool failure.
+Builds the module graph from `@import("*.zig")` (same grammar as the import-cycle report), or with `--functions` the function call graph (`call` events attributed to the innermost enclosing `function`/`pub_function`; `--top N`, default 50, seeds the most-connected functions, always keeps `main`, then adds their direct callers/callees so edges are not lost). Emits Graphviz DOT only; `-o` writes to a file, `--include-tests` adds `*_test.zig`/`*_test_helpers.zig`/`test_support.zig`, `--no-cluster` drops the per-directory clusters. Production nodes only by default. The repo keeps `deps.dot`/`deps.svg` and `deps-functions.dot`/`deps-functions.svg` (embedded in `README.md`); regenerate them with the `Makefile`: `nix develop --command make all` (or `make deps` / `make deps-functions`; `make LASP=<binary> ENGINE=fdp …` overrides the binary and the Graphviz layout engine, `make clean-deps` removes them). Graphviz is in the dev shell. Exit 0 on success, 2 on a usage or tool failure.
 
 **Callers report (transitive callers of a symbol, any tree):**
 ```bash
