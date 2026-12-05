@@ -10,12 +10,10 @@ digraph lasp_deps {
     "applyLineRender" [label="applyLineRender"];
     "collectDirFiles" [label="collectDirFiles"];
     "containing" [label="containing"];
-    "dirPath" [label="dirPath"];
     "fatalError" [label="fatalError"];
     "fatalInvalidLine" [label="fatalInvalidLine"];
     "fatalLinePastEnd" [label="fatalLinePastEnd"];
     "fileBasename" [label="fileBasename"];
-    "filePath" [label="filePath"];
     "findSpec" [label="findSpec"];
     "finishWrapped" [label="finishWrapped"];
     "forGrammars" [label="forGrammars"];
@@ -23,9 +21,8 @@ digraph lasp_deps {
     "framingOf" [label="framingOf"];
     "grammarErrorDetail" [label="grammarErrorDetail"];
     "grammarMatches" [label="grammarMatches"];
+    "hasAnyFlag" [label="hasAnyFlag"];
     "hasJsonl" [label="hasJsonl"];
-    "hasLineRenderFlag" [label="hasLineRenderFlag"];
-    "hasVersionFlag" [label="hasVersionFlag"];
     "helpScan" [label="helpScan"];
     "helpText" [label="helpText"];
     "innermost" [label="innermost"];
@@ -45,6 +42,7 @@ digraph lasp_deps {
     "parseLine" [label="parseLine"];
     "parseSelectorOrFatal" [label="parseSelectorOrFatal"];
     "parseSubcommand" [label="parseSubcommand"];
+    "path" [label="path"];
     "prop" [label="prop"];
     "readOrFatal" [label="readOrFatal"];
     "readSourceFile" [label="readSourceFile"];
@@ -337,6 +335,7 @@ digraph lasp_deps {
   "formatGrammar" -> "writePatternsSection";
   "formatGrammar" -> "writeTokensSection";
   "formatGrammar" -> "writeWeightsSection";
+  "grammarErrorDetail" -> "path";
   "isAlphaNum" -> "isAlpha";
   "isAlphaNum" -> "isDigit";
   "isFlagSpelling" -> "matchesAny";
@@ -400,9 +399,8 @@ digraph lasp_deps {
   "parseArgs" -> "parseArgsAlloc";
   "parseArgsAlloc" -> "applyLineRender";
   "parseArgsAlloc" -> "findSpec";
+  "parseArgsAlloc" -> "hasAnyFlag";
   "parseArgsAlloc" -> "hasJsonl";
-  "parseArgsAlloc" -> "hasLineRenderFlag";
-  "parseArgsAlloc" -> "hasVersionFlag";
   "parseArgsAlloc" -> "helpScan";
   "parseArgsAlloc" -> "parseSubcommand";
   "parseArgsAlloc" -> "scanFlags";
@@ -513,14 +511,13 @@ digraph lasp_deps {
   "pop" -> "pop";
   "prop" -> "compile";
   "prop" -> "contains";
-  "prop" -> "dirPath";
-  "prop" -> "filePath";
   "prop" -> "init";
   "prop" -> "matchersEqual";
   "prop" -> "matchesTransition";
   "prop" -> "membership";
   "prop" -> "next";
   "prop" -> "parseArgs";
+  "prop" -> "path";
   "prop" -> "resembledKind";
   "prop" -> "sortDirPaths";
   "prop" -> "step";

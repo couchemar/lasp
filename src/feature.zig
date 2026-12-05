@@ -430,7 +430,11 @@ pub fn decodeForm(
 }
 
 pub fn isStructural(type_name: []const u8) bool {
-    return std.mem.eql(u8, type_name, "feature") or std.mem.eql(u8, type_name, "scenario");
+    const names = [_][]const u8{ "feature", "scenario" };
+    for (names) |name| {
+        if (std.mem.eql(u8, type_name, name)) return true;
+    }
+    return false;
 }
 
 pub fn isStepType(type_name: []const u8) bool {
