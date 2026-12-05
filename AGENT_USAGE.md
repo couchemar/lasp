@@ -203,7 +203,27 @@ subtract
 multiply
 ```
 
-Events with no captures are skipped. When no grammar is specified, `--names-only` is silently ignored and raw token JSON is emitted, ending in a final newline like every other wrapped JSON output.
+Events with no captures are skipped. `--names-only` prints the raw capture bytes, not escaped, so a capture that spans lines prints over several lines; use `--field` for escaped one-line values. When no grammar is specified, `--names-only` is silently ignored and raw token JSON is emitted, ending in a final newline like every other wrapped JSON output.
+
+### Field and template output (`--field`, `--format`)
+
+`--field <name>` prints one named field per event, one per line; `--format '<template>'` prints one line per event built from a template:
+
+```bash
+.bin/lasp parse file.zig -g examples/grammars/zig.toml --field callee
+.bin/lasp query 'call' file.zig -g examples/grammars/zig.toml --format '{type}:{callee}'
+.bin/lasp parse-dir <dir> --grammar-dir <gdir> --format '{file}:{line}'
+```
+
+Both accept exactly the field names a selector accepts: string captures, integer fields from `[[patterns.count]]` and `[[patterns.extent]]`, `confidence`, `partial`, `matched` and `total` (partial events only), `line`, `col`, `start`, `end` and `type`.
+
+Template grammar: `{name}` is a placeholder, `{{` prints a literal `{` and `}}` a literal `}`. Any other `{` or `}`, and an empty `{}`, is a usage error that names the byte offset (exit 1, empty stdout). Newlines and tabs in the template print unmodified.
+
+Missing fields: `--field` prints no line for an event without the field (still exit 0), while a placeholder inside `--format` substitutes the empty string and the line is still printed. A name no event has is absent, not an error, so a typo yields empty output with exit 0.
+
+`{file}` and `{grammar}` are reserved: they resolve from the output entry (the relative path and the grammar file name, `-` for stdin) and shadow same-named captures. They are how `parse-dir`, a directory `query` and multi-grammar runs carry file context; without them those lines have none.
+
+`confidence` prints with two decimals, exactly as `--jsonl` prints it. String values are escaped with the JSON string escape table (`\n`, `\t`, `\r`, `\\`, `\"`, other control bytes as `\u00xx`) without surrounding quotes, so one event is always one line; template literal text is never escaped. `--field` and `--format` require a grammar, for a file, stdin or a directory target (`parse-dir`, directory `query`): with no grammar LASP prints `error: --field/--format requires a grammar` and exits 1, while `--names-only` still prints raw token JSON. A value flag with no value reports the flag (`error: --node requires a value`, `error: --field requires a value`), and a following flag spelling counts as a missing value. `--field` and `--format` are mutually exclusive, and each is mutually exclusive with `--names-only` and `--jsonl`; `--names-only` keeps its rejections on `parse-dir` and directory targets.
 
 ### Composable pipelines
 
@@ -336,6 +356,8 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 - `[partial="true"]` / `[partial!="true"]` — `partial` resolves to the string `"true"` on a partial event; a full event has no such field (unless a grammar capture is named `partial`), so `!=` includes it
 - `[field>N]` / `[field>=N]` / `[field<N]` / `[field<=N]` / `[field=N]` / `[field!=N]` — numeric conditions on integer count fields (`[[patterns.count]]`) and on the position fields below: unquoted numeric values compare against the event's numeric fields; `!=` includes events lacking the field, `=`/`>`/`>=`/`<`/`<=` exclude them (a `"..."`-quoted value always compares against string captures). An unquoted number with `=` or `!=` never equals a string capture, so `[n=2]` excludes and `[n!=2]` includes an event whose capture `n` is `"2"`; only `>`, `>=`, `<` and `<=` read a capture as a number
 - `[line]` / `[col]` / `[start]` / `[end]` — position fields, usable with every numeric operator: `line` is the 1-based line of the match start, `col` the 0-based byte column of the match start, `start` and `end` the byte offsets of the match start and of its end, exactly as the JSON output reports them. A grammar integer field, `confidence`, `partial` or capture of the same name shadows the built-in. A quoted value with `=` excludes the event, with `!=` includes it, and `~=`, `^=`, `$=` exclude it. An unknown field name excludes the event and is not an error.
+- `[type]` — the event type name, compared ASCII case-insensitively with `=`, `!=`, `~=`, `^=`, `$=` (the same rule the type selector uses); a capture named `type` shadows it and compares case-sensitively like any capture
+- `[matched]` / `[total]` — on a partial event, the matched and total sequence-element counts (the same numbers the JSON `matched`/`total` fields show); absent on a full event, so `[matched=3]` selects partials only
 - `[field~="text"]` — contains: include events whose capture `field` contains `text` as a substring (empty `text` includes every present-string field)
 - `[field^="text"]` — prefix: include events whose capture `field` starts with `text`
 - `[field$="text"]` — suffix: include events whose capture `field` ends with `text` — the fix for dotted captures: `[callee$="export_quotes"]` matches a `callee` of `client.export_quotes`

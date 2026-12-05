@@ -105,3 +105,42 @@ Feature: parse-dir results
       { "file": "b.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
       """
     And stderr is empty
+
+  Scenario: format over a directory prints file and line
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --format {file}:{line}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      a.erl:1
+      b.py:1
+      sub/c.erl:1
+      """
+
+  Scenario: format resolves the grammar of each entry
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --format {grammar}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      erlang.toml
+      python.toml
+      erlang.toml
+      """
+  # Req 18.1: the grammar requirement holds for directory targets too.
+  Scenario: field without any grammar is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "parse-dir . --field name"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format requires a grammar\n"
+  Scenario: format without any grammar is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "parse-dir . --format {name}"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format requires a grammar\n"
+  Scenario: directory query field without any grammar is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "query * . --field name"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format requires a grammar\n"

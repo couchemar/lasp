@@ -3,7 +3,7 @@ const events = @import("parser/events.zig");
 const grammar_loader = @import("grammar/loader.zig");
 const grammar_set = @import("cli/grammar_set.zig");
 const json = @import("output/json.zig");
-const output = @import("cli/output.zig");
+const line_render = @import("cli/line_render.zig");
 const pipeline = @import("cli/pipeline.zig");
 const source_reader = @import("cli/source.zig");
 const std = @import("std");
@@ -842,7 +842,7 @@ fn renderNamesOnly(allocator: std.mem.Allocator, event: events.StructuralEvent, 
     if (reference) {
         try referenceWriteNamesOnlyLine(&aw.writer, event);
     } else {
-        try output.writeNamesOnlyLine(&aw.writer, event);
+        _ = try line_render.namesOnlyLine(&aw.writer, event);
     }
     return aw.toOwnedSlice();
 }
@@ -880,14 +880,14 @@ const NamesOnlyGen = struct {
 test "unit: namesOnlyValue prefers first string capture over integer fields" {
     const caps = [_]events.CaptureEntry{.{ .field_name = "name", .value = "add" }};
     const ints = [_]events.IntegerField{.{ .field_name = "args", .value = 3 }};
-    const v = output.namesOnlyValue(namesOnlyTestEvent(&caps, &ints)).?;
+    const v = line_render.namesOnlyValue(namesOnlyTestEvent(&caps, &ints)).?;
     try std.testing.expectEqualStrings("add", v.text);
 }
 
 test "unit: namesOnlyValue extent shape (capture n + integer body) returns text" {
     const caps = [_]events.CaptureEntry{.{ .field_name = "n", .value = "foo" }};
     const ints = [_]events.IntegerField{.{ .field_name = "body", .value = 10815 }};
-    const v = output.namesOnlyValue(namesOnlyTestEvent(&caps, &ints)).?;
+    const v = line_render.namesOnlyValue(namesOnlyTestEvent(&caps, &ints)).?;
     try std.testing.expectEqualStrings("foo", v.text);
 }
 
@@ -900,24 +900,24 @@ test "unit: namesOnlyValue several captures and integers returns first capture" 
         .{ .field_name = "x", .value = 0 },
         .{ .field_name = "y", .value = 9 },
     };
-    const v = output.namesOnlyValue(namesOnlyTestEvent(&caps, &ints)).?;
+    const v = line_render.namesOnlyValue(namesOnlyTestEvent(&caps, &ints)).?;
     try std.testing.expectEqualStrings("first", v.text);
 }
 
 test "unit: namesOnlyValue integer-only returns number, including 0" {
     const zero = [_]events.IntegerField{.{ .field_name = "body", .value = 0 }};
-    const v0 = output.namesOnlyValue(namesOnlyTestEvent(&.{}, &zero)).?;
+    const v0 = line_render.namesOnlyValue(namesOnlyTestEvent(&.{}, &zero)).?;
     try std.testing.expectEqual(@as(u32, 0), v0.number);
     const some = [_]events.IntegerField{ .{ .field_name = "body", .value = 42 }, .{ .field_name = "z", .value = 7 } };
-    const v1 = output.namesOnlyValue(namesOnlyTestEvent(&.{}, &some)).?;
+    const v1 = line_render.namesOnlyValue(namesOnlyTestEvent(&.{}, &some)).?;
     try std.testing.expectEqual(@as(u32, 42), v1.number);
 }
 
 test "unit: namesOnlyValue string-only returns text; neither returns null" {
     const caps = [_]events.CaptureEntry{.{ .field_name = "name", .value = "solo" }};
-    const v = output.namesOnlyValue(namesOnlyTestEvent(&caps, &.{})).?;
+    const v = line_render.namesOnlyValue(namesOnlyTestEvent(&caps, &.{})).?;
     try std.testing.expectEqualStrings("solo", v.text);
-    try std.testing.expect(output.namesOnlyValue(namesOnlyTestEvent(&.{}, &.{})) == null);
+    try std.testing.expect(line_render.namesOnlyValue(namesOnlyTestEvent(&.{}, &.{})) == null);
 }
 
 test "unit: writeNamesOnlyLine renders text, number, nothing, and empty capture" {
@@ -1013,7 +1013,7 @@ test "property: names-only framing (Property 3)" {
                 const g = try NamesOnlyGen.init(allocator, ncap, nint, v[1] +% @as(u32, @intCast(i)));
                 defer g.deinit(allocator);
                 if (ncap > 0 or nint > 0) renderable += 1;
-                try output.writeNamesOnlyLine(&aw.writer, namesOnlyTestEvent(g.captures, g.ints));
+                _ = try line_render.namesOnlyLine(&aw.writer, namesOnlyTestEvent(g.captures, g.ints));
             }
             const out = aw.written();
             try std.testing.expectEqual(renderable, std.mem.count(u8, out, "\n"));

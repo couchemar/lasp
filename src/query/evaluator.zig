@@ -58,7 +58,7 @@ fn matchesFilter(event: StructuralEvent, query_filter: QueryFilter) bool {
 /// Resolved_Value: what Field_Resolution yields for a field on an event — a
 /// string (capture), an integer (count/extent field), a position (line/col/
 /// start/end), a float (the `confidence` built-in), or absent.
-const ResolvedValue = union(enum) {
+pub const ResolvedValue = union(enum) {
     string: []const u8,
     integer: u32,
     position: usize,
@@ -72,15 +72,28 @@ const ResolvedValue = union(enum) {
 /// built-ins (a name present nowhere is absent). No per-language or
 /// grammar-specific branching (Req 1).
 pub fn resolveField(event: StructuralEvent, name: []const u8) ResolvedValue {
-    if (lookupInt(event.int_fields, name)) |v| return .{ .integer = v };
-    if (std.mem.eql(u8, name, "confidence")) return .{ .floating = event.confidence };
-    if (event.partial and std.mem.eql(u8, name, "partial")) return .{ .string = "true" };
-    if (lookupCapture(event.captures, name)) |s| return .{ .string = s };
-    if (std.mem.eql(u8, name, "line")) return .{ .position = event.line };
-    if (std.mem.eql(u8, name, "col")) return .{ .position = event.col };
-    if (std.mem.eql(u8, name, "start")) return .{ .position = event.start };
-    if (std.mem.eql(u8, name, "end")) return .{ .position = event.end };
-    return .absent;
+    return resolveSourced(event, name).value;
+}
+/// A resolved value plus how string conditions compare it. Only the event
+/// type name folds case (Req 15.3); every other source compares exactly.
+const Resolution = struct {
+    value: ResolvedValue,
+    ignore_case: bool = false,
+};
+fn resolveSourced(event: StructuralEvent, name: []const u8) Resolution {
+    if (lookupInt(event.int_fields, name)) |v| return .{ .value = .{ .integer = v } };
+    if (std.mem.eql(u8, name, "confidence")) return .{ .value = .{ .floating = event.confidence } };
+    if (event.partial and std.mem.eql(u8, name, "partial")) return .{ .value = .{ .string = "true" } };
+    if (lookupCapture(event.captures, name)) |s| return .{ .value = .{ .string = s } };
+    if (event.partial and std.mem.eql(u8, name, "matched")) return .{ .value = .{ .integer = @intCast(event.matched) } };
+    if (event.partial and std.mem.eql(u8, name, "total")) return .{ .value = .{ .integer = @intCast(event.total) } };
+    // D4-A: `type` resolves after captures, so a capture named `type` wins.
+    if (std.mem.eql(u8, name, "type")) return .{ .value = .{ .string = event.type_name }, .ignore_case = true };
+    if (std.mem.eql(u8, name, "line")) return .{ .value = .{ .position = event.line } };
+    if (std.mem.eql(u8, name, "col")) return .{ .value = .{ .position = event.col } };
+    if (std.mem.eql(u8, name, "start")) return .{ .value = .{ .position = event.start } };
+    if (std.mem.eql(u8, name, "end")) return .{ .value = .{ .position = event.end } };
+    return .{ .value = .absent };
 }
 
 /// Tests whether a single event matches a single attribute condition.
@@ -88,7 +101,8 @@ pub fn resolveField(event: StructuralEvent, name: []const u8) ResolvedValue {
 /// (eq/neq/contains/prefix/suffix) apply a text predicate; ordering operators
 /// (gt/gte/lt/lte) and numeric eq/neq apply one numeric predicate.
 pub fn matchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
-    const resolved = resolveField(event, cond.field);
+    const resolution = resolveSourced(event, cond.field);
+    const resolved = resolution.value;
     return switch (cond.op) {
         // String operators: compare the resolved STRING value.
         .eq, .neq, .contains, .prefix, .suffix => blk: {
@@ -100,7 +114,10 @@ pub fn matchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
             }
             const needle = cond.value.string; // substring ops are always .string (parser-enforced)
             break :blk switch (resolved) {
-                .string => |s| stringPredicate(cond.op, s, needle),
+                .string => |s| if (resolution.ignore_case)
+                    stringPredicateIgnoreCase(cond.op, s, needle)
+                else
+                    stringPredicate(cond.op, s, needle),
                 // absent / non-string: eq→false, neq→true, substring ops→false
                 else => cond.op == .neq,
             };
@@ -117,6 +134,19 @@ fn stringPredicate(op: ComparisonOp, haystack: []const u8, needle: []const u8) b
         .contains => std.mem.indexOf(u8, haystack, needle) != null,
         .prefix => std.mem.startsWith(u8, haystack, needle),
         .suffix => std.mem.endsWith(u8, haystack, needle),
+        else => unreachable,
+    };
+}
+
+/// The `type` field compares like the type selector: ASCII case-insensitive.
+/// The only field with this rule (Req 15.3).
+fn stringPredicateIgnoreCase(op: ComparisonOp, haystack: []const u8, needle: []const u8) bool {
+    return switch (op) {
+        .eq => std.ascii.eqlIgnoreCase(haystack, needle),
+        .neq => !std.ascii.eqlIgnoreCase(haystack, needle),
+        .contains => std.ascii.indexOfIgnoreCase(haystack, needle) != null,
+        .prefix => std.ascii.startsWithIgnoreCase(haystack, needle),
+        .suffix => std.ascii.endsWithIgnoreCase(haystack, needle),
         else => unreachable,
     };
 }

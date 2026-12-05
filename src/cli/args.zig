@@ -1,5 +1,5 @@
+const line_render = @import("line_render.zig");
 const std = @import("std");
-
 pub const Command = enum {
     parse,
     parse_dir,
@@ -42,6 +42,12 @@ pub const ParsedArgs = struct {
     grammar: ?Grammar = null,
     node_filter: ?[]const u8 = null,
     flags: Flags = .{},
+    /// Derived after `scanFlags`: which line-output renderer applies.
+    line_render: line_render.LineRenderSpec = .none,
+    /// `--field` value (raw; `line_render` is derived from it).
+    field_name: ?[]const u8 = null,
+    /// `--format` value (raw; `line_render` is derived from it).
+    format_template_text: ?[]const u8 = null,
     query_selector: ?[]const u8 = null,
     help_topic: ?Command = null,
     /// enclosing only: raw <line> argument (validated in the command arm).
@@ -62,16 +68,33 @@ pub const CliError = error{
     JsonlWithNamesOnly,
     NamesOnlyOnParseDir,
     JsonlOnNonOutputCommand,
+    EmptyFieldName,
+    FieldAndFormatConflict,
+    FieldOrFormatWithNamesOnly,
+    FieldOrFormatWithJsonl,
+    FieldOrFormatOnNonOutputCommand,
+    InvalidTemplate,
+    OutOfMemory,
+    LineFlagsNeedGrammar,
+};
+
+/// Extra detail a `CliError` cannot carry itself (the template byte offset).
+pub const ErrorDetail = struct {
+    offset: usize = 0,
+    empty: bool = false,
+    close: bool = false,
+    /// Long spelling of the value flag whose value is missing.
+    flag: []const u8 = "",
 };
 
 pub const general_help_text =
     \\lasp - Language-Agnostic Structural Parser
     \\
     \\Usage:
-    \\  lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
-    \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
-    \\  lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
-    \\  lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
+    \\  lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\  lasp version
     \\  lasp help
     \\
@@ -80,6 +103,8 @@ pub const general_help_text =
     \\      --grammar-dir <d>  Grammar directory (parse-dir)
     \\  -n, --node <type>      Emit only events of this type (case-insensitive)
     \\      --jsonl          Emit NDJSON (one JSON value per line)
+    \\      --field <name>     Print one field value per event (e.g. --field callee)
+    \\      --format <tpl>     Print one line per event from a template ({line} {name})
     \\      --resemble         Annotate alternatives with grammar-projected token resemblance
     \\  -V, --version          Print the version and exit
     \\  -h, --help             Print help and exit
@@ -95,7 +120,7 @@ pub const parse_help_text =
     \\lasp parse - parse a single file into structural or token events
     \\
     \\Usage:
-    \\  lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
+    \\  lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\
     \\Arguments:
     \\  <file|->   Source file path, or '-' to read from standard input
@@ -104,6 +129,8 @@ pub const parse_help_text =
     \\  -g, --grammar <path>   Grammar TOML file; omit for raw token output
     \\  -n, --node <type>      Emit only events of this type (case-insensitive)
     \\      --jsonl          Emit NDJSON (one JSON value per line)
+    \\      --field <name>     Print one field value per event (e.g. --field callee)
+    \\      --format <tpl>     Print one line per event from a template ({line} {name})
     \\      --resemble         Annotate alternatives with grammar-projected token resemblance
     \\
 ;
@@ -112,13 +139,15 @@ pub const parse_dir_help_text =
     \\lasp parse-dir - parse all files in a directory
     \\
     \\Usage:
-    \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
+    \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
     \\
     \\Arguments:
     \\  <dir>   Directory to parse
     \\
     \\Flags:
     \\      --jsonl          Emit NDJSON (one JSON value per line)
+    \\      --field <name>     Print one field value per event (e.g. --field callee)
+    \\      --format <tpl>     Print one line per event from a template ({file}:{line})
     \\
 ;
 
@@ -126,7 +155,7 @@ pub const query_help_text =
     \\lasp query - filter structural events with a CSS-like selector
     \\
     \\Usage:
-    \\  lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
+    \\  lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\
     \\Arguments:
     \\  <selector>   e.g. 'function', 'function[name="foo"]', '*[confidence>0.8]'
@@ -135,6 +164,8 @@ pub const query_help_text =
     \\Flags:
     \\  -g, --grammar <path>   Grammar TOML file (required)
     \\      --jsonl          Emit NDJSON (one JSON value per line)
+    \\      --field <name>     Print one field value per event (e.g. --field callee)
+    \\      --format <tpl>     Print one line per event from a template ({type}:{callee})
     \\
 ;
 
@@ -142,7 +173,7 @@ pub const enclosing_help_text =
     \\lasp enclosing - find the innermost structural event covering a line
     \\
     \\Usage:
-    \\  lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
+    \\  lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\
     \\Arguments:
     \\  <file|->   Source file path, or '-' to read from standard input
@@ -153,6 +184,8 @@ pub const enclosing_help_text =
     \\  -n, --node <type>      Consider only events of this type (case-insensitive)
     \\      --all              Print every containing event, outermost first
     \\      --names-only       Print the first capture of each event, one per line
+    \\      --field <name>     Print one field value per event (e.g. --field name)
+    \\      --format <tpl>     Print one line per event from a template ({line} {name})
     \\      --jsonl            Emit NDJSON (one JSON value per line)
     \\
     \\No containing event is an empty result with exit code 0.
@@ -176,7 +209,9 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.UnrecognizedFlag => "unrecognized flag",
         error.MissingFilePath => "command requires a file path",
         error.MissingDirectoryPath => "parse-dir command requires a directory path",
-        error.MissingFlagValue => "flag requires a value",
+        // Body after the flag name; `formatCliErrorDetail` always prefixes
+        // `ErrorDetail.flag` (Req 20.5).
+        error.MissingFlagValue => "requires a value",
         error.MissingSelectorString => "query command requires a selector string",
         error.MissingLineNumber => "enclosing command requires a line number",
         error.AlternativesOnQuery => "--alternatives is supported on the parse command only",
@@ -184,7 +219,34 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.JsonlWithNamesOnly => "--jsonl and --names-only are mutually exclusive",
         error.NamesOnlyOnParseDir => "--names-only is not supported on parse-dir",
         error.JsonlOnNonOutputCommand => "--jsonl is only supported on parse, parse-dir, and query commands",
+        error.EmptyFieldName => "--field requires a non-empty name",
+        error.FieldAndFormatConflict => "--field and --format are mutually exclusive",
+        error.FieldOrFormatWithNamesOnly => "--field/--format and --names-only are mutually exclusive",
+        error.FieldOrFormatWithJsonl => "--field/--format and --jsonl are mutually exclusive",
+        error.FieldOrFormatOnNonOutputCommand => "--field/--format is only supported on parse, parse-dir, query, and enclosing commands",
+        error.InvalidTemplate => "invalid --format template",
+        error.OutOfMemory => "out of memory",
+        error.LineFlagsNeedGrammar => "--field/--format requires a grammar",
     };
+}
+
+/// `formatCliError`, with the template byte offset `parseArgsDetail` recorded.
+/// Every message body still comes from `formatCliError`; the `error: ` prefix
+/// stays in `diagnostics.errorLineFormat` (Req 10.5).
+pub fn formatCliErrorDetail(err: CliError, detail: ErrorDetail, buf: []u8) []const u8 {
+    if (err == error.MissingFlagValue)
+        return std.fmt.bufPrint(buf, "{s} {s}", .{ detail.flag, formatCliError(err) }) catch formatCliError(err);
+    if (err != error.InvalidTemplate) return formatCliError(err);
+    const body = if (detail.empty)
+        std.fmt.bufPrint(buf, "invalid --format template: empty placeholder at byte {d}", .{detail.offset}) catch
+            return formatCliError(err)
+    else if (detail.close)
+        std.fmt.bufPrint(buf, "invalid --format template: unescaped '}}' at byte {d}", .{detail.offset}) catch
+            return formatCliError(err)
+    else
+        std.fmt.bufPrint(buf, "invalid --format template: unescaped '{{' at byte {d}", .{detail.offset}) catch
+            return formatCliError(err);
+    return body;
 }
 
 /// One optional flag: its accepted spellings and what it does.
@@ -199,8 +261,8 @@ const FlagKind = union(enum) {
     version,
 };
 
-const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text };
-const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all };
+const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text };
+const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format };
 
 const FlagSpec = struct {
     spellings: []const []const u8,
@@ -214,6 +276,8 @@ const parse_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
     .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
     .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
+    .{ .spellings = &.{"--field"}, .kind = .{ .value = .field_name } },
+    .{ .spellings = &.{"--format"}, .kind = .{ .value = .format_template_text } },
     .{ .spellings = &.{"--alternatives"}, .kind = .{ .flag = .alternatives } },
     .{ .spellings = &.{"--resemble"}, .kind = .{ .flag = .resemble } },
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
@@ -224,6 +288,8 @@ const query_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
     .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
     .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
+    .{ .spellings = &.{"--field"}, .kind = .{ .value = .field_name } },
+    .{ .spellings = &.{"--format"}, .kind = .{ .value = .format_template_text } },
     .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
     .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
     .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
@@ -238,6 +304,8 @@ const enclosing_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{"--all"}, .kind = .{ .flag = .list_all } },
     .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
     .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
+    .{ .spellings = &.{"--field"}, .kind = .{ .value = .field_name } },
+    .{ .spellings = &.{"--format"}, .kind = .{ .value = .format_template_text } },
     .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
     .{ .spellings = &.{"--resemble"}, .kind = .{ .reject = error.ResembleOnQuery } },
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
@@ -288,7 +356,14 @@ const command_specs = [_]CommandSpec{
         .name = "parse",
         .positionals = &.{.{ .slot = .target_path, .missing = error.MissingFilePath }},
         .flags = &parse_flag_specs,
-        .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
+        .conflicts = &.{
+            .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
+            .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
+            .{ .a = .names_only, .b = .has_field, .err = error.FieldOrFormatWithNamesOnly },
+            .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
+            .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
+            .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
+        },
         .help = parse_help_text,
         // Accepted and ignored on `parse` (D8 table).
         .help_exempt = &.{ "--grammar-dir", "--alternatives" },
@@ -298,7 +373,14 @@ const command_specs = [_]CommandSpec{
         .name = "parse-dir",
         .positionals = &.{.{ .slot = .target_path, .missing = error.MissingDirectoryPath }},
         .flags = &parse_flag_specs,
-        .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
+        .conflicts = &.{
+            .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
+            .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
+            .{ .a = .names_only, .b = .has_field, .err = error.FieldOrFormatWithNamesOnly },
+            .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
+            .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
+            .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
+        },
         .forbids = &.{.{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }},
         .help = parse_dir_help_text,
         // Accepted via the shared `parse_flag_specs` but absent from help (D8 table).
@@ -312,7 +394,14 @@ const command_specs = [_]CommandSpec{
             .{ .slot = .target_path, .missing = error.MissingFilePath },
         },
         .flags = &query_flag_specs,
-        .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
+        .conflicts = &.{
+            .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
+            .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
+            .{ .a = .names_only, .b = .has_field, .err = error.FieldOrFormatWithNamesOnly },
+            .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
+            .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
+            .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
+        },
         .help = query_help_text,
         // Accepted for directory mode; absent from help (D8 table).
         .help_exempt = &.{ "--grammar-dir", "-n", "--node" },
@@ -325,7 +414,14 @@ const command_specs = [_]CommandSpec{
             .{ .slot = .line_text, .missing = error.MissingLineNumber },
         },
         .flags = &enclosing_flag_specs,
-        .conflicts = &.{.{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly }},
+        .conflicts = &.{
+            .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
+            .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
+            .{ .a = .names_only, .b = .has_field, .err = error.FieldOrFormatWithNamesOnly },
+            .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
+            .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
+            .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
+        },
         .help = enclosing_help_text,
     },
     .{
@@ -358,6 +454,8 @@ fn setSlot(out: *ParsedArgs, slot: Slot, value: []const u8) void {
         .target_path => out.target_path = value,
         .query_selector => out.query_selector = value,
         .line_text => out.line_text = value,
+        .field_name => out.field_name = value,
+        .format_template_text => out.format_template_text = value,
     }
 }
 
@@ -368,6 +466,8 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .alternatives => out.flags.alternatives = value,
         .resemble => out.flags.resemble = value,
         .list_all => out.flags.list_all = value,
+        // Derived from the string slots; never stored (see `slotEnabled`).
+        .has_field, .has_format => unreachable,
     }
 }
 
@@ -378,6 +478,8 @@ fn slotEnabled(out: *const ParsedArgs, slot: BoolSlot) bool {
         .alternatives => out.flags.alternatives,
         .resemble => out.flags.resemble,
         .list_all => out.flags.list_all,
+        .has_field => out.field_name != null,
+        .has_format => out.format_template_text != null,
     };
 }
 
@@ -391,6 +493,28 @@ fn findSpec(name: []const u8) ?CommandSpec {
     return null;
 }
 
+/// The long spelling of a value flag (`-n` reports `--node`).
+fn longSpelling(spec: FlagSpec) []const u8 {
+    for (spec.spellings) |s| {
+        if (std.mem.startsWith(u8, s, "--")) return s;
+    }
+    return spec.spellings[0];
+}
+
+/// True when `arg` is any flag spelling of this command.
+fn isFlagSpelling(specs: []const FlagSpec, arg: []const u8) bool {
+    for (specs) |s| {
+        if (matchesAny(s.spellings, arg)) return true;
+    }
+    return false;
+}
+
+/// Records which flag is missing its value and returns the error.
+fn missingValue(spec: FlagSpec, detail: *ErrorDetail) CliError {
+    detail.flag = longSpelling(spec);
+    return error.MissingFlagValue;
+}
+
 /// Scans `args[start..]` against `specs`, writing each flag into `out`.
 /// Returns `null` when the scan completes, or a finished `ParsedArgs` when a
 /// version flag short-circuits the command. `out` is only read for the
@@ -400,6 +524,7 @@ fn scanFlags(
     start: usize,
     specs: []const FlagSpec,
     out: *ParsedArgs,
+    detail: *ErrorDetail,
 ) CliError!?ParsedArgs {
     var i: usize = start;
     while (i < args.len) : (i += 1) {
@@ -409,7 +534,9 @@ fn scanFlags(
             switch (spec.kind) {
                 .value => |slot| {
                     i += 1;
-                    if (i >= args.len) return error.MissingFlagValue;
+                    if (i >= args.len) return missingValue(spec, detail);
+                    // A following flag spelling of this command is a missing value.
+                    if (isFlagSpelling(specs, args[i])) return missingValue(spec, detail);
                     setSlot(out, slot, args[i]);
                 },
                 .flag => |slot| setBoolSlot(out, slot, true),
@@ -429,14 +556,30 @@ fn scanFlags(
 /// Receives args[1..] (binary name already stripped).
 /// Returns CliError on invalid input. Does not allocate.
 pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
+    var detail: ErrorDetail = .{};
+    return parseArgsAlloc(std.heap.page_allocator, args, &detail);
+}
+
+/// `parseArgs`, with an allocator for the compiled `--format` template and
+/// the `ErrorDetail` the template error carries (Req 4.6: the template is
+/// validated before any source file or grammar is read).
+pub fn parseArgsAlloc(
+    allocator: std.mem.Allocator,
+    args: []const []const u8,
+    detail: *ErrorDetail,
+) CliError!ParsedArgs {
     if (args.len == 0) return error.NoCommand;
 
-    // Global prescan — unchanged: help/version precedence and the
-    // `--jsonl`-with-help/version rejection run before command lookup.
+    // Global prescan — help/version precedence and the
+    // `--jsonl`/`--field`/`--format`-with-help/version rejections run before
+    // command lookup.
     if (hasJsonl(args) and (hasVersionFlag(args) or helpScan(args)))
         return error.JsonlOnNonOutputCommand;
+    if (hasLineRenderFlag(args) and (hasVersionFlag(args) or helpScan(args)))
+        return error.FieldOrFormatOnNonOutputCommand;
     if (helpScan(args)) {
         if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
+        if (hasLineRenderFlag(args)) return error.FieldOrFormatOnNonOutputCommand;
         return ParsedArgs{
             .command = .help,
             .target_path = "",
@@ -447,6 +590,7 @@ pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
     const spec = findSpec(args[0]) orelse return error.UnrecognizedCommand;
     if (spec.global) {
         if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
+        if (hasLineRenderFlag(args)) return error.FieldOrFormatOnNonOutputCommand;
         return ParsedArgs{ .command = spec.command, .target_path = "" };
     }
 
@@ -457,7 +601,8 @@ pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
         setSlot(&parsed, p.slot, args[i]);
         i += 1;
     }
-    if (try scanFlags(args, i, spec.flags, &parsed)) |early| return early;
+    if (try scanFlags(args, i, spec.flags, &parsed, detail)) |early| return early;
+    try applyLineRender(allocator, &parsed, detail);
 
     for (spec.conflicts) |c| {
         if (slotEnabled(&parsed, c.a) and slotEnabled(&parsed, c.b)) return c.err;
@@ -466,6 +611,34 @@ pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
         if (slotEnabled(&parsed, f.slot)) return f.err;
     }
     return parsed;
+}
+
+/// The one place the three line-output facts become the single render spec.
+fn applyLineRender(allocator: std.mem.Allocator, out: *ParsedArgs, detail: *ErrorDetail) CliError!void {
+    if (out.format_template_text) |text| {
+        switch (line_render.compileTemplate(text, allocator) catch return error.OutOfMemory) {
+            .ok => |t| out.line_render = .{ .format = t },
+            .invalid => |e| {
+                detail.* = .{ .offset = e.offset, .empty = e.empty, .close = e.close };
+                return error.InvalidTemplate;
+            },
+        }
+        return;
+    }
+    if (out.field_name) |name| {
+        if (name.len == 0) return error.EmptyFieldName;
+        out.line_render = .{ .field = name };
+        return;
+    }
+    if (out.flags.names_only) out.line_render = .names_only;
+}
+
+/// Returns true if any argument is the `--field` or `--format` flag.
+fn hasLineRenderFlag(args: []const []const u8) bool {
+    for (args) |arg| {
+        if (std.mem.eql(u8, arg, "--field") or std.mem.eql(u8, arg, "--format")) return true;
+    }
+    return false;
 }
 
 fn parseCommand(arg: []const u8) ?Command {
@@ -1522,10 +1695,11 @@ test "command_specs: every flag spelling is accepted by its command" {
                 }
                 const argv = buf[0..n];
                 var out = ParsedArgs{ .command = s.command, .target_path = "" };
+                var detail: ErrorDetail = .{};
                 switch (f.kind) {
-                    .reject => |e| try testing.expectError(e, scanFlags(argv, 0, s.flags, &out)),
+                    .reject => |e| try testing.expectError(e, scanFlags(argv, 0, s.flags, &out, &detail)),
                     .version => {},
-                    else => try testing.expect((try scanFlags(argv, 0, s.flags, &out)) == null),
+                    else => try testing.expect((try scanFlags(argv, 0, s.flags, &out, &detail)) == null),
                 }
             }
         }
@@ -1572,4 +1746,100 @@ test "command_specs: help lists every documented flag spelling" {
             }
         }
     }
+}
+
+test "--field with an empty name is a usage error" {
+    try testing.expectError(error.EmptyFieldName, parseArgs(&.{ "parse", "f.zig", "--field", "" }));
+}
+
+test "--format with an unescaped brace reports InvalidTemplate" {
+    try testing.expectError(error.InvalidTemplate, parseArgs(&.{ "parse", "f.zig", "--format", "{" }));
+    try testing.expectError(error.InvalidTemplate, parseArgs(&.{ "parse", "f.zig", "--format", "}" }));
+    try testing.expectError(error.InvalidTemplate, parseArgs(&.{ "parse", "f.zig", "--format", "{}" }));
+}
+
+test "formatCliErrorDetail names the template byte offset" {
+    var buf: [128]u8 = undefined;
+    const open = formatCliErrorDetail(error.InvalidTemplate, .{ .offset = 3 }, &buf);
+    try testing.expectEqualStrings("invalid --format template: unescaped '{' at byte 3", open);
+    const close = formatCliErrorDetail(error.InvalidTemplate, .{ .offset = 4, .close = true }, &buf);
+    try testing.expectEqualStrings("invalid --format template: unescaped '}' at byte 4", close);
+    const empty = formatCliErrorDetail(error.InvalidTemplate, .{ .offset = 5, .empty = true }, &buf);
+    try testing.expectEqualStrings("invalid --format template: empty placeholder at byte 5", empty);
+}
+
+test "--field and --format conflict with each other, --names-only and --jsonl" {
+    try testing.expectError(error.FieldAndFormatConflict, parseArgs(&.{ "parse", "f", "--field", "a", "--format", "b" }));
+    try testing.expectError(error.FieldOrFormatWithNamesOnly, parseArgs(&.{ "parse", "f", "--field", "a", "--names-only" }));
+    try testing.expectError(error.FieldOrFormatWithNamesOnly, parseArgs(&.{ "parse", "f", "--format", "a", "--names-only" }));
+    try testing.expectError(error.FieldOrFormatWithJsonl, parseArgs(&.{ "parse", "f", "--field", "a", "--jsonl" }));
+    try testing.expectError(error.FieldOrFormatWithJsonl, parseArgs(&.{ "parse", "f", "--format", "a", "--jsonl" }));
+}
+
+test "--field and --format are rejected on version and help" {
+    try testing.expectError(error.FieldOrFormatOnNonOutputCommand, parseArgs(&.{ "version", "--field", "x" }));
+    try testing.expectError(error.FieldOrFormatOnNonOutputCommand, parseArgs(&.{ "help", "--format", "x" }));
+    try testing.expectError(error.FieldOrFormatOnNonOutputCommand, parseArgs(&.{ "--field", "x", "--version" }));
+}
+
+test "the same value flag twice keeps the last value" {
+    const parsed = try parseArgs(&.{ "parse", "f", "--field", "a", "--field", "b" });
+    try testing.expectEqualStrings("b", parsed.line_render.field);
+    const parsed_fmt = try parseArgs(&.{ "parse", "f", "--format", "{a}", "--format", "{b}" });
+    switch (parsed_fmt.line_render) {
+        .format => |t| try testing.expectEqual(@as(usize, 1), t.segments.len),
+        else => return error.TestUnexpectedResult,
+    }
+}
+
+test "line render spec is derived from the three facts" {
+    const none = try parseArgs(&.{ "parse", "f" });
+    try testing.expect(line_render.isNone(none.line_render));
+    const names = try parseArgs(&.{ "parse", "f", "--names-only" });
+    try testing.expect(names.line_render == .names_only);
+    const field = try parseArgs(&.{ "parse", "f", "--field", "callee" });
+    try testing.expectEqualStrings("callee", field.line_render.field);
+}
+
+test "conflict outranks forbid for --names-only on parse-dir" {
+    try testing.expectError(error.JsonlWithNamesOnly, parseArgs(&.{ "parse-dir", "d", "--names-only", "--jsonl" }));
+    try testing.expectError(error.NamesOnlyOnParseDir, parseArgs(&.{ "parse-dir", "d", "--names-only" }));
+}
+
+test "a missing value names the long flag" {
+    var detail: ErrorDetail = .{};
+    try testing.expectError(
+        error.MissingFlagValue,
+        parseArgsAlloc(std.heap.page_allocator, &.{ "parse", "f", "-n" }, &detail),
+    );
+    try testing.expectEqualStrings("--node", detail.flag);
+    var buf: [128]u8 = undefined;
+    try testing.expectEqualStrings("--node requires a value", formatCliErrorDetail(error.MissingFlagValue, detail, &buf));
+}
+
+test "a following flag spelling is a missing value" {
+    var detail: ErrorDetail = .{};
+    try testing.expectError(
+        error.MissingFlagValue,
+        parseArgsAlloc(std.heap.page_allocator, &.{ "parse", "f", "--field", "-n" }, &detail),
+    );
+    try testing.expectEqualStrings("--field", detail.flag);
+    var detail2: ErrorDetail = .{};
+    try testing.expectError(
+        error.MissingFlagValue,
+        parseArgsAlloc(std.heap.page_allocator, &.{ "parse", "f", "-g", "--names-only" }, &detail2),
+    );
+    try testing.expectEqualStrings("--grammar", detail2.flag);
+}
+
+test "a value starting with a dash is accepted when it is not a flag" {
+    const parsed = try parseArgs(&.{ "parse", "f", "--format", "-{name}" });
+    switch (parsed.line_render) {
+        .format => |t| try testing.expectEqual(@as(usize, 2), t.segments.len),
+        else => return error.TestUnexpectedResult,
+    }
+}
+
+test "line flags need a grammar error text" {
+    try testing.expectEqualStrings("--field/--format requires a grammar", formatCliError(error.LineFlagsNeedGrammar));
 }

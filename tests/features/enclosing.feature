@@ -173,7 +173,7 @@ Feature: enclosing lookup
     When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --node"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: flag requires a value\n"
+    And stderr is "error: --node requires a value\n"
 
   Scenario: an unknown flag is rejected
     When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --bogus"
@@ -233,3 +233,18 @@ Feature: enclosing lookup
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --names-only requires a single grammar (pass -g/--grammar)\n"
+
+  Scenario: enclosing field prints the innermost capture
+    When I run "enclosing tests/fixtures/sample.zig 5 -g examples/grammars/zig.toml --field name"
+    Then the exit code is 0
+    And stdout is "add\n"
+
+  Scenario: enclosing format with --all prints outermost first
+    When I run "enclosing tests/fixtures/sample.zig 3 -g examples/grammars/zig.toml --all --format {line}:{name}"
+    Then the exit code is 0
+    And stdout is "3:add\n"
+
+  Scenario: enclosing with no containing event prints nothing
+    When I run "enclosing tests/fixtures/sample.zig 2 -g examples/grammars/zig.toml --field name"
+    Then the exit code is 0
+    And stdout is empty

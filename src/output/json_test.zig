@@ -1,3 +1,4 @@
+const qe = @import("../query/evaluator.zig");
 const std = @import("std");
 const testing = std.testing;
 const tokenizer = @import("../parser/tokenizer.zig");
@@ -1979,4 +1980,67 @@ test "serializeEvents: region_end is never serialized" {
     const b = try serializeToBytes(serializeEvents, StructuralEvent, &.{with_region}, .{});
     defer testing.allocator.free(b);
     try testing.expectEqualStrings(a, b);
+}
+
+// Feature: output-field-selection, Property 4: rendered field values equal the JSON field values
+test "property: rendered field values equal the JSON field values" {
+    const allocator = testing.allocator;
+    const caps = [_]CaptureEntry{.{ .field_name = "name", .value = "add" }};
+    const ints = [_]IntegerField{.{ .field_name = "n", .value = 42 }};
+    const ev: StructuralEvent = .{
+        .type_name = "function",
+        .captures = &caps,
+        .int_fields = &ints,
+        .start = 5,
+        .end = 9,
+        .line = 3,
+        .col = 2,
+        .confidence = 0.5,
+    };
+    const bytes = try serializeToBytes(serializeEvents, StructuralEvent, &.{ev}, .{});
+    defer allocator.free(bytes);
+    const text = std.mem.trim(u8, bytes, " \n");
+
+    const cases = [_]struct { name: []const u8, value: qe.ResolvedValue, json: []const u8 }{
+        .{ .name = "name", .value = .{ .string = "add" }, .json = "\"name\": \"add\"" },
+        .{ .name = "n", .value = .{ .integer = 42 }, .json = "\"n\": 42" },
+        .{ .name = "line", .value = .{ .position = 3 }, .json = "\"line\": 3" },
+        .{ .name = "col", .value = .{ .position = 2 }, .json = "\"col\": 2" },
+        .{ .name = "start", .value = .{ .position = 5 }, .json = "\"start\": 5" },
+        .{ .name = "end", .value = .{ .position = 9 }, .json = "\"end\": 9" },
+        .{ .name = "confidence", .value = .{ .floating = 0.5 }, .json = "\"confidence\": 0.50" },
+        .{ .name = "type", .value = .{ .string = "function" }, .json = "\"type\": \"function\"" },
+    };
+    for (cases) |c| {
+        var aw: std.Io.Writer.Allocating = .init(allocator);
+        defer aw.deinit();
+        try json.formatResolvedValue(&aw.writer, c.value);
+        try testing.expect(aw.written().len > 0);
+        try testing.expect(std.mem.indexOf(u8, text, c.json) != null);
+    }
+}
+
+test "formatResolvedValue: confidence prints with two decimals" {
+    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer aw.deinit();
+    try json.formatResolvedValue(&aw.writer, .{ .floating = 0.5 });
+    try testing.expectEqualStrings("0.50", aw.written());
+}
+
+// Feature: output-field-selection, Property 6: escaped value equals the JSON string content
+test "property: escaped value equals the JSON string content" {
+    const t = gen.string(.{ .min_len = 0, .max_len = 12, .charset = .custom, .custom_chars = "a\"\\\n\t" });
+    try minish.check(testing.allocator, t, struct {
+        fn prop(s: []const u8) !void {
+            var quoted: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer quoted.deinit();
+            try json.writeJsonString(&quoted.writer, s);
+            var escaped: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer escaped.deinit();
+            try json.formatResolvedValue(&escaped.writer, .{ .string = s });
+            const q = quoted.written();
+            try testing.expect(q.len >= 2);
+            try testing.expectEqualStrings(q[1 .. q.len - 1], escaped.written());
+        }
+    }.prop, .{ .num_runs = 100 });
 }

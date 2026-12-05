@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `--field <name>` and `--format '<template>'` line output on `parse`, `parse-dir`, `query` and `enclosing`: one named field per event (captures, count/extent integer fields, `confidence`, `partial`, `matched`, `total`, `line`/`col`/`start`/`end`, `type`), or one line per event from a template with `{placeholder}`s and `{{`/`}}` escapes. `{file}` and `{grammar}` are reserved placeholders resolved from the output entry, so directory and multi-grammar runs can carry file context. A missing field is skipped by `--field` and prints empty inside `--format`; string values are escaped so one event is one line; both flags require a grammar (also for `parse-dir` and directory `query`) and are mutually exclusive with `--names-only` and `--jsonl`. (Spec: output-field-selection)
+
 ### Changed
 - Dogfooding report scripts moved from `tests/scripts/` to `tools/` (they are not part of `zig build test`); `Makefile`, `AGENTS.md`, `README.md` and the steering docs updated.
+- Internal: `--names-only` now renders through the shared line-output path (`src/cli/line_render.zig`), which also owns the `--format` template compiler, the shared `formatResolvedValue` and the JSON escape routine; output bytes are unchanged. `Framing.names_only` is gone — the framing is `wrapped`/`jsonl` only. (Spec: output-field-selection)
+- `type` is a selector field: `[type="call"]` works, and `=`, `!=`, `~=`, `^=`, `$=` ignore ASCII case, so `[type!="x"]` no longer matches every event; a capture named `type` shadows the field and compares case-sensitively. `matched`/`total` are selector fields on partial events. (Spec: output-field-selection)
+- A value flag with no value reports the flag (`error: --node requires a value`); a following flag spelling is a missing value, and `--format '-{name}'` is still accepted. (Spec: output-field-selection)
 
 ## [0.8.0] - 2026-12-04
 ### Added

@@ -173,7 +173,7 @@ Feature: CLI usage errors
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/good.toml --node"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: flag requires a value\n"
+    And stderr is "error: --node requires a value\n"
   Scenario: an unknown command is one error line
     When I run "frobnicate"
     Then the exit code is 1
@@ -184,3 +184,57 @@ Feature: CLI usage errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --jsonl is only supported on parse, parse-dir, and query commands\n"
+
+  Scenario: field on version is rejected
+    When I run "version --field x"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format is only supported on parse, parse-dir, query, and enclosing commands\n"
+
+  Scenario: format on help is rejected
+    When I run "help --format x"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format is only supported on parse, parse-dir, query, and enclosing commands\n"
+  # Review follow-ups (failing first). Finding 7a: the missing-value error names the flag.
+  Scenario: grammar without a value names the flag
+    When I run "parse tests/fixtures/sample.zig -g"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --grammar requires a value\n"
+  Scenario: short node flag without a value names the long flag
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml -n"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --node requires a value\n"
+  Scenario: format without a value names the flag
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --format"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --format requires a value\n"
+  Scenario: grammar-dir without a value names the flag
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --grammar-dir requires a value\n"
+  # Finding 7b: a following flag spelling is a missing value.
+  Scenario: field followed by a short flag is a missing value
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field -n"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field requires a value\n"
+  Scenario: node followed by a long flag is a missing value
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --node --jsonl"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --node requires a value\n"
+  Scenario: grammar followed by a flag is a missing value
+    When I run "parse tests/fixtures/sample.zig -g --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --grammar requires a value\n"
+  Scenario: a template starting with a dash is still a value
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --node pub_function --format -{name}"
+    Then the exit code is 0
+    And stdout is "-add\n"
+    And stderr is empty

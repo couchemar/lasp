@@ -1,0 +1,10 @@
+# Fixture for output-field-selection follow-ups: a four-element pattern that a
+# source can match only three elements deep, which yields a partial event
+# (matched 3, total 4).
+[language]
+name = "partial-field"
+[keywords]
+function = ["fn"]
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "(", "x"]

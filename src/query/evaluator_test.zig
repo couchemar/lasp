@@ -1230,3 +1230,149 @@ test "property: exact comparison above 2^24 matches integer arithmetic" {
         }
     }.prop, .{ .num_runs = 100 });
 }
+
+test "resolveField: type resolves to the event type name" {
+    const ev: StructuralEvent = .{
+        .captures = &.{},
+        .type_name = "call",
+        .start = 0,
+        .end = 1,
+        .line = 1,
+        .col = 0,
+        .confidence = 1.0,
+    };
+    const v = resolveField(ev, "type");
+    try testing.expectEqualStrings("call", v.string);
+}
+
+test "resolveField: a capture named type keeps precedence" {
+    const caps = [_]CaptureEntry{.{ .field_name = "type", .value = "capture" }};
+    const ev: StructuralEvent = .{
+        .type_name = "call",
+        .captures = &caps,
+        .start = 0,
+        .end = 1,
+        .line = 1,
+        .col = 0,
+        .confidence = 1.0,
+    };
+    const v = resolveField(ev, "type");
+    try testing.expectEqualStrings("capture", v.string);
+}
+
+test "matchesCondition: type is a selector field" {
+    const ev: StructuralEvent = .{
+        .captures = &.{},
+        .type_name = "call",
+        .start = 0,
+        .end = 1,
+        .line = 1,
+        .col = 0,
+        .confidence = 1.0,
+    };
+    const cond: AttributeCondition = .{
+        .field = "type",
+        .op = .eq,
+        .value = .{ .string = "call" },
+    };
+    try testing.expect(matchesCondition(ev, cond));
+}
+
+test "resolveField: matched and total resolve on a partial event" {
+    const ev: StructuralEvent = .{
+        .type_name = "function",
+        .captures = &.{},
+        .start = 0,
+        .end = 4,
+        .line = 1,
+        .col = 0,
+        .confidence = 0.75,
+        .partial = true,
+        .matched = 3,
+        .total = 4,
+    };
+    try testing.expectEqual(@as(u32, 3), resolveField(ev, "matched").integer);
+    try testing.expectEqual(@as(u32, 4), resolveField(ev, "total").integer);
+}
+
+test "resolveField: matched and total are absent on a full event" {
+    const ev: StructuralEvent = .{
+        .type_name = "function",
+        .captures = &.{},
+        .start = 0,
+        .end = 4,
+        .line = 1,
+        .col = 0,
+        .confidence = 1.0,
+    };
+    try testing.expect(resolveField(ev, "matched") == .absent);
+    try testing.expect(resolveField(ev, "total") == .absent);
+}
+
+test "resolveField: a capture named matched keeps precedence" {
+    const caps = [_]CaptureEntry{.{ .field_name = "matched", .value = "capture" }};
+    const ev: StructuralEvent = .{
+        .type_name = "function",
+        .captures = &caps,
+        .start = 0,
+        .end = 4,
+        .line = 1,
+        .col = 0,
+        .confidence = 0.75,
+        .partial = true,
+        .matched = 3,
+        .total = 4,
+    };
+    try testing.expectEqualStrings("capture", resolveField(ev, "matched").string);
+}
+
+test "matchesCondition: the type field ignores case for every string operator" {
+    const ev: StructuralEvent = .{
+        .type_name = "Pub_Function",
+        .captures = &.{},
+        .start = 0,
+        .end = 1,
+        .line = 1,
+        .col = 0,
+        .confidence = 1.0,
+    };
+    const eq: AttributeCondition = .{ .field = "type", .op = .eq, .value = .{ .string = "pub_function" } };
+    const neq: AttributeCondition = .{ .field = "type", .op = .neq, .value = .{ .string = "PUB_FUNCTION" } };
+    const contains: AttributeCondition = .{ .field = "type", .op = .contains, .value = .{ .string = "FUN" } };
+    try testing.expect(matchesCondition(ev, eq));
+    try testing.expect(!matchesCondition(ev, neq));
+    try testing.expect(matchesCondition(ev, contains));
+}
+
+test "matchesCondition: a capture keeps case-sensitive comparison" {
+    const caps = [_]CaptureEntry{.{ .field_name = "name", .value = "Add" }};
+    const ev: StructuralEvent = .{
+        .type_name = "function",
+        .captures = &caps,
+        .start = 0,
+        .end = 1,
+        .line = 1,
+        .col = 0,
+        .confidence = 1.0,
+    };
+    const cond: AttributeCondition = .{ .field = "name", .op = .eq, .value = .{ .string = "add" } };
+    try testing.expect(!matchesCondition(ev, cond));
+}
+test "matchesCondition: a capture named type keeps case-sensitive comparison" {
+    const caps = [_]CaptureEntry{.{ .field_name = "type", .value = "Foo" }};
+    const ev: StructuralEvent = .{
+        .type_name = "fn",
+        .captures = &caps,
+        .start = 0,
+        .end = 1,
+        .line = 1,
+        .col = 0,
+        .confidence = 1.0,
+    };
+    const folded: AttributeCondition = .{ .field = "type", .op = .eq, .value = .{ .string = "foo" } };
+    const exact: AttributeCondition = .{ .field = "type", .op = .eq, .value = .{ .string = "Foo" } };
+    const prefix: AttributeCondition = .{ .field = "type", .op = .prefix, .value = .{ .string = "fo" } };
+    try testing.expect(!matchesCondition(ev, folded));
+    try testing.expect(matchesCondition(ev, exact));
+    try testing.expect(!matchesCondition(ev, prefix));
+}

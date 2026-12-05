@@ -1,3 +1,4 @@
+const query_evaluator = @import("../query/evaluator.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
@@ -52,12 +53,11 @@ fn writeTokenObject(tok: Token, writer: anytype) !void {
     try writer.print("{d}", .{tok.col});
     try writer.writeAll(" }");
 }
-/// Writes `s` as a complete JSON string: opening quote, escaped body, closing
-/// quote. Every string the serializer emits (values, names, file, grammar,
-/// token kinds) must go through here. Bytes are treated as raw bytes, not
-/// decoded.
-pub fn writeJsonString(w: anytype, s: []const u8) !void {
-    try w.writeByte('"');
+/// Writes `s` escaped with the JSON string escape table, without surrounding
+/// quotes. The single escape routine shared by `writeJsonString` and the line
+/// renderer's `formatResolvedValue` (Req 17.2). Bytes are treated as raw bytes,
+/// not decoded.
+pub fn writeJsonEscaped(w: anytype, s: []const u8) !void {
     const hex = "0123456789abcdef";
     for (s) |c| {
         switch (c) {
@@ -76,7 +76,30 @@ pub fn writeJsonString(w: anytype, s: []const u8) !void {
             else => try w.writeByte(c),
         }
     }
+}
+
+/// Writes `s` as a complete JSON string: opening quote, escaped body, closing
+/// quote. Every string the serializer emits (values, names, file, grammar,
+/// token kinds) must go through here.
+pub fn writeJsonString(w: anytype, s: []const u8) !void {
     try w.writeByte('"');
+    try writeJsonEscaped(w, s);
+    try w.writeByte('"');
+}
+
+/// Formats one Resolved_Value exactly as the JSON serializers render the same
+/// source value: strings escaped without quotes (Req 17.1), integers and
+/// positions as bare decimal digits, `confidence` as `{d:.2}`. The single
+/// formatter shared by the line renderer (Req 8.5); the JSON writers keep their
+/// direct `print` calls with the same format strings (Req 11.3).
+pub fn formatResolvedValue(w: anytype, value: query_evaluator.ResolvedValue) !void {
+    switch (value) {
+        .string => |s| try writeJsonEscaped(w, s),
+        .integer => |n| try w.print("{d}", .{n}),
+        .position => |n| try w.print("{d}", .{n}),
+        .floating => |f| try w.print("{d:.2}", .{f}),
+        .absent => {},
+    }
 }
 
 /// Writes `"name": "value"` with both strings escaped.

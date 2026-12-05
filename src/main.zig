@@ -7,6 +7,7 @@ pub const events = @import("parser/events.zig");
 pub const grammar_compiler = @import("grammar/compiler.zig");
 pub const grammar_loader = @import("grammar/loader.zig");
 pub const json = @import("output/json.zig");
+pub const line_render = @import("cli/line_render.zig");
 pub const query_evaluator = @import("query/evaluator.zig");
 pub const query_filter = @import("query/filter.zig");
 pub const query_parser = @import("query/parser.zig");
@@ -38,8 +39,10 @@ pub fn main(init: std.process.Init) !void {
     }
 
     // 3. Parse CLI args
-    const parsed = cli.parseArgs(arg_list.items) catch |err| {
-        fatalError("{s}", .{cli.formatCliError(err)});
+    var arg_detail: cli.ErrorDetail = .{};
+    const parsed = cli.parseArgsAlloc(allocator, arg_list.items, &arg_detail) catch |err| {
+        var buf: [256]u8 = undefined;
+        fatalError("{s}", .{cli.formatCliErrorDetail(err, arg_detail, &buf)});
     };
 
     // 4. Stdout setup
@@ -132,7 +135,7 @@ fn runQueryDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs,
             .dir => {},
         }
     }
-    if (output.framingOf(parsed) == .names_only)
+    if (parsed.flags.names_only)
         fatalError("--names-only is not supported when the target is a directory", .{});
     return runDir(io, allocator, parsed, stdout, selectDirQuery);
 }
@@ -186,6 +189,7 @@ fn runEvents(cfg: EventConfig) !void {
     // Names-only with several grammars is rejected after the first payload is
     // built, so a bad selector is still reported first (error precedence).
     if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
+        pipeline.rejectLineFlagsWithoutGrammar(parsed, inputs.grammars.len);
         // No grammar applies: raw token output.
         const tokens = try tokenizer.tokenize(inputs.source, null, .{}, allocator);
         return output.write(stdout, .{ .tokens = tokens }, framing);
@@ -194,13 +198,15 @@ fn runEvents(cfg: EventConfig) !void {
     for (inputs.grammars) |lg| {
         const found = try pipeline.parseEvents(allocator, lg, inputs.source, parsed.node_filter, alternatives, resemble);
         const chosen = try select(allocator, found, parsed, inputs.source);
-        if (results.items.len == 0) pipeline.rejectNamesOnlyMulti(framing, inputs.grammars.len);
+        if (results.items.len == 0) pipeline.rejectNamesOnlyMulti(parsed, inputs.grammars.len);
         try results.append(allocator, .{
             .file = parsed.target_path,
             .grammar = lg.name,
             .events = chosen,
         });
     }
+    if (!line_render.isNone(parsed.line_render))
+        return line_render.writeAll(stdout, results.items, parsed.line_render);
     try output.write(stdout, output.forGrammars(results.items, include_alternatives), framing);
 }
 
@@ -232,6 +238,7 @@ fn runDir(
     };
     defer root.close(io);
     const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
+    pipeline.rejectLineFlagsWithoutGrammar(parsed, loaded.len);
     var entries: std.ArrayList(json.DirResult) = .empty;
     for (paths) |rel| {
         const base = grammar_set.fileBasename(rel);
@@ -245,6 +252,8 @@ fn runDir(
             if (chosen) |ev| try entries.append(allocator, .{ .file = rel, .grammar = lg.name, .events = ev });
         }
     }
+    if (!line_render.isNone(parsed.line_render))
+        return line_render.writeAll(stdout, entries.items, parsed.line_render);
     try output.write(stdout, .{ .dir_results = .{ .entries = entries.items, .include_alternatives = parsed.flags.alternatives or parsed.flags.resemble } }, output.framingOf(parsed));
 }
 
@@ -307,6 +316,7 @@ test {
     _ = @import("grammar/loader_test.zig");
     _ = @import("parser/engine_test.zig");
     _ = @import("cli/output_test.zig");
+    _ = @import("cli/line_render_test.zig");
     _ = @import("cli/enclosing_test.zig");
     _ = @import("grammar/toml_access_test.zig");
     _ = @import("parser/tokenizer_test.zig");

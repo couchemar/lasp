@@ -344,3 +344,82 @@ Feature: query results
       [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
       """
     And stderr is empty
+
+  Scenario: query field prints a capture value
+    When I run "query call tests/fixtures/sample.zig -g examples/grammars/zig.toml --field callee"
+    Then the exit code is 0
+    And stdout is "import\n"
+
+  Scenario: query format prints type and capture
+    When I run "query call tests/fixtures/sample.zig -g examples/grammars/zig.toml --format {type}:{callee}"
+    Then the exit code is 0
+    And stdout is "call:import\n"
+
+  Scenario: query field with no matching event prints nothing
+    When I run "query function tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name"
+    Then the exit code is 0
+    And stdout is empty
+
+  Scenario: type is a selector field
+    When I run "query *[type=\"call\"] tests/fixtures/sample.zig -g examples/grammars/zig.toml --field callee"
+    Then the exit code is 0
+    And stdout is "import\n"
+
+  Scenario: directory query format prints file and line
+    When I run "query * tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --format {file}:{line}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      a.erl:1
+      b.py:1
+      sub/c.erl:1
+      """
+  # Review follow-ups (failing first). Finding 1: matched and total are selector fields.
+  Scenario: matched selects a partial event
+    When I run "query *[matched=3] tests/fixtures/partial_field.txt -g tests/fixtures/grammars/partial_field.toml --field name"
+    Then the exit code is 0
+    And stdout is "add\n"
+    And stderr is empty
+  Scenario: total compares numerically on a partial event
+    When I run "query *[total>3] tests/fixtures/partial_field.txt -g tests/fixtures/grammars/partial_field.toml --field name"
+    Then the exit code is 0
+    And stdout is "add\n"
+    And stderr is empty
+  Scenario: matched excludes a full event
+    When I run "query *[matched=3] tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+  # Finding 2: the type field compares case-insensitively, like the type selector.
+  Scenario: type equality ignores case
+    When I run "query pub_function[type=\"Pub_Function\"] tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name"
+    Then the exit code is 0
+    And stdout is "add\n"
+    And stderr is empty
+  Scenario: type inequality ignores case
+    When I run "query pub_function[type!=\"PUB_FUNCTION\"] tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+  Scenario: type substring ignores case
+    When I run "query *[type~=\"PUB_\"] tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name"
+    Then the exit code is 0
+    And stdout is "add\n"
+    And stderr is empty
+  # Req 15.3: only the event type name folds case; a capture named type is exact.
+  Scenario: a capture named type keeps case-sensitive comparison
+    When I run "query *[type=\"foo\"] - -g tests/fixtures/grammars/type_capture.toml --field type" with stdin:
+      """
+      fn Foo
+      """
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+  Scenario: a capture named type matches its exact text
+    When I run "query *[type=\"Foo\"] - -g tests/fixtures/grammars/type_capture.toml --field type" with stdin:
+      """
+      fn Foo
+      """
+    Then the exit code is 0
+    And stdout is "Foo\n"
+    And stderr is empty

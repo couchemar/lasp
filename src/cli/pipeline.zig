@@ -4,7 +4,6 @@ const std = @import("std");
 const fatalError = diagnostics.fatalError;
 const selectorErrorMessage = diagnostics.selectorErrorMessage;
 const grammar_set = @import("grammar_set.zig");
-const output = @import("output.zig");
 const source_reader = @import("source.zig");
 const LoadedGrammar = grammar_set.LoadedGrammar;
 const engine = @import("../parser/engine.zig");
@@ -103,9 +102,19 @@ pub fn parseSelectorOrFatal(allocator: std.mem.Allocator, selector: ?[]const u8)
     };
 }
 
-pub fn rejectNamesOnlyMulti(framing: output.Framing, grammar_count: usize) void {
-    if (framing == .names_only and grammar_count > 1) {
+pub fn rejectNamesOnlyMulti(parsed: cli.ParsedArgs, grammar_count: usize) void {
+    if (parsed.flags.names_only and grammar_count > 1) {
         fatalError("--names-only requires a single grammar (pass -g/--grammar)", .{});
+    }
+}
+
+/// `--field`/`--format` need a grammar (Req 18.1), for single-file and
+/// directory targets alike; `--names-only` keeps raw tokens.
+pub fn rejectLineFlagsWithoutGrammar(parsed: cli.ParsedArgs, grammar_count: usize) void {
+    if (grammar_count > 0) return;
+    switch (parsed.line_render) {
+        .field, .format => fatalError("{s}", .{cli.formatCliError(error.LineFlagsNeedGrammar)}),
+        else => {},
     }
 }
 

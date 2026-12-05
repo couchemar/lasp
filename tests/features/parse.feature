@@ -423,3 +423,134 @@ Feature: parse output framing
       add
       """
     And stderr is empty
+
+  Scenario: field prints one named capture per event
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name"
+    Then the exit code is 0
+    And stdout is "add\n"
+    And stderr is empty
+
+  Scenario: field prints an integer field per event
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field line"
+    Then the exit code is 0
+    And stdout is "1\n3\n"
+
+  Scenario: field prints confidence with two decimals
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field confidence"
+    Then the exit code is 0
+    And stdout is "1.00\n1.00\n"
+
+  Scenario: field absent on every event prints nothing
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field nope"
+    Then the exit code is 0
+    And stdout is empty
+
+  Scenario: format substitutes placeholders and keeps literal text
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --format {line}:{name}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:
+      3:add
+      """
+
+  Scenario: format prints literal braces for doubled braces
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --format {{x}}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      {x}
+      {x}
+      """
+
+  Scenario: format resolves file to - for stdin
+    When I run "parse - -g examples/grammars/zig.toml --format {file}:{line}" with stdin:
+      """
+      fn add() void {}
+      """
+    Then the exit code is 0
+    And stdout is "-:1\n"
+
+  Scenario: node filter applies before field output
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --node pub_function --field name"
+    Then the exit code is 0
+    And stdout is "add\n"
+
+  Scenario: unescaped brace in a template is a usage error
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --format {"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid --format template: unescaped '{' at byte 0\n"
+
+  Scenario: empty placeholder is a usage error
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --format {}"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid --format template: empty placeholder at byte 0\n"
+
+  Scenario: field with no argument is a usage error
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field requires a value\n"
+
+  Scenario: field and format are mutually exclusive
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name --format {line}"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field and --format are mutually exclusive\n"
+
+  Scenario: field and names-only are mutually exclusive
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format and --names-only are mutually exclusive\n"
+
+  Scenario: field and jsonl are mutually exclusive
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name --jsonl"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format and --jsonl are mutually exclusive\n"
+  # Review follow-ups (failing first). Finding 1: matched and total resolve.
+  Scenario: format prints matched and total of a partial event
+    When I run "parse tests/fixtures/partial_field.txt -g tests/fixtures/grammars/partial_field.toml --format {matched}/{total}:{partial}"
+    Then the exit code is 0
+    And stdout is "3/4:true\n"
+    And stderr is empty
+  Scenario: field prints matched of a partial event
+    When I run "parse tests/fixtures/partial_field.txt -g tests/fixtures/grammars/partial_field.toml --field matched"
+    Then the exit code is 0
+    And stdout is "3\n"
+    And stderr is empty
+  Scenario: field matched prints nothing for a full event
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field matched"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+  # Finding 4: a multi-line capture stays on one line.
+  Scenario: field escapes a newline inside a capture value
+    When I run "parse tests/fixtures/multiline_span.txt -g tests/fixtures/grammars/multiline_capture.toml --field text"
+    Then the exit code is 0
+    And stdout is "'one\\ntwo\\nthree'\n'x\\ny'\n"
+    And stderr is empty
+  Scenario: format escapes a newline inside a capture value but not in the template
+    When I run "parse tests/fixtures/multiline_span.txt -g tests/fixtures/grammars/multiline_capture.toml --format [{text}]\t{line}"
+    Then the exit code is 0
+    And stdout is "['one\\ntwo\\nthree']\t1\n['x\\ny']\t4\n"
+    And stderr is empty
+  # Finding 5: no resolved grammar is a usage error for --field and --format.
+  Scenario: field without a grammar is a usage error
+    When I run "parse tests/fixtures/sample.zig --field name"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format requires a grammar\n"
+  Scenario: format without a grammar is a usage error
+    When I run "parse tests/fixtures/sample.zig --format {name}"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field/--format requires a grammar\n"
+  Scenario: names-only without a grammar still prints raw tokens
+    When I run "parse tests/fixtures/sample.zig --names-only"
+    Then the exit code is 0
+    And stdout contains "\"events\""
+    And stderr is empty

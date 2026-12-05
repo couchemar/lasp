@@ -61,7 +61,7 @@ Feature: help and usage output
       lasp parse - parse a single file into structural or token events
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
 
       Arguments:
         <file|->   Source file path, or '-' to read from standard input
@@ -70,6 +70,8 @@ Feature: help and usage output
         -g, --grammar <path>   Grammar TOML file; omit for raw token output
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
+            --field <name>     Print one field value per event (e.g. --field callee)
+            --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
       """
     And stderr is empty
@@ -81,10 +83,10 @@ Feature: help and usage output
       lasp - Language-Agnostic Structural Parser
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
-        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
-        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
-        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
+        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp version
         lasp help
 
@@ -93,6 +95,8 @@ Feature: help and usage output
             --grammar-dir <d>  Grammar directory (parse-dir)
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
+            --field <name>     Print one field value per event (e.g. --field callee)
+            --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
         -V, --version          Print the version and exit
         -h, --help             Print help and exit
@@ -111,10 +115,10 @@ Feature: help and usage output
       lasp - Language-Agnostic Structural Parser
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
-        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
-        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
-        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
+        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp version
         lasp help
 
@@ -123,6 +127,8 @@ Feature: help and usage output
             --grammar-dir <d>  Grammar directory (parse-dir)
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
+            --field <name>     Print one field value per event (e.g. --field callee)
+            --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
         -V, --version          Print the version and exit
         -h, --help             Print help and exit
@@ -144,7 +150,7 @@ Feature: help and usage output
       lasp parse - parse a single file into structural or token events
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
 
       Arguments:
         <file|->   Source file path, or '-' to read from standard input
@@ -153,6 +159,8 @@ Feature: help and usage output
         -g, --grammar <path>   Grammar TOML file; omit for raw token output
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
+            --field <name>     Print one field value per event (e.g. --field callee)
+            --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
       """
     And stderr is empty
@@ -165,10 +173,10 @@ Feature: help and usage output
       error: lasp - Language-Agnostic Structural Parser
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl]
-        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl]
-        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl]
-        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl]
+        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
+        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp version
         lasp help
 
@@ -177,6 +185,8 @@ Feature: help and usage output
             --grammar-dir <d>  Grammar directory (parse-dir)
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
+            --field <name>     Print one field value per event (e.g. --field callee)
+            --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
         -V, --version          Print the version and exit
         -h, --help             Print help and exit
@@ -249,3 +259,10 @@ Feature: help and usage output
     When I run "help"
     Then the exit code is 0
     And stdout contains "lasp enclosing <file|-> <line>"
+
+  Scenario: help lists the field and format flags
+    When I run "parse --help"
+    Then the exit code is 0
+    And stdout contains "--field <name>"
+    And stdout contains "--format <tpl>"
+    And stderr is empty

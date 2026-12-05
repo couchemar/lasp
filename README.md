@@ -46,6 +46,7 @@ This pattern matches functions in many languages:
 4. **Block Boundaries**: Every event records `block_start`, the byte offset of the enclosing `{}` (or indentation) block, so consumers can reconstruct nesting without a tree. Layered/nested parsing is a Phase 2 item, not implemented.
 5. **Linear Performance**: Tokenization, index building, and pattern matching run in `O(N)` complexity where `N` is the number of tokens.
 6. **NDJSON output**: `--jsonl` emits one JSON value per line (no document wrapper) for `parse`, `parse-dir`, and `query` — each record is the same object as the wrapped-JSON element (`file`/`grammar` lead in dir mode), records end in exactly one `\n`, zero records ⇒ zero bytes, and the trailing document newline is suppressed. Mutually exclusive with `--names-only`; rejected on `version`/`help`; flag off ⇒ byte-identical wrapped JSON.
+7. **Field and template output**: `--field <name>` prints one chosen field per event (any name a selector accepts), and `--format '<template>'` prints one line per event from literals and `{placeholder}`s, with reserved `{file}`/`{grammar}` resolved from the output entry. A missing field is skipped by `--field` and prints empty inside `--format`; both flags are mutually exclusive with `--names-only` and `--jsonl`.
 
 ---
 
@@ -479,6 +480,11 @@ lasp parse file.rs --grammar examples/grammars/zig.toml -n call
 
 # Names-only output (plain text, one per line)
 lasp parse file.rs --grammar examples/grammars/zig.toml --names-only
+
+# One chosen field, or a template line (file:line name)
+lasp parse file.rs -g examples/grammars/zig.toml --field callee
+lasp parse file.rs -g examples/grammars/zig.toml --format '{line}:{name}'
+lasp parse-dir ./repo --grammar-dir examples/grammars/ --format '{file}:{line}'
 
 # Structural query (CSS-selector-inspired)
 lasp query 'function' file.rs -g examples/grammars/zig.toml

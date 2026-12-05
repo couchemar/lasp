@@ -1,0 +1,9 @@
+[language]
+name = "type_capture"
+
+[keywords]
+declaration = ["fn"]
+
+[[patterns]]
+type = "fn"
+sequence = ["fn", "$type:IDENTIFIER"]
