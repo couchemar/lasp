@@ -313,6 +313,8 @@ test {
     _ = @import("main_test.zig");
     _ = @import("feature.zig");
     _ = @import("feature_test.zig");
+    _ = @import("parser/scan_index_test.zig");
+    _ = @import("parser/unclosed_test.zig");
     _ = @import("output/json_test.zig");
     _ = @import("grammar/loader_test.zig");
     _ = @import("parser/engine_test.zig");

@@ -4,6 +4,8 @@ const compiler = @import("../grammar/compiler.zig");
 const engine = @import("engine.zig");
 const events_mod = @import("events.zig");
 const loader = @import("../grammar/loader.zig");
+const scan_index = @import("scan_index.zig");
+const scan_ref = @import("scan_reference_test_helpers.zig");
 const tokenizer = @import("tokenizer.zig");
 
 const Token = tokenizer.Token;
@@ -23,10 +25,10 @@ const CandidateEvent = engine.CandidateEvent;
 const ScanStats = engine.ScanStats;
 const originAt = engine.originAt;
 const computeMaxConstraintDepth = engine.computeMaxConstraintDepth;
-const balancedScan = engine.balancedScan;
-const countRegionScan = engine.countRegionScan;
-const terminatorScan = engine.terminatorScan;
-const computeExtent = engine.computeExtent;
+const balancedScan = scan_ref.balancedScan;
+const countRegionScan = scan_ref.countRegionScan;
+const terminatorScan = scan_ref.terminatorScan;
+const computeExtent = scan_ref.computeExtent;
 const MatchOrigin = engine.MatchOrigin;
 const BufferEnv = engine.BufferEnv;
 const scanStartIndex = engine.scanStartIndex;
@@ -4653,7 +4655,7 @@ test "property: single-token backward compatibility is byte-identical" {
     }.prop, .{ .num_runs = 100 });
 }
 
-fn scanEnv(tokens: []const Token, source: []const u8, stats: *ScanStats, alloc: std.mem.Allocator) !BufferEnv {
+fn scanEnv(tokens: []const Token, source: []const u8, stats: *ScanStats, alloc: std.mem.Allocator, scan: *scan_index.ScanCache) !BufferEnv {
     return .{
         .patterns = &.{},
         .tokens = tokens,
@@ -4663,6 +4665,7 @@ fn scanEnv(tokens: []const Token, source: []const u8, stats: *ScanStats, alloc: 
         .block_stack = .{},
         .allocator = alloc,
         .stats = stats,
+        .scan = scan,
     };
 }
 
@@ -4700,7 +4703,8 @@ test "property: span scan advances the token index monotonically" {
             }
             const stream = try buildStream(alloc, items.items);
             var stats: ScanStats = .{};
-            const scan = spanScan(try scanEnv(stream.tokens, stream.source, &stats, alloc), 0, seps10[inp.sep_idx], null);
+            var scan_cache: scan_index.ScanCache = .{};
+            const scan = spanScan(try scanEnv(stream.tokens, stream.source, &stats, alloc, &scan_cache), 0, seps10[inp.sep_idx], null);
             try testing.expect(scan.next_index >= 1);
             if (scan.next_index < stream.tokens.len) {
                 try testing.expect(stream.tokens[scan.next_index].start >= scan.span_end);
@@ -6096,6 +6100,7 @@ test "bufferCandidateWithMinEvidence: rejects no required element, otherwise for
     };
     const source = "fn add !! x";
     var stats: ScanStats = .{};
+    var scan_cache: scan_index.ScanCache = .{};
     const env = BufferEnv{
         .patterns = patterns,
         .tokens = &unit_tokens,
@@ -6105,6 +6110,7 @@ test "bufferCandidateWithMinEvidence: rejects no required element, otherwise for
         .block_stack = .{},
         .allocator = alloc,
         .stats = &stats,
+        .scan = &scan_cache,
     };
     const kinds = [_]TokenKind{.keyword};
     const texts = [_][]const u8{"fn"};
@@ -6538,7 +6544,8 @@ test "minimum evidence rejects matched optional before unmatched required" {
         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "required" } } },
     }, .captures = &.{} }};
     var stats: ScanStats = .{};
-    const env = BufferEnv{ .patterns = patterns, .tokens = &unit_tokens, .source = "fn add !! x", .weights = .{}, .lookback = try LookbackBuffer.init(a, 0), .block_stack = .{}, .allocator = a, .stats = &stats };
+    var scan_cache: scan_index.ScanCache = .{};
+    const env = BufferEnv{ .patterns = patterns, .tokens = &unit_tokens, .source = "fn add !! x", .weights = .{}, .lookback = try LookbackBuffer.init(a, 0), .block_stack = .{}, .allocator = a, .stats = &stats, .scan = &scan_cache };
     const view = MatchView{
         .origin = originAt(&unit_tokens, 0),
         .tail = tailAfter(&unit_tokens, 0, null),

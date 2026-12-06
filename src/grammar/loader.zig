@@ -271,6 +271,7 @@ fn parseExtentSpec(
 
     const field_str = try r.reqString(et, .{ .name = "field", .invalid = error.InvalidExtentField }, error.InvalidExtentField);
     if (field_str.len == 0 or field_str.len > 64) return error.InvalidExtentField;
+    try rejectReserved(r, field_str, error.ReservedFieldName);
     const field = try allocator.dupe(u8, field_str);
 
     const has_open = et.has("open");
@@ -599,6 +600,7 @@ fn parsePattern(
         const result = try parseSequenceElementV(item, idx, allocator, tokens_vocab);
         try matchers.append(allocator, result.element);
         if (result.capture) |cap| {
+            try rejectReserved(r, cap.field_name, error.ReservedCaptureName);
             try captures.append(allocator, cap);
         }
     }
@@ -624,6 +626,14 @@ fn parsePattern(
         .prior = try parsePatternPrior(r, pattern_table),
         .constraints = try parsePatternConstraints(r, pattern_table, allocator),
     };
+}
+
+/// The one reserved-name check: a capture or integer field named like a key
+/// the event serializer writes itself fails with `err`, naming the field in `r.diag`.
+fn rejectReserved(r: Reader, name: []const u8, err: GrammarError) GrammarError!void {
+    if (!types.isReservedEventKey(name)) return;
+    r.diag.set(name, .string, 0, 0);
+    return err;
 }
 
 fn applyCaptureTables(
@@ -675,6 +685,7 @@ fn parseCountTables(
             const ct = count_val.at(ct_idx);
             const field = try r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCountTable }, error.InvalidCountTable);
             if (field.len == 0) return error.InvalidCountTable;
+            try rejectReserved(r, field, error.ReservedFieldName);
 
             for (captures) |cap| {
                 if (std.mem.eql(u8, cap.field_name, field)) return error.DuplicateCountField;

@@ -30,6 +30,18 @@ const int_names_pool = H.int_names_pool;
 const string_pool = H.string_pool;
 const type_pool = H.type_pool;
 
+test "unclosed field: resolves to \"true\" only when set; a capture named unclosed wins" {
+    var plain = makeEvent("function", &.{}, 1.0);
+    try testing.expectEqual(evmod.ResolvedValue.absent, resolveField(plain, "unclosed"));
+    plain.unclosed = true;
+    try testing.expectEqualStrings("true", resolveField(plain, "unclosed").string);
+    var captured = makeEvent("function", &.{.{ .field_name = "unclosed", .value = "foo" }}, 1.0);
+    captured.unclosed = true;
+    try testing.expectEqualStrings("foo", resolveField(captured, "unclosed").string);
+    captured.unclosed = false;
+    try testing.expectEqualStrings("foo", resolveField(captured, "unclosed").string);
+}
+
 test "partial field: [partial=\"true\"] selects partial events, [partial!=\"true\"] excludes them" {
     var partial_ev = makeEvent("function", &.{}, 0.78);
     partial_ev.partial = true;

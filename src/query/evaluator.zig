@@ -87,7 +87,8 @@ fn resolveSourced(event: StructuralEvent, name: []const u8) Resolution {
     if (lookupCapture(event.captures, name)) |s| return .{ .value = .{ .string = s } };
     if (event.partial and std.mem.eql(u8, name, "matched")) return .{ .value = .{ .integer = @intCast(event.matched) } };
     if (event.partial and std.mem.eql(u8, name, "total")) return .{ .value = .{ .integer = @intCast(event.total) } };
-    // D4-A: `type` resolves after captures, so a capture named `type` wins.
+    if (event.unclosed and std.mem.eql(u8, name, "unclosed")) return .{ .value = .{ .string = "true" } };
+    // Built-in names are reserved at grammar load, so no loaded capture shadows them.
     if (std.mem.eql(u8, name, "type")) return .{ .value = .{ .string = event.type_name }, .ignore_case = true };
     if (std.mem.eql(u8, name, "line")) return .{ .value = .{ .position = event.line } };
     if (std.mem.eql(u8, name, "col")) return .{ .value = .{ .position = event.col } };

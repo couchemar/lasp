@@ -3,6 +3,7 @@
 //! The loader, tokenizer, typed TOML access and CLI diagnostics all reference
 //! these, so they live here to keep the module import graph acyclic.
 
+const std = @import("std");
 pub const CommentConfig = struct {
     line_prefixes: []const []const u8 = &.{ "//", "#" },
     block_open: ?[]const u8 = "/*",
@@ -64,5 +65,39 @@ pub const GrammarError = error{
     TooManyExtentTables,
     InvalidExtensionsList,
     EmptyLanguageName,
+    ReservedCaptureName,
+    ReservedFieldName,
     WrongValueType,
 };
+/// Keys the event serializer writes itself (event body, partial and block
+/// fields, alternative entries, and the multi-record envelope). A capture
+/// name or an integer field name equal to one of them would write a duplicate
+/// JSON key, so the loader rejects them. The one definition: the serializer
+/// test checks every key it writes against this list.
+pub const reserved_event_keys = [_][]const u8{
+    "type",
+    "start",
+    "end",
+    "line",
+    "col",
+    "confidence",
+    "partial",
+    "matched",
+    "total",
+    "unclosed",
+    "block_start",
+    "block_end",
+    "alternatives",
+    "source",
+    "resembled_kind",
+    "membership",
+    "file",
+    "grammar",
+    "language",
+};
+pub fn isReservedEventKey(name: []const u8) bool {
+    for (reserved_event_keys) |key| {
+        if (std.mem.eql(u8, key, name)) return true;
+    }
+    return false;
+}

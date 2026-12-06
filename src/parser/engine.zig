@@ -2,6 +2,7 @@ const compiler = @import("../grammar/compiler.zig");
 const events_mod = @import("events.zig");
 const loader = @import("../grammar/loader.zig");
 const resemblance = @import("resemblance.zig");
+const scan_index = @import("scan_index.zig");
 const std = @import("std");
 const tokenizer = @import("tokenizer.zig");
 
@@ -154,6 +155,10 @@ pub const ScanStats = struct {
     resemble_visits: usize = 0,
     /// Patterns examined by `bufferPartialCandidates`.
     partial_visits: usize = 0,
+    /// Tokens visited while building Scan_Index entries (one pass per distinct spec).
+    index_visits: usize = 0,
+    /// Scan_Index lookups made by `buildIntFields`.
+    lookup_count: usize = 0,
 };
 
 /// Facts about the first token of the current match, recorded once.
@@ -207,6 +212,7 @@ pub const BufferEnv = struct {
     block_stack: BlockStack,
     allocator: std.mem.Allocator,
     stats: *ScanStats,
+    scan: *scan_index.ScanCache,
 };
 
 /// Token range `[begin, end)` that may overlap a region.
@@ -513,6 +519,7 @@ pub const ParseState = struct {
     resemble: bool,
     collect_alternatives: bool,
     stats: *ScanStats,
+    scan: scan_index.ScanCache = .{},
 
     result: std.ArrayList(StructuralEvent) = .empty,
     pending_captures: std.ArrayList(CaptureEntry) = .empty,
@@ -542,6 +549,7 @@ pub const ParseState = struct {
             .block_stack = self.block_stack,
             .allocator = self.allocator,
             .stats = self.stats,
+            .scan = &self.scan,
         };
     }
 
@@ -979,156 +987,33 @@ pub fn evaluateConstraints(
     return true;
 }
 
-const CountResult = struct { count: u32 };
-
-/// Result of a shared forward-only depth-balanced scan.
-const BalancedScan = struct {
-    found_open: bool,
-    closed: bool,
-    close_end: usize,
-    separators: u32,
-    saw_content: bool,
-    /// Tokens examined by this scan (linearity instrumentation).
-    visits: usize,
-};
-
-/// One forward-only, non-rewinding, depth-balanced loop shared by count and
-/// extent scans. Finds the first token whose text == `open` at/after
-/// `search_from`, sets depth := 1, then walks forward: depth += 1 on another
-/// `open`, depth -= 1 on `close` (first in-region match closes when open ==
-/// close — no nesting); when `separator` is non-null, tokens whose text equals
-/// it count at depth 1, and any other depth-1 token marks content. Ends at the
-/// `close` that returns depth to 0, or at EOF. Does NOT touch the main index.
-pub fn balancedScan(
-    tokens: []const Token,
-    source: []const u8,
-    search_from: usize,
-    open: []const u8,
-    close: []const u8,
-    separator: ?[]const u8,
-) BalancedScan {
-    var idx = search_from;
-    while (idx < tokens.len) : (idx += 1) {
-        if (std.mem.eql(u8, source[tokens[idx].start..tokens[idx].end], open)) break;
-    }
-    if (idx >= tokens.len) return .{
-        .found_open = false,
-        .closed = false,
-        .close_end = source.len,
-        .separators = 0,
-        .saw_content = false,
-        .visits = idx - search_from,
-    };
-
-    var depth: u32 = 1;
-    var separators: u32 = 0;
-    var saw_content = false;
-    idx += 1;
-    while (idx < tokens.len) : (idx += 1) {
-        const text = source[tokens[idx].start..tokens[idx].end];
-        // Check close first: when open == close, the first in-region match must
-        // close (R2.6 — no nesting); for distinct delimiters the two branches are
-        // mutually exclusive regardless of order.
-        if (std.mem.eql(u8, text, close)) {
-            depth -= 1;
-            if (depth == 0) {
-                return .{
-                    .found_open = true,
-                    .closed = true,
-                    .close_end = tokens[idx].end,
-                    .separators = separators,
-                    .saw_content = saw_content,
-                    .visits = idx - search_from + 1,
-                };
-            }
-            continue;
-        }
-        if (std.mem.eql(u8, text, open)) {
-            depth += 1;
-            continue;
-        }
-        if (depth == 1) {
-            if (separator) |sep| {
-                if (std.mem.eql(u8, text, sep)) {
-                    separators += 1;
-                    continue;
-                }
-            }
-            saw_content = true;
-        }
-    }
-
-    return .{
-        .found_open = true,
-        .closed = false,
-        .close_end = source.len,
-        .separators = separators,
-        .saw_content = saw_content,
-        .visits = idx - search_from,
-    };
-}
-
-/// Thin wrapper over `balancedScan` deriving the Count_Value exactly as the
-/// pre-refactor scan did: 0 when no open was found or the region is empty of
-/// non-delimiter/non-separator content, else separators + 1.
-pub fn countRegionScan(
-    tokens: []const Token,
-    source: []const u8,
-    search_from: usize,
-    spec: loader.CountSpec,
-) CountResult {
-    const s = balancedScan(tokens, source, search_from, spec.open, spec.close, spec.separator);
-    if (!s.saw_content) return .{ .count = 0 };
-    const total = s.separators + 1;
-    return .{ .count = @min(total, std.math.maxInt(u32)) };
-}
-
-/// Plain forward scan for the first token byte-equal to `terminator` (and,
-/// when `at_column` present, whose `Token.col` equals it). Returns that token's
-/// .end, or source.len (EOF) when none found.
-pub fn terminatorScan(
-    tokens: []const Token,
-    source: []const u8,
-    search_from: usize,
-    terminator: []const u8,
-    at_column: ?u16,
-) usize {
-    var idx = search_from;
-    while (idx < tokens.len) : (idx += 1) {
-        const tok = tokens[idx];
-        if (std.mem.eql(u8, source[tok.start..tok.end], terminator)) {
-            if (at_column) |col| {
-                if (tok.col != @as(usize, col)) continue;
-            }
-            return tok.end;
-        }
-    }
-    return source.len;
-}
-
-/// Computes a pattern's Region_Extent byte offset per its ExtentSpec.
-pub fn computeExtent(
-    spec: loader.ExtentSpec,
-    tokens: []const Token,
-    source: []const u8,
-    search_from: usize,
-) usize {
-    return switch (spec.mode) {
-        .balanced => |b| blk: {
-            const s = balancedScan(tokens, source, search_from, b.open, b.close, null);
-            break :blk if (s.closed) s.close_end else source.len;
-        },
-        .terminator => |t| terminatorScan(tokens, source, search_from, t.terminator, t.at_column),
-    };
-}
-
 /// The integer-field list for a buffered candidate's pattern plus the region
 /// end the event covers. `region_end` is null unless the pattern declares an
 /// extent table (a count field never sets it).
 const IntFieldsResult = struct {
     fields: []const events_mod.IntegerField,
     region_end: ?usize,
+    unclosed: bool,
 };
+
+/// The only place Scan_Index lookups are counted: one lookup per call, and
+/// `tokens.len` index visits when the call built a new index.
+fn countIndexUse(comptime count: bool, env: BufferEnv, built_before: usize) void {
+    if (!count) return;
+    env.stats.lookup_count += 1;
+    if (env.scan.builtCount() != built_before) env.stats.index_visits += env.tokens.len;
+}
+
+/// The cached index for `key` (a `BalancedKey` or a `TerminatorKey`), counted.
+fn indexFor(comptime count: bool, env: BufferEnv, key: anytype) !if (@TypeOf(key) == scan_index.BalancedKey) *const scan_index.BalancedIndex else *const scan_index.TerminatorIndex {
+    const before = env.scan.builtCount();
+    const idx = if (@TypeOf(key) == scan_index.BalancedKey)
+        try env.scan.balanced(env.allocator, env.tokens, env.source, key)
+    else
+        try env.scan.terminator(env.allocator, env.tokens, env.source, key);
+    countIndexUse(count, env, before);
+    return idx;
+}
 
 /// Builds the integer-field list for a buffered candidate's pattern: count
 /// fields first, then the optional extent field (when `pattern.extent` is
@@ -1140,22 +1025,50 @@ fn buildIntFields(
     tail: MatchTail,
 ) !IntFieldsResult {
     if (pattern.count_specs.len == 0 and pattern.extent == null)
-        return .{ .fields = &.{}, .region_end = null };
+        return .{ .fields = &.{}, .region_end = null, .unclosed = false };
     const search_from = scanStartIndex(count, env.tokens, tail, env.stats);
 
     var fields: std.ArrayList(events_mod.IntegerField) = .empty;
     for (pattern.count_specs) |spec| {
-        const cr = countRegionScan(env.tokens, env.source, search_from, spec);
-        try fields.append(env.allocator, .{ .field_name = spec.field, .value = cr.count });
+        const idx = try indexFor(count, env, scan_index.BalancedKey{
+            .open = spec.open,
+            .close = spec.close,
+            .separator = spec.separator,
+        });
+        const r = idx.scan(search_from, env.tokens);
+        const value: u32 = if (!r.saw_content) 0 else @min(r.separators + 1, std.math.maxInt(u32));
+        try fields.append(env.allocator, .{ .field_name = spec.field, .value = value });
     }
     var region_end: ?usize = null;
+    var unclosed = false;
     if (pattern.extent) |ext| {
-        const extent = computeExtent(ext, env.tokens, env.source, search_from);
-        std.debug.assert(extent >= tail.end); // scans start at or after the match end
-        try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(extent) });
-        region_end = @max(tail.end, extent);
+        switch (ext.mode) {
+            .balanced => |b| {
+                const idx = try indexFor(count, env, scan_index.BalancedKey{
+                    .open = b.open,
+                    .close = b.close,
+                    .separator = null,
+                });
+                const r = idx.scan(search_from, env.tokens);
+                std.debug.assert(r.close_end >= tail.end); // scans start at or after the match end
+                try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(r.close_end) });
+                region_end = @max(tail.end, r.close_end);
+                unclosed = !r.closed;
+            },
+            .terminator => |t| {
+                const idx = try indexFor(count, env, scan_index.TerminatorKey{
+                    .terminator = t.terminator,
+                    .at_column = t.at_column,
+                });
+                const end = idx.scan(search_from, env.tokens);
+                std.debug.assert(end >= tail.end);
+                try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(end) });
+                region_end = @max(tail.end, end);
+                unclosed = !idx.found(search_from);
+            },
+        }
     }
-    return .{ .fields = try fields.toOwnedSlice(env.allocator), .region_end = region_end };
+    return .{ .fields = try fields.toOwnedSlice(env.allocator), .region_end = region_end, .unclosed = unclosed };
 }
 /// Checks constraints (position) and confidence,
 /// then buffers a candidate event if all checks pass. Used for the normal
@@ -1200,12 +1113,13 @@ pub fn bufferCandidate(
     const built: IntFieldsResult = if (pattern) |p|
         try buildIntFields(count, env, p, view.tail)
     else
-        .{ .fields = &.{}, .region_end = null };
+        .{ .fields = &.{}, .region_end = null, .unclosed = false };
 
     const event = StructuralEvent{
         .type_name = event_info.type_name,
         .captures = event_captures,
         .int_fields = built.fields,
+        .unclosed = built.unclosed,
         .region_end = built.region_end,
         .start = view.origin.start,
         .end = view.tail.end,

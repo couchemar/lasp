@@ -1,3 +1,4 @@
+const grammar_types = @import("../grammar/types.zig");
 const qe = @import("../query/evaluator.zig");
 const std = @import("std");
 const testing = std.testing;
@@ -2096,4 +2097,40 @@ test "property: records carry the association exactly" {
             try testing.expectEqual(@as(usize, 2), count);
         }
     }.prop, .{ .num_runs = 100 });
+}
+
+// Feature: unclosed-extents, Req 6: every key the serializer writes itself is
+// in the grammar loader's reserved list (so a capture cannot duplicate it).
+test "serializer-written event keys are all reserved event keys" {
+    const alts = [_]Alternative{
+        .{ .type_name = "a", .confidence = 0.5, .captures = &.{}, .partial = true },
+        .{ .type_name = "r", .confidence = 0.6, .captures = &.{}, .source = .resemblance },
+    };
+    const ev = StructuralEvent{
+        .type_name = "function",
+        .captures = &.{},
+        .start = 0,
+        .end = 9,
+        .line = 1,
+        .col = 0,
+        .confidence = 0.9,
+        .block_start = 3,
+        .block_end = 8,
+        .alternatives = &alts,
+        .partial = true,
+        .matched = 1,
+        .total = 2,
+        .unclosed = true,
+    };
+    const entries = [_]DirResult{.{ .file = "f", .grammar = "g", .language = "l", .events = &.{ev} }};
+    const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, &entries, .{true});
+    defer testing.allocator.free(out);
+    var parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, std.mem.trimEnd(u8, out, "\n"), .{});
+    defer parsed.deinit();
+    const obj = parsed.value.object;
+    try testing.expectEqual(@as(usize, 16), obj.count());
+    for (obj.keys()) |k| try testing.expect(grammar_types.isReservedEventKey(k));
+    for (obj.get("alternatives").?.array.items) |alt| {
+        for (alt.object.keys()) |k| try testing.expect(grammar_types.isReservedEventKey(k));
+    }
 }

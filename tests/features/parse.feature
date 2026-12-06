@@ -48,7 +48,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add", "body_end": 7 } ] }
+      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "unclosed": true, "name": "add", "body_end": 7 } ] }
       """
     And stderr is empty
 
@@ -60,7 +60,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "name": "add", "body_end": 9 } ] }
+      { "events": [ { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "name": "add", "body_end": 9 } ] }
       """
     And stderr is empty
 

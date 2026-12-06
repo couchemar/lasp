@@ -32,8 +32,13 @@ const invalid_char_set_message = "[tokens] invalid char set: ranges must have AS
 /// `grammarErrorMessage(err)`. A buffer that is too small falls back to the
 /// fixed message.
 pub fn grammarErrorDetail(err: GrammarError, diag: *const Diagnostic, buf: []u8) []const u8 {
-    if (err != error.WrongValueType) return grammarErrorMessage(err);
     const fallback = grammarErrorMessage(err);
+    switch (err) {
+        error.ReservedCaptureName => return std.fmt.bufPrint(buf, "invalid capture name '{s}': reserved for an event field", .{diag.path()}) catch fallback,
+        error.ReservedFieldName => return std.fmt.bufPrint(buf, "invalid field name '{s}': reserved for an event field", .{diag.path()}) catch fallback,
+        error.WrongValueType => {},
+        else => return fallback,
+    }
     return switch (diag.expected) {
         .string => std.fmt.bufPrint(buf, "invalid value for '{s}': expected a string", .{diag.path()}),
         .string_array => std.fmt.bufPrint(buf, "invalid value for '{s}': expected an array of strings", .{diag.path()}),
@@ -93,6 +98,8 @@ pub fn grammarErrorMessage(err: GrammarError) []const u8 {
         error.TooManyExtentTables => "at most one [[patterns.extent]] table per pattern",
         error.InvalidExtensionsList => "[language] extensions must be an array of non-empty strings",
         error.EmptyLanguageName => "invalid value for '[language] name': expected a non-empty string",
+        error.ReservedCaptureName => "invalid capture name: reserved for an event field",
+        error.ReservedFieldName => "invalid field name: reserved for an event field",
         error.OutOfMemory => "out of memory",
         else => "unknown grammar error",
     };

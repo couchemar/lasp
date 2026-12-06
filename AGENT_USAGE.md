@@ -63,8 +63,8 @@ Several grammars may share one association (`name = "python"` in both
 `python-functions.toml` and `python-imports.toml`); a grammar without one is an
 independent candidate. The `language` field appears directly after `grammar` in
 multi-grammar records and their `--jsonl` lines, only when the grammar declares
-a name, and `{language}` is the matching line-output placeholder (it shadows a
-same-named capture). An empty or whitespace-only `name` is a grammar load
+a name, and `{language}` is the matching line-output placeholder (`language`
+is a reserved field name, so no capture uses it). An empty or whitespace-only `name` is a grammar load
 error. `--field language` and `{language}` also work with a single `-g`
 grammar, although single-grammar JSON carries no `language` field; for a
 grammar without a name, `{language}` renders empty and `--field language`
@@ -247,7 +247,7 @@ Template grammar: `{name}` is a placeholder, `{{` prints a literal `{` and `}}` 
 
 Missing fields: `--field` prints no line for an event without the field (still exit 0), while a placeholder inside `--format` substitutes the empty string and the line is still printed. A name no event has is absent, not an error, so a typo yields empty output with exit 0.
 
-`{file}`, `{grammar}` and `{language}` are reserved: they resolve from the output entry (the relative path, the grammar file name, and the grammar's `[language] name`; `-` for stdin) and shadow same-named captures. `{language}` renders empty for a grammar without a name, and `--field language` then prints no line. Both work with a single `-g` grammar even though single-grammar JSON has no `language` field. They are how `parse-dir`, a directory `query` and multi-grammar runs carry file context; without them those lines have none.
+`{file}`, `{grammar}` and `{language}` are reserved: they resolve from the output entry (the relative path, the grammar file name, and the grammar's `[language] name`; `-` for stdin); no capture can use these names (see Reserved field names). `{language}` renders empty for a grammar without a name, and `--field language` then prints no line. Both work with a single `-g` grammar even though single-grammar JSON has no `language` field. They are how `parse-dir`, a directory `query` and multi-grammar runs carry file context; without them those lines have none.
 
 `confidence` prints with two decimals, exactly as `--jsonl` prints it. String values are escaped with the JSON string escape table (`\n`, `\t`, `\r`, `\\`, `\"`, other control bytes as `\u00xx`) without surrounding quotes, so one event is always one line; template literal text is never escaped. `--field` and `--format` require a grammar, for a file, stdin or a directory target (`parse-dir`, directory `query`): with no grammar LASP prints `error: --field/--format requires a grammar` and exits 1, while `--names-only` still prints raw token JSON. A value flag with no value reports the flag (`error: --node requires a value`, `error: --field requires a value`), and a following flag spelling counts as a missing value. `--field` and `--format` are mutually exclusive, and each is mutually exclusive with `--names-only` and `--jsonl`; `--names-only` keeps its rejections on `parse-dir` and directory targets.
 
@@ -382,8 +382,8 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 - `[confidence>N]` / `[confidence>=N]` / `[confidence<N]` / `[confidence<=N]` — confidence thresholds: `>` and `<` are strict, `>=` and `<=` include the boundary (0.0–1.0)
 - `[partial="true"]` / `[partial!="true"]` — `partial` resolves to the string `"true"` on a partial event; a full event has no such field (unless a grammar capture is named `partial`), so `!=` includes it
 - `[field>N]` / `[field>=N]` / `[field<N]` / `[field<=N]` / `[field=N]` / `[field!=N]` — numeric conditions on integer count fields (`[[patterns.count]]`) and on the position fields below: unquoted numeric values compare against the event's numeric fields; `!=` includes events lacking the field, `=`/`>`/`>=`/`<`/`<=` exclude them (a `"..."`-quoted value always compares against string captures). An unquoted number with `=` or `!=` never equals a string capture, so `[n=2]` excludes and `[n!=2]` includes an event whose capture `n` is `"2"`; only `>`, `>=`, `<` and `<=` read a capture as a number
-- `[line]` / `[col]` / `[start]` / `[end]` — position fields, usable with every numeric operator: `line` is the 1-based line of the match start, `col` the 0-based byte column of the match start, `start` and `end` the byte offsets of the match start and of its end, exactly as the JSON output reports them. A grammar integer field, `confidence`, `partial` or capture of the same name shadows the built-in. A quoted value with `=` excludes the event, with `!=` includes it, and `~=`, `^=`, `$=` exclude it. An unknown field name excludes the event and is not an error.
-- `[type]` — the event type name, compared ASCII case-insensitively with `=`, `!=`, `~=`, `^=`, `$=` (the same rule the type selector uses); a capture named `type` shadows it and compares case-sensitively like any capture
+- `[line]` / `[col]` / `[start]` / `[end]` — position fields, usable with every numeric operator: `line` is the 1-based line of the match start, `col` the 0-based byte column of the match start, `start` and `end` the byte offsets of the match start and of its end, exactly as the JSON output reports them. These names are reserved, so no grammar capture or integer field can shadow them. A quoted value with `=` excludes the event, with `!=` includes it, and `~=`, `^=`, `$=` exclude it. An unknown field name excludes the event and is not an error.
+- `[type]` — the event type name, compared ASCII case-insensitively with `=`, `!=`, `~=`, `^=`, `$=` (the same rule the type selector uses); `type` is a reserved field name, so no capture can shadow it
 - `[matched]` / `[total]` — on a partial event, the matched and total sequence-element counts (the same numbers the JSON `matched`/`total` fields show); absent on a full event, so `[matched=3]` selects partials only
 - `[field~="text"]` — contains: include events whose capture `field` contains `text` as a substring (empty `text` includes every present-string field)
 - `[field^="text"]` — prefix: include events whose capture `field` starts with `text`
@@ -695,6 +695,8 @@ suffix = "!?"
 ```
 
 Attaches separator/suffix span behavior to a bare capture (the removed `$field:KIND(sep=...)` form). `field` must name a capture; one table per field; at least one of `separator`/`suffix` (1–8 bytes).
+### Reserved field names
+A capture name (`$name:KIND`) or an integer field name (`[[patterns.count]]` or `[[patterns.extent]]` `field`) must not equal a key LASP writes into an event object itself: `type`, `start`, `end`, `line`, `col`, `confidence`, `partial`, `matched`, `total`, `unclosed`, `block_start`, `block_end`, `alternatives`, `source`, `resembled_kind`, `membership`, `file`, `grammar`, `language`. Such a name would produce a duplicate JSON key, so the grammar fails to load with `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (captures) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count and extent fields).
 
 ### Count tables (`[[patterns.count]]`)
 
@@ -722,6 +724,7 @@ close = "}"
 - **Balanced mode** (`open` + `close`): depth-balanced forward scan to the matching close delimiter; extent = that close token's end. Unclosed, or no `open` at/after the match, ⇒ EOF. `open == close` ⇒ no nesting (first occurrence opens, next closes).
 - **Terminator mode** (`terminator`, optional `at_column`): extent = end of the first token byte-equal to `terminator`, restricted to 0-based `at_column` when supplied; none found ⇒ EOF.
 - Output: bare JSON integer (never quoted), queryable with numeric conditions (`[body>100]`), `--names-only` prints the first string capture and falls back to this integer only when the event has no string capture; `block_end` stays `null` (extent is the single region-end answer).
+- **Unclosed extents**: an event whose extent ran to EOF (no close, no `open` after the match, or no terminator) also carries `"unclosed": true`, printed after the partial keys and before captures. Closed events have no `unclosed` key at all, so the output stays byte-identical for them. The field is queryable (`[unclosed="true"]`), printable (`--field unclosed`, `--format '{unclosed}'`), and never set on `--alternatives` entries. The extent field of an unclosed event keeps its value: it stays the source length (EOF), so `unclosed` is the only signal that the region did not close.
 - Validation: mode conflict / missing mode / half-balanced / `field` empty or >64 bytes / delimiter empty or >8 bytes / `at_column` without terminator or outside 0–65535 / field collision with captures·counts / >1 table per pattern — each a load-time grammar error.
 - No extent table ⇒ byte-identical output.
 
@@ -971,6 +974,7 @@ A `parse`, `query` or `enclosing` with no matches exits 0, unlike `grep`. Script
 | `-g`/`--grammar` together with `--grammar-dir` on `parse`, `query` or `enclosing` | `error: -g/--grammar and --grammar-dir are mutually exclusive` on stderr, empty stdout, exit 1 |
 | Malformed grammar inside `--grammar-dir` | grammar error message naming the offending `.toml` path, exit 1 |
 | `[language] extensions` not an array of non-empty strings | stderr message, exit 1 |
+| Capture, count or extent field named like an event key (see Reserved field names) | `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (capture) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count, extent) on stderr, empty stdout, exit 1 |
 | `--jsonl` combined with `--names-only` | `error: --jsonl and --names-only are mutually exclusive` on stderr, exit 1 (order-independent) |
 | `--jsonl` with `version`/`help` output | `error: --jsonl is only supported on parse, parse-dir, and query commands` on stderr, exit 1 (incl. `--jsonl --version` / `--jsonl --help`) |
 | Substring operator (`~=`, `^=`, `$=`) with an unquoted value | stderr message, exit 1 |

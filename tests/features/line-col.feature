@@ -49,6 +49,6 @@ Feature: line and column after multi-line spans
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "decl", "start": 6, "end": 9, "line": 3, "confidence": 1.00, "col": 0, "name": "bar", "region": 17 }, { "type": "decl", "start": 18, "end": 21, "line": 5, "confidence": 1.00, "col": 0, "name": "qux", "region": 22 } ] }
+      { "events": [ { "type": "decl", "start": 6, "end": 9, "line": 3, "confidence": 1.00, "col": 0, "name": "bar", "region": 17 }, { "type": "decl", "start": 18, "end": 21, "line": 5, "confidence": 1.00, "col": 0, "unclosed": true, "name": "qux", "region": 22 } ] }
       """
     And stderr is empty

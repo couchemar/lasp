@@ -151,6 +151,7 @@ fn writeEventObject(
     }
     try writeEventHeader(writer, event);
     if (event.partial) try writePartialFields(writer, event);
+    if (event.unclosed) try writer.writeAll(", \"unclosed\": true");
     try writeBlockFields(writer, event);
     try writeCaptureFields(writer, event.captures);
 

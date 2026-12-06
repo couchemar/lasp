@@ -103,7 +103,7 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 7, "end": 14, "line": 2, "confidence": 1.00, "col": 0, "name": "sub", "body_end": 16 } ] }
+      { "events": [ { "type": "function", "start": 7, "end": 14, "line": 2, "confidence": 1.00, "col": 0, "unclosed": true, "name": "sub", "body_end": 16 } ] }
       """
     And stderr is empty
   Scenario: partial field selects partial events
@@ -115,7 +115,7 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "name": "add", "body_end": 16 } ] }
+      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "unclosed": true, "name": "add", "body_end": 16 } ] }
       """
     And stderr is empty
   Scenario: stdin query over the committed Erlang grammar is one line ending in one newline
@@ -406,23 +406,15 @@ Feature: query results
     Then the exit code is 0
     And stdout is "add\n"
     And stderr is empty
-  # Req 15.3: only the event type name folds case; a capture named type is exact.
-  Scenario: a capture named type keeps case-sensitive comparison
-    When I run "query *[type=\"foo\"] - -g tests/fixtures/grammars/type_capture.toml --field type" with stdin:
-      """
-      fn Foo
-      """
-    Then the exit code is 0
-    And stdout is empty
-    And stderr is empty
-  Scenario: a capture named type matches its exact text
+  # `type` is a reserved field name, so no capture can shadow the event type.
+  Scenario: a grammar with a capture named type does not load
     When I run "query *[type=\"Foo\"] - -g tests/fixtures/grammars/type_capture.toml --field type" with stdin:
       """
       fn Foo
       """
-    Then the exit code is 0
-    And stdout is "Foo\n"
-    And stderr is empty
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid capture name 'type': reserved for an event field: tests/fixtures/grammars/type_capture.toml\n"
 
   Scenario: -g with --grammar-dir is a usage error
     When I run "query function tests/fixtures/sample.zig -g examples/grammars/zig.toml --grammar-dir tests/fixtures/grammars_dir"
@@ -441,3 +433,8 @@ Feature: query results
       { "file": "tests/fixtures/sample.zig", "grammar": "erlang2.toml", "language": "erlang", "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 }
       """
     And stderr is empty
+
+  Scenario: unclosed selects an unclosed event
+    When I run "query *[unclosed=\"true\"] tests/fixtures/extent_unclosed_sample.txt -g tests/fixtures/grammars/extent_brace.toml --field type"
+    Then the exit code is 0
+    And stdout is "function\n"

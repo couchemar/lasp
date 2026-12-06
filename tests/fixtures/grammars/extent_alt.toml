@@ -1,0 +1,23 @@
+[language]
+name = "text"
+
+[keywords]
+decl = ["fn"]
+
+[[patterns]]
+type = "decl"
+sequence = ["fn", "$name:IDENTIFIER"]
+
+[[patterns.extent]]
+field = "body"
+open = "{"
+close = "}"
+
+[[patterns]]
+type = "decl"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+
+[[patterns.extent]]
+field = "body"
+open = "{"
+close = "}"

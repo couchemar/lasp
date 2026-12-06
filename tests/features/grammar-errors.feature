@@ -79,3 +79,18 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid value for '[language] name': expected a non-empty string: tests/fixtures/grammars_err/whitespace_language_name.toml\n"
+  Scenario: a capture named like an event field is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/reserved_capture.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid capture name 'unclosed': reserved for an event field: tests/fixtures/grammars_err/reserved_capture.toml\n"
+  Scenario: a count field named like an event field is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/reserved_count.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid field name 'start': reserved for an event field: tests/fixtures/grammars_err/reserved_count.toml\n"
+  Scenario: an extent field named like an event field is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/reserved_extent.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid field name 'end': reserved for an event field: tests/fixtures/grammars_err/reserved_extent.toml\n"

@@ -37,7 +37,7 @@ Feature: grammar features end to end
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "clause", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0, "region": 22 }, { "type": "clause", "start": 23, "end": 28, "line": 5, "confidence": 1.00, "col": 0, "region": 36 } ] }
+      { "events": [ { "type": "clause", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0, "region": 22 }, { "type": "clause", "start": 23, "end": 28, "line": 5, "confidence": 1.00, "col": 0, "unclosed": true, "region": 36 } ] }
       """
     And stderr is empty
   Scenario: numeric query on an extent field
@@ -171,7 +171,7 @@ Feature: grammar features end to end
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "n": "foo", "body": 56 }, { "type": "function", "start": 38, "end": 51, "line": 4, "confidence": 1.00, "col": 0, "n": "bar", "body": 56 } ] }
+      { "events": [ { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "n": "foo", "body": 56 }, { "type": "function", "start": 38, "end": 51, "line": 4, "confidence": 1.00, "col": 0, "unclosed": true, "n": "bar", "body": 56 } ] }
       """
     And stderr is empty
   Scenario: names-only on a multi-line string capture is plain unescaped text
@@ -301,5 +301,47 @@ Feature: grammar features end to end
     And stdout is:
       """
       { "events": [ { "type": "call", "start": 17, "end": 25, "line": 2, "confidence": 1.00, "col": 0 } ] }
+      """
+    And stderr is empty
+
+  Scenario: an unclosed balanced extent is reported
+    When I run "parse tests/fixtures/extent_unclosed_sample.txt -g tests/fixtures/grammars/extent_brace.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "n": "foo", "body": 36 }
+      """
+
+  Scenario: an extent with no open after the match is unclosed
+    When I run "parse tests/fixtures/extent_no_open_sample.txt -g tests/fixtures/grammars/extent_brace.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "n": "foo", "body": 16 }
+      """
+
+  Scenario: an unclosed terminator extent is reported
+    When I run "parse tests/fixtures/extent_unclosed_term_sample.txt -g tests/fixtures/grammars/extent_terminator.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "clause", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "region": 21 }
+      """
+
+  Scenario: a closed extent has no unclosed key
+    When I run "parse tests/fixtures/extent_brace_sample.txt -g tests/fixtures/grammars/extent_brace.toml --jsonl"
+    Then the exit code is 0
+    And stdout does not contain "unclosed"
+
+  Scenario: field prints unclosed
+    When I run "parse tests/fixtures/extent_unclosed_sample.txt -g tests/fixtures/grammars/extent_brace.toml --field unclosed"
+    Then the exit code is 0
+    And stdout is "true\n"
+  Scenario: alternatives never carry unclosed
+    When I run "parse tests/fixtures/extent_alt_sample.txt -g tests/fixtures/grammars/extent_alt.toml --alternatives"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "decl", "start": 0, "end": 10, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "name": "alpha", "body": 17, "alternatives": [ { "type": "decl", "confidence": 1.00, "name": "alpha" } ] } ] }
       """
     And stderr is empty

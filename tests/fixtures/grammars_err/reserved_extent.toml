@@ -1,0 +1,10 @@
+[language]
+name = "bad"
+extensions = [".zig"]
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+[[patterns.extent]]
+field = "end"
+open = "{"
+close = "}"
