@@ -101,6 +101,7 @@ digraph lasp_deps {
     "parseSequenceElementV" [label="parseSequenceElementV"];
     "parseTokensSection" [label="parseTokensSection"];
     "parseWeightsSection" [label="parseWeightsSection"];
+    "rejectReserved" [label="rejectReserved"];
     "reqString" [label="reqString"];
     "reqTableArray" [label="reqTableArray"];
     "set" [label="set"];
@@ -422,6 +423,7 @@ digraph lasp_deps {
   "parseCountTables" -> "len";
   "parseCountTables" -> "optString";
   "parseCountTables" -> "optTableArray";
+  "parseCountTables" -> "rejectReserved";
   "parseCountTables" -> "reqString";
   "parseDocument" -> "parse";
   "parseEvents" -> "parse";
@@ -432,6 +434,7 @@ digraph lasp_deps {
   "parseExtentSpec" -> "len";
   "parseExtentSpec" -> "optInt";
   "parseExtentSpec" -> "optTableArray";
+  "parseExtentSpec" -> "rejectReserved";
   "parseExtentSpec" -> "reqString";
   "parseGrammar" -> "parseGrammarDiag";
   "parseGrammarDiag" -> "parseBlocksSection";
@@ -475,6 +478,7 @@ digraph lasp_deps {
   "parsePattern" -> "parsePatternPosition";
   "parsePattern" -> "parsePatternPrior";
   "parsePattern" -> "parseSequenceElementV";
+  "parsePattern" -> "rejectReserved";
   "parsePattern" -> "stringItemOf";
   "parsePatternConstraints" -> "at";
   "parsePatternConstraints" -> "has";
@@ -526,6 +530,7 @@ digraph lasp_deps {
   "readSourceFile" -> "reportError";
   "rejectLineFlagsWithoutGrammar" -> "fatalError";
   "rejectNamesOnlyMulti" -> "fatalError";
+  "rejectReserved" -> "set";
   "renderLine" -> "namesOnlyLine";
   "renderLine" -> "writeAll";
   "reqString" -> "optString";

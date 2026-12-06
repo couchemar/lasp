@@ -39,6 +39,7 @@ digraph lasp_deps {
     "parser/engine" [label="parser/engine"];
     "parser/events" [label="parser/events"];
     "parser/resemblance" [label="parser/resemblance"];
+    "parser/scan_index" [label="parser/scan_index"];
     "parser/tokenizer" [label="parser/tokenizer"];
   }
   subgraph "cluster_query" {
@@ -125,9 +126,11 @@ digraph lasp_deps {
   "parser/engine" -> "grammar/loader";
   "parser/engine" -> "parser/events";
   "parser/engine" -> "parser/resemblance";
+  "parser/engine" -> "parser/scan_index";
   "parser/engine" -> "parser/tokenizer";
   "parser/events" -> "parser/tokenizer";
   "parser/resemblance" -> "parser/tokenizer";
+  "parser/scan_index" -> "parser/tokenizer";
   "parser/tokenizer" -> "grammar/types";
   "query/evaluator" -> "parser/events";
   "query/evaluator" -> "query/filter";
