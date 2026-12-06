@@ -88,6 +88,7 @@ fn resolveSourced(event: StructuralEvent, name: []const u8) Resolution {
     if (event.partial and std.mem.eql(u8, name, "matched")) return .{ .value = .{ .integer = @intCast(event.matched) } };
     if (event.partial and std.mem.eql(u8, name, "total")) return .{ .value = .{ .integer = @intCast(event.total) } };
     if (event.unclosed and std.mem.eql(u8, name, "unclosed")) return .{ .value = .{ .string = "true" } };
+    if (std.mem.eql(u8, name, "pattern")) return .{ .value = .{ .integer = event.pattern_index } };
     // Built-in names are reserved at grammar load, so no loaded capture shadows them.
     if (std.mem.eql(u8, name, "type")) return .{ .value = .{ .string = event.type_name }, .ignore_case = true };
     if (std.mem.eql(u8, name, "line")) return .{ .value = .{ .position = event.line } };

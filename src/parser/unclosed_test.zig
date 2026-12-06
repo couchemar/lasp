@@ -43,7 +43,7 @@ fn run(alloc: std.mem.Allocator, grammar_source: []const u8, src: []const u8, al
 
 fn serialize(alloc: std.mem.Allocator, events: []const StructuralEvent, with_alternatives: bool) ![]const u8 {
     var aw: std.Io.Writer.Allocating = .init(alloc);
-    try json.serializeEventsWithAlternatives(events, with_alternatives, &aw.writer);
+    try json.serializeEventsWithAlternatives(events, .{ .include_alternatives = with_alternatives }, &aw.writer);
     return aw.toOwnedSlice();
 }
 

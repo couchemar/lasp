@@ -200,7 +200,7 @@ LASP is pre-release. Do not keep compatibility with earlier formats or APIs: rem
 ## Conventions
 
 - When a fix or feature lands, add an entry under `[Unreleased]` in `CHANGELOG.md` (Keep a Changelog format), referencing the issue number when there is one.
-- The last step of every implementation cycle is baking the stable binary: `zig build && cp zig-out/bin/lasp .bin/lasp`.
+- The last step of every implementation cycle is baking the stable binary (`zig build && cp zig-out/bin/lasp .bin/lasp`), and it runs only after the user confirms the fresh-cache suite.
 
 - Full CLI reference and the executable contract's step vocabulary: [AGENT_USAGE.md](AGENT_USAGE.md). Architecture overview and project structure: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md).
 - Keep the module import graph acyclic: `./tools/import_cycles.sh zig-out/bin/lasp` must exit 0. A test-only helper module (`*_test_helpers.zig`) must NEVER be imported by the production module it serves — move that module's tests into a sibling `*_test.zig` (registered from `main.zig`'s test block) instead, so the dependency stays one-way.

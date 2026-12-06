@@ -272,3 +272,11 @@ Feature: enclosing lookup
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: -g/--grammar and --grammar-dir are mutually exclusive\n"
+  Scenario: provenance writes the pattern index of the enclosing event
+    When I run "enclosing tests/fixtures/union_sample.txt 1 -g tests/fixtures/grammars/union.toml --provenance"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "decl", "start": 0, "end": 10, "line": 1, "confidence": 1.00, "pattern": 1, "col": 0, "name": "alpha" } ] }
+      """
+    And stderr is empty

@@ -94,3 +94,9 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid field name 'end': reserved for an event field: tests/fixtures/grammars_err/reserved_extent.toml\n"
+
+  Scenario: a capture named like the pattern field is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/reserved_capture_pattern.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid capture name 'pattern': reserved for an event field: tests/fixtures/grammars_err/reserved_capture_pattern.toml\n"

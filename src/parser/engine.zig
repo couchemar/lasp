@@ -131,6 +131,10 @@ fn patternMaxScore(sequence: []const loader.SequenceElement, weights: loader.Evi
 
 // --- Competing Pattern Evaluation ---
 
+/// `CandidateEvent.pattern_index` of a resemblance candidate: it comes from
+/// token resemblance, not from a grammar pattern, so no index is in range.
+/// Such candidates only ever appear as alternatives, never as winners.
+pub const resemblance_pattern_index: usize = std.math.maxInt(usize);
 pub const CandidateEvent = struct {
     event: StructuralEvent,
     match_length: usize,
@@ -463,7 +467,7 @@ fn appendResemblanceCandidates(
                 .confidence = hit.score,
             },
             .match_length = tok.end - tok.start,
-            .pattern_index = std.math.maxInt(usize),
+            .pattern_index = resemblance_pattern_index,
             .origin_index = origin_index,
             .source = .resemblance,
         });
@@ -616,6 +620,7 @@ pub const ParseState = struct {
                 .captures = cand.event.captures,
                 .source = cand.source,
                 .partial = cand.partial,
+                .pattern_index = if (cand.pattern_index == resemblance_pattern_index) null else @intCast(cand.pattern_index),
             };
             alt_idx += 1;
         }
@@ -1115,6 +1120,7 @@ pub fn bufferCandidate(
     else
         .{ .fields = &.{}, .region_end = null, .unclosed = false };
 
+    std.debug.assert(event_info.pattern_index < env.patterns.len);
     const event = StructuralEvent{
         .type_name = event_info.type_name,
         .captures = event_captures,
@@ -1126,6 +1132,7 @@ pub fn bufferCandidate(
         .line = pattern_line,
         .col = view.origin.col,
         .confidence = confidence,
+        .pattern_index = @intCast(event_info.pattern_index),
         .block_start = env.block_stack.top(),
     };
 

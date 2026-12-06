@@ -17,7 +17,7 @@ const testEvent = H.testEvent;
 const expectCell = H.expectCell;
 test "output.write events: wrapped adds one newline, jsonl adds none" {
     const list = [_]events.StructuralEvent{ testEvent("a"), testEvent("b") };
-    const p: Payload = .{ .events = .{ .list = &list, .include_alternatives = false } };
+    const p: Payload = .{ .events = .{ .list = &list, .opts = .{} } };
     try expectCell(p, .wrapped, .events, "\n");
     try expectCell(p, .jsonl, .events, "");
 }
@@ -32,7 +32,7 @@ test "output.write tokens: wrapped adds one newline, jsonl none" {
 test "output.write dir_results: wrapped adds one newline, jsonl none" {
     const list = [_]events.StructuralEvent{testEvent("a")};
     const entries = [_]json.DirResult{.{ .file = "f.zig", .grammar = "g.toml", .events = &list }};
-    const p: Payload = .{ .dir_results = .{ .entries = &entries, .include_alternatives = false } };
+    const p: Payload = .{ .dir_results = .{ .entries = &entries, .opts = .{} } };
     try expectCell(p, .wrapped, .dir, "\n");
     try expectCell(p, .jsonl, .dir, "");
 }
@@ -41,12 +41,21 @@ test "forGrammars: one entry is bare events, several are dir_results" {
     const list = [_]events.StructuralEvent{testEvent("a")};
     const one = [_]json.DirResult{.{ .file = "f", .grammar = "g", .events = &list }};
     const two = [_]json.DirResult{ one[0], one[0] };
-    try std.testing.expect(forGrammars(&one, true) == .events);
-    try std.testing.expect(forGrammars(&one, true).events.include_alternatives);
-    try std.testing.expect(forGrammars(&two, false) == .dir_results);
-    try std.testing.expectEqual(@as(usize, 2), forGrammars(&two, false).dir_results.entries.len);
+    try std.testing.expect(forGrammars(&one, .{ .include_alternatives = true }) == .events);
+    try std.testing.expect(forGrammars(&one, .{ .include_alternatives = true }).events.opts.include_alternatives);
+    try std.testing.expect(forGrammars(&two, .{}) == .dir_results);
+    try std.testing.expectEqual(@as(usize, 2), forGrammars(&two, .{}).dir_results.entries.len);
 }
 
+test "serializeOptsOf: every output switch comes from the parsed flags" {
+    var base = try cli.parseArgs(&.{ "parse", "f.zig" });
+    try std.testing.expect(!output.serializeOptsOf(base).include_alternatives);
+    try std.testing.expect(!output.serializeOptsOf(base).provenance);
+    base.flags.resemble = true;
+    base.flags.provenance = true;
+    try std.testing.expect(output.serializeOptsOf(base).include_alternatives);
+    try std.testing.expect(output.serializeOptsOf(base).provenance);
+}
 test "framingOf: jsonl, neither; names-only is line output" {
     const base = try cli.parseArgs(&.{ "parse", "f.zig" });
     try std.testing.expectEqual(Framing.wrapped, framingOf(base));

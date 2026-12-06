@@ -1388,3 +1388,23 @@ test "matchesCondition: a capture named type keeps case-sensitive comparison" {
     try testing.expect(matchesCondition(ev, exact));
     try testing.expect(!matchesCondition(ev, prefix));
 }
+
+// Feature: pattern-provenance, Property 2: the resolver returns the index
+test "property: pattern resolves to the event's pattern index" {
+    const idx_gen = gen.intRange(u32, 0, 40);
+    try minish.check(testing.allocator, idx_gen, struct {
+        fn prop(idx: u32) !void {
+            const ev: StructuralEvent = .{
+                .type_name = "t",
+                .captures = &.{},
+                .start = 0,
+                .end = 1,
+                .line = 1,
+                .col = 0,
+                .confidence = 1.0,
+                .pattern_index = idx,
+            };
+            try testing.expectEqual(evmod.ResolvedValue{ .integer = idx }, evmod.resolveField(ev, "pattern"));
+        }
+    }.prop, .{ .num_runs = 100 });
+}

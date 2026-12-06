@@ -85,6 +85,7 @@ pub const reserved_event_keys = [_][]const u8{
     "matched",
     "total",
     "unclosed",
+    "pattern",
     "block_start",
     "block_end",
     "alternatives",

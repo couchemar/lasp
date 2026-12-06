@@ -144,3 +144,11 @@ Feature: parse-dir results
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --field/--format requires a grammar\n"
+  Scenario: provenance writes the pattern index of every directory entry
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --provenance"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "language": "python", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] } ]
+      """
+    And stderr is empty

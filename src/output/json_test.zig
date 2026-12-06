@@ -22,6 +22,8 @@ const serializeDirResultsNdjson = json.serializeDirResultsNdjson;
 const tokenKindToString = json.tokenKindToString;
 const writeJsonString = json.writeJsonString;
 const Alternative = json.Alternative;
+const SerializeOpts = json.SerializeOpts;
+const alts_on: SerializeOpts = .{ .include_alternatives = true };
 
 /// Test helper: runs a serializer into an allocating writer and returns the
 /// bytes. `items` is the collection the serializer consumes first — its element
@@ -511,7 +513,7 @@ test "serializeEventsWithAlternatives: winner with two alternatives" {
             .{ .type_name = "ref", .confidence = 0.3, .captures = &.{} },
         },
     };
-    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
     defer testing.allocator.free(result);
     try testing.expect(std.mem.indexOf(u8, result, "\"alternatives\": [ { \"type\": \"call\", \"confidence\": 0.50, \"callee\": \"run\" }, { \"type\": \"ref\", \"confidence\": 0.30 } ]") != null);
     // Winner keeps its own fields.
@@ -536,7 +538,7 @@ test "serializeEventsWithAlternatives: only a partial loser carries the partial 
             .{ .type_name = "ref", .confidence = 0.3, .captures = &.{} },
         },
     };
-    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
     defer testing.allocator.free(result);
     try testing.expect(std.mem.indexOf(u8, result, "\"alternatives\": [ { \"type\": \"call\", \"confidence\": 0.50, \"partial\": true }, { \"type\": \"ref\", \"confidence\": 0.30 } ]") != null);
 }
@@ -562,7 +564,7 @@ test "property: flag-off byte-identical output" {
                     .captures = &.{},
                 }},
             };
-            const with_flag = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{false});
+            const with_flag = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
             defer testing.allocator.free(with_flag);
             const old = try serializeToBytes(serializeEvents, StructuralEvent, &.{ev}, .{});
             defer testing.allocator.free(old);
@@ -584,7 +586,7 @@ test "property: empty-array invariant" {
         .col = 0,
         .confidence = 1.0,
     };
-    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
     defer testing.allocator.free(result);
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
     defer parsed.deinit();
@@ -614,7 +616,7 @@ test "property: alternative field set" {
                     .captures = &.{.{ .field_name = "callee", .value = name }},
                 }},
             };
-            const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+            const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
             defer testing.allocator.free(result);
             const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
             defer parsed.deinit();
@@ -646,7 +648,7 @@ test "serializeEventsWithAlternatives: resemblance alternative carries source ma
             .{ .type_name = "number", .confidence = 0.83, .captures = &.{}, .source = .resemblance },
         },
     };
-    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
     defer testing.allocator.free(result);
 
     // Exact bytes: resemblance alternative carries type, confidence, source,
@@ -667,12 +669,12 @@ test "serializeEventsWithAlternatives: resemblance marker absent when flag off o
             .{ .type_name = "call", .confidence = 0.5, .captures = &.{} },
         },
     };
-    const off = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{false});
+    const off = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(off);
     try testing.expect(std.mem.indexOf(u8, off, "source") == null);
     try testing.expect(std.mem.indexOf(u8, off, "resemblance") == null);
 
-    const on = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+    const on = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
     defer testing.allocator.free(on);
     try testing.expect(std.mem.indexOf(u8, on, "source") == null);
 }
@@ -691,7 +693,7 @@ test "serializeEventsWithAlternatives: resemblance output is valid JSON" {
             .{ .type_name = "other", .confidence = 0.4, .captures = &.{} },
         },
     };
-    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
     defer testing.allocator.free(result);
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
     defer parsed.deinit();
@@ -718,7 +720,7 @@ test "serializeEventsWithAlternatives: count-only event renders bare integer" {
         .confidence = 1.0,
         .int_fields = &.{.{ .field_name = "args", .value = 2 }},
     };
-    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{false});
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
     try testing.expect(std.mem.indexOf(u8, result, "\"args\": 2") != null);
     try testing.expect(std.mem.indexOf(u8, result, "\"args\": \"2\"") == null);
@@ -738,7 +740,7 @@ test "serializeEventsWithAlternatives: zero count renders 0; int fields ride alo
             .{ .field_name = "nested", .value = 3 },
         },
     };
-    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{false});
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
     try testing.expect(std.mem.indexOf(u8, result, "\"name\": \"add\"") != null);
     try testing.expect(std.mem.indexOf(u8, result, "\"args\": 0") != null);
@@ -764,7 +766,7 @@ test "property: integer fields serialize as valid bare-integer JSON" {
                     .{ .field_name = "x", .value = n + 1 },
                 },
             };
-            const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{false});
+            const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
             defer testing.allocator.free(result);
             const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
             defer parsed.deinit();
@@ -782,7 +784,7 @@ test "property: integer fields serialize as valid bare-integer JSON" {
 // a JSON array of {file, grammar, events}; event bytes match the single-file
 // serializer; empty list emits [].
 test "serializeDirResults: empty entry list emits []" {
-    const result = try serializeToBytes(serializeDirResults, DirResult, &.{}, .{false});
+    const result = try serializeToBytes(serializeDirResults, DirResult, &.{}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
     try testing.expectEqualStrings("[]", result);
 }
@@ -801,7 +803,7 @@ test "serializeDirResults: entries carry file/grammar/events and escape strings"
         .{ .file = "a.erl", .grammar = "erlang.toml", .events = &.{ev} },
         .{ .file = "sub/quote\"file.py", .grammar = "python.toml", .events = &.{} },
     };
-    const result = try serializeToBytes(serializeDirResults, DirResult, &entries, .{false});
+    const result = try serializeToBytes(serializeDirResults, DirResult, &entries, .{SerializeOpts{}});
     defer testing.allocator.free(result);
 
     // Valid JSON array of two objects.
@@ -818,7 +820,7 @@ test "serializeDirResults: entries carry file/grammar/events and escape strings"
     try testing.expectEqual(@as(usize, 0), second.get("events").?.array.items.len);
 
     // Event object bytes are identical to the single-file serializer's.
-    const single = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{false});
+    const single = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(single);
     const single_parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, single, .{});
     defer single_parsed.deinit();
@@ -850,7 +852,7 @@ fn stringifyValue(allocator: std.mem.Allocator, v: std.json.Value) ![]const u8 {
 
 // Feature: ndjson-output, Unit: empty result emits zero bytes (R5)
 test "serializeEventsNdjson: empty → zero bytes" {
-    const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, &.{}, .{false});
+    const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, &.{}, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 0), out.len);
 }
@@ -862,7 +864,7 @@ test "serializeTokensNdjson: empty → zero bytes" {
 }
 
 test "serializeDirResultsNdjson: empty → zero bytes" {
-    const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, &.{}, .{false});
+    const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, &.{}, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 0), out.len);
 }
@@ -878,7 +880,7 @@ test "serializeEventsNdjson: one event → one line ending in single \\n" {
         .col = 0,
         .confidence = 0.95,
     };
-    const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, &.{ev}, .{false});
+    const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, out, "\n"));
     try testing.expectEqual(out[out.len - 1], '\n');
@@ -895,7 +897,7 @@ test "serializeEventsNdjson: N events → N lines, N newlines, final byte \\n" {
         .{ .type_name = "b", .captures = &.{}, .start = 2, .end = 3, .line = 1, .col = 2, .confidence = 0.5 },
         .{ .type_name = "c", .captures = &.{}, .start = 4, .end = 5, .line = 2, .col = 0, .confidence = 0.25 },
     };
-    const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, &evs, .{false});
+    const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, &evs, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 3), std.mem.count(u8, out, "\n"));
     try testing.expectEqual(out[out.len - 1], '\n');
@@ -946,7 +948,7 @@ test "serializeDirResultsNdjson: flattened file/grammar leading; zero-event entr
         .{ .file = "b.py", .grammar = "python.toml", .events = &.{} },
         .{ .file = "c.rs", .grammar = "rust.toml", .events = &.{ev} },
     };
-    const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, &entries, .{false});
+    const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, &entries, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 2), std.mem.count(u8, out, "\n"));
     var it = std.mem.splitScalar(u8, out, '\n');
@@ -1324,7 +1326,7 @@ test "property: byte-identical output when the flag is off (refactor guard)" {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
             const events = try buildEventsSalted(pairs, null, arena.allocator());
-            const actual = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{true});
+            const actual = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{alts_on});
             defer testing.allocator.free(actual);
             const expected = try referenceWrappedEvents(events, true, testing.allocator);
             defer testing.allocator.free(expected);
@@ -1348,7 +1350,7 @@ test "property: byte-identical output when the flag is off (refactor guard)" {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
             const entries = try buildDirResultsSalted(models, null, arena.allocator());
-            const actual = try serializeToBytes(serializeDirResults, DirResult, entries, .{true});
+            const actual = try serializeToBytes(serializeDirResults, DirResult, entries, .{alts_on});
             defer testing.allocator.free(actual);
             const expected = try referenceWrappedDirResults(entries, true, testing.allocator);
             defer testing.allocator.free(expected);
@@ -1375,7 +1377,7 @@ test "property: reference comparison holds with adversarial strings" {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
             const events = try buildEventsSalted(v[0], v[1], arena.allocator());
-            const actual = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{true});
+            const actual = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{alts_on});
             defer testing.allocator.free(actual);
             const expected = try referenceWrappedEvents(events, true, testing.allocator);
             defer testing.allocator.free(expected);
@@ -1394,7 +1396,7 @@ test "property: reference comparison holds with adversarial strings" {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
             const entries = try buildDirResultsSalted(v[0], v[1], arena.allocator());
-            const actual = try serializeToBytes(serializeDirResults, DirResult, entries, .{true});
+            const actual = try serializeToBytes(serializeDirResults, DirResult, entries, .{alts_on});
             defer testing.allocator.free(actual);
             const expected = try referenceWrappedDirResults(entries, true, testing.allocator);
             defer testing.allocator.free(expected);
@@ -1411,7 +1413,7 @@ test "property: each NDJSON record is one complete JSON value on one line" {
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
             const events = try buildEventsSalted(pairs, null, arena.allocator());
-            const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{true});
+            const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{alts_on});
             defer testing.allocator.free(out);
             var it = std.mem.splitScalar(u8, out, '\n');
             var lines: usize = 0;
@@ -1436,13 +1438,13 @@ test "property: Wrapped to NDJSON event-set equivalence" {
             defer arena.deinit();
             const events = try buildEventsSalted(pairs, null, arena.allocator());
 
-            const wrapped = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{true});
+            const wrapped = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{alts_on});
             defer testing.allocator.free(wrapped);
             const parsed_wrapped = try std.json.parseFromSlice(std.json.Value, testing.allocator, wrapped, .{});
             defer parsed_wrapped.deinit();
             const wrapped_events = parsed_wrapped.value.object.get("events").?.array.items;
 
-            const nd = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{true});
+            const nd = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{alts_on});
             defer testing.allocator.free(nd);
             var it = std.mem.splitScalar(u8, nd, '\n');
             var idx: usize = 0;
@@ -1497,7 +1499,7 @@ test "property: exact line framing — N events ⇒ N newlines, zero ⇒ zero by
             var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena.deinit();
             const events = try buildEventsSalted(pairs, null, arena.allocator());
-            const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{false});
+            const out = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{SerializeOpts{}});
             defer testing.allocator.free(out);
             var nl: usize = 0;
             for (out) |b| {
@@ -1525,7 +1527,7 @@ test "property: Dir_Mode flattened lines carry correct envelope" {
                 for (entries) |e| n += e.events.len;
                 break :blk n;
             };
-            const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, entries, .{false});
+            const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, entries, .{SerializeOpts{}});
             defer testing.allocator.free(out);
             var it = std.mem.splitScalar(u8, out, '\n');
             var entry_idx: usize = 0;
@@ -1552,7 +1554,7 @@ test "property: Dir_Mode flattened lines carry correct envelope" {
                 _ = stripped.orderedRemove("file");
                 _ = stripped.orderedRemove("grammar");
 
-                const single_out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{false});
+                const single_out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
                 defer testing.allocator.free(single_out);
                 const parsed_single = try std.json.parseFromSlice(std.json.Value, testing.allocator, single_out, .{});
                 defer parsed_single.deinit();
@@ -1576,9 +1578,9 @@ test "property: No added field names in Single_File_Mode" {
             defer arena.deinit();
             const ev = try buildEventAlloc(p.model, p.alts, arena.allocator());
             const events = &[_]StructuralEvent{ev};
-            const nd = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{true});
+            const nd = try serializeToBytes(serializeEventsNdjson, StructuralEvent, events, .{alts_on});
             defer testing.allocator.free(nd);
-            const wr = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{true});
+            const wr = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, events, .{alts_on});
             defer testing.allocator.free(wr);
             const p_nd = try std.json.parseFromSlice(std.json.Value, testing.allocator, nd[0 .. nd.len - 1], .{});
             defer p_nd.deinit();
@@ -1654,7 +1656,7 @@ test "exploration: alternative type, capture field name, and capture value are e
             .captures = &.{.{ .field_name = "x\"y", .value = "l1\nl2" }},
         }},
     };
-    const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+    const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
     defer testing.allocator.free(out);
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, out, .{});
     defer parsed.deinit();
@@ -1674,7 +1676,7 @@ test "exploration: resembled_kind with backslash is escaped" {
         .confidence = 1.0,
         .alternatives = &.{.{ .type_name = "n\\um", .confidence = 0.83, .captures = &.{}, .source = .resemblance }},
     };
-    const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{true});
+    const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{alts_on});
     defer testing.allocator.free(out);
     try testing.expect(std.mem.indexOf(u8, out, "\"resembled_kind\": \"n\\\\um\"") != null);
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, out, .{});
@@ -1691,7 +1693,7 @@ test "exploration: parse-dir envelope control bytes, wrapped" {
     }};
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
-    try serializeDirResults(&entries, false, &aw.writer);
+    try serializeDirResults(&entries, .{}, &aw.writer);
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, aw.written(), .{});
     defer parsed.deinit();
     const obj = parsed.value.array.items[0].object;
@@ -1707,7 +1709,7 @@ test "exploration: parse-dir envelope control bytes, NDJSON" {
     }};
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
-    try serializeDirResultsNdjson(&entries, false, &aw.writer);
+    try serializeDirResultsNdjson(&entries, .{}, &aw.writer);
     const out = aw.written();
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, out, "\n"));
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, out[0 .. out.len - 1], .{});
@@ -1723,7 +1725,7 @@ test "exploration: jsonl newline count equals record count with LF and CR in cap
     };
     var aw: std.Io.Writer.Allocating = .init(testing.allocator);
     defer aw.deinit();
-    try serializeEventsNdjson(&evs, false, &aw.writer);
+    try serializeEventsNdjson(&evs, .{}, &aw.writer);
     const out = aw.written();
     try testing.expectEqual(@as(usize, evs.len), std.mem.count(u8, out, "\n"));
     try testing.expectEqual(@as(usize, 0), std.mem.count(u8, out, "\r"));
@@ -1871,21 +1873,21 @@ test "property: adversarial valid UTF-8 round-trips through std.json in every fr
             // Wrapped events (with alternatives).
             {
                 var aw: std.Io.Writer.Allocating = .init(a);
-                try serializeEventsWithAlternatives(events, true, &aw.writer);
+                try serializeEventsWithAlternatives(events, alts_on, &aw.writer);
                 const doc = try std.json.parseFromSliceLeaky(std.json.Value, a, aw.written(), .{});
                 try expectEventsRoundTrip(doc.object.get("events").?.array.items, events);
             }
             // --jsonl records.
             {
                 var aw: std.Io.Writer.Allocating = .init(a);
-                try serializeEventsNdjson(events, true, &aw.writer);
+                try serializeEventsNdjson(events, alts_on, &aw.writer);
                 const lines = try parseNdjsonLines(a, aw.written(), events.len);
                 for (events, lines) |ev, line| try expectEventRoundTrip(line.object, ev);
             }
             // parse-dir wrapped array.
             {
                 var aw: std.Io.Writer.Allocating = .init(a);
-                try serializeDirResults(&entries, true, &aw.writer);
+                try serializeDirResults(&entries, alts_on, &aw.writer);
                 const doc = try std.json.parseFromSliceLeaky(std.json.Value, a, aw.written(), .{});
                 try testing.expectEqual(entries.len, doc.array.items.len);
                 for (entries, doc.array.items) |en, item| {
@@ -1897,7 +1899,7 @@ test "property: adversarial valid UTF-8 round-trips through std.json in every fr
             // parse-dir NDJSON records (one line per event, envelope leading).
             {
                 var aw: std.Io.Writer.Allocating = .init(a);
-                try serializeDirResultsNdjson(&entries, true, &aw.writer);
+                try serializeDirResultsNdjson(&entries, alts_on, &aw.writer);
                 const lines = try parseNdjsonLines(a, aw.written(), entries.len * events.len);
                 var i: usize = 0;
                 for (entries) |en| {
@@ -1956,7 +1958,7 @@ test "preservation: value-class bytes pinned (quote, backslash, slash, DEL, high
         .col = 0,
         .confidence = 1.0,
     };
-    const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{false});
+    const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expectEqualStrings(
         "{ \"events\": [ { \"type\": \"t\", \"start\": 0, \"end\": 1, \"line\": 1, \"confidence\": 1.00, \"col\": 0, \"s\": \"q\\\"b\\\\/\x7f\xff\xc3\xa9\" } ] }",
@@ -2059,10 +2061,10 @@ test "property: records carry the association exactly" {
             };
             var wrapped: std.Io.Writer.Allocating = .init(allocator);
             defer wrapped.deinit();
-            try serializeDirResults(&entries, false, &wrapped.writer);
+            try serializeDirResults(&entries, .{}, &wrapped.writer);
             var ndjson: std.Io.Writer.Allocating = .init(allocator);
             defer ndjson.deinit();
-            try serializeDirResultsNdjson(&entries, false, &ndjson.writer);
+            try serializeDirResultsNdjson(&entries, .{}, &ndjson.writer);
 
             var w = try std.json.parseFromSlice(std.json.Value, allocator, wrapped.written(), .{});
             defer w.deinit();
@@ -2099,11 +2101,119 @@ test "property: records carry the association exactly" {
     }.prop, .{ .num_runs = 100 });
 }
 
+/// Test-local expected format of the pre-provenance serializer: the provenance
+/// output with every `, "pattern": N` fragment removed.
+fn stripPattern(allocator: std.mem.Allocator, with_pattern: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    const needle = ", \"pattern\": ";
+    var rest = with_pattern;
+    while (std.mem.indexOf(u8, rest, needle)) |at| {
+        try out.appendSlice(allocator, rest[0..at]);
+        var end = at + needle.len;
+        while (end < rest.len and std.ascii.isDigit(rest[end])) end += 1;
+        rest = rest[end..];
+    }
+    try out.appendSlice(allocator, rest);
+    return out.items;
+}
+fn expectPatternKeys(obj: std.json.ObjectMap, ev: StructuralEvent) !void {
+    try testing.expectEqual(@as(i64, ev.pattern_index), obj.get("pattern").?.integer);
+    const alts = obj.get("alternatives").?.array.items;
+    try testing.expectEqual(ev.alternatives.len, alts.len);
+    for (ev.alternatives, alts) |a, av| {
+        if (a.pattern_index) |idx| {
+            try testing.expectEqual(@as(i64, idx), av.object.get("pattern").?.integer);
+        } else {
+            try testing.expect(!av.object.contains("pattern"));
+        }
+    }
+}
+// Feature: pattern-provenance, Property 3: Opt-in serialization
+test "property: provenance adds pattern keys only when on, in every framing" {
+    const g = comptime gen.intRange(u8, 0, 63);
+    try minish.check(testing.allocator, g, struct {
+        fn prop(v: u8) !void {
+            var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const n: usize = 1 + v % 4;
+            const events = try a.alloc(StructuralEvent, n);
+            for (events, 0..) |*ev, e| {
+                const alts = try a.alloc(Alternative, 2);
+                alts[0] = .{ .type_name = "g", .confidence = 0.5, .captures = &.{}, .pattern_index = @intCast((v + e + 1) % 7) };
+                alts[1] = .{ .type_name = "r", .confidence = 0.6, .captures = &.{}, .source = .resemblance };
+                ev.* = .{
+                    .type_name = "t",
+                    .captures = &.{},
+                    .start = e,
+                    .end = e + 1,
+                    .line = 1,
+                    .col = 0,
+                    .confidence = 1.0,
+                    .alternatives = alts,
+                    .pattern_index = @intCast((v * 3 + e) % 11),
+                };
+            }
+            const entries = [_]DirResult{
+                .{ .file = "f", .grammar = "g", .events = events },
+                .{ .file = "h", .grammar = "g", .language = "l", .events = events },
+            };
+            const on: SerializeOpts = .{ .include_alternatives = true, .provenance = true };
+            // Single framing, wrapped.
+            {
+                var aw: std.Io.Writer.Allocating = .init(a);
+                try serializeEventsWithAlternatives(events, on, &aw.writer);
+                const doc = try std.json.parseFromSliceLeaky(std.json.Value, a, aw.written(), .{});
+                const items = doc.object.get("events").?.array.items;
+                try testing.expectEqual(n, items.len);
+                for (events, items) |ev, item| try expectPatternKeys(item.object, ev);
+                var off: std.Io.Writer.Allocating = .init(a);
+                try serializeEventsWithAlternatives(events, alts_on, &off.writer);
+                try testing.expectEqualStrings(off.written(), try stripPattern(a, aw.written()));
+                try testing.expect(std.mem.indexOf(u8, off.written(), "\"pattern\"") == null);
+            }
+            // Single framing, jsonl.
+            {
+                var aw: std.Io.Writer.Allocating = .init(a);
+                try serializeEventsNdjson(events, on, &aw.writer);
+                const lines = try parseNdjsonLines(a, aw.written(), n);
+                for (events, lines) |ev, line| try expectPatternKeys(line.object, ev);
+                var off: std.Io.Writer.Allocating = .init(a);
+                try serializeEventsNdjson(events, alts_on, &off.writer);
+                try testing.expectEqualStrings(off.written(), try stripPattern(a, aw.written()));
+            }
+            // Multi_Records, wrapped.
+            {
+                var aw: std.Io.Writer.Allocating = .init(a);
+                try serializeDirResults(&entries, on, &aw.writer);
+                const doc = try std.json.parseFromSliceLeaky(std.json.Value, a, aw.written(), .{});
+                for (doc.array.items) |item| {
+                    const items = item.object.get("events").?.array.items;
+                    try testing.expectEqual(n, items.len);
+                    for (events, items) |ev, ei| try expectPatternKeys(ei.object, ev);
+                }
+                var off: std.Io.Writer.Allocating = .init(a);
+                try serializeDirResults(&entries, alts_on, &off.writer);
+                try testing.expectEqualStrings(off.written(), try stripPattern(a, aw.written()));
+            }
+            // Multi_Records, jsonl.
+            {
+                var aw: std.Io.Writer.Allocating = .init(a);
+                try serializeDirResultsNdjson(&entries, on, &aw.writer);
+                const lines = try parseNdjsonLines(a, aw.written(), n * entries.len);
+                for (lines, 0..) |line, i| try expectPatternKeys(line.object, events[i % n]);
+                var off: std.Io.Writer.Allocating = .init(a);
+                try serializeDirResultsNdjson(&entries, alts_on, &off.writer);
+                try testing.expectEqualStrings(off.written(), try stripPattern(a, aw.written()));
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
+}
 // Feature: unclosed-extents, Req 6: every key the serializer writes itself is
 // in the grammar loader's reserved list (so a capture cannot duplicate it).
 test "serializer-written event keys are all reserved event keys" {
     const alts = [_]Alternative{
-        .{ .type_name = "a", .confidence = 0.5, .captures = &.{}, .partial = true },
+        .{ .type_name = "a", .confidence = 0.5, .captures = &.{}, .partial = true, .pattern_index = 1 },
         .{ .type_name = "r", .confidence = 0.6, .captures = &.{}, .source = .resemblance },
     };
     const ev = StructuralEvent{
@@ -2121,14 +2231,17 @@ test "serializer-written event keys are all reserved event keys" {
         .matched = 1,
         .total = 2,
         .unclosed = true,
+        .pattern_index = 3,
     };
     const entries = [_]DirResult{.{ .file = "f", .grammar = "g", .language = "l", .events = &.{ev} }};
-    const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, &entries, .{true});
+    const out = try serializeToBytes(serializeDirResultsNdjson, DirResult, &entries, .{SerializeOpts{ .include_alternatives = true, .provenance = true }});
     defer testing.allocator.free(out);
     var parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, std.mem.trimEnd(u8, out, "\n"), .{});
     defer parsed.deinit();
     const obj = parsed.value.object;
-    try testing.expectEqual(@as(usize, 16), obj.count());
+    try testing.expectEqual(@as(usize, 17), obj.count());
+    try testing.expect(obj.contains("pattern"));
+    try testing.expect(grammar_types.isReservedEventKey("pattern"));
     for (obj.keys()) |k| try testing.expect(grammar_types.isReservedEventKey(k));
     for (obj.get("alternatives").?.array.items) |alt| {
         for (alt.object.keys()) |k| try testing.expect(grammar_types.isReservedEventKey(k));

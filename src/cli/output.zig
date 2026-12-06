@@ -18,17 +18,26 @@ pub fn framingOf(parsed: cli.ParsedArgs) Framing {
 
 /// What a command produced.
 pub const Payload = union(enum) {
-    events: struct { list: []const events.StructuralEvent, include_alternatives: bool },
+    events: struct { list: []const events.StructuralEvent, opts: json.SerializeOpts },
     tokens: []const tokenizer.Token,
-    dir_results: struct { entries: []const json.DirResult, include_alternatives: bool },
+    dir_results: struct { entries: []const json.DirResult, opts: json.SerializeOpts },
 };
+/// The serializer switches of a command, derived from its parsed flags in this
+/// one place so a command cannot forget one. `--resemble` also needs the
+/// alternatives array, because that is where resemblance candidates appear.
+pub fn serializeOptsOf(parsed: cli.ParsedArgs) json.SerializeOpts {
+    return .{
+        .include_alternatives = parsed.flags.alternatives or parsed.flags.resemble,
+        .provenance = parsed.flags.provenance,
+    };
+}
 
 /// One entry prints as bare events; several print as `DirResult` entries.
 /// Asserts `entries.len >= 1`.
-pub fn forGrammars(entries: []const json.DirResult, include_alternatives: bool) Payload {
+pub fn forGrammars(entries: []const json.DirResult, opts: json.SerializeOpts) Payload {
     std.debug.assert(entries.len >= 1);
-    if (entries.len == 1) return .{ .events = .{ .list = entries[0].events, .include_alternatives = include_alternatives } };
-    return .{ .dir_results = .{ .entries = entries, .include_alternatives = include_alternatives } };
+    if (entries.len == 1) return .{ .events = .{ .list = entries[0].events, .opts = opts } };
+    return .{ .dir_results = .{ .entries = entries, .opts = opts } };
 }
 
 /// The single JSON output step: serializes `payload` in `framing`. Wrapped JSON
@@ -37,9 +46,9 @@ pub fn forGrammars(entries: []const json.DirResult, include_alternatives: bool) 
 pub fn write(stdout: *std.Io.Writer, payload: Payload, framing: Framing) !void {
     switch (payload) {
         .events => |p| switch (framing) {
-            .jsonl => try json.serializeEventsNdjson(p.list, p.include_alternatives, stdout),
+            .jsonl => try json.serializeEventsNdjson(p.list, p.opts, stdout),
             .wrapped => {
-                try json.serializeEventsWithAlternatives(p.list, p.include_alternatives, stdout);
+                try json.serializeEventsWithAlternatives(p.list, p.opts, stdout);
                 try finishWrapped(stdout);
             },
         },
@@ -51,9 +60,9 @@ pub fn write(stdout: *std.Io.Writer, payload: Payload, framing: Framing) !void {
             },
         },
         .dir_results => |p| switch (framing) {
-            .jsonl => try json.serializeDirResultsNdjson(p.entries, p.include_alternatives, stdout),
+            .jsonl => try json.serializeDirResultsNdjson(p.entries, p.opts, stdout),
             .wrapped => {
-                try json.serializeDirResults(p.entries, p.include_alternatives, stdout);
+                try json.serializeDirResults(p.entries, p.opts, stdout);
                 try finishWrapped(stdout);
             },
         },

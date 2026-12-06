@@ -241,7 +241,7 @@ Events with no captures are skipped. `--names-only` prints the raw capture bytes
 .bin/lasp parse-dir <dir> --grammar-dir <gdir> --format '{file}:{line}'
 ```
 
-Both accept exactly the field names a selector accepts: string captures, integer fields from `[[patterns.count]]` and `[[patterns.extent]]`, `confidence`, `partial`, `matched` and `total` (partial events only), `line`, `col`, `start`, `end` and `type`.
+Both accept exactly the field names a selector accepts: string captures, integer fields from `[[patterns.count]]` and `[[patterns.extent]]`, `confidence`, `partial`, `matched` and `total` (partial events only), `pattern`, `line`, `col`, `start`, `end` and `type`.
 
 Template grammar: `{name}` is a placeholder, `{{` prints a literal `{` and `}}` a literal `}`. Any other `{` or `}`, and an empty `{}`, is a usage error that names the byte offset (exit 1, empty stdout). Newlines and tabs in the template print unmodified.
 
@@ -384,6 +384,7 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 - `[field>N]` / `[field>=N]` / `[field<N]` / `[field<=N]` / `[field=N]` / `[field!=N]` — numeric conditions on integer count fields (`[[patterns.count]]`) and on the position fields below: unquoted numeric values compare against the event's numeric fields; `!=` includes events lacking the field, `=`/`>`/`>=`/`<`/`<=` exclude them (a `"..."`-quoted value always compares against string captures). An unquoted number with `=` or `!=` never equals a string capture, so `[n=2]` excludes and `[n!=2]` includes an event whose capture `n` is `"2"`; only `>`, `>=`, `<` and `<=` read a capture as a number
 - `[line]` / `[col]` / `[start]` / `[end]` — position fields, usable with every numeric operator: `line` is the 1-based line of the match start, `col` the 0-based byte column of the match start, `start` and `end` the byte offsets of the match start and of its end, exactly as the JSON output reports them. These names are reserved, so no grammar capture or integer field can shadow them. A quoted value with `=` excludes the event, with `!=` includes it, and `~=`, `^=`, `$=` exclude it. An unknown field name excludes the event and is not an error.
 - `[type]` — the event type name, compared ASCII case-insensitively with `=`, `!=`, `~=`, `^=`, `$=` (the same rule the type selector uses); `type` is a reserved field name, so no capture can shadow it
+- `[pattern]` / `[pattern=N]` — the 0-based index of the grammar's `[[patterns]]` entry that produced the event, in file order (the same number `--provenance` writes as `"pattern"`); usable with every numeric operator, reserved so no capture can shadow it
 - `[matched]` / `[total]` — on a partial event, the matched and total sequence-element counts (the same numbers the JSON `matched`/`total` fields show); absent on a full event, so `[matched=3]` selects partials only
 - `[field~="text"]` — contains: include events whose capture `field` contains `text` as a substring (empty `text` includes every present-string field)
 - `[field^="text"]` — prefix: include events whose capture `field` starts with `text`
@@ -696,7 +697,7 @@ suffix = "!?"
 
 Attaches separator/suffix span behavior to a bare capture (the removed `$field:KIND(sep=...)` form). `field` must name a capture; one table per field; at least one of `separator`/`suffix` (1–8 bytes).
 ### Reserved field names
-A capture name (`$name:KIND`) or an integer field name (`[[patterns.count]]` or `[[patterns.extent]]` `field`) must not equal a key LASP writes into an event object itself: `type`, `start`, `end`, `line`, `col`, `confidence`, `partial`, `matched`, `total`, `unclosed`, `block_start`, `block_end`, `alternatives`, `source`, `resembled_kind`, `membership`, `file`, `grammar`, `language`. Such a name would produce a duplicate JSON key, so the grammar fails to load with `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (captures) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count and extent fields).
+A capture name (`$name:KIND`) or an integer field name (`[[patterns.count]]` or `[[patterns.extent]]` `field`) must not equal a key LASP writes into an event object itself: `type`, `start`, `end`, `line`, `col`, `confidence`, `partial`, `matched`, `total`, `unclosed`, `pattern`, `block_start`, `block_end`, `alternatives`, `source`, `resembled_kind`, `membership`, `file`, `grammar`, `language`. Such a name would produce a duplicate JSON key, so the grammar fails to load with `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (captures) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count and extent fields).
 
 ### Count tables (`[[patterns.count]]`)
 
@@ -727,6 +728,27 @@ close = "}"
 - **Unclosed extents**: an event whose extent ran to EOF (no close, no `open` after the match, or no terminator) also carries `"unclosed": true`, printed after the partial keys and before captures. Closed events have no `unclosed` key at all, so the output stays byte-identical for them. The field is queryable (`[unclosed="true"]`), printable (`--field unclosed`, `--format '{unclosed}'`), and never set on `--alternatives` entries. The extent field of an unclosed event keeps its value: it stays the source length (EOF), so `unclosed` is the only signal that the region did not close.
 - Validation: mode conflict / missing mode / half-balanced / `field` empty or >64 bytes / delimiter empty or >8 bytes / `at_column` without terminator or outside 0–65535 / field collision with captures·counts / >1 table per pattern — each a load-time grammar error.
 - No extent table ⇒ byte-identical output.
+
+### Pattern provenance (`--provenance`, `pattern`)
+
+Every event carries the 0-based index of the `[[patterns]]` entry that produced it, in the
+grammar file's pattern order. It is a query and line field with no flag (`[pattern=1]`,
+`[pattern>0]`, `--field pattern`, `--format '{pattern}'`), and a JSON key only under
+`--provenance` (`"pattern": N`, written after `confidence`):
+
+```bash
+lasp parse src.js -g js.toml --provenance       # "pattern": 2 on each event
+lasp query '*[pattern=1]' src.js -g js.toml     # events produced by the second pattern
+```
+
+- `pattern` is a reserved field name: a capture or integer field with that name fails to load.
+- A grammar alternative in `--alternatives` carries its own `pattern`; a resemblance
+  alternative (from `--resemble`) carries none.
+- `--provenance` requires JSON output: combined with `--names-only`, `--field` or
+  `--format` it is a usage error.
+- One grammar emits one winner per region, so splitting a grammar's patterns over several
+  grammars can surface events the merged grammar suppressed. Consumers that aggregate
+  grammars must keep per-grammar evidence: the pair (`grammar`, `pattern`) names a pattern.
 
 ### Prior (per-pattern confidence multiplier)
 

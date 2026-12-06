@@ -629,3 +629,53 @@ Feature: parse output framing
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --names-only requires a single grammar (pass -g/--grammar)\n"
+
+  Scenario: provenance writes the pattern index in wrapped JSON
+    When I run "parse tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --provenance"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "decl", "start": 0, "end": 10, "line": 1, "confidence": 1.00, "pattern": 1, "col": 0, "name": "alpha" }, { "type": "decl", "start": 11, "end": 18, "line": 2, "confidence": 1.00, "pattern": 0, "col": 0, "name": "beta" }, { "type": "call", "start": 21, "end": 30, "line": 3, "confidence": 1.00, "pattern": 2, "col": 0, "callee": "gamma" } ] }
+      """
+
+  Scenario: provenance writes the pattern index in jsonl
+    When I run "parse tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --provenance --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "decl", "start": 0, "end": 10, "line": 1, "confidence": 1.00, "pattern": 1, "col": 0, "name": "alpha" }
+      { "type": "decl", "start": 11, "end": 18, "line": 2, "confidence": 1.00, "pattern": 0, "col": 0, "name": "beta" }
+      { "type": "call", "start": 21, "end": 30, "line": 3, "confidence": 1.00, "pattern": 2, "col": 0, "callee": "gamma" }
+      """
+
+  Scenario: provenance writes the pattern index with several grammars
+    When I run "parse tests/fixtures/union_sample.txt --grammar-dir tests/fixtures/grammars_dir --provenance"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 3, "end": 10, "line": 1, "confidence": 1.00, "pattern": 0, "col": 3 } ] }, { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "events": [] } ]
+      """
+
+  Scenario: provenance writes the pattern index on a grammar alternative
+    When I run "parse tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --provenance --alternatives"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "decl", "start": 0, "end": 10, "line": 1, "confidence": 1.00, "pattern": 1, "col": 0, "name": "alpha", "alternatives": [ { "type": "decl", "confidence": 1.00, "pattern": 0, "name": "alpha" } ] }, { "type": "decl", "start": 11, "end": 18, "line": 2, "confidence": 1.00, "pattern": 0, "col": 0, "name": "beta", "alternatives": [] }, { "type": "call", "start": 21, "end": 30, "line": 3, "confidence": 1.00, "pattern": 2, "col": 0, "callee": "gamma", "alternatives": [] } ] }
+      """
+
+  Scenario: provenance omits the pattern index on a resemblance alternative
+    When I run "parse tests/fixtures/resemblance_sample.txt -g tests/fixtures/grammars/resemblance.toml --provenance --resemble"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "literal", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0, "alternatives": [ { "type": "number", "confidence": 0.83, "source": "resemblance", "resembled_kind": "number", "membership": 0.83 } ] }, { "type": "literal", "start": 5, "end": 9, "line": 1, "confidence": 1.00, "pattern": 0, "col": 5, "alternatives": [ { "type": "number", "confidence": 0.83, "source": "resemblance", "resembled_kind": "number", "membership": 0.83 } ] }, { "type": "num", "start": 10, "end": 12, "line": 1, "confidence": 1.00, "pattern": 1, "col": 10, "alternatives": [ { "type": "number", "confidence": 1.00, "source": "resemblance", "resembled_kind": "number", "membership": 1.00 } ] } ] }
+      """
+
+  Scenario: provenance writes the pattern index of a partial event
+    When I run "parse tests/fixtures/partial_field.txt -g tests/fixtures/grammars/partial_field.toml --provenance"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 0.64, "pattern": 0, "col": 0, "partial": true, "matched": 3, "total": 4, "name": "add" } ] }
+      """

@@ -438,3 +438,57 @@ Feature: query results
     When I run "query *[unclosed=\"true\"] tests/fixtures/extent_unclosed_sample.txt -g tests/fixtures/grammars/extent_brace.toml --field type"
     Then the exit code is 0
     And stdout is "function\n"
+
+  Scenario: pattern selects the event of one pattern
+    When I run "query *[pattern=1] tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --field name"
+    Then the exit code is 0
+    And stdout is "alpha\n"
+
+  Scenario: pattern prints the pattern index
+    When I run "query * tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --field pattern"
+    Then the exit code is 0
+    And stdout is "1\n0\n2\n"
+
+  Scenario: pattern greater-than selects the later patterns
+    When I run "query *[pattern>0] tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --field name"
+    Then the exit code is 0
+    And stdout is "alpha\n"
+
+  Scenario: pattern is available in a format template
+    When I run "query * tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --format {type}:{pattern}"
+    Then the exit code is 0
+    And stdout is "decl:1\ndecl:0\ncall:2\n"
+
+  Scenario: provenance writes the pattern index in single-file query JSON
+    When I run "query * tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --provenance"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "decl", "start": 0, "end": 10, "line": 1, "confidence": 1.00, "pattern": 1, "col": 0, "name": "alpha" }, { "type": "decl", "start": 11, "end": 18, "line": 2, "confidence": 1.00, "pattern": 0, "col": 0, "name": "beta" }, { "type": "call", "start": 21, "end": 30, "line": 3, "confidence": 1.00, "pattern": 2, "col": 0, "callee": "gamma" } ] }
+      """
+
+  Scenario: provenance writes the pattern index in single-file query jsonl
+    When I run "query * tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --provenance --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "decl", "start": 0, "end": 10, "line": 1, "confidence": 1.00, "pattern": 1, "col": 0, "name": "alpha" }
+      { "type": "decl", "start": 11, "end": 18, "line": 2, "confidence": 1.00, "pattern": 0, "col": 0, "name": "beta" }
+      { "type": "call", "start": 21, "end": 30, "line": 3, "confidence": 1.00, "pattern": 2, "col": 0, "callee": "gamma" }
+      """
+
+  Scenario: provenance writes the pattern index in single-file query with several grammars
+    When I run "query * tests/fixtures/union_sample.txt --grammar-dir tests/fixtures/grammars_dir --provenance"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 3, "end": 10, "line": 1, "confidence": 1.00, "pattern": 0, "col": 3 } ] }, { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "events": [] } ]
+      """
+
+  Scenario: provenance writes the pattern index in directory query JSON
+    When I run "query * tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --provenance"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "language": "python", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] } ]
+      """

@@ -4684,6 +4684,41 @@ test "property: association round trip" {
     }.prop, .{ .num_runs = 100 });
 }
 
+// Feature: pattern-provenance, Req 2.2: `pattern` is a reserved event key, so a
+// capture, count field or extent field cannot carry it.
+test "parseGrammar: a count, extent or capture named pattern is rejected" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const count_src =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["fn", "$n:IDENTIFIER", "("]
+        \\
+        \\[[patterns.count]]
+        \\field = "pattern"
+        \\open = "("
+        \\close = ")"
+        \\separator = ","
+    ;
+    try testing.expectError(error.ReservedFieldName, parseGrammar(count_src, arena.allocator()));
+    const extent_src =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["fn", "$n:IDENTIFIER"]
+        \\
+        \\[[patterns.extent]]
+        \\field = "pattern"
+        \\open = "{"
+        \\close = "}"
+    ;
+    try testing.expectError(error.ReservedFieldName, parseGrammar(extent_src, arena.allocator()));
+    const capture_src =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["fn", "$pattern:IDENTIFIER"]
+    ;
+    try testing.expectError(error.ReservedCaptureName, parseGrammar(capture_src, arena.allocator()));
+}
 test "parseGrammar: a non-ASCII association round trips" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

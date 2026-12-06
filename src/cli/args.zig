@@ -24,6 +24,7 @@ pub const Grammar = union(enum) {
 
 pub const Flags = struct {
     names_only: bool = false,
+    provenance: bool = false,
     jsonl: bool = false,
     alternatives: bool = false,
     resemble: bool = false,
@@ -70,6 +71,7 @@ pub const CliError = error{
     FieldAndFormatConflict,
     FieldOrFormatWithNamesOnly,
     FieldOrFormatWithJsonl,
+    ProvenanceWithLineOutput,
     FieldOrFormatOnNonOutputCommand,
     InvalidTemplate,
     OutOfMemory,
@@ -131,6 +133,7 @@ pub const parse_help_text =
     \\      --field <name>     Print one field value per event (e.g. --field callee)
     \\      --format <tpl>     Print one line per event from a template ({line} {name})
     \\      --resemble         Annotate alternatives with grammar-projected token resemblance
+    \\      --provenance       Emit the pattern index as "pattern": N in JSON
     \\
 ;
 
@@ -147,6 +150,7 @@ pub const parse_dir_help_text =
     \\      --jsonl          Emit NDJSON (one JSON value per line)
     \\      --field <name>     Print one field value per event (e.g. --field callee)
     \\      --format <tpl>     Print one line per event from a template ({file}:{line})
+    \\      --provenance       Emit the pattern index as "pattern": N in JSON
     \\
 ;
 
@@ -166,6 +170,7 @@ pub const query_help_text =
     \\      --jsonl          Emit NDJSON (one JSON value per line)
     \\      --field <name>     Print one field value per event (e.g. --field callee)
     \\      --format <tpl>     Print one line per event from a template ({type}:{callee})
+    \\      --provenance       Emit the pattern index as "pattern": N in JSON
     \\
 ;
 
@@ -188,6 +193,7 @@ pub const enclosing_help_text =
     \\      --field <name>     Print one field value per event (e.g. --field name)
     \\      --format <tpl>     Print one line per event from a template ({line} {name})
     \\      --jsonl            Emit NDJSON (one JSON value per line)
+    \\      --provenance       Emit the pattern index as "pattern": N in JSON
     \\
     \\No containing event is an empty result with exit code 0.
     \\
@@ -225,6 +231,7 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.FieldAndFormatConflict => "--field and --format are mutually exclusive",
         error.FieldOrFormatWithNamesOnly => "--field/--format and --names-only are mutually exclusive",
         error.FieldOrFormatWithJsonl => "--field/--format and --jsonl are mutually exclusive",
+        error.ProvenanceWithLineOutput => "--provenance is only valid with JSON output",
         error.FieldOrFormatOnNonOutputCommand => "--field/--format is only supported on parse, parse-dir, query, and enclosing commands",
         error.InvalidTemplate => "invalid --format template",
         error.OutOfMemory => "out of memory",
@@ -264,7 +271,7 @@ const FlagKind = union(enum) {
 };
 
 const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text };
-const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir };
+const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance };
 
 const FlagSpec = struct {
     spellings: []const []const u8,
@@ -282,6 +289,7 @@ const parse_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{"--format"}, .kind = .{ .value = .format_template_text } },
     .{ .spellings = &.{"--alternatives"}, .kind = .{ .flag = .alternatives } },
     .{ .spellings = &.{"--resemble"}, .kind = .{ .flag = .resemble } },
+    .{ .spellings = &.{"--provenance"}, .kind = .{ .flag = .provenance } },
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 
@@ -296,6 +304,7 @@ const query_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
     .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
     .{ .spellings = &.{"--resemble"}, .kind = .{ .reject = error.ResembleOnQuery } },
+    .{ .spellings = &.{"--provenance"}, .kind = .{ .flag = .provenance } },
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 
@@ -311,6 +320,7 @@ const enclosing_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{"--format"}, .kind = .{ .value = .format_template_text } },
     .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
     .{ .spellings = &.{"--resemble"}, .kind = .{ .reject = error.ResembleOnQuery } },
+    .{ .spellings = &.{"--provenance"}, .kind = .{ .flag = .provenance } },
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 
@@ -367,6 +377,9 @@ const command_specs = [_]CommandSpec{
             .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
+            .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
         },
         .help = parse_help_text,
         // Accepted and ignored on `parse` (D8 table).
@@ -384,6 +397,9 @@ const command_specs = [_]CommandSpec{
             .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
             .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
+            .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
         },
         .forbids = &.{.{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }},
         .help = parse_dir_help_text,
@@ -406,6 +422,9 @@ const command_specs = [_]CommandSpec{
             .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
+            .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
         },
         .help = query_help_text,
         // Accepted for directory mode; absent from help (D8 table).
@@ -427,6 +446,9 @@ const command_specs = [_]CommandSpec{
             .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
+            .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
         },
         .help = enclosing_help_text,
     },
@@ -477,6 +499,7 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .jsonl => out.flags.jsonl = value,
         .alternatives => out.flags.alternatives = value,
         .resemble => out.flags.resemble = value,
+        .provenance => out.flags.provenance = value,
         .list_all => out.flags.list_all = value,
         // Derived from the string slots; never stored (see `slotEnabled`).
         .has_field, .has_format, .has_grammar_file, .has_grammar_dir => unreachable,
@@ -489,6 +512,7 @@ fn slotEnabled(out: *const ParsedArgs, slot: BoolSlot) bool {
         .jsonl => out.flags.jsonl,
         .alternatives => out.flags.alternatives,
         .resemble => out.flags.resemble,
+        .provenance => out.flags.provenance,
         .list_all => out.flags.list_all,
         .has_field => out.field_name != null,
         .has_format => out.format_template_text != null,

@@ -35,9 +35,9 @@ pub fn expectCell(payload: Payload, framing: Framing, comptime which: enum { eve
         .events => {
             const p = payload.events;
             if (framing == .jsonl)
-                try json.serializeEventsNdjson(p.list, p.include_alternatives, &want.writer)
+                try json.serializeEventsNdjson(p.list, p.opts, &want.writer)
             else
-                try json.serializeEventsWithAlternatives(p.list, p.include_alternatives, &want.writer);
+                try json.serializeEventsWithAlternatives(p.list, p.opts, &want.writer);
         },
         .tokens => {
             if (framing == .jsonl)
@@ -48,9 +48,9 @@ pub fn expectCell(payload: Payload, framing: Framing, comptime which: enum { eve
         .dir => {
             const p = payload.dir_results;
             if (framing == .jsonl)
-                try json.serializeDirResultsNdjson(p.entries, p.include_alternatives, &want.writer)
+                try json.serializeDirResultsNdjson(p.entries, p.opts, &want.writer)
             else
-                try json.serializeDirResults(p.entries, p.include_alternatives, &want.writer);
+                try json.serializeDirResults(p.entries, p.opts, &want.writer);
         },
     }
     try want.writer.writeAll(suffix);

@@ -25,6 +25,8 @@ pub const IntegerField = struct {
 pub const Alternative = struct {
     type_name: []const u8,
     confidence: f32,
+    /// Pattern that produced the candidate; null for resemblance alternatives.
+    pattern_index: ?u32 = null,
     captures: []const CaptureEntry,
     /// Candidate origin (see `CandidateSource`).
     source: CandidateSource = .grammar,
@@ -40,6 +42,8 @@ pub const StructuralEvent = struct {
     line: usize,
     col: usize,
     confidence: f32,
+    /// 0-based index of the pattern in its grammar's `[[patterns]]` order.
+    pattern_index: u32 = 0,
     block_start: ?usize = null,
     block_end: ?usize = null,
     alternatives: []const Alternative = &.{},

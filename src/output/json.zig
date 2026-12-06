@@ -113,16 +113,24 @@ const CandidateSource = events_mod.CandidateSource;
 
 /// Serializes structural events to JSON format.
 /// Format: { "events": [ { "type": "...", "start": N, "end": N, "line": N, "confidence": F, ... } ] }
-/// When include_alternatives is true, every event also carries an "alternatives"
+/// When `opts.include_alternatives` is true, every event also carries an "alternatives"
 /// array listing the non-winning candidates of its region (type, confidence,
 /// captures only).
 pub fn serializeEvents(events_list: []const StructuralEvent, writer: anytype) !void {
-    try serializeEventsWithAlternatives(events_list, false, writer);
+    try serializeEventsWithAlternatives(events_list, .{}, writer);
 }
 
-pub fn serializeEventsWithAlternatives(events_list: []const StructuralEvent, include_alternatives: bool, writer: anytype) !void {
+/// The opt-in output switches shared by every event serializer. The defaults
+/// are the historical byte stream.
+pub const SerializeOpts = struct {
+    /// Every event carries an "alternatives" array.
+    include_alternatives: bool = false,
+    /// Every event and grammar alternative carries `"pattern": N`.
+    provenance: bool = false,
+};
+pub fn serializeEventsWithAlternatives(events_list: []const StructuralEvent, opts: SerializeOpts, writer: anytype) !void {
     try writer.writeAll("{ \"events\": [");
-    try writeEventArray(events_list, include_alternatives, writer);
+    try writeEventArray(events_list, opts, writer);
     try writer.writeAll("] }");
 }
 
@@ -139,7 +147,7 @@ const Envelope = struct {
 /// event body. Single source of structural-event-object bytes.
 fn writeEventObject(
     event: StructuralEvent,
-    include_alternatives: bool,
+    opts: SerializeOpts,
     envelope: ?Envelope,
     writer: anytype,
 ) !void {
@@ -149,7 +157,7 @@ fn writeEventObject(
         try writeEnvelopeFields(writer, env.file, env.grammar, env.language);
         try writer.writeAll(",");
     }
-    try writeEventHeader(writer, event);
+    try writeEventHeader(writer, event, opts.provenance);
     if (event.partial) try writePartialFields(writer, event);
     if (event.unclosed) try writer.writeAll(", \"unclosed\": true");
     try writeBlockFields(writer, event);
@@ -162,12 +170,12 @@ fn writeEventObject(
         try writer.writeAll(": ");
         try writer.print("{d}", .{f.value});
     }
-    if (include_alternatives) try writeAlternatives(writer, event);
+    if (opts.include_alternatives) try writeAlternatives(writer, event, opts.provenance);
 
     try writer.writeAll(" }");
 }
 
-fn writeEventHeader(writer: anytype, event: StructuralEvent) !void {
+fn writeEventHeader(writer: anytype, event: StructuralEvent, provenance: bool) !void {
     try writer.writeAll(" \"type\": ");
     try writeJsonString(writer, event.type_name);
     try writer.writeAll(", \"start\": ");
@@ -178,6 +186,10 @@ fn writeEventHeader(writer: anytype, event: StructuralEvent) !void {
     try writer.print("{d}", .{event.line});
     try writer.writeAll(", \"confidence\": ");
     try writer.print("{d:.2}", .{event.confidence});
+    if (provenance) {
+        try writer.writeAll(", \"pattern\": ");
+        try writer.print("{d}", .{event.pattern_index});
+    }
     // Include col field
     try writer.writeAll(", \"col\": ");
     try writer.print("{d}", .{event.col});
@@ -202,7 +214,7 @@ fn writeBlockFields(writer: anytype, event: StructuralEvent) !void {
     }
 }
 
-fn writeAlternatives(writer: anytype, event: StructuralEvent) !void {
+fn writeAlternatives(writer: anytype, event: StructuralEvent, provenance: bool) !void {
     try writer.writeAll(", \"alternatives\": [");
     for (event.alternatives, 0..) |alt, j| {
         if (j > 0) try writer.writeAll(",");
@@ -210,6 +222,10 @@ fn writeAlternatives(writer: anytype, event: StructuralEvent) !void {
         try writeJsonString(writer, alt.type_name);
         try writer.writeAll(", \"confidence\": ");
         try writer.print("{d:.2}", .{alt.confidence});
+        if (provenance and alt.pattern_index != null) {
+            try writer.writeAll(", \"pattern\": ");
+            try writer.print("{d}", .{alt.pattern_index.?});
+        }
         if (alt.partial) try writer.writeAll(", \"partial\": true");
         if (alt.source == .resemblance) {
             // Advisory grammar-projected resemblance: mark the source and
@@ -232,11 +248,11 @@ fn writeAlternatives(writer: anytype, event: StructuralEvent) !void {
 /// matching the historical single-file byte stream exactly. The array framing
 /// (leading/trailing spaces, commas) lives here — NOT in writeEventObject —
 /// so the object primitive emits bare `{ ... }` for NDJSON lines.
-fn writeEventArray(events_list: []const StructuralEvent, include_alternatives: bool, writer: anytype) !void {
+fn writeEventArray(events_list: []const StructuralEvent, opts: SerializeOpts, writer: anytype) !void {
     for (events_list, 0..) |event, i| {
         if (i > 0) try writer.writeAll(",");
         try writer.writeAll(" ");
-        try writeEventObject(event, include_alternatives, null, writer);
+        try writeEventObject(event, opts, null, writer);
     }
 
     if (events_list.len > 0) {
@@ -256,14 +272,14 @@ pub const DirResult = struct {
 
 /// Serializes parse-dir results as a JSON array of `{file, grammar, events}`
 /// objects; `[]` when there are no entries.
-pub fn serializeDirResults(entries: []const DirResult, include_alternatives: bool, writer: anytype) !void {
+pub fn serializeDirResults(entries: []const DirResult, opts: SerializeOpts, writer: anytype) !void {
     try writer.writeAll("[");
     for (entries, 0..) |entry, i| {
         if (i > 0) try writer.writeAll(",");
         try writer.writeAll(" { ");
         try writeEnvelopeFields(writer, entry.file, entry.grammar, entry.language);
         try writer.writeAll(", \"events\": [");
-        try writeEventArray(entry.events, include_alternatives, writer);
+        try writeEventArray(entry.events, opts, writer);
         try writer.writeAll("] }");
     }
     if (entries.len > 0) try writer.writeAll(" ");
@@ -278,9 +294,9 @@ pub fn serializeDirResults(entries: []const DirResult, include_alternatives: boo
 
 /// Single_File_Mode NDJSON: one line per event, `writeEventObject(..., null,
 /// ...)` + "\n". Zero events → zero bytes.
-pub fn serializeEventsNdjson(events_list: []const StructuralEvent, include_alternatives: bool, writer: anytype) !void {
+pub fn serializeEventsNdjson(events_list: []const StructuralEvent, opts: SerializeOpts, writer: anytype) !void {
     for (events_list) |event| {
-        try writeEventObject(event, include_alternatives, null, writer);
+        try writeEventObject(event, opts, null, writer);
         try writer.writeAll("\n");
     }
 }
@@ -300,10 +316,10 @@ pub fn serializeTokensNdjson(tokens: []const Token, writer: anytype) !void {
 /// (R4.6, R2.7). Entry order is the order given (`parse-dir` sorts by
 /// relative path in byte order, then grammar load order), matching the
 /// Wrapped_Form DirResult array order (R2.4, R2.5).
-pub fn serializeDirResultsNdjson(entries: []const DirResult, include_alternatives: bool, writer: anytype) !void {
+pub fn serializeDirResultsNdjson(entries: []const DirResult, opts: SerializeOpts, writer: anytype) !void {
     for (entries) |entry| {
         for (entry.events) |event| {
-            try writeEventObject(event, include_alternatives, .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language }, writer);
+            try writeEventObject(event, opts, .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language }, writer);
             try writer.writeAll("\n");
         }
     }

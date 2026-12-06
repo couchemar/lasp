@@ -145,7 +145,7 @@ fn runEnclosing(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs
 }
 
 fn runParse(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    return runEvents(.{ .io = io, .allocator = allocator, .parsed = parsed, .stdout = stdout, .policy = .raw_tokens_if_none, .alternatives = parsed.flags.alternatives, .resemble = parsed.flags.resemble, .include_alternatives = parsed.flags.alternatives or parsed.flags.resemble, .select = selectParse });
+    return runEvents(.{ .io = io, .allocator = allocator, .parsed = parsed, .stdout = stdout, .policy = .raw_tokens_if_none, .select = selectParse });
 }
 
 fn runParseDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
@@ -168,9 +168,6 @@ const EventConfig = struct {
     parsed: cli.ParsedArgs,
     stdout: *std.Io.Writer,
     policy: pipeline.GrammarPolicy,
-    alternatives: bool = false,
-    resemble: bool = false,
-    include_alternatives: bool = false,
     select: EventSelect,
 };
 
@@ -180,9 +177,10 @@ fn runEvents(cfg: EventConfig) !void {
     const parsed = cfg.parsed;
     const stdout = cfg.stdout;
     const policy = cfg.policy;
-    const alternatives = cfg.alternatives;
-    const resemble = cfg.resemble;
-    const include_alternatives = cfg.include_alternatives;
+    // Output switches come from the parsed flags for every command; `query`
+    // and `enclosing` never see --alternatives/--resemble (rejected at parse).
+    const alternatives = parsed.flags.alternatives;
+    const resemble = parsed.flags.resemble;
     const select = cfg.select;
     const inputs = try pipeline.loadInputs(io, allocator, parsed, policy);
     const framing = output.framingOf(parsed);
@@ -208,7 +206,7 @@ fn runEvents(cfg: EventConfig) !void {
     }
     if (!line_render.isNone(parsed.line_render))
         return line_render.writeAll(stdout, results.items, parsed.line_render);
-    try output.write(stdout, output.forGrammars(results.items, include_alternatives), framing);
+    try output.write(stdout, output.forGrammars(results.items, output.serializeOptsOf(parsed)), framing);
 }
 
 /// The shared shape of the directory commands: load grammars, walk the target,
@@ -255,7 +253,7 @@ fn runDir(
     }
     if (!line_render.isNone(parsed.line_render))
         return line_render.writeAll(stdout, entries.items, parsed.line_render);
-    try output.write(stdout, .{ .dir_results = .{ .entries = entries.items, .include_alternatives = parsed.flags.alternatives or parsed.flags.resemble } }, output.framingOf(parsed));
+    try output.write(stdout, .{ .dir_results = .{ .entries = entries.items, .opts = output.serializeOptsOf(parsed) } }, output.framingOf(parsed));
 }
 
 fn selectQuery(allocator: std.mem.Allocator, found: []const events.StructuralEvent, parsed: cli.ParsedArgs, source: []const u8) ![]const events.StructuralEvent {
@@ -315,6 +313,7 @@ test {
     _ = @import("feature_test.zig");
     _ = @import("parser/scan_index_test.zig");
     _ = @import("parser/unclosed_test.zig");
+    _ = @import("parser/provenance_test.zig");
     _ = @import("output/json_test.zig");
     _ = @import("grammar/loader_test.zig");
     _ = @import("parser/engine_test.zig");

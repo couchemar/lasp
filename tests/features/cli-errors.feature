@@ -238,3 +238,19 @@ Feature: CLI usage errors
     Then the exit code is 0
     And stdout is "-add\n"
     And stderr is empty
+
+  Scenario: provenance with names-only is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --provenance --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --provenance is only valid with JSON output\n"
+  Scenario: provenance with a field is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --provenance --field name"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --provenance is only valid with JSON output\n"
+  Scenario: provenance with a format is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --provenance --format {name}"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --provenance is only valid with JSON output\n"

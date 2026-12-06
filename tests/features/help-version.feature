@@ -74,6 +74,7 @@ Feature: help and usage output
             --field <name>     Print one field value per event (e.g. --field callee)
             --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
+            --provenance       Emit the pattern index as "pattern": N in JSON
       """
     And stderr is empty
   Scenario: help wins over version when --help comes first
@@ -164,6 +165,7 @@ Feature: help and usage output
             --field <name>     Print one field value per event (e.g. --field callee)
             --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
+            --provenance       Emit the pattern index as "pattern": N in JSON
       """
     And stderr is empty
   Scenario: no arguments prints one error prefix and the help text on stderr
