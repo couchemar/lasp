@@ -18,7 +18,7 @@
 # are then missed), and `#` headings would be treated as comments.
 
 [language]
-name = "markdown-tasks"
+name = "markdown"
 extensions = [".md"]
 
 # No comment syntax in Markdown prose.

@@ -1,5 +1,5 @@
 [language]
-name = "number_capture"
+name = "text"
 
 [keywords]
 declaration = ["val"]

@@ -201,7 +201,7 @@ test "renderLine: reserved placeholders shadow same-named captures" {
         .{ .field_name = "file", .value = "capture" },
         .{ .field_name = "grammar", .value = "capture" },
     };
-    const env: lr.Envelope = .{ .file = "a.zig", .grammar = "g.toml" };
+    const env: lr.Envelope = .{ .file = "a.zig", .grammar = "g.toml", .language = null };
     const t = try compileOk("{file}:{grammar}", a);
 
     const out = try renderAlloc(.{ .format = t }, makeEvent(&caps, &.{}), env, a);
@@ -402,4 +402,45 @@ test "renderLine names_only: a capture newline stays raw" {
     const caps = [_]CaptureEntry{.{ .field_name = "text", .value = "a\nb" }};
     const out = try renderAlloc(.names_only, makeEvent(&caps, &.{}), null, a);
     try testing.expectEqualStrings("a\nb\n", out);
+}
+
+// Feature: language-association, Property 3: Placeholder renders the association
+test "property: placeholder renders the association" {
+    const t = gen.string(.{ .min_len = 0, .max_len = 8, .charset = .custom, .custom_chars = "abé" });
+    try minish.check(testing.allocator, t, struct {
+        fn prop(name: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const caps = [_]CaptureEntry{.{ .field_name = "language", .value = "capture" }};
+            const event = makeEvent(&caps, &.{});
+            const env: lr.Envelope = .{
+                .file = "f.zig",
+                .grammar = "g.toml",
+                .language = if (name.len == 0) null else name,
+            };
+            const tpl = try compileOk("{language}", a);
+            const out = try renderAlloc(.{ .format = tpl }, event, env, a);
+            const want = if (name.len == 0) "\n" else try std.fmt.allocPrint(a, "{s}\n", .{name});
+            try testing.expectEqualStrings(want, out);
+
+            const field = try renderAlloc(.{ .field = "language" }, event, env, a);
+            if (name.len == 0) {
+                try testing.expectEqual(@as(usize, 0), field.len);
+            } else {
+                try testing.expectEqualStrings(try std.fmt.allocPrint(a, "{s}\n", .{name}), field);
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+
+test "renderLine: a language capture is shadowed by the entry value" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const caps = [_]CaptureEntry{.{ .field_name = "language", .value = "capture" }};
+    const env: lr.Envelope = .{ .file = "f.zig", .grammar = "g.toml", .language = "erlang" };
+    const tpl = try compileOk("{language}", a);
+    const out = try renderAlloc(.{ .format = tpl }, makeEvent(&caps, &.{}), env, a);
+    try testing.expectEqualStrings("erlang\n", out);
 }

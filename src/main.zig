@@ -202,6 +202,7 @@ fn runEvents(cfg: EventConfig) !void {
         try results.append(allocator, .{
             .file = parsed.target_path,
             .grammar = lg.name,
+            .language = lg.grammar.language,
             .events = chosen,
         });
     }
@@ -249,7 +250,7 @@ fn runDir(
             const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, rel });
             const source = source_reader.readOrFatal(source_reader.readSourceFile, io, allocator, full_path);
             const chosen = try select(allocator, lg, source, rel, parsed);
-            if (chosen) |ev| try entries.append(allocator, .{ .file = rel, .grammar = lg.name, .events = ev });
+            if (chosen) |ev| try entries.append(allocator, .{ .file = rel, .grammar = lg.name, .language = lg.grammar.language, .events = ev });
         }
     }
     if (!line_render.isNone(parsed.line_render))

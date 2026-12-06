@@ -45,8 +45,8 @@ This pattern matches functions in many languages:
 3. **Agent-Defined Parsing Specs**: Agents can dynamically define parsing rules for unknown languages or DSLs.
 4. **Block Boundaries**: Every event records `block_start`, the byte offset of the enclosing `{}` (or indentation) block, so consumers can reconstruct nesting without a tree. Layered/nested parsing is a Phase 2 item, not implemented.
 5. **Linear Performance**: Tokenization, index building, and pattern matching run in `O(N)` complexity where `N` is the number of tokens.
-6. **NDJSON output**: `--jsonl` emits one JSON value per line (no document wrapper) for `parse`, `parse-dir`, and `query` — each record is the same object as the wrapped-JSON element (`file`/`grammar` lead in dir mode), records end in exactly one `\n`, zero records ⇒ zero bytes, and the trailing document newline is suppressed. Mutually exclusive with `--names-only`; rejected on `version`/`help`; flag off ⇒ byte-identical wrapped JSON.
-7. **Field and template output**: `--field <name>` prints one chosen field per event (any name a selector accepts), and `--format '<template>'` prints one line per event from literals and `{placeholder}`s, with reserved `{file}`/`{grammar}` resolved from the output entry. A missing field is skipped by `--field` and prints empty inside `--format`; both flags are mutually exclusive with `--names-only` and `--jsonl`.
+6. **NDJSON output**: `--jsonl` emits one JSON value per line (no document wrapper) for `parse`, `parse-dir`, and `query` — each record is the same object as the wrapped-JSON element (`file`, `grammar` and, when declared, `language` lead in dir mode), records end in exactly one `\n`, zero records ⇒ zero bytes, and the trailing document newline is suppressed. Mutually exclusive with `--names-only`; rejected on `version`/`help`; flag off ⇒ byte-identical wrapped JSON.
+7. **Field and template output**: `--field <name>` prints one chosen field per event (any name a selector accepts), and `--format '<template>'` prints one line per event from literals and `{placeholder}`s, with reserved `{file}`/`{grammar}`/`{language}` resolved from the output entry. A missing field is skipped by `--field` and prints empty inside `--format`; both flags are mutually exclusive with `--names-only` and `--jsonl`.
 
 ---
 
@@ -273,7 +273,7 @@ Grammars are TOML files: a `[language]` table, a `[keywords]` table, and `[[patt
 The `[language]` table may declare `extensions` — an array of file-extension
 strings used by `lasp parse-dir <dir> --grammar-dir <gdir>` to pick which files
 each grammar applies to (`extensions = [".erl"]` matches `foo.erl`; absent or
-empty means the grammar matches no files in dir mode):
+empty means the grammar matches no files in dir mode).
 
 
 
@@ -295,6 +295,12 @@ sequence = ["def", "identifier", "("]
 type = "call"
 sequence = ["identifier", "("]
 ```
+
+The table's `name` is the **language association** (for example `name = "python"`),
+not the grammar's name: an opaque string, compared byte-for-byte, that several
+grammars of one language share so their records group together. The grammar's own
+identity is its file basename. A grammar may omit `name`; an empty string is an
+error.
 
 **Example (TOML Literal Mapping - Rust):**
 ```toml
@@ -529,7 +535,8 @@ lasp query --help
 Recursively walks the target directory and parses every file whose extension is
 declared by a grammar in `--grammar-dir` (suffix match on the basename, e.g.
 `extensions = [".erl"]` matches `foo.erl`). Each matching `(file, grammar)`
-pair becomes one JSON object `{ "file", "grammar", "events" }` whose `events`
+pair becomes one JSON object `{ "file", "grammar", "language", "events" }`
+(`language` only when the grammar declares one) whose `events`
 array is byte-identical to single-file `parse`; unmatched files are skipped
 silently, a file matched by several grammars yields several entries, and
 `--node` filters each entry's events. Entries are sorted by the relative file

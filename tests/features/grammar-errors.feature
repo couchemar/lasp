@@ -67,3 +67,15 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid constraint depth (expected an integer from 0 to 255): tests/fixtures/grammars_err/crash_depth.toml\n"
+
+  Scenario: an empty [language] name is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/empty_language_name.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid value for '[language] name': expected a non-empty string: tests/fixtures/grammars_err/empty_language_name.toml\n"
+
+  Scenario: a whitespace-only [language] name is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/whitespace_language_name.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid value for '[language] name': expected a non-empty string: tests/fixtures/grammars_err/whitespace_language_name.toml\n"

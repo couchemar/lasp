@@ -1,3 +1,4 @@
+const json_escape = @import("json_escape.zig");
 const query_evaluator = @import("../query/evaluator.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
 const Token = tokenizer.Token;
@@ -53,37 +54,12 @@ fn writeTokenObject(tok: Token, writer: anytype) !void {
     try writer.print("{d}", .{tok.col});
     try writer.writeAll(" }");
 }
-/// Writes `s` escaped with the JSON string escape table, without surrounding
-/// quotes. The single escape routine shared by `writeJsonString` and the line
-/// renderer's `formatResolvedValue` (Req 17.2). Bytes are treated as raw bytes,
-/// not decoded.
-pub fn writeJsonEscaped(w: anytype, s: []const u8) !void {
-    const hex = "0123456789abcdef";
-    for (s) |c| {
-        switch (c) {
-            '\\' => try w.writeAll("\\\\"),
-            '"' => try w.writeAll("\\\""),
-            0x08 => try w.writeAll("\\b"),
-            0x09 => try w.writeAll("\\t"),
-            0x0A => try w.writeAll("\\n"),
-            0x0C => try w.writeAll("\\f"),
-            0x0D => try w.writeAll("\\r"),
-            0x00...0x07, 0x0B, 0x0E...0x1F => {
-                try w.writeAll("\\u00");
-                try w.writeByte(hex[c >> 4]);
-                try w.writeByte(hex[c & 0x0F]);
-            },
-            else => try w.writeByte(c),
-        }
-    }
-}
-
 /// Writes `s` as a complete JSON string: opening quote, escaped body, closing
 /// quote. Every string the serializer emits (values, names, file, grammar,
 /// token kinds) must go through here.
 pub fn writeJsonString(w: anytype, s: []const u8) !void {
     try w.writeByte('"');
-    try writeJsonEscaped(w, s);
+    try json_escape.writeJsonEscaped(w, s);
     try w.writeByte('"');
 }
 
@@ -94,7 +70,7 @@ pub fn writeJsonString(w: anytype, s: []const u8) !void {
 /// direct `print` calls with the same format strings (Req 11.3).
 pub fn formatResolvedValue(w: anytype, value: query_evaluator.ResolvedValue) !void {
     switch (value) {
-        .string => |s| try writeJsonEscaped(w, s),
+        .string => |s| try json_escape.writeJsonEscaped(w, s),
         .integer => |n| try w.print("{d}", .{n}),
         .position => |n| try w.print("{d}", .{n}),
         .floating => |f| try w.print("{d:.2}", .{f}),
@@ -120,10 +96,12 @@ fn writeCaptureFields(w: anytype, captures: []const CaptureEntry) !void {
     for (captures) |cap| try writeStringField(w, cap.field_name, cap.value);
 }
 
-/// Writes `"file": S, "grammar": S`; callers supply the surrounding punctuation.
-fn writeEnvelopeFields(w: anytype, file: []const u8, grammar: []const u8) !void {
+/// Writes `"file": S, "grammar": S` and, when the grammar declares one,
+/// `"language": S`; callers supply the surrounding punctuation.
+fn writeEnvelopeFields(w: anytype, file: []const u8, grammar: []const u8, language: ?[]const u8) !void {
     try writeField(w, "file", file);
     try writeStringField(w, "grammar", grammar);
+    if (language) |lang| try writeStringField(w, "language", lang);
 }
 
 const events_mod = @import("../parser/events.zig");
@@ -148,10 +126,10 @@ pub fn serializeEventsWithAlternatives(events_list: []const StructuralEvent, inc
     try writer.writeAll("] }");
 }
 
-/// Leading envelope fields for Dir_Mode flattened NDJSON records (R4).
 const Envelope = struct {
     file: []const u8,
     grammar: []const u8,
+    language: ?[]const u8,
 };
 
 /// Writes ONE structural event object: `{ "type": ..., "start": N, ... }`.
@@ -168,7 +146,7 @@ fn writeEventObject(
     try writer.writeAll("{");
     if (envelope) |env| {
         try writer.writeAll(" ");
-        try writeEnvelopeFields(writer, env.file, env.grammar);
+        try writeEnvelopeFields(writer, env.file, env.grammar, env.language);
         try writer.writeAll(",");
     }
     try writeEventHeader(writer, event);
@@ -270,6 +248,8 @@ fn writeEventArray(events_list: []const StructuralEvent, include_alternatives: b
 pub const DirResult = struct {
     file: []const u8,
     grammar: []const u8,
+    /// The grammar's `[language] name`, when it declares one.
+    language: ?[]const u8 = null,
     events: []const StructuralEvent,
 };
 
@@ -280,7 +260,7 @@ pub fn serializeDirResults(entries: []const DirResult, include_alternatives: boo
     for (entries, 0..) |entry, i| {
         if (i > 0) try writer.writeAll(",");
         try writer.writeAll(" { ");
-        try writeEnvelopeFields(writer, entry.file, entry.grammar);
+        try writeEnvelopeFields(writer, entry.file, entry.grammar, entry.language);
         try writer.writeAll(", \"events\": [");
         try writeEventArray(entry.events, include_alternatives, writer);
         try writer.writeAll("] }");
@@ -322,7 +302,7 @@ pub fn serializeTokensNdjson(tokens: []const Token, writer: anytype) !void {
 pub fn serializeDirResultsNdjson(entries: []const DirResult, include_alternatives: bool, writer: anytype) !void {
     for (entries) |entry| {
         for (entry.events) |event| {
-            try writeEventObject(event, include_alternatives, .{ .file = entry.file, .grammar = entry.grammar }, writer);
+            try writeEventObject(event, include_alternatives, .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language }, writer);
             try writer.writeAll("\n");
         }
     }

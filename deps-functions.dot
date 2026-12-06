@@ -672,6 +672,7 @@ digraph lasp_deps {
   "writeJsonString" -> "writeJsonEscaped";
   "writeKeywordsSection" -> "writeAll";
   "writeLanguageSection" -> "writeAll";
+  "writeLanguageSection" -> "writeJsonEscaped";
   "writePartialFields" -> "writeAll";
   "writePattern" -> "writeAll";
   "writePattern" -> "writeCaptureTables";

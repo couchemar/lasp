@@ -2,7 +2,7 @@
 # terminator extent with `at_column = 0` both read Token.col, which must be
 # correct after a multi-line `delimited_span`.
 [language]
-name = "multiline-span-position"
+name = "text"
 
 [tokens]
 word = { char_class_run = { start = "a-zA-Z_" } }

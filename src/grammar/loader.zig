@@ -1,3 +1,4 @@
+const json_escape = @import("../output/json_escape.zig");
 const std = @import("std");
 const toml_access = @import("toml_access.zig");
 const types = @import("types.zig");
@@ -18,7 +19,7 @@ pub const EvidenceWeights = struct {
 };
 
 pub const Grammar = struct {
-    language_name: ?[]const u8,
+    language: ?[]const u8,
     keyword_categories: []const KeywordCategory,
     keyword_table: []const []const u8,
     patterns: []const Pattern,
@@ -479,7 +480,7 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
     const comments = try parseCommentsSection(r, root, allocator);
 
     return Grammar{
-        .language_name = language.name,
+        .language = language.name,
         .keyword_categories = keywords.categories,
         .keyword_table = keywords.keywords,
         .patterns = patterns,
@@ -507,6 +508,7 @@ fn parseLanguageSection(r: Reader, root: Node, allocator: std.mem.Allocator) Gra
     const lang_table = try r.optTable(root, .{ .name = "language", .path = "language" });
     const language_name: ?[]const u8 = if (lang_table) |lt| blk: {
         if (try r.optString(lt, .{ .name = "name", .path = "[language] name" })) |name_val| {
+            if (std.mem.trim(u8, name_val, " \t\r\n").len == 0) return error.EmptyLanguageName;
             break :blk try allocator.dupe(u8, name_val);
         }
         break :blk null;
@@ -895,9 +897,9 @@ pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8
 }
 
 fn writeLanguageSection(w: anytype, grammar: Grammar) !void {
-    if (grammar.language_name) |name| {
+    if (grammar.language) |name| {
         try w.writeAll("[language]\nname = \"");
-        try w.writeAll(name);
+        try json_escape.writeJsonEscaped(w, name);
         try w.writeAll("\"\n");
         if (grammar.extensions.len > 0) {
             try w.writeAll("extensions = [");

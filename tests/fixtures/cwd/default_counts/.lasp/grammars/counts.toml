@@ -1,5 +1,5 @@
 [language]
-name = "counts"
+name = "text"
 extensions = [".cnt"]
 
 [[patterns]]

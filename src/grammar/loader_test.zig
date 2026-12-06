@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const json = @import("../output/json.zig");
 const loader = @import("loader.zig");
 
 const Diagnostic = loader.Diagnostic;
@@ -54,7 +55,7 @@ test "parseGrammar: full Rust-style grammar" {
     defer arena.deinit();
     const grammar = try parseGrammar(source, arena.allocator());
 
-    try testing.expectEqualStrings("rust", grammar.language_name.?);
+    try testing.expectEqualStrings("rust", grammar.language.?);
     try testing.expectEqual(@as(usize, 3), grammar.keyword_categories.len);
     try testing.expectEqual(@as(usize, 3), grammar.keyword_table.len);
     try testing.expectEqual(@as(usize, 2), grammar.patterns.len);
@@ -77,7 +78,7 @@ test "parseGrammar: patterns only (minimal grammar)" {
     defer arena.deinit();
     const grammar = try parseGrammar(source, arena.allocator());
 
-    try testing.expect(grammar.language_name == null);
+    try testing.expect(grammar.language == null);
     try testing.expectEqual(@as(usize, 0), grammar.keyword_categories.len);
     try testing.expectEqual(@as(usize, 0), grammar.keyword_table.len);
     try testing.expectEqual(@as(usize, 1), grammar.patterns.len);
@@ -388,7 +389,7 @@ test "formatGrammar: depth=0 constraint with field serialized" {
     const alloc = arena.allocator();
 
     const grammar = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -441,7 +442,7 @@ test "formatGrammar: depth=1 constraint without field serialized" {
     const alloc = arena.allocator();
 
     const grammar = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -493,7 +494,7 @@ test "formatGrammar: multiple constraints on one pattern" {
     const alloc = arena.allocator();
 
     const grammar = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -556,7 +557,7 @@ test "formatGrammar: no constraints emits no constraints section" {
     const alloc = arena.allocator();
 
     const grammar = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -601,7 +602,7 @@ test "property: grammar TOML round-trip" {
 
             // Build a Grammar struct with the random name and a fixed pattern
             const original = Grammar{
-                .language_name = lang_name,
+                .language = lang_name,
                 .keyword_categories = &.{
                     .{ .name = "function", .keywords = &.{"fn"} },
                 },
@@ -627,7 +628,7 @@ test "property: grammar TOML round-trip" {
             const parsed = try parseGrammar(toml_str, alloc);
 
             // Verify equivalence
-            try testing.expectEqualStrings(lang_name, parsed.language_name.?);
+            try testing.expectEqualStrings(lang_name, parsed.language.?);
             try testing.expectEqual(original.keyword_categories.len, parsed.keyword_categories.len);
             try testing.expectEqual(original.keyword_table.len, parsed.keyword_table.len);
             try testing.expectEqual(original.patterns.len, parsed.patterns.len);
@@ -685,7 +686,7 @@ test "property: comment config round-trip" {
 
             // Assemble a minimal Grammar (one pattern, required) carrying the config.
             const original = Grammar{
-                .language_name = "test",
+                .language = "test",
                 .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{
@@ -764,7 +765,7 @@ test "property: grammar TOML round-trip with position" {
             const alloc = arena.allocator();
 
             const original = Grammar{
-                .language_name = "test",
+                .language = "test",
                 .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{
@@ -869,7 +870,7 @@ test "example grammar: erlang.toml parses without errors" {
     var file_reader = file.reader(testing.io, &fbuf);
     const source = try file_reader.interface.allocRemaining(alloc, .unlimited);
     const grammar = try parseGrammar(source, alloc);
-    try testing.expectEqualStrings("erlang", grammar.language_name.?);
+    try testing.expectEqualStrings("erlang", grammar.language.?);
     try testing.expect(grammar.patterns.len >= 7);
     try testing.expect(grammar.keyword_table.len > 0);
     try testing.expectEqualStrings("begin", grammar.blocks.open.?);
@@ -910,7 +911,7 @@ test "example grammar: zig.toml parses without errors" {
     var file_reader = file.reader(testing.io, &fbuf);
     const source = try file_reader.interface.allocRemaining(alloc, .unlimited);
     const grammar = try parseGrammar(source, alloc);
-    try testing.expectEqualStrings("zig", grammar.language_name.?);
+    try testing.expectEqualStrings("zig", grammar.language.?);
     try testing.expect(grammar.patterns.len >= 5);
     try testing.expect(grammar.keyword_table.len > 0);
     try testing.expectEqualStrings("{", grammar.blocks.open.?);
@@ -1252,7 +1253,7 @@ test "property: optional element parsing round-trip" {
             // We need at least one required element for a valid pattern,
             // so add a required keyword before the test element
             const original = Grammar{
-                .language_name = "test",
+                .language = "test",
                 .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{
@@ -1357,7 +1358,7 @@ test "formatGrammar: round-trip preserves optional elements" {
     const alloc = arena.allocator();
 
     const original = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -1517,7 +1518,7 @@ test "property: grammar TOML round-trip with weights" {
             const w_relaxed: f32 = @as(f32, @floatFromInt((vals[1] +% vals[2]) % 101)) / 100.0;
 
             const original = Grammar{
-                .language_name = "test",
+                .language = "test",
                 .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{
@@ -1602,7 +1603,7 @@ test "parseGrammar: round-trip with all weight fields" {
     const alloc = arena.allocator();
 
     const original = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -2255,7 +2256,7 @@ test "formatGrammar: round-trip with comments section" {
     const alloc = arena.allocator();
 
     const original = Grammar{
-        .language_name = "test",
+        .language = "test",
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -2293,7 +2294,7 @@ test "formatGrammar: comments with special characters escaped" {
     const alloc = arena.allocator();
 
     const original = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -2336,7 +2337,7 @@ test "formatGrammar: empty config omits [comments] section" {
     const alloc = arena.allocator();
 
     const original = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -2376,7 +2377,7 @@ test "formatGrammar: default config produces explicit section" {
     const alloc = arena.allocator();
 
     const original = Grammar{
-        .language_name = null,
+        .language = null,
         .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
@@ -4269,7 +4270,7 @@ test "characterize: omitted optional keys load as before" {
     defer arena.deinit();
     const a = arena.allocator();
     const g = try parseGrammar(plain_pat, a);
-    try testing.expect(g.language_name == null);
+    try testing.expect(g.language == null);
     try testing.expectEqual(@as(usize, 0), g.extensions.len);
     try testing.expectEqual(@as(usize, 0), g.keyword_categories.len);
     try testing.expectEqual(@as(usize, 0), g.keyword_table.len);
@@ -4292,7 +4293,7 @@ test "characterize: omitted keys inside present sections load as before" {
     const a = arena.allocator();
     // [language] without name or extensions.
     const g1 = try parseGrammar("[language]\n" ++ plain_pat, a);
-    try testing.expect(g1.language_name == null);
+    try testing.expect(g1.language == null);
     try testing.expectEqual(@as(usize, 0), g1.extensions.len);
     // [blocks] with only open.
     const g2 = try parseGrammar("[blocks]\nopen = \"{\"\n" ++ plain_pat, a);
@@ -4620,4 +4621,75 @@ test "order of checks: a guarded fault wins over a later wrong-typed value" {
     try expectLoadErrorWith(error.InvalidPositionValue, "", plain_pat, "position = 1\nconstraints = 1\n");
     // Language extensions (guarded) before a scalar `keywords` section.
     try expectLoadError(error.InvalidExtensionsList, "keywords = 1\n\n[language]\nextensions = [1]\n\n" ++ plain_pat);
+}
+
+test "parseGrammar: [language] name loads as the language association" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const g = try parseGrammar("[language]\nname = \"python\"\nextensions = [\".py\"]\n\n" ++ plain_pat, arena.allocator());
+    try testing.expectEqualStrings("python", g.language.?);
+}
+
+test "parseGrammar: absent table and absent key record no association" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const no_table = try parseGrammar(plain_pat, arena.allocator());
+    try testing.expect(no_table.language == null);
+    const no_key = try parseGrammar("[language]\nextensions = [\".py\"]\n\n" ++ plain_pat, arena.allocator());
+    try testing.expect(no_key.language == null);
+}
+
+test "parseGrammar: an empty name returns EmptyLanguageName" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try testing.expectError(
+        error.EmptyLanguageName,
+        parseGrammar("[language]\nname = \"\"\n\n" ++ plain_pat, arena.allocator()),
+    );
+}
+
+test "parseGrammar: a whitespace-only name returns EmptyLanguageName" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try testing.expectError(
+        error.EmptyLanguageName,
+        parseGrammar("[language]\nname = \"  \\t\"\n\n" ++ plain_pat, arena.allocator()),
+    );
+}
+
+// Feature: language-association, Property 1: Association round trip
+test "property: association round trip" {
+    const t = gen.string(.{ .min_len = 1, .max_len = 12, .charset = .custom, .custom_chars = "a\"\\\n\t" });
+    try minish.check(std.testing.allocator, t, struct {
+        fn prop(name: []const u8) !void {
+            // A whitespace-only name is an error (own test); the round trip covers valid names.
+            if (std.mem.trim(u8, name, " \t\r\n").len == 0) return;
+            var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+            defer arena.deinit();
+            const allocator = arena.allocator();
+            var src: std.ArrayList(u8) = .empty;
+            defer src.deinit(allocator);
+            try src.appendSlice(allocator, "[language]\nname = ");
+            var quoted: std.Io.Writer.Allocating = .init(allocator);
+            defer quoted.deinit();
+            try json.writeJsonString(&quoted.writer, name);
+            try src.appendSlice(allocator, quoted.written());
+            try src.appendSlice(allocator, "\n\n" ++ plain_pat);
+            const g = try parseGrammar(src.items, allocator);
+            try testing.expectEqualStrings(name, g.language.?);
+            const formatted = try formatGrammar(g, allocator);
+            const again = try parseGrammar(formatted, allocator);
+            try testing.expectEqualStrings(name, again.language.?);
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+
+test "parseGrammar: a non-ASCII association round trips" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const g = try parseGrammar("[language]\nname = \"é\"\n\n" ++ plain_pat, arena.allocator());
+    try testing.expectEqualStrings("é", g.language.?);
+    const formatted = try formatGrammar(g, arena.allocator());
+    const again = try parseGrammar(formatted, arena.allocator());
+    try testing.expectEqualStrings("é", again.language.?);
 }

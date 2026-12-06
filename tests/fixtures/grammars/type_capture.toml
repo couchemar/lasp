@@ -1,5 +1,5 @@
 [language]
-name = "type_capture"
+name = "text"
 
 [keywords]
 declaration = ["fn"]

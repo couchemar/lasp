@@ -1,0 +1,6 @@
+[language]
+extensions = [".erl"]
+
+[[patterns]]
+type = "function"
+sequence = ["identifier", "("]

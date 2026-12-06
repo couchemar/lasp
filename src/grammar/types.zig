@@ -63,5 +63,6 @@ pub const GrammarError = error{
     InvalidExtentAtColumn,
     TooManyExtentTables,
     InvalidExtensionsList,
+    EmptyLanguageName,
     WrongValueType,
 };

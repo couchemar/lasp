@@ -30,6 +30,7 @@ digraph lasp_deps {
     style="rounded";
     color="#cccccc";
     "output/json" [label="output/json"];
+    "output/json_escape" [label="output/json_escape"];
   }
   subgraph "cluster_parser" {
     label="parser";
@@ -93,6 +94,7 @@ digraph lasp_deps {
   "grammar/compiler" -> "parser/tokenizer";
   "grammar/loader" -> "grammar/toml_access";
   "grammar/loader" -> "grammar/types";
+  "grammar/loader" -> "output/json_escape";
   "grammar/loader" -> "parser/tokenizer";
   "grammar/toml_access" -> "grammar/types";
   "main" -> "cli/args";
@@ -115,6 +117,7 @@ digraph lasp_deps {
   "main" -> "query/evaluator";
   "main" -> "query/filter";
   "main" -> "query/parser";
+  "output/json" -> "output/json_escape";
   "output/json" -> "parser/events";
   "output/json" -> "parser/tokenizer";
   "output/json" -> "query/evaluator";

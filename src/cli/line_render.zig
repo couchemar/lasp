@@ -12,7 +12,7 @@ pub const ResolvedValue = query_evaluator.ResolvedValue;
 /// rendering never re-interprets braces (D6-A).
 pub const Segment = union(enum) {
     literal: []const u8,
-    /// Field name, or a Reserved_Placeholder name (`file`, `grammar`).
+    /// Field name, or a Reserved_Placeholder name (`file`, `grammar`, `language`).
     placeholder: []const u8,
 };
 
@@ -20,11 +20,12 @@ pub const CompiledTemplate = struct {
     segments: []const Segment,
 };
 
-/// What the renderer needs beyond the event itself, for the two Reserved
-/// Placeholders (D5-A): the output entry's file and grammar.
+/// What the renderer needs beyond the event itself, for the Reserved
+/// Placeholders (D5-A): the output entry's file, grammar and language.
 pub const Envelope = struct {
     file: []const u8,
     grammar: []const u8,
+    language: ?[]const u8,
 };
 
 /// The compiled form of whichever line-output flag was given.
@@ -129,6 +130,8 @@ fn resolveValue(event: StructuralEvent, name: []const u8, envelope: ?Envelope) R
     if (envelope) |env| {
         if (std.mem.eql(u8, name, "file")) return .{ .string = env.file };
         if (std.mem.eql(u8, name, "grammar")) return .{ .string = env.grammar };
+        if (std.mem.eql(u8, name, "language"))
+            return if (env.language) |lang| .{ .string = lang } else .absent;
     }
     return query_evaluator.resolveField(event, name);
 }
@@ -169,7 +172,7 @@ pub fn renderLine(spec: LineRenderSpec, event: StructuralEvent, envelope: ?Envel
 pub fn writeAll(writer: anytype, entries: []const DirResult, spec: LineRenderSpec) !void {
     if (isNone(spec)) return;
     for (entries) |entry| {
-        const envelope: Envelope = .{ .file = entry.file, .grammar = entry.grammar };
+        const envelope: Envelope = .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language };
         for (entry.events) |event| _ = try renderLine(spec, event, envelope, writer);
     }
 }

@@ -51,9 +51,24 @@ When `-g` is omitted, grammars load from `.lasp/grammars` in the current
 directory (the default grammar source): every grammar whose
 `[language] extensions` suffix-match the target basename runs — one match
 behaves exactly like explicit `-g`; several matches emit one
-`{ "file", "grammar", "events" }` entry per matching grammar (sorted by grammar
-filename); zero matches fall back to raw-token output. `--names-only` with
-several matches is an error. Stdin (`-`) never uses the default.
+`{ "file", "grammar", "language", "events" }` entry per matching grammar
+(sorted by grammar filename); zero matches fall back to raw-token output.
+`--names-only` with several matches is an error. Stdin (`-`) never uses the
+default.
+
+Two identities: the **grammar identity** is the grammar file's basename (the
+`grammar` field); the **language association** is the optional `[language] name`,
+an opaque string compared byte-for-byte, with no interpretation of its content.
+Several grammars may share one association (`name = "python"` in both
+`python-functions.toml` and `python-imports.toml`); a grammar without one is an
+independent candidate. The `language` field appears directly after `grammar` in
+multi-grammar records and their `--jsonl` lines, only when the grammar declares
+a name, and `{language}` is the matching line-output placeholder (it shadows a
+same-named capture). An empty or whitespace-only `name` is a grammar load
+error. `--field language` and `{language}` also work with a single `-g`
+grammar, although single-grammar JSON carries no `language` field; for a
+grammar without a name, `{language}` renders empty and `--field language`
+prints no line.
 
 Returns structural events with captures, confidence scores, and position info:
 
@@ -96,8 +111,9 @@ the same object as the corresponding Wrapped_Form element, with exactly one
 - Single-file `parse`: one line per structural event; the raw-token fallback
   emits one line per token; zero events/tokens ⇒ zero bytes.
 - `parse-dir` and multi-grammar defaults: every event of every
-  `{ "file", "grammar", "events" }` entry flattens into its own line whose
-  FIRST two fields are `file` and `grammar` (remaining fields byte-identical to
+  `{ "file", "grammar", "language", "events" }` entry (`language` only when the
+  grammar declares one) flattens into its own line whose FIRST fields are
+  `file`, `grammar` and, when present, `language` (remaining fields byte-identical to
   the wrapped event); entries with no events emit nothing.
 - The trailing document newline that Wrapped_Form adds is suppressed in
   `--jsonl` mode (each record already ends in `\n`).
@@ -126,8 +142,8 @@ Behavior:
   grammars. Wrapped JSON, `--jsonl` and `--node` keep that order. Byte order
   compares `-` before `/`, so `a-b/x.erl` comes before `a/x.erl`. If a file
   cannot be read, the error names the first unreadable file in this order.
-- Output is a JSON array; each entry is `{ "file", "grammar", "events" }`
-  where `events` is byte-identical to what single-file
+- Output is a JSON array; each entry is `{ "file", "grammar", "language", "events" }`
+  (`language` only when the grammar declares one) where `events` is byte-identical to what single-file
   `.bin/lasp parse <file> -g <grammar>` emits for that file.
 - `--node <type>` filters each entry's `events` (empty array when nothing
   matches). `--names-only` is rejected on `parse-dir` (`error: --names-only is not supported on parse-dir`, exit 1, empty stdout).
@@ -221,7 +237,7 @@ Template grammar: `{name}` is a placeholder, `{{` prints a literal `{` and `}}` 
 
 Missing fields: `--field` prints no line for an event without the field (still exit 0), while a placeholder inside `--format` substitutes the empty string and the line is still printed. A name no event has is absent, not an error, so a typo yields empty output with exit 0.
 
-`{file}` and `{grammar}` are reserved: they resolve from the output entry (the relative path and the grammar file name, `-` for stdin) and shadow same-named captures. They are how `parse-dir`, a directory `query` and multi-grammar runs carry file context; without them those lines have none.
+`{file}`, `{grammar}` and `{language}` are reserved: they resolve from the output entry (the relative path, the grammar file name, and the grammar's `[language] name`; `-` for stdin) and shadow same-named captures. `{language}` renders empty for a grammar without a name, and `--field language` then prints no line. Both work with a single `-g` grammar even though single-grammar JSON has no `language` field. They are how `parse-dir`, a directory `query` and multi-grammar runs carry file context; without them those lines have none.
 
 `confidence` prints with two decimals, exactly as `--jsonl` prints it. String values are escaped with the JSON string escape table (`\n`, `\t`, `\r`, `\\`, `\"`, other control bytes as `\u00xx`) without surrounding quotes, so one event is always one line; template literal text is never escaped. `--field` and `--format` require a grammar, for a file, stdin or a directory target (`parse-dir`, directory `query`): with no grammar LASP prints `error: --field/--format requires a grammar` and exits 1, while `--names-only` still prints raw token JSON. A value flag with no value reports the flag (`error: --node requires a value`, `error: --field requires a value`), and a following flag spelling counts as a missing value. `--field` and `--format` are mutually exclusive, and each is mutually exclusive with `--names-only` and `--jsonl`; `--names-only` keeps its rejections on `parse-dir` and directory targets.
 
@@ -289,7 +305,8 @@ Help takes precedence over other flags: `.bin/lasp --help --version` shows help,
 Query events using CSS-selector-inspired syntax. Requires a grammar (`-g`), or a
 default in `.lasp/grammars` whose `[language] extensions` suffix-match the file
 (one match behaves exactly like explicit `-g`; several matches emit one
-`{ "file", "grammar", "events" }` entry per matching grammar; zero matches or an
+`{ "file", "grammar", "language", "events" }` entry per matching grammar
+(`language` only when declared); zero matches or an
 absent default dir keep the `requires --grammar/-g` error).
 
 ### Syntax
@@ -449,7 +466,8 @@ close = "}"
 ```
 ### Language metadata (`[language]`)
 
-`name` is optional display metadata. `extensions` is an array of file-extension
+`name` is the optional language association (a non-empty string naming the
+language, not the grammar). `extensions` is an array of file-extension
 strings that selects which files the grammar applies to under `parse-dir`:
 
 ```toml

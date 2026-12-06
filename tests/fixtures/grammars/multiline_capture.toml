@@ -1,7 +1,7 @@
 # Fixture for output-field-selection follow-ups: captures a delimited span
 # whole, so a capture value can contain newlines (use with multiline_span.txt).
 [language]
-name = "multiline-capture"
+name = "text"
 [tokens]
 word = { char_class_run = { start = "a-zA-Z_" } }
 q = { delimited_span = { open = "'", close = "'", escape = "\\" } }

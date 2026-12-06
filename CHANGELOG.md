@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `[language] name` is now the language association: an optional, non-empty, opaque string shared by several grammars of one language. Multi-grammar records and their `--jsonl` lines carry a `language` field after `grammar` when the grammar declares one, and `{language}` / `--field language` render it. An empty or whitespace-only name is a grammar load error. (Spec: language-association)
+
+### Changed
+- Shipped and fixture grammars set `[language] name` to language strings (`zig`, `erlang`, `python`, `forth`, `markdown`, `text`) instead of grammar descriptions. (Spec: language-association)
+
 ## [0.9.0] - 2026-12-05
 ### Added
 - `--field <name>` and `--format '<template>'` line output on `parse`, `parse-dir`, `query` and `enclosing`: one named field per event (captures, count/extent integer fields, `confidence`, `partial`, `matched`, `total`, `line`/`col`/`start`/`end`, `type`), or one line per event from a template with `{placeholder}`s and `{{`/`}}` escapes. `{file}` and `{grammar}` are reserved placeholders resolved from the output entry, so directory and multi-grammar runs can carry file context. A missing field is skipped by `--field` and prints empty inside `--format`; string values are escaped so one event is one line; both flags require a grammar (also for `parse-dir` and directory `query`) and are mutually exclusive with `--names-only` and `--jsonl`. (Spec: output-field-selection)

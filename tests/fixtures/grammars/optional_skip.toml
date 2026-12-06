@@ -1,5 +1,5 @@
 [language]
-name = "optional_skip"
+name = "text"
 [keywords]
 word = ["a", "b", "x", "y"]
 [[patterns]]

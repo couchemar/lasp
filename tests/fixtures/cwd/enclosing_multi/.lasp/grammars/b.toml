@@ -1,5 +1,5 @@
 [language]
-name = "calls"
+name = "zig"
 extensions = [".zig"]
 [[patterns]]
 type = "call"

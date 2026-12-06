@@ -31,7 +31,7 @@ Store everything LASP-related under a `.lasp/` directory at the **project root**
  └─ ...
 ```
 
-- **Grammars**: `.lasp/grammars/<language>.toml`. Author or refine these as you encounter new languages or DSLs in the project. Because this directory is the default grammar source, `-g`/`--grammar-dir` may be omitted: `lasp parse <file>` runs every grammar whose `[language] extensions` suffix-match the file (several matches → one `{file, grammar, events}` entry each; none → raw tokens), and `lasp parse-dir <dir>` behaves as if `--grammar-dir .lasp/grammars` were passed.
+- **Grammars**: `.lasp/grammars/<language>.toml`. Author or refine these as you encounter new languages or DSLs in the project. Set `[language] name` to the language (for example `name = "python"`), not the grammar's name: it is an opaque string shared by every grammar of that language, and multi-grammar records expose it as `language` / `{language}`. Because this directory is the default grammar source, `-g`/`--grammar-dir` may be omitted: `lasp parse <file>` runs every grammar whose `[language] extensions` suffix-match the file (several matches → one `{file, grammar, language, events}` entry each; none → raw tokens), and `lasp parse-dir <dir>` behaves as if `--grammar-dir .lasp/grammars` were passed.
 - **Feedback**: `.lasp/feedbacks/<YYYY-MM-DD>.md`. Record false positives, false negatives, wrong token kinds, or missing features so the grammar (or LASP itself) can be improved.
 
 Create the directories if they do not exist:
@@ -127,7 +127,7 @@ lasp query '*[confidence>0.8]' <file> -g .lasp/grammars/<lang>.toml
 
 `lasp enclosing <file> <line>` prints the innermost event whose region covers a line (region = `start..@max(end, extent)`); add `--node function` so a nested `call` on the line does not win, and `--all` for the whole chain outermost first.
 
-**Directory mode:** `lasp query <selector> <dir> --grammar-dir .lasp/grammars` walks the tree, evaluates the selector per matching file, and writes the same `{ "file", "grammar", "events" }` records as `parse-dir` — only pairs with at least one match, so an empty result is `[]` with exit 0. `--jsonl` writes the flattened one-record-per-event stream. `-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged.
+**Directory mode:** `lasp query <selector> <dir> --grammar-dir .lasp/grammars` walks the tree, evaluates the selector per matching file, and writes the same `{ "file", "grammar", "language", "events" }` records (`language` only when declared) as `parse-dir` — only pairs with at least one match, so an empty result is `[]` with exit 0. `--jsonl` writes the flattened one-record-per-event stream. `-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged.
 
 ### Stdin
 Use `-` as the file path to read source from stdin:
@@ -145,7 +145,7 @@ A grammar's `[language] extensions` list decides which files it matches
 (suffix match on the basename): `extensions = [".erl"]` matches `foo.erl`,
 `sub/bar.erl`, not `foo.py`. Matching is recursive over subdirectories. Each
 matching `(file, grammar)` pair emits one `{ "file", "grammar", "events" }`
-object in a single JSON array; files matched by several grammars appear once
+object (with `language` after `grammar` when the grammar declares one) in a single JSON array; files matched by several grammars appear once
 per grammar, unmatched files are skipped silently, and `--node <type>` filters
 each entry's events. Without `--grammar-dir` the output is `[]` with exit
 zero — dir mode never reads its target as a single file.

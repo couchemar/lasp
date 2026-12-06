@@ -266,7 +266,7 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "language": "python", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
       """
     And stderr is empty
 
@@ -275,9 +275,9 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      { "file": "a.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "b.py", "grammar": "python.toml", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "sub/c.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "b.py", "grammar": "python.toml", "language": "python", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "sub/c.erl", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
       """
     And stderr is empty
 
@@ -295,7 +295,7 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "language": "python", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
       """
     And stderr is empty
 
@@ -304,16 +304,16 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      { "file": "Z.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "Z.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "a-b/x.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "a-b/x.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "a.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "a.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "a/x.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "a/x.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "b.erl", "grammar": "erlang.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
-      { "file": "b.erl", "grammar": "erlang2.toml", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "Z.erl", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "Z.erl", "grammar": "erlang2.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a-b/x.erl", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a-b/x.erl", "grammar": "erlang2.toml", "language": "erlang", "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a.erl", "grammar": "erlang2.toml", "language": "erlang", "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a/x.erl", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "a/x.erl", "grammar": "erlang2.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "b.erl", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "b.erl", "grammar": "erlang2.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
       """
     And stderr is empty
 
@@ -341,7 +341,7 @@ Feature: query results
     Then the exit code is 0
     And stdout is:
       """
-      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
       """
     And stderr is empty
 

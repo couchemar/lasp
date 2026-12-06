@@ -7,7 +7,7 @@
 # `(expr).string`, `f().string`), reads whose base and `.` are split by a
 # comment, and enum literals written `.string` (these are skipped on purpose).
 [language]
-name = "zig-union-reads"
+name = "zig"
 extensions = [".zig"]
 
 [comments]

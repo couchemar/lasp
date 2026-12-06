@@ -23,7 +23,7 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is:
       """
-      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "a.erl", "grammar": "erlang2.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "a.erl", "grammar": "erlang2.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
       """
     And stderr is empty
   Scenario: parse with the first of several grammars passed explicitly emits that grammar's events
@@ -83,7 +83,7 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is:
       """
-      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "a.erl", "grammar": "erlang2.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "a.erl", "grammar": "erlang2.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
       """
     And stderr is empty
   Scenario: parse-dir with the default grammar directory
@@ -92,7 +92,7 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is:
       """
-      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "language": "python", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
       """
     And stderr is empty
   Scenario: parse-dir with the grammar directory passed explicitly emits the same bytes
@@ -101,7 +101,7 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is:
       """
-      [ { "file": "a.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "language": "python", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
       """
     And stderr is empty
   Scenario: parse-dir without a default grammar directory prints an empty array
@@ -174,5 +174,45 @@ Feature: Default grammar search
     And stdout is:
       """
       { "events": [ { "type": "identifier", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "newline", "start": 1, "end": 2, "line": 1, "col": 1 } ] }
+      """
+    And stderr is empty
+
+  Scenario: a grammar without a language association omits the field
+    Given the working directory "tests/fixtures/cwd/default_noname"
+    When I run "parse a.erl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "a.erl", "grammar": "named.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }, { "file": "a.erl", "grammar": "plain.toml", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] } ]
+      """
+    And stderr is empty
+
+  Scenario: field language prints a line only for the grammar that declares one
+    Given the working directory "tests/fixtures/cwd/default_noname"
+    When I run "parse a.erl --field language"
+    Then the exit code is 0
+    And stdout is:
+      """
+      erlang
+      """
+    And stderr is empty
+  Scenario: format renders an empty language for a grammar without an association
+    Given the working directory "tests/fixtures/cwd/default_noname"
+    When I run "parse a.erl --format [{grammar}|{language}]"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [named.toml|erlang]
+      [plain.toml|]
+      """
+    And stderr is empty
+  Scenario: format prints the grammar and language of each entry
+    Given the working directory "tests/fixtures/cwd/default_multi"
+    When I run "parse a.erl --format {grammar}:{language}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      erlang.toml:erlang
+      erlang2.toml:erlang
       """
     And stderr is empty

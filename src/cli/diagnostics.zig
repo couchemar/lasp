@@ -92,6 +92,7 @@ pub fn grammarErrorMessage(err: GrammarError) []const u8 {
         error.InvalidExtentAtColumn => "[[patterns.extent]] at_column must be an integer in 0..65535",
         error.TooManyExtentTables => "at most one [[patterns.extent]] table per pattern",
         error.InvalidExtensionsList => "[language] extensions must be an array of non-empty strings",
+        error.EmptyLanguageName => "invalid value for '[language] name': expected a non-empty string",
         error.OutOfMemory => "out of memory",
         else => "unknown grammar error",
     };

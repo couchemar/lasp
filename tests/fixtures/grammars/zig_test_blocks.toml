@@ -1,7 +1,7 @@
 # Test-region grammar for tests/scripts/dead_code.sh.
 # Emits one event per Zig `test` block; `start` .. `body_end` is the region.
 [language]
-name = "zig-test-blocks"
+name = "zig"
 extensions = [".zig"]
 
 [[patterns]]

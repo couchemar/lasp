@@ -3,7 +3,7 @@
 # count table sees the parameter list, not a call in the body; the extent gives
 # the closing `)` so the report can drop a trailing comma.
 [language]
-name = "zig-arity"
+name = "zig"
 extensions = [".zig"]
 
 [keywords]

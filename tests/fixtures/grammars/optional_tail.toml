@@ -1,5 +1,5 @@
 [language]
-name = "optional_tail"
+name = "text"
 [keywords]
 function = ["fn"]
 [[patterns]]

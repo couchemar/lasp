@@ -1,5 +1,5 @@
 [language]
-name = "partial_alt"
+name = "text"
 [keywords]
 function = ["fn"]
 [[patterns]]

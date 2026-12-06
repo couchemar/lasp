@@ -2,7 +2,7 @@
 # source can match only three elements deep, which yields a partial event
 # (matched 3, total 4).
 [language]
-name = "partial-field"
+name = "zig"
 [keywords]
 function = ["fn"]
 [[patterns]]

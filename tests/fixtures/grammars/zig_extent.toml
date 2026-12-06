@@ -1,7 +1,7 @@
 # Function-extent grammar for tests/scripts/hot_paths.sh.
 # Emits one event per Zig function; `start` .. `body_end` is the body region.
 [language]
-name = "zig-extent"
+name = "zig"
 extensions = [".zig"]
 
 [keywords]

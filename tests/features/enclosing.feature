@@ -212,7 +212,7 @@ Feature: enclosing lookup
     Then the exit code is 0
     And stdout is:
       """
-      [ { "file": "../../enclosing/nested.zig", "grammar": "a.toml", "events": [ { "type": "call", "start": 53, "end": 59, "line": 3, "confidence": 1.00, "col": 15, "callee": "inner" } ] }, { "file": "../../enclosing/nested.zig", "grammar": "b.toml", "events": [ { "type": "call", "start": 53, "end": 59, "line": 3, "confidence": 1.00, "col": 15, "callee": "inner" } ] } ]
+      [ { "file": "../../enclosing/nested.zig", "grammar": "a.toml", "language": "zig", "events": [ { "type": "call", "start": 53, "end": 59, "line": 3, "confidence": 1.00, "col": 15, "callee": "inner" } ] }, { "file": "../../enclosing/nested.zig", "grammar": "b.toml", "language": "zig", "events": [ { "type": "call", "start": 53, "end": 59, "line": 3, "confidence": 1.00, "col": 15, "callee": "inner" } ] } ]
       """
     And stderr is empty
 
@@ -222,8 +222,8 @@ Feature: enclosing lookup
     Then the exit code is 0
     And stdout is:
       """
-      { "file": "../../enclosing/nested.zig", "grammar": "a.toml", "type": "call", "start": 53, "end": 59, "line": 3, "confidence": 1.00, "col": 15, "callee": "inner" }
-      { "file": "../../enclosing/nested.zig", "grammar": "b.toml", "type": "call", "start": 53, "end": 59, "line": 3, "confidence": 1.00, "col": 15, "callee": "inner" }
+      { "file": "../../enclosing/nested.zig", "grammar": "a.toml", "language": "zig", "type": "call", "start": 53, "end": 59, "line": 3, "confidence": 1.00, "col": 15, "callee": "inner" }
+      { "file": "../../enclosing/nested.zig", "grammar": "b.toml", "language": "zig", "type": "call", "start": 53, "end": 59, "line": 3, "confidence": 1.00, "col": 15, "callee": "inner" }
       """
     And stderr is empty
 

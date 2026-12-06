@@ -1,5 +1,5 @@
 [language]
-name = "Erlang (configurable tokens)"
+name = "erlang"
 
 [comments]
 line = ["%"]

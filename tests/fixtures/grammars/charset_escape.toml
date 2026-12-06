@@ -1,7 +1,7 @@
 # Fixture for the charset-escape-and-nonascii-ranges spec: a label kind whose
 # `continue` set holds a literal '-' written as the escape `\-`.
 [language]
-name = "charset-escape"
+name = "text"
 [tokens]
 fence = { literal_set = ["```"] }
 brace = { literal_set = ["{", "}"] }

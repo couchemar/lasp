@@ -3,7 +3,7 @@
 # emits each `name:` and its extent up to the next `,` (the type text is the
 # source between the colon and that comma).
 [language]
-name = "zig-structs"
+name = "zig"
 extensions = [".zig"]
 
 [[patterns]]

@@ -1,5 +1,5 @@
 [language]
-name = "union"
+name = "text"
 
 [keywords]
 decl = ["fn", "use"]

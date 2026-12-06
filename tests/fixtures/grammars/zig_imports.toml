@@ -2,7 +2,7 @@
 # Emits one event per `@import("...")` with the imported path as `path`
 # (quotes included) and the declared constant name as `name`.
 [language]
-name = "zig-imports"
+name = "zig"
 extensions = [".zig"]
 
 [[patterns]]

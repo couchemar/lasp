@@ -1,5 +1,5 @@
 [language]
-name = "erlang2"
+name = "erlang"
 extensions = [".erl"]
 
 [[patterns]]

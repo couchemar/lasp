@@ -1089,7 +1089,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "examples/grammars/erlang_tokens.toml", .rendered =
     \\[language]
-    \\name = "Erlang (configurable tokens)"
+    \\name = "erlang"
     \\
     \\[[patterns]]
     \\type = "call"
@@ -1124,7 +1124,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "examples/grammars/forth_tokens.toml", .rendered =
     \\[language]
-    \\name = "Forth (configurable tokens)"
+    \\name = "forth"
     \\
     \\[[patterns]]
     \\type = "definition"
@@ -1147,7 +1147,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "examples/grammars/markdown_tasks.toml", .rendered =
     \\[language]
-    \\name = "markdown-tasks"
+    \\name = "markdown"
     \\extensions = [".md"]
     \\
     \\[[patterns]]
@@ -1228,7 +1228,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "tests/fixtures/grammars/charset_escape.toml", .rendered =
     \\[language]
-    \\name = "charset-escape"
+    \\name = "text"
     \\
     \\[[patterns]]
     \\type = "chunk"
@@ -1249,7 +1249,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\char_class_run = { start = "A-Z_a-z", "continue" = "\u002D0-9A-Z_a-z" }
     \\
     },
-    .{ .path = "tests/fixtures/grammars/charset_escape_nonascii.toml", .rendered = "[language]\nname = \"charset-escape\"\n\n[[patterns]]\ntype = \"chunk\"\nsequence = [\"fence\", \"{\", \"label\", \"$label:label\", \"}\"]\n\n\n[comments]\nline = [\"//\", \"#\"]\nblock_open = \"/*\"\nblock_close = \"*/\"\n\n[tokens]\n[tokens.fence]\nliteral_set = [\"```\"]\n[tokens.brace]\nliteral_set = [\"{\", \"}\"]\n[tokens.label]\nchar_class_run = { start = \"A-Z_a-z\", \"continue\" = \"\\u002D0-9A-Z_a-z\x80\xd0\" }\n" },
+    .{ .path = "tests/fixtures/grammars/charset_escape_nonascii.toml", .rendered = "[language]\nname = \"text\"\n\n[[patterns]]\ntype = \"chunk\"\nsequence = [\"fence\", \"{\", \"label\", \"$label:label\", \"}\"]\n\n\n[comments]\nline = [\"//\", \"#\"]\nblock_open = \"/*\"\nblock_close = \"*/\"\n\n[tokens]\n[tokens.fence]\nliteral_set = [\"```\"]\n[tokens.brace]\nliteral_set = [\"{\", \"}\"]\n[tokens.label]\nchar_class_run = { start = \"A-Z_a-z\", \"continue\" = \"\\u002D0-9A-Z_a-z\x80\xd0\" }\n" },
     .{ .path = "tests/fixtures/grammars/colliding_function_call.toml", .rendered =
     \\[language]
     \\name = "erlang"
@@ -1332,7 +1332,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "tests/fixtures/grammars/multiline_span.toml", .rendered =
     \\[language]
-    \\name = "multiline-span"
+    \\name = "text"
     \\
     \\[[patterns]]
     \\type = "word"
@@ -1353,7 +1353,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "tests/fixtures/grammars/multiline_span_position.toml", .rendered =
     \\[language]
-    \\name = "multiline-span-position"
+    \\name = "text"
     \\
     \\[[patterns]]
     \\type = "decl"
@@ -1440,7 +1440,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "tests/fixtures/grammars/union.toml", .rendered =
     \\[language]
-    \\name = "union"
+    \\name = "text"
     \\
     \\[keywords]
     \\decl = ["fn", "use"]
@@ -1498,7 +1498,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "tests/fixtures/grammars/zig_test_blocks.toml", .rendered =
     \\[language]
-    \\name = "zig-test-blocks"
+    \\name = "zig"
     \\extensions = [".zig"]
     \\
     \\[[patterns]]
@@ -1530,7 +1530,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     },
     .{ .path = "tests/fixtures/grammars/zig_union_reads.toml", .rendered =
     \\[language]
-    \\name = "zig-union-reads"
+    \\name = "zig"
     \\extensions = [".zig"]
     \\
     \\[[patterns]]

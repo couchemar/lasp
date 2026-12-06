@@ -2044,3 +2044,56 @@ test "property: escaped value equals the JSON string content" {
         }
     }.prop, .{ .num_runs = 100 });
 }
+
+// Feature: language-association, Property 2: Records carry the association exactly
+test "property: records carry the association exactly" {
+    const t = gen.string(.{ .min_len = 0, .max_len = 8, .charset = .custom, .custom_chars = "ab\"\\" });
+    try minish.check(testing.allocator, t, struct {
+        fn prop(name: []const u8) !void {
+            const allocator = std.testing.allocator;
+            const list = [_]events_mod.StructuralEvent{.{ .type_name = "t", .captures = &.{}, .int_fields = &.{}, .start = 0, .end = 1, .line = 1, .col = 0, .confidence = 1.0 }};
+            const entries = [_]DirResult{
+                .{ .file = "f.zig", .grammar = "g.toml", .language = if (name.len == 0) null else name, .events = &list },
+                .{ .file = "h.zig", .grammar = "h.toml", .events = &list },
+            };
+            var wrapped: std.Io.Writer.Allocating = .init(allocator);
+            defer wrapped.deinit();
+            try serializeDirResults(&entries, false, &wrapped.writer);
+            var ndjson: std.Io.Writer.Allocating = .init(allocator);
+            defer ndjson.deinit();
+            try serializeDirResultsNdjson(&entries, false, &ndjson.writer);
+
+            var w = try std.json.parseFromSlice(std.json.Value, allocator, wrapped.written(), .{});
+            defer w.deinit();
+            const first = w.value.array.items[0];
+            try testing.expectEqual(if (name.len == 0) @as(usize, 3) else 4, first.object.count());
+            var it = first.object.iterator();
+            try testing.expectEqualStrings("file", it.next().?.key_ptr.*);
+            try testing.expectEqualStrings("grammar", it.next().?.key_ptr.*);
+            if (name.len > 0) {
+                try testing.expectEqualStrings("language", it.next().?.key_ptr.*);
+                const lang = first.object.get("language") orelse return error.TestUnexpectedResult;
+                try testing.expectEqualStrings(name, lang.string);
+            }
+            var lines = std.mem.splitScalar(u8, ndjson.written(), '\n');
+            var count: usize = 0;
+            while (lines.next()) |line| {
+                if (line.len == 0) continue;
+                count += 1;
+                var v = try std.json.parseFromSlice(std.json.Value, allocator, line, .{});
+                defer v.deinit();
+                if (count == 1) {
+                    var lit = v.value.object.iterator();
+                    try testing.expectEqualStrings("file", lit.next().?.key_ptr.*);
+                    try testing.expectEqualStrings("grammar", lit.next().?.key_ptr.*);
+                    if (name.len > 0) try testing.expectEqualStrings("language", lit.next().?.key_ptr.*);
+                }
+                if (count == 1 and name.len > 0) {
+                    const lang = v.value.object.get("language") orelse return error.TestUnexpectedResult;
+                    try testing.expectEqualStrings(name, lang.string);
+                }
+            }
+            try testing.expectEqual(@as(usize, 2), count);
+        }
+    }.prop, .{ .num_runs = 100 });
+}
