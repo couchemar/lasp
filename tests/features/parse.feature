@@ -554,3 +554,78 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout contains "\"events\""
     And stderr is empty
+
+  Scenario: grammar-dir runs every grammar regardless of extensions
+    When I run "parse tests/fixtures/sample.zig --grammar-dir tests/fixtures/grammars_multi_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "tests/fixtures/sample.zig", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13 }, { "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 } ] }, { "file": "tests/fixtures/sample.zig", "grammar": "erlang2.toml", "language": "erlang", "events": [ { "type": "function", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13 }, { "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 } ] } ]
+      """
+    And stderr is empty
+
+  Scenario: one grammar in the directory prints the single-grammar shape
+    When I run "parse tests/fixtures/sample.zig --grammar-dir tests/fixtures/grammars_one_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13 }, { "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 } ] }
+      """
+
+  Scenario: grammar-dir reads stdin
+    When I run "parse - --grammar-dir tests/fixtures/grammars_one_dir" with stdin:
+      """
+      fn add() void {}
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 3, "end": 7, "line": 1, "confidence": 1.00, "col": 3 } ] }
+      """
+
+  Scenario: a missing grammar directory is an error
+    When I run "parse tests/fixtures/sample.zig --grammar-dir nope/"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: grammar directory not found: nope/\n"
+
+  Scenario: an empty grammar directory is an error
+    When I run "parse tests/fixtures/sample.zig --grammar-dir tests/fixtures/grammars_empty_dir"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: no grammars found in tests/fixtures/grammars_empty_dir\n"
+
+  Scenario: -g with --grammar-dir is a usage error
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --grammar-dir tests/fixtures/grammars_dir"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: -g/--grammar and --grammar-dir are mutually exclusive\n"
+
+  Scenario: a malformed grammar in the set is reported and nothing is printed
+    When I run "parse tests/fixtures/sample.zig --grammar-dir tests/fixtures/grammars_bad_set_dir"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid TOML syntax in grammar file: tests/fixtures/grammars_bad_set_dir/b_bad.toml\n"
+
+  Scenario: a missing target file is reported before the grammar directory
+    When I run "parse nope.txt --grammar-dir nope/"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "error: file not found: nope.txt"
+
+  Scenario: format over an explicit set prints grammar and language
+    When I run "parse tests/fixtures/sample.zig --grammar-dir tests/fixtures/grammars_multi_dir --format {grammar}:{language}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      erlang.toml:erlang
+      erlang.toml:erlang
+      erlang2.toml:erlang
+      erlang2.toml:erlang
+      """
+
+  Scenario: names-only with several explicit grammars is rejected
+    When I run "parse tests/fixtures/sample.zig --grammar-dir tests/fixtures/grammars_multi_dir --node function --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --names-only requires a single grammar (pass -g/--grammar)\n"

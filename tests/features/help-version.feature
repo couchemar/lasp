@@ -61,13 +61,14 @@ Feature: help and usage output
       lasp parse - parse a single file into structural or token events
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
 
       Arguments:
         <file|->   Source file path, or '-' to read from standard input
 
       Flags:
         -g, --grammar <path>   Grammar TOML file; omit for raw token output
+            --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
             --field <name>     Print one field value per event (e.g. --field callee)
@@ -83,16 +84,16 @@ Feature: help and usage output
       lasp - Language-Agnostic Structural Parser
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
-        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
-        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp version
         lasp help
 
       Flags:
         -g, --grammar <path>   Grammar TOML file (structural parsing)
-            --grammar-dir <d>  Grammar directory (parse-dir)
+            --grammar-dir <d>  Grammar directory: run every grammar in it (parse-dir, or one file)
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
             --field <name>     Print one field value per event (e.g. --field callee)
@@ -115,16 +116,16 @@ Feature: help and usage output
       lasp - Language-Agnostic Structural Parser
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
-        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
-        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp version
         lasp help
 
       Flags:
         -g, --grammar <path>   Grammar TOML file (structural parsing)
-            --grammar-dir <d>  Grammar directory (parse-dir)
+            --grammar-dir <d>  Grammar directory: run every grammar in it (parse-dir, or one file)
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
             --field <name>     Print one field value per event (e.g. --field callee)
@@ -150,13 +151,14 @@ Feature: help and usage output
       lasp parse - parse a single file into structural or token events
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
 
       Arguments:
         <file|->   Source file path, or '-' to read from standard input
 
       Flags:
         -g, --grammar <path>   Grammar TOML file; omit for raw token output
+            --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
             --field <name>     Print one field value per event (e.g. --field callee)
@@ -173,16 +175,16 @@ Feature: help and usage output
       error: lasp - Language-Agnostic Structural Parser
 
       Usage:
-        lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
-        lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
-        lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+        lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp version
         lasp help
 
       Flags:
         -g, --grammar <path>   Grammar TOML file (structural parsing)
-            --grammar-dir <d>  Grammar directory (parse-dir)
+            --grammar-dir <d>  Grammar directory: run every grammar in it (parse-dir, or one file)
         -n, --node <type>      Emit only events of this type (case-insensitive)
             --jsonl          Emit NDJSON (one JSON value per line)
             --field <name>     Print one field value per event (e.g. --field callee)

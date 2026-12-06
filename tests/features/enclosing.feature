@@ -248,3 +248,27 @@ Feature: enclosing lookup
     When I run "enclosing tests/fixtures/sample.zig 2 -g examples/grammars/zig.toml --field name"
     Then the exit code is 0
     And stdout is empty
+
+  Scenario: enclosing with --grammar-dir ranks per grammar
+    When I run "enclosing tests/fixtures/sample.zig 3 --grammar-dir tests/fixtures/grammars_one_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 } ] }
+      """
+    And stderr is empty
+
+  Scenario: enclosing with --grammar-dir over several grammars gives one entry per grammar
+    When I run "enclosing tests/fixtures/sample.zig 3 --grammar-dir tests/fixtures/grammars_multi_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "tests/fixtures/sample.zig", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 } ] }, { "file": "tests/fixtures/sample.zig", "grammar": "erlang2.toml", "language": "erlang", "events": [ { "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 } ] } ]
+      """
+    And stderr is empty
+
+  Scenario: -g with --grammar-dir is a usage error
+    When I run "enclosing tests/fixtures/sample.zig 3 -g examples/grammars/zig.toml --grammar-dir tests/fixtures/grammars_dir"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: -g/--grammar and --grammar-dir are mutually exclusive\n"

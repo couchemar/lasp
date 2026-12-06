@@ -2327,3 +2327,114 @@ test "query directory mode rejects --names-only and -g" {
     try std.testing.expectEqual(@as(usize, 0), g.stdout.len);
     try std.testing.expect(std.mem.indexOf(u8, g.stderr, "use --grammar-dir") != null);
 }
+
+// Feature: grammar-set-selection, Property 1: The Explicit_Set ignores extensions
+test "property: the explicit set ignores extensions" {
+    // code: grammar count (2..3) plus, per grammar, an extensions choice
+    // (none, non-matching, matching) and whether `[language] name` is declared.
+    const t = gen.intRange(u32, 0, 431);
+    try minish.check(std.testing.allocator, t, struct {
+        fn prop(code: u32) !void {
+            var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+            defer arena.deinit();
+            const allocator = arena.allocator();
+            var sb = try Sandbox.init(allocator);
+            defer sb.deinit();
+            const io = std.testing.io;
+            try writeFixtureFile(sb.tmp.dir, io, "t.txt", "fn add() void {}\n");
+            const n: usize = 2 + code % 2;
+            var rest = code / 2;
+            var names: [3][]const u8 = undefined;
+            var langs: [3]?[]const u8 = undefined;
+            for (0..n) |i| {
+                const choice = rest % 6;
+                rest /= 6;
+                const exts = switch (choice % 3) {
+                    0 => "",
+                    1 => "extensions = [\".zzz\"]\n",
+                    else => "extensions = [\".txt\"]\n",
+                };
+                names[i] = try std.fmt.allocPrint(allocator, "g{d}.toml", .{i});
+                langs[i] = if (choice < 3) try std.fmt.allocPrint(allocator, "lang{d}", .{i}) else null;
+                const name_line = if (langs[i]) |l| try std.fmt.allocPrint(allocator, "name = \"{s}\"\n", .{l}) else "";
+                const body = try std.fmt.allocPrint(
+                    allocator,
+                    "[language]\n{s}{s}\n[[patterns]]\ntype = \"f\"\nsequence = [\"fn\", \"$n:IDENTIFIER\", \"(\"]\n",
+                    .{ name_line, exts },
+                );
+                try writeFixtureFile(sb.tmp.dir, io, names[i], body);
+            }
+            const r = try runLasp(allocator, &.{ "parse", "t.txt", "--grammar-dir", ".", "--jsonl" }, sb.active());
+            defer allocator.free(r.stdout);
+            defer allocator.free(r.stderr);
+            try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
+            var lines = std.mem.splitScalar(u8, r.stdout, '\n');
+            var idx: usize = 0;
+            while (lines.next()) |line| {
+                if (line.len == 0) continue;
+                var v = try std.json.parseFromSlice(std.json.Value, allocator, line, .{});
+                defer v.deinit();
+                try std.testing.expectEqualStrings(names[idx], v.value.object.get("grammar").?.string);
+                if (langs[idx]) |l| {
+                    try std.testing.expectEqualStrings(l, v.value.object.get("language").?.string);
+                } else {
+                    try std.testing.expect(v.value.object.get("language") == null);
+                }
+                idx += 1;
+            }
+            try std.testing.expectEqual(n, idx);
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+
+// Feature: grammar-set-selection, Property 2: Explicit and default selection agree when every grammar matches
+test "property: explicit and default selection agree when every grammar matches" {
+    const t = gen.intRange(u8, 2, 3);
+    try minish.check(std.testing.allocator, t, struct {
+        fn prop(n: u8) !void {
+            var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+            defer arena.deinit();
+            const allocator = arena.allocator();
+            var sb = try Sandbox.init(allocator);
+            defer sb.deinit();
+            const io = std.testing.io;
+            try writeFixtureFile(sb.tmp.dir, io, "t.txt", "fn add() void {}\n");
+            try sb.tmp.dir.createDir(io, ".lasp", .default_dir);
+            try sb.tmp.dir.createDir(io, ".lasp/grammars", .default_dir);
+            for (0..n) |i| {
+                const name = try std.fmt.allocPrint(allocator, "g{d}.toml", .{i});
+                const body = try std.fmt.allocPrint(
+                    allocator,
+                    "[language]\nname = \"lang{d}\"\nextensions = [\".txt\"]\n\n[[patterns]]\ntype = \"f\"\nsequence = [\"fn\", \"$n:IDENTIFIER\", \"(\"]\n",
+                    .{i},
+                );
+                try writeFixtureFile(sb.tmp.dir, io, name, body);
+                const gdir = try std.fmt.allocPrint(allocator, ".lasp/grammars/g{d}.toml", .{i});
+                try writeFixtureFile(sb.tmp.dir, io, gdir, body);
+            }
+            const modes = [_][]const []const u8{
+                &.{},
+                &.{"--jsonl"},
+                &.{ "--node", "f" },
+                &.{ "--format", "{grammar}:{language}:{line}" },
+            };
+            for (modes) |mode| {
+                var explicit_args: std.ArrayList([]const u8) = .empty;
+                try explicit_args.appendSlice(allocator, &.{ "parse", "t.txt", "--grammar-dir", "." });
+                try explicit_args.appendSlice(allocator, mode);
+                var default_args: std.ArrayList([]const u8) = .empty;
+                try default_args.appendSlice(allocator, &.{ "parse", "t.txt" });
+                try default_args.appendSlice(allocator, mode);
+                const explicit = try runLasp(allocator, explicit_args.items, sb.active());
+                defer allocator.free(explicit.stdout);
+                defer allocator.free(explicit.stderr);
+                const default_out = try runLasp(allocator, default_args.items, sb.active());
+                defer allocator.free(default_out.stdout);
+                defer allocator.free(default_out.stderr);
+                try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, explicit.term);
+                try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, default_out.term);
+                try std.testing.expectEqualStrings(default_out.stdout, explicit.stdout);
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
+}

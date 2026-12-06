@@ -70,6 +70,16 @@ grammar, although single-grammar JSON carries no `language` field; for a
 grammar without a name, `{language}` renders empty and `--field language`
 prints no line.
 
+An explicit `--grammar-dir <dir>` on a single file (`parse`, `query`, `enclosing`) is the
+**Explicit_Set**: every grammar in the directory runs on that file with **no `extensions`
+gate**, because the user chose the set. One grammar prints the single-grammar shape; several
+print Multi_Records in sorted grammar filename order, each with `language` when declared.
+`-` reads standard input. The Default_Search keeps its gate, and `parse-dir` and directory
+`query` keep per-file matching. `-g` together with `--grammar-dir` is a usage error on the
+three single-file commands; `parse-dir` still accepts both. A missing directory reports
+`error: grammar directory not found: <dir>`, an empty one `error: no grammars found in <dir>`,
+and a missing target file is reported first.
+
 Returns structural events with captures, confidence scores, and position info:
 
 ```json
@@ -956,6 +966,9 @@ A `parse`, `query` or `enclosing` with no matches exits 0, unlike `grep`. Script
 | `--names-only` on `parse-dir` | `error: --names-only is not supported on parse-dir` on stderr, exit 1, empty stdout |
 | `parse-dir` target is missing or not a directory | `directory not found` on stderr, exit 1 |
 | `--grammar-dir` is missing or not a directory | `grammar directory not found` on stderr, exit 1 |
+| `--grammar-dir` is missing or not a directory, target is a single file | `error: grammar directory not found: <dir>` on stderr, empty stdout, exit 1 |
+| `--grammar-dir` holds no `.toml` grammar | `error: no grammars found in <dir>` on stderr, empty stdout, exit 1 |
+| `-g`/`--grammar` together with `--grammar-dir` on `parse`, `query` or `enclosing` | `error: -g/--grammar and --grammar-dir are mutually exclusive` on stderr, empty stdout, exit 1 |
 | Malformed grammar inside `--grammar-dir` | grammar error message naming the offending `.toml` path, exit 1 |
 | `[language] extensions` not an array of non-empty strings | stderr message, exit 1 |
 | `--jsonl` combined with `--names-only` | `error: --jsonl and --names-only are mutually exclusive` on stderr, exit 1 (order-independent) |

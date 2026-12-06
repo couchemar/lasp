@@ -423,3 +423,21 @@ Feature: query results
     Then the exit code is 0
     And stdout is "Foo\n"
     And stderr is empty
+
+  Scenario: -g with --grammar-dir is a usage error
+    When I run "query function tests/fixtures/sample.zig -g examples/grammars/zig.toml --grammar-dir tests/fixtures/grammars_dir"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: -g/--grammar and --grammar-dir are mutually exclusive\n"
+
+  Scenario: a file target with --grammar-dir runs the explicit set
+    When I run "query function tests/fixtures/sample.zig --grammar-dir tests/fixtures/grammars_multi_dir --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "file": "tests/fixtures/sample.zig", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13 }
+      { "file": "tests/fixtures/sample.zig", "grammar": "erlang.toml", "language": "erlang", "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 }
+      { "file": "tests/fixtures/sample.zig", "grammar": "erlang2.toml", "language": "erlang", "type": "function", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13 }
+      { "file": "tests/fixtures/sample.zig", "grammar": "erlang2.toml", "language": "erlang", "type": "function", "start": 36, "end": 40, "line": 3, "confidence": 1.00, "col": 7 }
+      """
+    And stderr is empty

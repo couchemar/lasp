@@ -9,7 +9,6 @@ digraph lasp_deps {
     color="#cccccc";
     "applyLineRender" [label="applyLineRender"];
     "collectDirFiles" [label="collectDirFiles"];
-    "containing" [label="containing"];
     "fatalError" [label="fatalError"];
     "fatalInvalidLine" [label="fatalInvalidLine"];
     "fatalLinePastEnd" [label="fatalLinePastEnd"];
@@ -25,11 +24,10 @@ digraph lasp_deps {
     "hasJsonl" [label="hasJsonl"];
     "helpScan" [label="helpScan"];
     "helpText" [label="helpText"];
-    "innermost" [label="innermost"];
     "isFlagSpelling" [label="isFlagSpelling"];
     "isNone" [label="isNone"];
-    "lineSpan" [label="lineSpan"];
     "loadDirGrammars" [label="loadDirGrammars"];
+    "loadExplicitSet" [label="loadExplicitSet"];
     "loadGrammarFile" [label="loadGrammarFile"];
     "loadGrammarsFromDir" [label="loadGrammarsFromDir"];
     "loadInputs" [label="loadInputs"];
@@ -39,7 +37,6 @@ digraph lasp_deps {
     "parseArgs" [label="parseArgs"];
     "parseArgsAlloc" [label="parseArgsAlloc"];
     "parseEvents" [label="parseEvents"];
-    "parseLine" [label="parseLine"];
     "parseSelectorOrFatal" [label="parseSelectorOrFatal"];
     "parseSubcommand" [label="parseSubcommand"];
     "path" [label="path"];
@@ -50,6 +47,7 @@ digraph lasp_deps {
     "rejectNamesOnlyMulti" [label="rejectNamesOnlyMulti"];
     "renderLine" [label="renderLine"];
     "reportError" [label="reportError"];
+    "resolveDefaultGrammars" [label="resolveDefaultGrammars"];
     "scanFlags" [label="scanFlags"];
     "setBoolSlot" [label="setBoolSlot"];
     "setSlot" [label="setSlot"];
@@ -248,7 +246,6 @@ digraph lasp_deps {
     "runQueryDir" [label="runQueryDir"];
     "selectDirParse" [label="selectDirParse"];
     "selectDirQuery" [label="selectDirQuery"];
-    "selectEnclosing" [label="selectEnclosing"];
     "shouldCleanExitOnWriteFailed" [label="shouldCleanExitOnWriteFailed"];
     "validateWorkdir" [label="validateWorkdir"];
   }
@@ -341,6 +338,9 @@ digraph lasp_deps {
   "isFlagSpelling" -> "matchesAny";
   "loadDirGrammars" -> "fatalError";
   "loadDirGrammars" -> "loadGrammarsFromDir";
+  "loadExplicitSet" -> "fatalError";
+  "loadExplicitSet" -> "loadGrammarsFromDir";
+  "loadExplicitSet" -> "readOrFatal";
   "loadFeature" -> "assembleFeature";
   "loadFeature" -> "checkCoverage";
   "loadFeature" -> "checkQuoteClosureAndCrossLine";
@@ -352,8 +352,10 @@ digraph lasp_deps {
   "loadGrammarsFromDir" -> "loadGrammarFile";
   "loadGrammarsFromDir" -> "next";
   "loadInputs" -> "fatalError";
+  "loadInputs" -> "loadExplicitSet";
   "loadInputs" -> "loadGrammarFile";
   "loadInputs" -> "readOrFatal";
+  "loadInputs" -> "resolveDefaultGrammars";
   "loadParser" -> "compile";
   "loadParser" -> "parseGrammar";
   "main" -> "fatalError";
@@ -462,7 +464,6 @@ digraph lasp_deps {
   "parseLanguageSection" -> "optString";
   "parseLanguageSection" -> "optStringArray";
   "parseLanguageSection" -> "optTable";
-  "parseLine" -> "isDigit";
   "parsePattern" -> "applyCaptureTables";
   "parsePattern" -> "at";
   "parsePattern" -> "len";
@@ -530,6 +531,8 @@ digraph lasp_deps {
   "reqString" -> "optString";
   "reqTableArray" -> "optTableArray";
   "resembledKind" -> "membership";
+  "resolveDefaultGrammars" -> "fileBasename";
+  "resolveDefaultGrammars" -> "grammarMatches";
   "retryFromRoot" -> "bufferTerminal";
   "retryFromRoot" -> "clearRegion";
   "retryFromRoot" -> "flushCandidates";
@@ -580,12 +583,6 @@ digraph lasp_deps {
   "selectDirParse" -> "parseEvents";
   "selectDirQuery" -> "parseEvents";
   "selectDirQuery" -> "parseSelectorOrFatal";
-  "selectEnclosing" -> "containing";
-  "selectEnclosing" -> "fatalInvalidLine";
-  "selectEnclosing" -> "fatalLinePastEnd";
-  "selectEnclosing" -> "innermost";
-  "selectEnclosing" -> "lineSpan";
-  "selectEnclosing" -> "parseLine";
   "serializeDirResults" -> "writeAll";
   "serializeDirResults" -> "writeEnvelopeFields";
   "serializeDirResults" -> "writeEventArray";

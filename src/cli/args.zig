@@ -46,6 +46,9 @@ pub const ParsedArgs = struct {
     help_topic: ?Command = null,
     /// enclosing only: raw <line> argument (validated in the command arm).
     line_text: ?[]const u8 = null,
+    /// Which grammar flag spellings the scan saw (the slot holds only the last).
+    has_grammar_file: bool = false,
+    has_grammar_dir: bool = false,
 };
 
 pub const CliError = error{
@@ -62,6 +65,7 @@ pub const CliError = error{
     JsonlWithNamesOnly,
     NamesOnlyOnParseDir,
     JsonlOnNonOutputCommand,
+    GrammarAndGrammarDir,
     EmptyFieldName,
     FieldAndFormatConflict,
     FieldOrFormatWithNamesOnly,
@@ -85,16 +89,16 @@ pub const general_help_text =
     \\lasp - Language-Agnostic Structural Parser
     \\
     \\Usage:
-    \\  lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
-    \\  lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
-    \\  lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\  lasp version
     \\  lasp help
     \\
     \\Flags:
     \\  -g, --grammar <path>   Grammar TOML file (structural parsing)
-    \\      --grammar-dir <d>  Grammar directory (parse-dir)
+    \\      --grammar-dir <d>  Grammar directory: run every grammar in it (parse-dir, or one file)
     \\  -n, --node <type>      Emit only events of this type (case-insensitive)
     \\      --jsonl          Emit NDJSON (one JSON value per line)
     \\      --field <name>     Print one field value per event (e.g. --field callee)
@@ -114,13 +118,14 @@ pub const parse_help_text =
     \\lasp parse - parse a single file into structural or token events
     \\
     \\Usage:
-    \\  lasp parse <file|-> [-g <grammar.toml>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\
     \\Arguments:
     \\  <file|->   Source file path, or '-' to read from standard input
     \\
     \\Flags:
     \\  -g, --grammar <path>   Grammar TOML file; omit for raw token output
+    \\      --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
     \\  -n, --node <type>      Emit only events of this type (case-insensitive)
     \\      --jsonl          Emit NDJSON (one JSON value per line)
     \\      --field <name>     Print one field value per event (e.g. --field callee)
@@ -149,14 +154,15 @@ pub const query_help_text =
     \\lasp query - filter structural events with a CSS-like selector
     \\
     \\Usage:
-    \\  lasp query <selector> <file|-> -g <grammar.toml> [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\
     \\Arguments:
     \\  <selector>   e.g. 'function', 'function[name="foo"]', '*[confidence>0.8]'
     \\  <file|->     Source file path, or '-' to read from standard input
     \\
     \\Flags:
-    \\  -g, --grammar <path>   Grammar TOML file (required)
+    \\  -g, --grammar <path>   Grammar TOML file; or use --grammar-dir, or a matching default
+    \\      --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
     \\      --jsonl          Emit NDJSON (one JSON value per line)
     \\      --field <name>     Print one field value per event (e.g. --field callee)
     \\      --format <tpl>     Print one line per event from a template ({type}:{callee})
@@ -167,14 +173,15 @@ pub const enclosing_help_text =
     \\lasp enclosing - find the innermost structural event covering a line
     \\
     \\Usage:
-    \\  lasp enclosing <file|-> <line> [-g <grammar.toml>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\
     \\Arguments:
     \\  <file|->   Source file path, or '-' to read from standard input
     \\  <line>     1-based line number
     \\
     \\Flags:
-    \\  -g, --grammar <path>   Grammar TOML file (required, or a matching default)
+    \\  -g, --grammar <path>   Grammar TOML file; or use --grammar-dir, or a matching default
+    \\      --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
     \\  -n, --node <type>      Consider only events of this type (case-insensitive)
     \\      --all              Print every containing event, outermost first
     \\      --names-only       Print the first capture of each event, one per line
@@ -198,6 +205,7 @@ pub fn helpText(topic: ?Command) []const u8 {
 /// Returns a human-readable error message for a CliError.
 pub fn formatCliError(err: CliError) []const u8 {
     return switch (err) {
+        error.GrammarAndGrammarDir => "-g/--grammar and --grammar-dir are mutually exclusive",
         error.NoCommand => general_help_text,
         error.UnrecognizedCommand => "unrecognized command",
         error.UnrecognizedFlag => "unrecognized flag",
@@ -256,7 +264,7 @@ const FlagKind = union(enum) {
 };
 
 const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text };
-const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format };
+const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir };
 
 const FlagSpec = struct {
     spellings: []const []const u8,
@@ -294,6 +302,7 @@ const query_flag_specs = [_]FlagSpec{
 /// Flags accepted by `enclosing` (which rejects the parse-only annotations).
 const enclosing_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
+    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
     .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
     .{ .spellings = &.{"--all"}, .kind = .{ .flag = .list_all } },
     .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
@@ -357,10 +366,11 @@ const command_specs = [_]CommandSpec{
             .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
             .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
+            .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
         },
         .help = parse_help_text,
         // Accepted and ignored on `parse` (D8 table).
-        .help_exempt = &.{ "--grammar-dir", "--alternatives" },
+        .help_exempt = &.{"--alternatives"},
     },
     .{
         .command = .parse_dir,
@@ -395,10 +405,11 @@ const command_specs = [_]CommandSpec{
             .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
             .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
+            .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
         },
         .help = query_help_text,
         // Accepted for directory mode; absent from help (D8 table).
-        .help_exempt = &.{ "--grammar-dir", "-n", "--node" },
+        .help_exempt = &.{ "-n", "--node" },
     },
     .{
         .command = .enclosing,
@@ -415,6 +426,7 @@ const command_specs = [_]CommandSpec{
             .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
             .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
             .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
+            .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
         },
         .help = enclosing_help_text,
     },
@@ -442,8 +454,14 @@ fn matchesAny(spellings: []const []const u8, arg: []const u8) bool {
 
 fn setSlot(out: *ParsedArgs, slot: Slot, value: []const u8) void {
     switch (slot) {
-        .grammar_path => out.grammar = .{ .file = value },
-        .grammar_dir => out.grammar = .{ .dir = value },
+        .grammar_path => {
+            out.grammar = .{ .file = value };
+            out.has_grammar_file = true;
+        },
+        .grammar_dir => {
+            out.grammar = .{ .dir = value };
+            out.has_grammar_dir = true;
+        },
         .node_filter => out.node_filter = value,
         .target_path => out.target_path = value,
         .query_selector => out.query_selector = value,
@@ -461,7 +479,7 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .resemble => out.flags.resemble = value,
         .list_all => out.flags.list_all = value,
         // Derived from the string slots; never stored (see `slotEnabled`).
-        .has_field, .has_format => unreachable,
+        .has_field, .has_format, .has_grammar_file, .has_grammar_dir => unreachable,
     }
 }
 
@@ -474,6 +492,8 @@ fn slotEnabled(out: *const ParsedArgs, slot: BoolSlot) bool {
         .list_all => out.flags.list_all,
         .has_field => out.field_name != null,
         .has_format => out.format_template_text != null,
+        .has_grammar_file => out.has_grammar_file,
+        .has_grammar_dir => out.has_grammar_dir,
     };
 }
 
@@ -1696,7 +1716,10 @@ test "command_specs: every flag spelling is accepted by its command" {
 test "command_specs: a spelling a command does not list is rejected" {
     try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "query", "sel", "F", "--bogus" }));
     try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "parse", "F", "--all" }));
-    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "enclosing", "F", "1", "--grammar-dir" }));
+    {
+        const r = try parseArgs(&.{ "enclosing", "F", "1", "--grammar-dir", "d" });
+        try testing.expectEqualStrings("d", r.grammar.?.path(true).?);
+    }
 }
 
 test "command_specs: conflicts and forbids yield their declared errors" {
@@ -1829,4 +1852,20 @@ test "a value starting with a dash is accepted when it is not a flag" {
 
 test "line flags need a grammar error text" {
     try testing.expectEqualStrings("--field/--format requires a grammar", formatCliError(error.LineFlagsNeedGrammar));
+}
+
+test "-g and --grammar-dir are mutually exclusive on single-file commands" {
+    try testing.expectError(error.GrammarAndGrammarDir, parseArgs(&.{ "parse", "f", "-g", "g.toml", "--grammar-dir", "d" }));
+    try testing.expectError(error.GrammarAndGrammarDir, parseArgs(&.{ "query", "sel", "f", "-g", "g.toml", "--grammar-dir", "d" }));
+    try testing.expectError(error.GrammarAndGrammarDir, parseArgs(&.{ "enclosing", "f", "1", "-g", "g.toml", "--grammar-dir", "d" }));
+    // parse-dir keeps accepting both (the grammar file is ignored there).
+    const r = try parseArgs(&.{ "parse-dir", "d", "-g", "g.toml", "--grammar-dir", "d2" });
+    try testing.expectEqualStrings("d2", r.grammar.?.path(true).?);
+}
+
+test "grammar-dir help lines are present" {
+    for ([_]Command{ .parse, .query, .enclosing }) |cmd| {
+        const text = helpText(cmd);
+        try testing.expect(std.mem.indexOf(u8, text, "--grammar-dir") != null);
+    }
 }

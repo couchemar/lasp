@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `[language] name` is now the language association: an optional, non-empty, opaque string shared by several grammars of one language. Multi-grammar records and their `--jsonl` lines carry a `language` field after `grammar` when the grammar declares one, and `{language}` / `--field language` render it. An empty or whitespace-only name is a grammar load error. (Spec: language-association)
+- `--grammar-dir <dir>` on a single file (`parse`, `query`, `enclosing`) is the Explicit_Set: every grammar in the directory runs on that file with no `extensions` gate, one grammar giving the single-grammar shape and several giving Multi_Records in filename order. `-` reads stdin; `-g` with `--grammar-dir` is a usage error on those three commands. (Spec: grammar-set-selection)
+
+### Fixed
+- `lasp parse <file> --grammar-dir <dir>` (and `query <file> --grammar-dir <dir>`) panicked on `unreachable`; the directory is now loaded as an Explicit_Set, with `grammar directory not found` / `no grammars found` errors and the missing target file reported first. (Spec: grammar-set-selection)
 
 ### Changed
 - Shipped and fixture grammars set `[language] name` to language strings (`zig`, `erlang`, `python`, `forth`, `markdown`, `text`) instead of grammar descriptions. (Spec: language-association)

@@ -22,10 +22,11 @@ pub const Inputs = struct {
     grammars: []const LoadedGrammar,
 };
 
-/// The single owner of step order for single-target commands: explicit
-/// grammar reads the source first, then the grammar; default grammars resolve
-/// first (a malformed default is fatal), then `require_grammar` is checked,
-/// then the source is read.
+/// The single owner of step order for single-target commands: both explicit
+/// arms (a grammar file or a grammar directory) read the source first, then
+/// load the grammar set; the default search resolves grammars first (a
+/// malformed default is fatal), then `require_grammar` is checked, then the
+/// source is read.
 pub fn loadInputs(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, policy: GrammarPolicy) !Inputs {
     if (parsed.grammar) |g| {
         switch (g) {
@@ -36,7 +37,7 @@ pub fn loadInputs(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedAr
                 one[0] = lg;
                 return .{ .source = source, .grammars = one };
             },
-            .dir => unreachable,
+            .dir => |d| return loadExplicitSet(io, allocator, d, parsed.target_path),
         }
     }
     const set = try grammar_set.resolveDefaultGrammars(io, allocator, parsed.target_path);
@@ -44,6 +45,23 @@ pub fn loadInputs(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedAr
         fatalError("{s} command requires --grammar/-g flag", .{@tagName(parsed.command)});
     }
     const source = source_reader.readOrFatal(source_reader.readSourceOrStdin, io, allocator, parsed.target_path);
+    return .{ .source = source, .grammars = set };
+}
+
+/// The Explicit_Set: every grammar of `--grammar-dir` runs on a single target,
+/// with no `extensions` gate (the user chose the set). The source is read first
+/// so a missing target file is reported before a missing grammar directory.
+fn loadExplicitSet(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    dir: []const u8,
+    target_path: []const u8,
+) !Inputs {
+    const source = source_reader.readOrFatal(source_reader.readSourceOrStdin, io, allocator, target_path);
+    const set = grammar_set.loadGrammarsFromDir(io, allocator, dir) catch {
+        fatalError("grammar directory not found: {s}", .{dir});
+    };
+    if (set.len == 0) fatalError("no grammars found in {s}", .{dir});
     return .{ .source = source, .grammars = set };
 }
 

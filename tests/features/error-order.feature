@@ -83,3 +83,9 @@ Feature: Error order
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: directory not found: nope\n"
+
+  Scenario: a missing target file is reported before a missing grammar directory
+    When I run "parse missing.zig --grammar-dir missing_dir/"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: file not found: missing.zig\nerror: failed to read file: missing.zig\n"

@@ -274,6 +274,9 @@ The `[language]` table may declare `extensions` — an array of file-extension
 strings used by `lasp parse-dir <dir> --grammar-dir <gdir>` to pick which files
 each grammar applies to (`extensions = [".erl"]` matches `foo.erl`; absent or
 empty means the grammar matches no files in dir mode).
+`--grammar-dir` on a single file (`parse`, `query`, `enclosing`) is an explicit
+grammar set: every grammar in the directory runs on that file with no `extensions`
+gate, so one file can be checked against several languages at once.
 
 
 
