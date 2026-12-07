@@ -104,6 +104,29 @@ For the input `fn add(a, b) { return sum(a, b); }`, `lasp parse input.txt -g min
 
 Each event has `type`, `start`, `end` (byte offsets), `line`, `confidence`, and `col`, followed by the captured fields. `block_start` appears only for events inside a block. The `call` above sits inside the `{` at byte 13.
 
+## Confidence
+
+Every event carries a `confidence` between 0 and 1. It is a weighted evidence ratio: the weights of the pattern elements that matched, divided by the pattern's maximum score, multiplied by the pattern's optional `prior`, and clamped to [0, 1]. Matches below 0.3 are dropped. It is **not** a calibrated probability, and the same number from two grammars does not mean the same thing.
+
+A full match whose literals are declared in `[keywords]` scores 1.00. A lower score always has a concrete cause:
+
+- a **partial** match (see below);
+- a **relaxed keyword**: a pattern literal that is not declared in `[keywords]` still matches an identifier with that text, at a lower weight. With the pattern `["func", "$name:IDENTIFIER", "("]` and `func` undeclared, `func add(` scores 0.56;
+- an absent **optional** element (`(?`);
+- a `prior` below 1.0 on the pattern.
+
+So a low score usually tells you to fix the grammar (declare the keyword, check the optional) or to look at incomplete code. Filter with `query '*[confidence>0.8]'`, but read it as "strong evidence", not as "probably correct".
+
+## Partial code
+
+LASP reports constructs that are cut off. When the input ends, or a token cannot continue the pattern, after a proper prefix of a pattern, LASP emits a normal event marked `"partial": true` with `matched` and `total` (sequence elements matched and in the pattern). With the grammar above, the unfinished input `fn add` gives:
+
+```json
+{ "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "unclosed": true, "name": "add", "body_end": 6 } ] }
+```
+
+A partial needs at least two matched elements, one of them a literal word (a keyword or an exact-text element), so a lone identifier never becomes one. A full match in the same place always wins over a partial. A construct whose block never closes is a full event with `"unclosed": true`, and its extent field reaches the end of the file. Select or exclude these with `query '*[partial="true"]'` and `query '*[unclosed="true"]'`; [AGENT_USAGE.md](AGENT_USAGE.md) has the full rules.
+
 ## Architecture in brief
 
 ```text
