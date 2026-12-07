@@ -7,6 +7,7 @@ const Reader = toml_access.Reader;
 pub const Diagnostic = toml_access.Diagnostic;
 const tokenizer = @import("../parser/tokenizer.zig");
 const TokenKind = tokenizer.TokenKind;
+const Token = tokenizer.Token;
 
 // --- Data Types ---
 
@@ -244,6 +245,19 @@ fn vocabKindName(grammar: Grammar, id: usize) []const u8 {
         if (id < v.kinds.len) return v.kinds[id].name;
     }
     return "identifier";
+}
+
+/// The output name of a token's type (decision D6): the declared `[tokens]`
+/// kind name for a vocabulary content token, the built-in name for structural
+/// tokens and for the keyword overlay. Grammars without `[tokens]` keep the
+/// built-in names. This is the one place the rule is written; the output layer
+/// receives the resolved names.
+pub fn tokenTypeName(grammar: Grammar, tok: Token) []const u8 {
+    if (grammar.tokens == null) return tokenizer.tokenKindName(tok.kind);
+    return switch (tok.kind) {
+        .comment, .newline, .indent, .keyword => tokenizer.tokenKindName(tok.kind),
+        else => vocabKindName(grammar, tok.kind_id),
+    };
 }
 
 /// Parses the tail of a $field:KIND sequence element: only bare "KIND" is

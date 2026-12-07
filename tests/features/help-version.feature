@@ -75,6 +75,7 @@ Feature: help and usage output
             --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
             --provenance       Emit the pattern index as "pattern": N in JSON
+            --tokens           Print the grammar's token stream instead of events
       """
     And stderr is empty
   Scenario: help wins over version when --help comes first
@@ -166,6 +167,7 @@ Feature: help and usage output
             --format <tpl>     Print one line per event from a template ({line} {name})
             --resemble         Annotate alternatives with grammar-projected token resemblance
             --provenance       Emit the pattern index as "pattern": N in JSON
+            --tokens           Print the grammar's token stream instead of events
       """
     And stderr is empty
   Scenario: no arguments prints one error prefix and the help text on stderr

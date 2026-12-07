@@ -24,7 +24,7 @@ test "output.write events: wrapped adds one newline, jsonl adds none" {
 
 test "output.write tokens: wrapped adds one newline, jsonl none" {
     const toks = [_]tokenizer.Token{.{ .kind = .identifier, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = 0 }};
-    const p: Payload = .{ .tokens = &toks };
+    const p: Payload = .{ .tokens = .{ .list = &toks, .names = null } };
     try expectCell(p, .wrapped, .tokens, "\n");
     try expectCell(p, .jsonl, .tokens, "");
 }

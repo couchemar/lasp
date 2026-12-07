@@ -108,9 +108,8 @@ fn run(
     // path as a file).
     switch (parsed.command) {
         .query => try runQuery(io, allocator, parsed, stdout),
-        .parse => try runParse(io, allocator, parsed, stdout),
+        .parse, .enclosing => try runSingle(io, allocator, parsed, stdout),
         .parse_dir => try runParseDir(io, allocator, parsed, stdout),
-        .enclosing => try runEnclosing(io, allocator, parsed, stdout),
         .version => unreachable,
         .help => unreachable,
     }
@@ -140,12 +139,16 @@ fn runQueryDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs,
     return runDir(io, allocator, parsed, stdout, selectDirQuery);
 }
 
-fn runEnclosing(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    return runEvents(.{ .io = io, .allocator = allocator, .parsed = parsed, .stdout = stdout, .policy = .require_grammar, .select = selectEnclosing });
-}
-
-fn runParse(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
-    return runEvents(.{ .io = io, .allocator = allocator, .parsed = parsed, .stdout = stdout, .policy = .raw_tokens_if_none, .select = selectParse });
+fn runSingle(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
+    const is_parse = parsed.command == .parse;
+    return runEvents(.{
+        .io = io,
+        .allocator = allocator,
+        .parsed = parsed,
+        .stdout = stdout,
+        .policy = if (is_parse) .raw_tokens_if_none else .require_grammar,
+        .select = if (is_parse) selectParse else selectEnclosing,
+    });
 }
 
 fn runParseDir(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {
@@ -171,6 +174,8 @@ const EventConfig = struct {
     select: EventSelect,
 };
 
+const selectTokens = pipeline.selectTokens;
+
 fn runEvents(cfg: EventConfig) !void {
     const io = cfg.io;
     const allocator = cfg.allocator;
@@ -188,9 +193,33 @@ fn runEvents(cfg: EventConfig) !void {
     // built, so a bad selector is still reported first (error precedence).
     if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
         pipeline.rejectLineFlagsWithoutGrammar(parsed, inputs.grammars.len);
-        // No grammar applies: raw token output.
+        // No grammar applies: default-profile token output.
         const tokens = try tokenizer.tokenize(inputs.source, null, .{}, allocator);
-        return output.write(stdout, .{ .tokens = tokens }, framing);
+        if (!parsed.flags.tokens) return output.write(stdout, .{ .tokens = .{ .list = tokens, .names = null } }, framing);
+        // --tokens: the same --node filter as under a grammar, on built-in names.
+        const names = try allocator.alloc([]const u8, tokens.len);
+        for (tokens, 0..) |tok, i| names[i] = tokenizer.tokenKindName(tok.kind);
+        const chosen = try selectTokens(allocator, tokens, names, parsed.node_filter);
+        return output.write(stdout, .{ .tokens = .{ .list = chosen.tokens, .names = null } }, framing);
+    }
+    if (parsed.flags.tokens) {
+        // --tokens: one token stream per grammar, names resolved in the grammar
+        // layer (D6), the case-insensitive --node filter applied to both.
+        var token_results: std.ArrayList(json.DirResult) = .empty;
+        for (inputs.grammars) |lg| {
+            const tokens = try pipeline.grammarTokens(allocator, lg, inputs.source);
+            const names = try pipeline.tokenNames(allocator, lg, tokens);
+            const chosen = try selectTokens(allocator, tokens, names, parsed.node_filter);
+            try token_results.append(allocator, .{
+                .file = parsed.target_path,
+                .grammar = lg.name,
+                .language = lg.grammar.language,
+                .tokens_mode = true,
+                .tokens = chosen.tokens,
+                .token_names = chosen.names,
+            });
+        }
+        return output.write(stdout, output.forTokens(token_results.items, output.serializeOptsOf(parsed)), framing);
     }
     var results: std.ArrayList(json.DirResult) = .empty;
     for (inputs.grammars) |lg| {
@@ -318,6 +347,7 @@ test {
     _ = @import("grammar/loader_test.zig");
     _ = @import("parser/engine_test.zig");
     _ = @import("cli/output_test.zig");
+    _ = @import("cli/tokens_test.zig");
     _ = @import("cli/line_render_test.zig");
     _ = @import("cli/enclosing_test.zig");
     _ = @import("grammar/toml_access_test.zig");

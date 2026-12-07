@@ -254,3 +254,44 @@ Feature: CLI usage errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --provenance is only valid with JSON output\n"
+
+  Scenario: tokens with provenance is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --tokens --provenance"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens and --provenance are mutually exclusive\n"
+  Scenario: tokens with names-only is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --tokens --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens and --names-only are mutually exclusive\n"
+  Scenario: tokens with field is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --tokens --field name"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens and --field are mutually exclusive\n"
+  Scenario: tokens with format is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --tokens --format x"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens and --format are mutually exclusive\n"
+  Scenario: tokens with alternatives is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --tokens --alternatives"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens and --alternatives are mutually exclusive\n"
+  Scenario: tokens with resemble is rejected
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --tokens --resemble"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens and --resemble are mutually exclusive\n"
+  Scenario: tokens on parse-dir is rejected
+    When I run "parse-dir tests/fixtures/dir_sample --tokens"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens is only supported on parse\n"
+  Scenario: tokens on query is an unrecognized flag
+    When I run "query * tests/fixtures/sample.zig --tokens"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: unrecognized flag\n"

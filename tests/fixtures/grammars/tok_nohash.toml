@@ -1,0 +1,10 @@
+[language]
+name = "toknohash"
+extensions = [".tok"]
+
+[[patterns]]
+type = "decl"
+sequence = ["def", "$name:IDENTIFIER"]
+
+[comments]
+line = ["//"]

@@ -1,0 +1,17 @@
+[language]
+name = "toklang"
+extensions = [".tok"]
+
+[keywords]
+kw = ["def"]
+
+[[patterns]]
+type = "decl"
+sequence = ["def", "$name:IDENTIFIER"]
+
+[comments]
+line = ["#"]
+
+[tokens]
+ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
+punct = { literal_set = ["(", ")", "#"] }

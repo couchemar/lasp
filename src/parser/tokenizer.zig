@@ -14,6 +14,22 @@ pub const TokenKind = enum {
     delimiter,
 };
 
+/// The lowercase name of a built-in token kind, as the JSON output writes it.
+pub fn tokenKindName(kind: TokenKind) []const u8 {
+    return switch (kind) {
+        .identifier => "identifier",
+        .keyword => "keyword",
+        .symbol => "symbol",
+        .string => "string",
+        .number => "number",
+        .operator => "operator",
+        .newline => "newline",
+        .indent => "indent",
+        .comment => "comment",
+        .delimiter => "delimiter",
+    };
+}
+
 pub const Token = struct {
     kind: TokenKind,
     start: usize,

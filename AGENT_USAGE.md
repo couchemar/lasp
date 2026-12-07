@@ -14,18 +14,51 @@ The LASP binary is located at `.bin/lasp`. It is a standalone CLI tool with no r
 
 ```bash
 .bin/lasp parse <file>
+.bin/lasp parse <file> --tokens
 ```
 
-Returns every token with type, byte offsets, line number, and column:
+Returns every token with type, byte offsets, line number, and column, wrapped as
+`{ "tokens": [...] }` (the same stream with or without the flag; `--jsonl` prints one
+token object per line):
 
 ```json
-{ "events": [
+{ "tokens": [
   { "type": "keyword", "start": 0, "end": 2, "line": 1, "col": 0 },
   { "type": "identifier", "start": 3, "end": 6, "line": 1, "col": 3 }
 ] }
 ```
 
 Use this to explore a file's token structure before writing a grammar.
+
+### Token output under a grammar (`--tokens`)
+
+`parse --tokens` prints the grammar's own token stream instead of its events — the exact
+stream the engine consumes, so a grammar's `[tokens]`, `[keywords]` and `[comments]` are
+visible:
+
+```bash
+.bin/lasp parse src/app.py -g .lasp/grammars/python.toml --tokens
+.bin/lasp parse src/app.py -g .lasp/grammars/python.toml --tokens --jsonl
+.bin/lasp parse src/app.py --grammar-dir .lasp/grammars --tokens
+```
+
+- **Type names**: a token of a grammar-declared `[tokens]` kind is written with the
+  declared kind name (`ident`, `punct`, ...); built-in kinds keep their names
+  (`identifier`, `keyword`, `string`, `comment`, `newline`, `indent`, ...). A keyword
+  overlay token stays `keyword`; `comment`, `newline` and `indent` keep built-in names.
+- **Framings**: one grammar gives the bare `{ "tokens": [...] }` document; several
+  grammars (Default_Search or `--grammar-dir`) give one record per grammar in filename
+  order, `{ "file", "grammar", "language"?, "tokens": [...] }` (`language` only when the
+  grammar declares one). `--jsonl` writes one token object per line, with `file`,
+  `grammar` and `language` leading for several grammars.
+- **Filter**: `--node <kind>` keeps the tokens whose type equals `<kind>`,
+  case-insensitively, as it filters events. With `--tokens` it filters with or without a
+  grammar (without one, on the default-profile names such as `comment` or `identifier`);
+  plain `parse` without `--tokens` and without a grammar still ignores `--node`.
+- **Conflicts**: `--tokens` with `--names-only`, `--field`, `--format`, `--alternatives`,
+  `--resemble` or `--provenance` is a usage error naming both flags; on `parse-dir` it is
+  `error: --tokens is only supported on parse`; `query` and `enclosing` reject it as an
+  unrecognized flag.
 
 ### Stdin pipe support
 

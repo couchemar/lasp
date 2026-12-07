@@ -19,7 +19,7 @@ const serializeEventsWithAlternatives = json.serializeEventsWithAlternatives;
 const serializeEventsNdjson = json.serializeEventsNdjson;
 const serializeDirResults = json.serializeDirResults;
 const serializeDirResultsNdjson = json.serializeDirResultsNdjson;
-const tokenKindToString = json.tokenKindToString;
+const tokenKindToString = tokenizer.tokenKindName;
 const writeJsonString = json.writeJsonString;
 const Alternative = json.Alternative;
 const SerializeOpts = json.SerializeOpts;
@@ -42,19 +42,19 @@ fn serializeToBytes(
 }
 
 test "serializeTokens empty tokens" {
-    const result = try serializeToBytes(serializeTokens, Token, &[_]Token{}, .{});
+    const result = try serializeToBytes(serializeTokens, Token, &[_]Token{}, .{null});
     defer testing.allocator.free(result);
-    try testing.expectEqualStrings("{ \"events\": [] }", result);
+    try testing.expectEqualStrings("{ \"tokens\": [] }", result);
 }
 
 test "serializeTokens single token" {
     const tokens = [_]Token{
         .{ .kind = .identifier, .start = 0, .end = 5, .line = 1, .col = 0 },
     };
-    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{});
+    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
     defer testing.allocator.free(result);
     try testing.expectEqualStrings(
-        "{ \"events\": [ { \"type\": \"identifier\", \"start\": 0, \"end\": 5, \"line\": 1, \"col\": 0 } ] }",
+        "{ \"tokens\": [ { \"type\": \"identifier\", \"start\": 0, \"end\": 5, \"line\": 1, \"col\": 0 } ] }",
         result,
     );
 }
@@ -65,11 +65,11 @@ test "serializeTokens multiple tokens" {
         .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
         .{ .kind = .delimiter, .start = 6, .end = 7, .line = 1, .col = 6 },
     };
-    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{});
+    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
     defer testing.allocator.free(result);
 
     const expected =
-        "{ \"events\": [ { \"type\": \"keyword\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0 }," ++
+        "{ \"tokens\": [ { \"type\": \"keyword\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0 }," ++
         " { \"type\": \"identifier\", \"start\": 3, \"end\": 6, \"line\": 1, \"col\": 3 }," ++
         " { \"type\": \"delimiter\", \"start\": 6, \"end\": 7, \"line\": 1, \"col\": 6 } ] }";
     try testing.expectEqualStrings(expected, result);
@@ -81,7 +81,7 @@ test "serializeTokens output is valid JSON" {
         .{ .kind = .operator, .start = 8, .end = 9, .line = 1, .col = 8 },
         .{ .kind = .number, .start = 10, .end = 12, .line = 1, .col = 10 },
     };
-    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{});
+    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
     defer testing.allocator.free(result);
 
     // Verify it parses as valid JSON
@@ -89,7 +89,7 @@ test "serializeTokens output is valid JSON" {
     defer parsed.deinit();
 
     // Check top-level "events" key exists and is an array
-    const events = parsed.value.object.get("events").?;
+    const events = parsed.value.object.get("tokens").?;
     try testing.expectEqual(@as(usize, 3), events.array.items.len);
 
     // Check first event fields
@@ -105,13 +105,13 @@ test "serializeTokens all token kinds" {
 
     for (kinds, names) |kind, expected_name| {
         const tokens = [_]Token{.{ .kind = kind, .start = 0, .end = 1, .line = 1, .col = 0 }};
-        const result = try serializeToBytes(serializeTokens, Token, &tokens, .{});
+        const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
         defer testing.allocator.free(result);
 
         const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
         defer parsed.deinit();
 
-        const event = parsed.value.object.get("events").?.array.items[0].object;
+        const event = parsed.value.object.get("tokens").?.array.items[0].object;
         try testing.expectEqualStrings(expected_name, event.get("type").?.string);
     }
 }
@@ -150,14 +150,14 @@ test "property: JSON serialization correctness" {
 
             var aw: std.Io.Writer.Allocating = .init(testing.allocator);
             defer aw.deinit();
-            try serializeTokens(&tokens, &aw.writer);
+            try serializeTokens(&tokens, null, &aw.writer);
 
             // (a) Parses as valid JSON
             const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, aw.written(), .{});
             defer parsed.deinit();
 
             // (b) Has top-level "events" array
-            const events = parsed.value.object.get("events").?;
+            const events = parsed.value.object.get("tokens").?;
             try testing.expectEqual(@as(usize, 1), events.array.items.len);
 
             // (c) Each element has "type", "start", "end"
@@ -258,12 +258,12 @@ test "serializeTokens: col field in token JSON" {
     const tokens = [_]Token{
         .{ .kind = .identifier, .start = 5, .end = 8, .line = 2, .col = 3 },
     };
-    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{});
+    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
     defer parsed.deinit();
-    const event = parsed.value.object.get("events").?.array.items[0].object;
+    const event = parsed.value.object.get("tokens").?.array.items[0].object;
     try testing.expectEqual(@as(i64, 3), event.get("col").?.integer);
 }
 
@@ -858,7 +858,7 @@ test "serializeEventsNdjson: empty → zero bytes" {
 }
 
 test "serializeTokensNdjson: empty → zero bytes" {
-    const out = try serializeToBytes(serializeTokensNdjson, Token, &.{}, .{});
+    const out = try serializeToBytes(serializeTokensNdjson, Token, &.{}, .{null});
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 0), out.len);
 }
@@ -915,16 +915,16 @@ test "serializeEventsNdjson: N events → N lines, N newlines, final byte \\n" {
 // Feature: ndjson-output, Unit: token lines parse and match the wrapped token body
 test "serializeTokensNdjson: line matches wrapped token object body" {
     const tok = Token{ .kind = .identifier, .start = 0, .end = 5, .line = 1, .col = 0 };
-    const out = try serializeToBytes(serializeTokensNdjson, Token, &.{tok}, .{});
+    const out = try serializeToBytes(serializeTokensNdjson, Token, &.{tok}, .{null});
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, out, "\n"));
     const parsed_line = try std.json.parseFromSlice(std.json.Value, testing.allocator, out[0 .. out.len - 1], .{});
     defer parsed_line.deinit();
-    const wrapped = try serializeToBytes(serializeTokens, Token, &.{tok}, .{});
+    const wrapped = try serializeToBytes(serializeTokens, Token, &.{tok}, .{null});
     defer testing.allocator.free(wrapped);
     const parsed_wrapped = try std.json.parseFromSlice(std.json.Value, testing.allocator, wrapped, .{});
     defer parsed_wrapped.deinit();
-    const wrapped_tok = parsed_wrapped.value.object.get("events").?.array.items[0].object;
+    const wrapped_tok = parsed_wrapped.value.object.get("tokens").?.array.items[0].object;
     const l1 = try stringifyValue(testing.allocator, .{ .object = parsed_line.value.object });
     defer testing.allocator.free(l1);
     const l2 = try stringifyValue(testing.allocator, .{ .object = wrapped_tok });
@@ -1081,7 +1081,7 @@ fn referenceWrappedEvents(events_list: []const StructuralEvent, include_alts: bo
 fn referenceWrappedTokens(tokens: []const Token, allocator: std.mem.Allocator) ![]const u8 {
     var out = std.ArrayList(u8).empty;
     errdefer out.deinit(allocator);
-    try out.appendSlice(allocator, "{ \"events\": [");
+    try out.appendSlice(allocator, "{ \"tokens\": [");
     for (tokens, 0..) |tok, i| {
         if (i > 0) try out.appendSlice(allocator, ",");
         try out.appendSlice(allocator, " { \"type\": \"");
@@ -1337,7 +1337,7 @@ test "property: byte-identical output when the flag is off (refactor guard)" {
     const token_list_gen = gen.list(Token, ndjson_token_gen, 0, 4);
     try minish.check(testing.allocator, token_list_gen, struct {
         fn prop(tokens: []const Token) !void {
-            const actual = try serializeToBytes(serializeTokens, Token, tokens, .{});
+            const actual = try serializeToBytes(serializeTokens, Token, tokens, .{null});
             defer testing.allocator.free(actual);
             const expected = try referenceWrappedTokens(tokens, testing.allocator);
             defer testing.allocator.free(expected);
@@ -1466,13 +1466,13 @@ test "property: Wrapped to NDJSON event-set equivalence" {
     const token_list_gen = gen.list(Token, ndjson_token_gen, 0, 4);
     try minish.check(testing.allocator, token_list_gen, struct {
         fn prop(tokens: []const Token) !void {
-            const wrapped = try serializeToBytes(serializeTokens, Token, tokens, .{});
+            const wrapped = try serializeToBytes(serializeTokens, Token, tokens, .{null});
             defer testing.allocator.free(wrapped);
             const parsed_wrapped = try std.json.parseFromSlice(std.json.Value, testing.allocator, wrapped, .{});
             defer parsed_wrapped.deinit();
-            const wrapped_tokens = parsed_wrapped.value.object.get("events").?.array.items;
+            const wrapped_tokens = parsed_wrapped.value.object.get("tokens").?.array.items;
 
-            const nd = try serializeToBytes(serializeTokensNdjson, Token, tokens, .{});
+            const nd = try serializeToBytes(serializeTokensNdjson, Token, tokens, .{null});
             defer testing.allocator.free(nd);
             var it = std.mem.splitScalar(u8, nd, '\n');
             var idx: usize = 0;

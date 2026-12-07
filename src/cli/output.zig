@@ -19,7 +19,7 @@ pub fn framingOf(parsed: cli.ParsedArgs) Framing {
 /// What a command produced.
 pub const Payload = union(enum) {
     events: struct { list: []const events.StructuralEvent, opts: json.SerializeOpts },
-    tokens: []const tokenizer.Token,
+    tokens: struct { list: []const tokenizer.Token, names: ?[]const []const u8 },
     dir_results: struct { entries: []const json.DirResult, opts: json.SerializeOpts },
 };
 /// The serializer switches of a command, derived from its parsed flags in this
@@ -40,9 +40,17 @@ pub fn forGrammars(entries: []const json.DirResult, opts: json.SerializeOpts) Pa
     return .{ .dir_results = .{ .entries = entries, .opts = opts } };
 }
 
+/// One entry prints as a bare token stream; several print as `DirResult` entries.
+/// Asserts `entries.len >= 1`.
+pub fn forTokens(entries: []const json.DirResult, opts: json.SerializeOpts) Payload {
+    std.debug.assert(entries.len >= 1);
+    if (entries.len == 1) return .{ .tokens = .{ .list = entries[0].tokens, .names = entries[0].token_names } };
+    return .{ .dir_results = .{ .entries = entries, .opts = opts } };
+}
+
 /// The single JSON output step: serializes `payload` in `framing`. Wrapped JSON
-/// is followed by one final newline (`finishWrapped`); jsonl adds none. Raw
-/// tokens always render as wrapped JSON.
+/// is followed by one final newline (`finishWrapped`); jsonl adds none. A token
+/// payload renders as a token stream in either framing.
 pub fn write(stdout: *std.Io.Writer, payload: Payload, framing: Framing) !void {
     switch (payload) {
         .events => |p| switch (framing) {
@@ -52,10 +60,10 @@ pub fn write(stdout: *std.Io.Writer, payload: Payload, framing: Framing) !void {
                 try finishWrapped(stdout);
             },
         },
-        .tokens => |tokens| switch (framing) {
-            .jsonl => try json.serializeTokensNdjson(tokens, stdout),
+        .tokens => |p| switch (framing) {
+            .jsonl => try json.serializeTokensNdjson(p.list, p.names, stdout),
             .wrapped => {
-                try json.serializeTokens(tokens, stdout);
+                try json.serializeTokens(p.list, p.names, stdout);
                 try finishWrapped(stdout);
             },
         },

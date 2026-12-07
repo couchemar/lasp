@@ -83,8 +83,6 @@ Reports: read them after a non-trivial change and act on what the change made wo
 Situational:
 - Engine changes that touch per-candidate bookkeeping: `./tools/scale_check.sh .bin/lasp $L` (human timing check; the `ScanStats` counter tests are the gate).
 - Changes to imports or to which functions call which: regenerate the checked-in graphs with `nix develop --command make all` (`make deps` for `deps.dot`/`deps.svg`, `make deps-functions` for `deps-functions.dot`/`deps-functions.svg`; `LASP=`, `ENGINE=` override the binary and the Graphviz layout engine).
-- Refactors that must be byte-identical (engine, loader, serializers): optionally `bash ./tools/cli_diff.sh .bin/lasp $L`. It is slow and never a default gate.
-- `tools/error_prefix_diff.sh` replays a saved error-invocation manifest against a baseline directory; it is a one-off tool from the error-prefix work and is not part of the routine checks.
 
 The report scripts are name-based and skip only `test "..." {}` blocks, so helper functions in `*_test.zig`, `*_test_helpers.zig`, `src/test_support.zig` and `src/feature.zig` can appear as production code. Read such entries as test code.
 
@@ -149,13 +147,8 @@ Lists direct TOML union reads outside test blocks, using `tests/fixtures/grammar
 ```bash
 ./tools/scale_check.sh .bin/lasp zig-out/bin/lasp
 ```
-Times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines for an old and a new binary and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). Run it after engine changes that touch per-candidate bookkeeping. Timing is noisy, so it is a human check, not a gate; the `ScanStats` counter tests in `src/parser/engine.zig` are the gate.
+Times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines for an old and a new binary and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). It compares timing only, never output. Run it after engine changes that touch per-candidate bookkeeping. Timing is noisy, so it is a human check, not a gate; the `ScanStats` counter tests in `src/parser/engine.zig` are the gate.
 
-**Byte-diff of two binaries (optional):**
-```bash
-bash ./tools/cli_diff.sh .bin/lasp zig-out/bin/lasp [inputs-list-file]
-```
-Runs about 1750 input x grammar x mode cases through both binaries and compares stdout and exit code. It is slow and is not a default gate; the `.feature` scenarios and the unit and property tests pin intended behavior. Use it for refactors that must be byte-identical (engine, loader, serializers), where breadth over unchosen inputs matters. Do not run it when behavior changes on purpose.
 **After changing tokenizer, engine, loader, compiler, or query modules:** don't stop at `zig build test`. Smoke-test observable behavior end-to-end:
 
 ```bash
@@ -165,7 +158,7 @@ $L parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml | head    # 
 
 **When adding grammar-DSL features** (captures, constraints, weights): extend `examples/grammars/*.toml` if applicable, then prove the feature with a real `parse`/`query` invocation, not just unit tests.
 
-**Compare the two binaries** while working on a change: `.bin/lasp` is the last known-good build and `zig-out/bin/lasp` the current one, so diffing their output catches regressions. If you notice quirks, unexpected output or missing token kinds, note them and propose an improvement; [AGENT_FEEDBACK.md](AGENT_FEEDBACK.md) describes how to record dogfooding feedback.
+**Output contract:** the `.feature` scenarios plus the unit and property tests define the output format. A behavior change is shown by a new or updated scenario, never by diffing the output of two binaries. If you notice quirks, unexpected output or missing token kinds, note them and propose an improvement; [AGENT_FEEDBACK.md](AGENT_FEEDBACK.md) describes how to record dogfooding feedback.
 
 ## Zig 0.16 API patterns
 

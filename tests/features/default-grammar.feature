@@ -50,7 +50,7 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "identifier", "start": 0, "end": 10, "line": 1, "col": 0 }, { "type": "newline", "start": 10, "end": 11, "line": 1, "col": 10 } ] }
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 10, "line": 1, "col": 0 }, { "type": "newline", "start": 10, "end": 11, "line": 1, "col": 10 } ] }
       """
     And stderr is empty
   Scenario: names-only with several default grammars is fatal
@@ -125,7 +125,7 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "identifier", "start": 0, "end": 3, "line": 1, "col": 0 }, { "type": "delimiter", "start": 3, "end": 4, "line": 1, "col": 3 }, { "type": "delimiter", "start": 4, "end": 5, "line": 1, "col": 4 }, { "type": "operator", "start": 6, "end": 7, "line": 1, "col": 6 }, { "type": "operator", "start": 7, "end": 8, "line": 1, "col": 7 }, { "type": "number", "start": 9, "end": 11, "line": 1, "col": 9 }, { "type": "newline", "start": 11, "end": 12, "line": 1, "col": 11 } ] }
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 3, "line": 1, "col": 0 }, { "type": "delimiter", "start": 3, "end": 4, "line": 1, "col": 3 }, { "type": "delimiter", "start": 4, "end": 5, "line": 1, "col": 4 }, { "type": "operator", "start": 6, "end": 7, "line": 1, "col": 6 }, { "type": "operator", "start": 7, "end": 8, "line": 1, "col": 7 }, { "type": "number", "start": 9, "end": 11, "line": 1, "col": 9 }, { "type": "newline", "start": 11, "end": 12, "line": 1, "col": 11 } ] }
       """
     And stderr is empty
   Scenario: parse of stdin without a default grammar directory emits raw tokens
@@ -137,7 +137,7 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0 }, { "type": "identifier", "start": 3, "end": 4, "line": 1, "col": 3 }, { "type": "delimiter", "start": 4, "end": 5, "line": 1, "col": 4 }, { "type": "delimiter", "start": 5, "end": 6, "line": 1, "col": 5 }, { "type": "delimiter", "start": 7, "end": 8, "line": 1, "col": 7 }, { "type": "delimiter", "start": 8, "end": 9, "line": 1, "col": 8 }, { "type": "newline", "start": 9, "end": 10, "line": 1, "col": 9 } ] }
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0 }, { "type": "identifier", "start": 3, "end": 4, "line": 1, "col": 3 }, { "type": "delimiter", "start": 4, "end": 5, "line": 1, "col": 4 }, { "type": "delimiter", "start": 5, "end": 6, "line": 1, "col": 5 }, { "type": "delimiter", "start": 7, "end": 8, "line": 1, "col": 7 }, { "type": "delimiter", "start": 8, "end": 9, "line": 1, "col": 8 }, { "type": "newline", "start": 9, "end": 10, "line": 1, "col": 9 } ] }
       """
     And stderr is empty
   Scenario: names-only prints names for parse with a default grammar
@@ -173,7 +173,7 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "identifier", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "newline", "start": 1, "end": 2, "line": 1, "col": 1 } ] }
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "newline", "start": 1, "end": 2, "line": 1, "col": 1 } ] }
       """
     And stderr is empty
 

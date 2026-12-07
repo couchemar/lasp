@@ -4,46 +4,39 @@ const tokenizer = @import("../parser/tokenizer.zig");
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 
-/// Maps a TokenKind to its lowercase JSON string name.
-pub fn tokenKindToString(kind: TokenKind) []const u8 {
-    return switch (kind) {
-        .identifier => "identifier",
-        .keyword => "keyword",
-        .symbol => "symbol",
-        .string => "string",
-        .number => "number",
-        .operator => "operator",
-        .newline => "newline",
-        .indent => "indent",
-        .comment => "comment",
-        .delimiter => "delimiter",
-    };
+/// Serializes a token array to JSON format and writes to the provided writer.
+/// Format: { "tokens": [ { "type": "...", "start": N, "end": N, "line": N }, ... ] }
+/// `names` holds the already-resolved type name of each token (the grammar's
+/// declared kind name); null falls back to the built-in kind name.
+pub fn serializeTokens(tokens: []const Token, names: ?[]const []const u8, writer: anytype) !void {
+    try writer.writeAll("{ \"tokens\": [");
+    try writeTokenArray(tokens, names, writer);
+    try writer.writeAll("] }");
 }
 
-/// Serializes a token array to JSON format and writes to the provided writer.
-/// Format: { "events": [ { "type": "...", "start": N, "end": N, "line": N }, ... ] }
-/// Writes directly to the writer with no intermediate string allocation.
-pub fn serializeTokens(tokens: []const Token, writer: anytype) !void {
-    try writer.writeAll("{ \"events\": [");
-
+/// The `"tokens": [ ... ]` array body without the wrapper: leading/trailing
+/// spaces and commas, exactly as the wrapped framing writes them.
+fn writeTokenArray(tokens: []const Token, names: ?[]const []const u8, writer: anytype) !void {
     for (tokens, 0..) |tok, i| {
         if (i > 0) try writer.writeAll(",");
         try writer.writeAll(" ");
-        try writeTokenObject(tok, writer);
+        try writeTokenObject(tok, if (names) |n| n[i] else null, null, writer);
     }
-
-    if (tokens.len > 0) {
-        try writer.writeAll(" ");
-    }
-    try writer.writeAll("] }");
+    if (tokens.len > 0) try writer.writeAll(" ");
 }
 
 /// Writes ONE raw token object: `{ "type": ..., "start": N, "end": N,
 /// "line": N, "col": N }`. No surrounding array spaces, no comma. Single
 /// source of token-object bytes (shared by the wrapped and NDJSON framings).
-fn writeTokenObject(tok: Token, writer: anytype) !void {
-    try writer.writeAll("{ \"type\": ");
-    try writeJsonString(writer, tokenKindToString(tok.kind));
+fn writeTokenObject(tok: Token, name: ?[]const u8, envelope: ?Envelope, writer: anytype) !void {
+    try writer.writeAll("{");
+    if (envelope) |env| {
+        try writer.writeAll(" ");
+        try writeEnvelopeFields(writer, env.file, env.grammar, env.language);
+        try writer.writeAll(",");
+    }
+    try writer.writeAll(" \"type\": ");
+    try writeJsonString(writer, name orelse tokenizer.tokenKindName(tok.kind));
     try writer.writeAll(", \"start\": ");
     try writer.print("{d}", .{tok.start});
     try writer.writeAll(", \"end\": ");
@@ -261,13 +254,18 @@ fn writeEventArray(events_list: []const StructuralEvent, opts: SerializeOpts, wr
 }
 
 /// One `parse-dir` output entry: the walked file path, the grammar (file name)
-/// that matched it, and that grammar's structural events for the file.
+/// that matched it, and that grammar's structural events — or, under
+/// `--tokens`, its token stream — for the file.
 pub const DirResult = struct {
     file: []const u8,
     grammar: []const u8,
     /// The grammar's `[language] name`, when it declares one.
     language: ?[]const u8 = null,
-    events: []const StructuralEvent,
+    events: []const StructuralEvent = &.{},
+    /// True when the entry carries `tokens` instead of `events`.
+    tokens_mode: bool = false,
+    tokens: []const Token = &.{},
+    token_names: ?[]const []const u8 = null,
 };
 
 /// Serializes parse-dir results as a JSON array of `{file, grammar, events}`
@@ -278,9 +276,15 @@ pub fn serializeDirResults(entries: []const DirResult, opts: SerializeOpts, writ
         if (i > 0) try writer.writeAll(",");
         try writer.writeAll(" { ");
         try writeEnvelopeFields(writer, entry.file, entry.grammar, entry.language);
-        try writer.writeAll(", \"events\": [");
-        try writeEventArray(entry.events, opts, writer);
-        try writer.writeAll("] }");
+        if (entry.tokens_mode) {
+            try writer.writeAll(", \"tokens\": [");
+            try writeTokenArray(entry.tokens, entry.token_names, writer);
+            try writer.writeAll("] }");
+        } else {
+            try writer.writeAll(", \"events\": [");
+            try writeEventArray(entry.events, opts, writer);
+            try writer.writeAll("] }");
+        }
     }
     if (entries.len > 0) try writer.writeAll(" ");
     try writer.writeAll("]");
@@ -303,9 +307,9 @@ pub fn serializeEventsNdjson(events_list: []const StructuralEvent, opts: Seriali
 
 /// Raw-token NDJSON: one line per token, `writeTokenObject` + "\n". Zero
 /// tokens → zero bytes.
-pub fn serializeTokensNdjson(tokens: []const Token, writer: anytype) !void {
-    for (tokens) |tok| {
-        try writeTokenObject(tok, writer);
+pub fn serializeTokensNdjson(tokens: []const Token, names: ?[]const []const u8, writer: anytype) !void {
+    for (tokens, 0..) |tok, i| {
+        try writeTokenObject(tok, if (names) |n| n[i] else null, null, writer);
         try writer.writeAll("\n");
     }
 }
@@ -318,9 +322,16 @@ pub fn serializeTokensNdjson(tokens: []const Token, writer: anytype) !void {
 /// Wrapped_Form DirResult array order (R2.4, R2.5).
 pub fn serializeDirResultsNdjson(entries: []const DirResult, opts: SerializeOpts, writer: anytype) !void {
     for (entries) |entry| {
-        for (entry.events) |event| {
-            try writeEventObject(event, opts, .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language }, writer);
-            try writer.writeAll("\n");
+        if (entry.tokens_mode) {
+            for (entry.tokens, 0..) |tok, i| {
+                try writeTokenObject(tok, if (entry.token_names) |n| n[i] else null, .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language }, writer);
+                try writer.writeAll("\n");
+            }
+        } else {
+            for (entry.events) |event| {
+                try writeEventObject(event, opts, .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language }, writer);
+                try writer.writeAll("\n");
+            }
         }
     }
 }

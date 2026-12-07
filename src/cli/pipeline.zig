@@ -6,6 +6,8 @@ const selectorErrorMessage = diagnostics.selectorErrorMessage;
 const grammar_set = @import("grammar_set.zig");
 const source_reader = @import("source.zig");
 const LoadedGrammar = grammar_set.LoadedGrammar;
+const loader = @import("../grammar/loader.zig");
+const Token = tokenizer.Token;
 const engine = @import("../parser/engine.zig");
 const events = @import("../parser/events.zig");
 const query_filter = @import("../query/filter.zig");
@@ -76,6 +78,41 @@ pub fn loadDirGrammars(io: std.Io, allocator: std.mem.Allocator, grammar_dir: ?[
     return grammar_set.loadDefaultGrammars(io, allocator);
 }
 
+/// The one Grammar_Tokenizer call: the token stream the engine consumes for
+/// this grammar (vocabulary when the grammar declares `[tokens]`, else the
+/// keyword table; both with the grammar's `[comments]`).
+pub fn grammarTokens(allocator: std.mem.Allocator, lg: LoadedGrammar, source: []const u8) ![]Token {
+    const grammar = lg.grammar;
+    return if (grammar.tokens) |vocab|
+        try tokenizer.tokenizeWithVocab(source, vocab, grammar.keyword_table, grammar.comments, allocator)
+    else
+        try tokenizer.tokenize(source, grammar.keyword_table, grammar.comments, allocator);
+}
+
+/// The resolved output name of each token (decision D6), one per token.
+pub fn tokenNames(allocator: std.mem.Allocator, lg: LoadedGrammar, tokens: []const Token) ![]const []const u8 {
+    const names = try allocator.alloc([]const u8, tokens.len);
+    for (tokens, 0..) |tok, i| names[i] = loader.tokenTypeName(lg.grammar, tok);
+    return names;
+}
+
+pub const TokenSelection = struct { tokens: []const Token, names: []const []const u8 };
+/// The `--node` filter for a token stream: keep the tokens whose resolved type
+/// name equals the filter, case-insensitively, names and tokens in step. With
+/// no filter the stream is returned unchanged. The one selection function for
+/// every `--tokens` path, with or without a grammar.
+pub fn selectTokens(allocator: std.mem.Allocator, tokens: []const Token, names: []const []const u8, filter: ?[]const u8) !TokenSelection {
+    const want = filter orelse return .{ .tokens = tokens, .names = names };
+    var kept: std.ArrayList(Token) = .empty;
+    var kept_names: std.ArrayList([]const u8) = .empty;
+    for (tokens, names) |tok, name| {
+        if (std.ascii.eqlIgnoreCase(name, want)) {
+            try kept.append(allocator, tok);
+            try kept_names.append(allocator, name);
+        }
+    }
+    return .{ .tokens = try kept.toOwnedSlice(allocator), .names = try kept_names.toOwnedSlice(allocator) };
+}
 /// Source + compiled grammar to structural events: tokenize (vocabulary when
 /// the grammar declares `[tokens]`), `engine.parse`, then the case-insensitive
 /// `--node` filter.
@@ -88,10 +125,7 @@ pub fn parseEvents(
     resemble: bool,
 ) ![]events.StructuralEvent {
     const grammar = lg.grammar;
-    const tokens = if (grammar.tokens) |vocab|
-        try tokenizer.tokenizeWithVocab(source, vocab, grammar.keyword_table, grammar.comments, allocator)
-    else
-        try tokenizer.tokenize(source, grammar.keyword_table, grammar.comments, allocator);
+    const tokens = try grammarTokens(allocator, lg, source);
     // --resemble implies collecting alternatives so resemblance candidates are
     // surfaced through the alternatives path.
     const collect_alternatives = alternatives or resemble;

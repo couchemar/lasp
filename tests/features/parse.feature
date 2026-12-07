@@ -94,7 +94,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
       """
     And stderr is empty
   Scenario: wrapped JSON with the fixture grammar
@@ -215,7 +215,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
       """
     And stderr is empty
   Scenario: names-only with the fixture grammar
@@ -232,7 +232,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
       """
     And stderr is empty
   Scenario: stdin with node and names-only over two functions
@@ -552,7 +552,7 @@ Feature: parse output framing
   Scenario: names-only without a grammar still prints raw tokens
     When I run "parse tests/fixtures/sample.zig --names-only"
     Then the exit code is 0
-    And stdout contains "\"events\""
+    And stdout contains "\"tokens\""
     And stderr is empty
 
   Scenario: grammar-dir runs every grammar regardless of extensions
@@ -678,4 +678,108 @@ Feature: parse output framing
     And stdout is:
       """
       { "events": [ { "type": "function", "start": 0, "end": 7, "line": 1, "confidence": 0.64, "pattern": 0, "col": 0, "partial": true, "matched": 3, "total": 4, "name": "add" } ] }
+      """
+
+  Scenario: tokens under a grammar with comments
+    When I run "parse tests/fixtures/tok_comment_sample.txt -g tests/fixtures/grammars/tok_comments.toml --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 }, { "type": "newline", "start": 8, "end": 9, "line": 1, "col": 8 } ] }
+      """
+
+  Scenario: tokens of a grammar with declared token kinds
+    When I run "parse tests/fixtures/tok_sample.txt -g tests/fixtures/grammars/tok_vocab.toml --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 }, { "type": "newline", "start": 8, "end": 9, "line": 1, "col": 8 }, { "type": "keyword", "start": 9, "end": 12, "line": 2, "col": 0 }, { "type": "ident", "start": 13, "end": 18, "line": 2, "col": 4 }, { "type": "newline", "start": 18, "end": 19, "line": 2, "col": 9 } ] }
+      """
+
+  Scenario: tokens filter by type name
+    When I run "parse tests/fixtures/tok_sample.txt -g tests/fixtures/grammars/tok_vocab.toml --tokens --node keyword"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "keyword", "start": 9, "end": 12, "line": 2, "col": 0 } ] }
+      """
+
+  Scenario: an apostrophe opens a string under a grammar without hash comments
+    When I run "parse tests/fixtures/tok_hash_sample.txt -g tests/fixtures/grammars/tok_nohash.toml --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "identifier", "start": 2, "end": 5, "line": 1, "col": 2 }, { "type": "identifier", "start": 6, "end": 12, "line": 1, "col": 6 }, { "type": "string", "start": 12, "end": 33, "line": 1, "col": 12 } ] }
+      """
+
+  Scenario: tokens with an explicit grammar set
+    When I run "parse tests/fixtures/union_sample.txt --grammar-dir tests/fixtures/grammars_dir --tokens --jsonl --node identifier"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "type": "identifier", "start": 3, "end": 8, "line": 1, "col": 3 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "type": "identifier", "start": 11, "end": 13, "line": 2, "col": 0 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "type": "identifier", "start": 14, "end": 18, "line": 2, "col": 3 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "type": "identifier", "start": 21, "end": 24, "line": 3, "col": 0 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "type": "identifier", "start": 25, "end": 30, "line": 3, "col": 4 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "type": "identifier", "start": 3, "end": 8, "line": 1, "col": 3 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "type": "identifier", "start": 11, "end": 13, "line": 2, "col": 0 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "type": "identifier", "start": 14, "end": 18, "line": 2, "col": 3 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "type": "identifier", "start": 21, "end": 24, "line": 3, "col": 0 }
+      { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "type": "identifier", "start": 25, "end": 30, "line": 3, "col": 4 }
+      """
+
+  Scenario: tokens with several default grammars
+    Given the working directory "tests/fixtures/cwd/default_multi"
+    When I run "parse a.erl --tokens --jsonl --node identifier"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "type": "identifier", "start": 0, "end": 3, "line": 1, "col": 0 }
+      { "file": "a.erl", "grammar": "erlang2.toml", "language": "erlang", "type": "identifier", "start": 0, "end": 3, "line": 1, "col": 0 }
+      """
+
+  Scenario: tokens in jsonl
+    When I run "parse tests/fixtures/tok_sample.txt -g tests/fixtures/grammars/tok_vocab.toml --tokens --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 }
+      { "type": "newline", "start": 8, "end": 9, "line": 1, "col": 8 }
+      { "type": "keyword", "start": 9, "end": 12, "line": 2, "col": 0 }
+      { "type": "ident", "start": 13, "end": 18, "line": 2, "col": 4 }
+      { "type": "newline", "start": 18, "end": 19, "line": 2, "col": 9 }
+      """
+
+  Scenario: tokens without a grammar
+    When I run "parse tests/fixtures/tok_raw_sample.txt --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0 }, { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2 } ] }
+      """
+
+  Scenario: tokens without a grammar in jsonl
+    When I run "parse tests/fixtures/tok_raw_sample.txt --tokens --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0 }
+      { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2 }
+      """
+  Scenario: tokens with an explicit grammar set wrapped
+    When I run "parse tests/fixtures/union_sample.txt --grammar-dir tests/fixtures/grammars_dir --tokens --node newline"
+    Then the exit code is 0
+    And stdout is:
+      """
+      [ { "file": "tests/fixtures/union_sample.txt", "grammar": "erlang.toml", "language": "erlang", "tokens": [ { "type": "newline", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "newline", "start": 20, "end": 21, "line": 2, "col": 9 }, { "type": "newline", "start": 30, "end": 31, "line": 3, "col": 9 } ] }, { "file": "tests/fixtures/union_sample.txt", "grammar": "python.toml", "language": "python", "tokens": [ { "type": "newline", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "newline", "start": 20, "end": 21, "line": 2, "col": 9 }, { "type": "newline", "start": 30, "end": 31, "line": 3, "col": 9 } ] } ]
+      """
+  Scenario: tokens without a grammar filter by type name
+    When I run "parse tests/fixtures/tok_sample.txt --tokens --node COMMENT"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 } ] }
       """

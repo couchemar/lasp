@@ -25,6 +25,7 @@ pub const Grammar = union(enum) {
 pub const Flags = struct {
     names_only: bool = false,
     provenance: bool = false,
+    tokens: bool = false,
     jsonl: bool = false,
     alternatives: bool = false,
     resemble: bool = false,
@@ -72,6 +73,13 @@ pub const CliError = error{
     FieldOrFormatWithNamesOnly,
     FieldOrFormatWithJsonl,
     ProvenanceWithLineOutput,
+    TokensWithNamesOnly,
+    TokensWithField,
+    TokensWithFormat,
+    TokensWithAlternatives,
+    TokensWithResemble,
+    TokensWithProvenance,
+    TokensOnParseDir,
     FieldOrFormatOnNonOutputCommand,
     InvalidTemplate,
     OutOfMemory,
@@ -134,6 +142,7 @@ pub const parse_help_text =
     \\      --format <tpl>     Print one line per event from a template ({line} {name})
     \\      --resemble         Annotate alternatives with grammar-projected token resemblance
     \\      --provenance       Emit the pattern index as "pattern": N in JSON
+    \\      --tokens           Print the grammar's token stream instead of events
     \\
 ;
 
@@ -232,6 +241,13 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.FieldOrFormatWithNamesOnly => "--field/--format and --names-only are mutually exclusive",
         error.FieldOrFormatWithJsonl => "--field/--format and --jsonl are mutually exclusive",
         error.ProvenanceWithLineOutput => "--provenance is only valid with JSON output",
+        error.TokensWithNamesOnly => "--tokens and --names-only are mutually exclusive",
+        error.TokensWithField => "--tokens and --field are mutually exclusive",
+        error.TokensWithFormat => "--tokens and --format are mutually exclusive",
+        error.TokensWithAlternatives => "--tokens and --alternatives are mutually exclusive",
+        error.TokensWithResemble => "--tokens and --resemble are mutually exclusive",
+        error.TokensWithProvenance => "--tokens and --provenance are mutually exclusive",
+        error.TokensOnParseDir => "--tokens is only supported on parse",
         error.FieldOrFormatOnNonOutputCommand => "--field/--format is only supported on parse, parse-dir, query, and enclosing commands",
         error.InvalidTemplate => "invalid --format template",
         error.OutOfMemory => "out of memory",
@@ -271,7 +287,7 @@ const FlagKind = union(enum) {
 };
 
 const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text };
-const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance };
+const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance, tokens };
 
 const FlagSpec = struct {
     spellings: []const []const u8,
@@ -290,6 +306,7 @@ const parse_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{"--alternatives"}, .kind = .{ .flag = .alternatives } },
     .{ .spellings = &.{"--resemble"}, .kind = .{ .flag = .resemble } },
     .{ .spellings = &.{"--provenance"}, .kind = .{ .flag = .provenance } },
+    .{ .spellings = &.{"--tokens"}, .kind = .{ .flag = .tokens } },
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 
@@ -380,6 +397,12 @@ const command_specs = [_]CommandSpec{
             .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
             .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
             .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .tokens, .b = .names_only, .err = error.TokensWithNamesOnly },
+            .{ .a = .tokens, .b = .has_field, .err = error.TokensWithField },
+            .{ .a = .tokens, .b = .has_format, .err = error.TokensWithFormat },
+            .{ .a = .tokens, .b = .alternatives, .err = error.TokensWithAlternatives },
+            .{ .a = .tokens, .b = .resemble, .err = error.TokensWithResemble },
+            .{ .a = .tokens, .b = .provenance, .err = error.TokensWithProvenance },
         },
         .help = parse_help_text,
         // Accepted and ignored on `parse` (D8 table).
@@ -401,7 +424,7 @@ const command_specs = [_]CommandSpec{
             .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
             .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
         },
-        .forbids = &.{.{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }},
+        .forbids = &.{ .{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }, .{ .slot = .tokens, .err = error.TokensOnParseDir } },
         .help = parse_dir_help_text,
         // Accepted via the shared `parse_flag_specs` but absent from help (D8 table).
         .help_exempt = &.{ "-g", "--grammar", "-n", "--node", "--alternatives", "--resemble" },
@@ -500,6 +523,7 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .alternatives => out.flags.alternatives = value,
         .resemble => out.flags.resemble = value,
         .provenance => out.flags.provenance = value,
+        .tokens => out.flags.tokens = value,
         .list_all => out.flags.list_all = value,
         // Derived from the string slots; never stored (see `slotEnabled`).
         .has_field, .has_format, .has_grammar_file, .has_grammar_dir => unreachable,
@@ -513,6 +537,7 @@ fn slotEnabled(out: *const ParsedArgs, slot: BoolSlot) bool {
         .alternatives => out.flags.alternatives,
         .resemble => out.flags.resemble,
         .provenance => out.flags.provenance,
+        .tokens => out.flags.tokens,
         .list_all => out.flags.list_all,
         .has_field => out.field_name != null,
         .has_format => out.format_template_text != null,

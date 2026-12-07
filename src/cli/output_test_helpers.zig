@@ -41,9 +41,9 @@ pub fn expectCell(payload: Payload, framing: Framing, comptime which: enum { eve
         },
         .tokens => {
             if (framing == .jsonl)
-                try json.serializeTokensNdjson(payload.tokens, &want.writer)
+                try json.serializeTokensNdjson(payload.tokens.list, payload.tokens.names, &want.writer)
             else
-                try json.serializeTokens(payload.tokens, &want.writer);
+                try json.serializeTokens(payload.tokens.list, payload.tokens.names, &want.writer);
         },
         .dir => {
             const p = payload.dir_results;
