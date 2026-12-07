@@ -90,6 +90,21 @@ pub const ComposableMatcher = struct {
     capture: ?Capture = null,
 };
 
+/// True when `element` is a literal word: exact text over a non-punctuation kind
+/// (a keyword, an exact-text identifier or custom-kind word). A relaxed keyword
+/// match is the same element and counts. Shared by the engine's partial-event
+/// noise rule and the evidence shape categories.
+pub fn isLiteralWord(element: SequenceElement) bool {
+    const exact = switch (element.matcher.text) {
+        .exact => true,
+        .any => false,
+    };
+    const punct = switch (element.matcher.kind) {
+        .punctuation => true,
+        else => false,
+    };
+    return exact and !punct;
+}
 pub const Capture = struct {
     field_name: []const u8,
     position: usize,

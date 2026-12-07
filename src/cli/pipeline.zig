@@ -211,7 +211,7 @@ test "parseEvents equals the inline query sequence" {
     ;
     const grammar = try grammar_loader.parseGrammar(grammar_source, a);
     const automaton = try grammar_compiler.compile(grammar.patterns, a);
-    const lg: LoadedGrammar = .{ .name = "t", .grammar = grammar, .automaton = automaton };
+    const lg: LoadedGrammar = .{ .name = "t", .grammar = grammar, .automaton = automaton, .hash = 0 };
     const src = "fn add(a) {}\nfn sub(b) { add(b) }\n";
 
     const got = try parseEvents(a, lg, src, null, false, false);

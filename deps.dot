@@ -8,6 +8,7 @@ digraph lasp_deps {
     style="rounded";
     color="#cccccc";
     "cli/args" [label="cli/args"];
+    "cli/calibrate" [label="cli/calibrate"];
     "cli/diagnostics" [label="cli/diagnostics"];
     "cli/enclosing" [label="cli/enclosing"];
     "cli/grammar_set" [label="cli/grammar_set"];
@@ -15,6 +16,15 @@ digraph lasp_deps {
     "cli/output" [label="cli/output"];
     "cli/pipeline" [label="cli/pipeline"];
     "cli/source" [label="cli/source"];
+  }
+  subgraph "cluster_evidence" {
+    label="evidence";
+    style="rounded";
+    color="#cccccc";
+    "evidence/calibration" [label="evidence/calibration"];
+    "evidence/shape" [label="evidence/shape"];
+    "evidence/specificity" [label="evidence/specificity"];
+    "evidence/weights_table" [label="evidence/weights_table"];
   }
   subgraph "cluster_grammar" {
     label="grammar";
@@ -59,12 +69,22 @@ digraph lasp_deps {
     "main" [label="main"];
   }
   "cli/args" -> "cli/line_render";
+  "cli/calibrate" -> "cli/args";
+  "cli/calibrate" -> "cli/diagnostics";
+  "cli/calibrate" -> "cli/grammar_set";
+  "cli/calibrate" -> "cli/pipeline";
+  "cli/calibrate" -> "cli/source";
+  "cli/calibrate" -> "evidence/calibration";
+  "cli/calibrate" -> "evidence/shape";
+  "cli/calibrate" -> "evidence/specificity";
+  "cli/calibrate" -> "evidence/weights_table";
   "cli/diagnostics" -> "grammar/toml_access";
   "cli/diagnostics" -> "grammar/types";
   "cli/diagnostics" -> "query/parser";
   "cli/enclosing" -> "parser/events";
   "cli/grammar_set" -> "cli/diagnostics";
   "cli/grammar_set" -> "cli/source";
+  "cli/grammar_set" -> "evidence/specificity";
   "cli/grammar_set" -> "grammar/compiler";
   "cli/grammar_set" -> "grammar/loader";
   "cli/line_render" -> "output/json";
@@ -86,6 +106,16 @@ digraph lasp_deps {
   "cli/pipeline" -> "query/filter";
   "cli/pipeline" -> "query/parser";
   "cli/source" -> "cli/diagnostics";
+  "evidence/calibration" -> "evidence/shape";
+  "evidence/shape" -> "grammar/loader";
+  "evidence/shape" -> "parser/tokenizer";
+  "evidence/weights_table" -> "evidence/calibration";
+  "evidence/weights_table" -> "evidence/shape";
+  "evidence/weights_table" -> "evidence/specificity";
+  "evidence/weights_table" -> "grammar/loader";
+  "evidence/weights_table" -> "grammar/toml_access";
+  "evidence/weights_table" -> "grammar/types";
+  "evidence/weights_table" -> "parser/tokenizer";
   "feature" -> "grammar/compiler";
   "feature" -> "grammar/loader";
   "feature" -> "parser/engine";
@@ -99,6 +129,7 @@ digraph lasp_deps {
   "grammar/loader" -> "parser/tokenizer";
   "grammar/toml_access" -> "grammar/types";
   "main" -> "cli/args";
+  "main" -> "cli/calibrate";
   "main" -> "cli/diagnostics";
   "main" -> "cli/enclosing";
   "main" -> "cli/grammar_set";

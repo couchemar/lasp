@@ -61,6 +61,8 @@ $L parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir
 
 # Run every grammar in a directory on one file
 $L parse tests/fixtures/sample.erl --grammar-dir tests/fixtures/grammars_dir
+# Measure how specific each pattern is to its language, from a labeled corpus
+$L calibrate tests/fixtures/calibrate/corpus --grammar-dir tests/fixtures/calibrate/grammars
 ```
 
 Without `-g` or `--grammar-dir`, LASP loads the grammars in `.lasp/grammars` of the current directory. Source can come from stdin with `-` in place of the file. `lasp help` lists every command and flag.
@@ -151,6 +153,7 @@ Regenerate both graphs after changing imports or calls: `nix develop --command m
 
 ```text
 src/cli/               argument parsing, commands, output selection
+src/evidence/          pattern shape categories, weights table writer and loader
 src/grammar/           TOML loader and automaton compiler
 src/parser/            tokenizer, engine, events
 src/query/             selector parser and evaluator

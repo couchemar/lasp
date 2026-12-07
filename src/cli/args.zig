@@ -5,6 +5,7 @@ pub const Command = enum {
     parse_dir,
     query,
     enclosing,
+    calibrate,
     version,
     help,
 };
@@ -51,6 +52,8 @@ pub const ParsedArgs = struct {
     /// Which grammar flag spellings the scan saw (the slot holds only the last).
     has_grammar_file: bool = false,
     has_grammar_dir: bool = false,
+    /// calibrate only: `-o`/`--output` path.
+    output_path: ?[]const u8 = null,
 };
 
 pub const CliError = error{
@@ -59,6 +62,7 @@ pub const CliError = error{
     UnrecognizedFlag,
     MissingFilePath,
     MissingDirectoryPath,
+    MissingCorpusPath,
     MissingFlagValue,
     MissingSelectorString,
     MissingLineNumber,
@@ -103,6 +107,7 @@ pub const general_help_text =
     \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
     \\  lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\  lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+    \\  lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
     \\  lasp version
     \\  lasp help
     \\
@@ -160,6 +165,21 @@ pub const parse_dir_help_text =
     \\      --field <name>     Print one field value per event (e.g. --field callee)
     \\      --format <tpl>     Print one line per event from a template ({file}:{line})
     \\      --provenance       Emit the pattern index as "pattern": N in JSON
+    \\
+;
+
+pub const calibrate_help_text =
+    \\lasp calibrate - measure per-pattern specificity from a labeled corpus
+    \\
+    \\Usage:
+    \\  lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
+    \\
+    \\Arguments:
+    \\  <corpus-dir>   Directory of source files to label and measure
+    \\
+    \\Flags:
+    \\      --grammar-dir <dir>   Grammar directory (required); a grammar needs [language] name to be measured
+    \\  -o, --output <path>       Write the weights table to a file instead of stdout
     \\
 ;
 
@@ -226,6 +246,7 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.UnrecognizedFlag => "unrecognized flag",
         error.MissingFilePath => "command requires a file path",
         error.MissingDirectoryPath => "parse-dir command requires a directory path",
+        error.MissingCorpusPath => "calibrate command requires a corpus directory",
         // Body after the flag name; `formatCliErrorDetail` always prefixes
         // `ErrorDetail.flag` (Req 20.5).
         error.MissingFlagValue => "requires a value",
@@ -286,7 +307,7 @@ const FlagKind = union(enum) {
     version,
 };
 
-const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text };
+const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text, output_path };
 const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance, tokens };
 
 const FlagSpec = struct {
@@ -341,6 +362,12 @@ const enclosing_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 
+/// Flags accepted by `calibrate`.
+const calibrate_flag_specs = [_]FlagSpec{
+    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
+    .{ .spellings = &.{ "--output", "-o" }, .kind = .{ .value = .output_path } },
+    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
+};
 /// One positional argument's destination and the error when it is absent.
 const PositionalSpec = struct {
     slot: Slot,
@@ -476,6 +503,13 @@ const command_specs = [_]CommandSpec{
         .help = enclosing_help_text,
     },
     .{
+        .command = .calibrate,
+        .name = "calibrate",
+        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingCorpusPath }},
+        .flags = &calibrate_flag_specs,
+        .help = calibrate_help_text,
+    },
+    .{
         .command = .version,
         .name = "version",
         .aliases = &.{ "--version", "-V" },
@@ -513,6 +547,7 @@ fn setSlot(out: *ParsedArgs, slot: Slot, value: []const u8) void {
         .line_text => out.line_text = value,
         .field_name => out.field_name = value,
         .format_template_text => out.format_template_text = value,
+        .output_path => out.output_path = value,
     }
 }
 
@@ -795,6 +830,26 @@ test "parse without file path returns MissingFilePath" {
     try testing.expectError(error.MissingFilePath, result);
 }
 
+test "calibrate: corpus path, --grammar-dir and -o" {
+    const result = try parseArgs(&.{ "calibrate", "corpus", "--grammar-dir", "g", "-o", "out.toml" });
+    try testing.expectEqual(Command.calibrate, result.command);
+    try testing.expectEqualStrings("corpus", result.target_path);
+    try testing.expectEqualStrings("g", result.grammar.?.path(true).?);
+    try testing.expectEqualStrings("out.toml", result.output_path.?);
+    const long = try parseArgs(&.{ "calibrate", "corpus", "--output", "o.toml" });
+    try testing.expectEqualStrings("o.toml", long.output_path.?);
+    try testing.expect(long.grammar == null);
+}
+test "calibrate: missing corpus path and rejected flags" {
+    try testing.expectError(error.MissingCorpusPath, parseArgs(&.{"calibrate"}));
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "calibrate", "c", "--jsonl" }));
+    try testing.expectError(error.MissingFlagValue, parseArgs(&.{ "calibrate", "c", "-o" }));
+}
+test "calibrate --help returns help with calibrate topic" {
+    const result = try parseArgs(&.{ "calibrate", "--help" });
+    try testing.expect(result.help_topic == .calibrate);
+    try testing.expect(std.mem.eql(u8, helpText(.calibrate), calibrate_help_text));
+}
 test "parse-dir without directory path returns MissingDirectoryPath" {
     const args = &[_][]const u8{"parse-dir"};
     const result = parseArgs(args);
@@ -1729,7 +1784,7 @@ test "command_specs: every command has one spec and names round-trip" {
             try testing.expect(parseSubcommand(s.name) == s.command);
         }
     }
-    var seen = [_]bool{false} ** 6;
+    var seen = [_]bool{false} ** @typeInfo(Command).@"enum".fields.len;
     for (command_specs) |s| seen[@intFromEnum(s.command)] = true;
     for (seen) |v| try testing.expect(v);
 }

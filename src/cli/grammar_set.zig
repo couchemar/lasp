@@ -1,6 +1,7 @@
 const diagnostics = @import("diagnostics.zig");
 const grammar_compiler = @import("../grammar/compiler.zig");
 const grammar_loader = @import("../grammar/loader.zig");
+const specificity = @import("../evidence/specificity.zig");
 const std = @import("std");
 const fatalError = diagnostics.fatalError;
 const grammarErrorDetail = diagnostics.grammarErrorDetail;
@@ -23,6 +24,13 @@ pub const LoadedGrammar = struct {
     name: []const u8,
     grammar: grammar_loader.Grammar,
     automaton: grammar_compiler.Automaton,
+    /// Wyhash of the grammar file bytes, computed once in `loadGrammarFile`.
+    hash: u64,
+
+    /// Identity (file basename) and file hash as plain values for `src/evidence/`.
+    pub fn ref(self: LoadedGrammar) specificity.GrammarRef {
+        return .{ .identity = self.name, .hash = self.hash };
+    }
 };
 
 /// Loads every *.toml from gdir (sorted by filename), compiling each automaton
@@ -66,6 +74,7 @@ pub fn loadGrammarFile(io: std.Io, allocator: std.mem.Allocator, path: []const u
         .name = name,
         .grammar = grammar,
         .automaton = try grammar_compiler.compile(grammar.patterns, allocator),
+        .hash = std.hash.Wyhash.hash(0, grammar_source),
     };
 }
 

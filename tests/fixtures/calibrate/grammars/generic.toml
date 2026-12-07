@@ -1,0 +1,6 @@
+[language]
+extensions = [".dat"]
+
+[[patterns]]
+type = "call"
+sequence = ["$name:IDENTIFIER", "("]

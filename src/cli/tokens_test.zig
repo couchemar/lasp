@@ -112,7 +112,7 @@ test "property: every printed type is the declared kind name of the token's kind
             const src = try shapeSource(alloc, vals[1]);
             const toml = try grammarToml(alloc, "p", true, vals[0]);
             const g = try grammar_loader.parseGrammar(toml, alloc);
-            const lg: grammar_set.LoadedGrammar = .{ .name = "g.toml", .grammar = g, .automaton = undefined };
+            const lg: grammar_set.LoadedGrammar = .{ .name = "g.toml", .grammar = g, .automaton = undefined, .hash = 0 };
             const toks = try pipeline.grammarTokens(alloc, lg, src);
             const names = try pipeline.tokenNames(alloc, lg, toks);
 

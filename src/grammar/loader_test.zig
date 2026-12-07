@@ -584,6 +584,23 @@ test "formatGrammar: no constraints emits no constraints section" {
     try testing.expectEqual(@as(usize, 0), parsed.patterns[0].constraints.len);
 }
 
+test "isLiteralWord: exact text over a non-punctuation kind" {
+    const keyword = SequenceElement{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } };
+    const exact_ident = SequenceElement{ .matcher = .{ .kind = .{ .one = .identifier }, .text = .{ .exact = "Config" } } };
+    const custom_word = SequenceElement{ .matcher = .{ .kind = .{ .id = 0 }, .text = .{ .exact = "foo" } } };
+    const optional_keyword = SequenceElement{ .matcher = keyword.matcher, .is_optional = true };
+    const punct = SequenceElement{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
+    const any_ident = SequenceElement{ .matcher = .{ .kind = .{ .one = .identifier } } };
+    const capture = SequenceElement{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } };
+    try testing.expect(loader.isLiteralWord(keyword));
+    try testing.expect(loader.isLiteralWord(exact_ident));
+    try testing.expect(loader.isLiteralWord(custom_word));
+    try testing.expect(loader.isLiteralWord(optional_keyword));
+    try testing.expect(!loader.isLiteralWord(punct));
+    try testing.expect(!loader.isLiteralWord(any_ident));
+    try testing.expect(!loader.isLiteralWord(capture));
+}
+
 // --- Property Tests ---
 
 const minish = @import("minish");

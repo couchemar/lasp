@@ -1,0 +1,30 @@
+[language]
+name = "erlang"
+extensions = [".erl"]
+
+[keywords]
+declaration = ["export", "ghost"]
+
+[[patterns]]
+type = "call"
+sequence = ["$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "export"
+sequence = ["export", "("]
+
+[[patterns]]
+type = "empty_parens"
+sequence = ["(", ")"]
+
+[[patterns]]
+type = "attribute"
+sequence = ["-", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "string_list"
+sequence = ["[", "string"]
+
+[[patterns]]
+type = "ghost"
+sequence = ["ghost"]

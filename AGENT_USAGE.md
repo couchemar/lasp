@@ -479,6 +479,89 @@ The default result is the containing event with the smallest region length (`reg
 
 Output is the same event bytes `parse` writes, in wrapped JSON, `--jsonl`, or `--names-only`. No containing event is an empty result with exit code 0. A missing file or grammar reports what `parse` reports; an invalid `<line>` reports `error: invalid line '<line>', expected a positive integer`; a line past the end reports `error: line <line> is past the end of the file (<count> lines)`. All exit 1.
 
+## `lasp calibrate`
+
+`lasp calibrate <corpus-dir> --grammar-dir <dir>` measures how specific each grammar pattern is to its own language, from your own corpus, and prints the result as a TOML weights table. A permissive pattern such as `$callee (` fires on unrelated code, so it is weak evidence that a region is that language. A pattern that fires only in its own language is strong evidence. The table is plain, editable data owned by the user. LASP ships none, and anything that reads the table works without it (see "Fallback" below).
+
+```bash
+lasp calibrate tests/fixtures/calibrate/corpus --grammar-dir tests/fixtures/calibrate/grammars
+lasp calibrate corpus --grammar-dir grammars -o weights.toml
+```
+
+| Argument / flag | Meaning |
+|---|---|
+| `<corpus-dir>` | Directory of source files, walked as `parse-dir` walks it (sorted byte order) |
+| `--grammar-dir <dir>` | Required. The grammar set, in sorted filename order |
+| `-o`, `--output <path>` | Write the table to a file; stdout stays empty |
+| `-V`, `--version` | Print the version and exit |
+
+Errors, all exit 1: `error: calibrate command requires --grammar-dir`, `error: directory not found: <dir>`, `error: no labeled corpus files (check grammar extensions and [language] name)`, and a grammar that fails to load reports that grammar's error.
+
+### Labeling
+
+A corpus file's language is the `[language] name` shared by every grammar of the set whose `extensions` match the file's basename. There is no mapping table. A file matched by grammars of two or more different names is skipped as `ambiguous`. A file matched by no grammar, or only by grammars without a `name`, is skipped as `unlabeled`. Grammars without a `name` are listed under `skipped_grammars` with reason `no_language` and get no entries. Every line of a labeled file belongs to that file's language.
+
+### Measurement
+
+Every grammar that has a `name` runs on every labeled file, whatever its extensions. A corpus line is a line with at least one non-whitespace byte; only `\n` ends a line, and blank lines are not counted. For the pattern at index `p` of a grammar of language `L`:
+
+- `n_fire_own`: distinct corpus lines of language `L` on which an event of `p` starts.
+- `n_fire_other`: the same count over lines of every other language.
+- `lines_other`: the number of corpus lines of languages other than `L` (`N_other`).
+- `weight = log((N_other + 1) / (n_fire_other + 1)) / log(N_other + 1)`, in `[0, 1]`: 1 when the pattern never fires on other languages, 0 when it fires on every other line.
+
+A line counts once per pattern however many events start on it. Events are attributed to patterns by the pattern index they carry. A pattern with `n_fire_own + n_fire_other = 0` is unseen and has no `weight`. When the corpus has no line of another language (`N_other = 0`), the grammar's patterns have no `weight` and the grammar is listed under `no_other_language` in `[meta]`.
+
+### Weights table
+
+```toml
+[meta]
+format = 1
+grammar_dir = "tests/fixtures/calibrate/grammars"
+labeled_files = 4
+skipped = [ { file = "data.dat", reason = "unlabeled" }, { file = "notes.txt", reason = "unlabeled" } ]
+skipped_grammars = [ { grammar = "generic.toml", reason = "no_language" } ]
+no_other_language = []
+[meta.lines]
+erlang = 7
+python = 5
+[[pattern]]
+grammar = "python.toml"
+grammar_hash = "18637c9faef4bbb7"
+pattern = 1
+type = "call"
+category = "generic"
+n_fire_own = 3
+n_fire_other = 4
+lines_other = 7
+weight = 0.2260
+```
+
+There is one `[[pattern]]` per (grammar, pattern index) of every grammar with a `name`, ordered by grammar filename and then pattern index. `weight` has exactly four decimals. `grammar_hash` is a hash of the grammar file bytes, written as 16 lowercase hex digits. The same input prints byte-identical output.
+
+A reader rejects a `format` other than 1, a `weight` outside `[0, 1]`, and a malformed entry, with an error naming the key.
+
+### Staleness
+
+When a loaded grammar's file hash differs from an entry's `grammar_hash`, the grammar was edited after calibration and pattern indices may have shifted. A consumer ignores that grammar's entries and reports the grammar as stale. Calibrate again to refresh them.
+
+### Fallback
+
+The effective weight of a pattern is its measured weight when the table has one and the grammar is not stale. Otherwise it comes from the pattern's shape category, which is derived from the compiled pattern alone, checked in this order:
+
+| Category | Rule | Fallback weight |
+|---|---|---|
+| `word` | an element is a literal word (exact text over a non-punctuation kind) | 1 |
+| `opseq` | two adjacent literal punctuation elements | 1 |
+| `struct` | a string, number or delimited-span element next to a literal punctuation element | 1 |
+| `sigil` | literal punctuation followed by an identifier capture | 1 |
+| `generic` | anything else | 0 |
+
+### Open limits
+
+- Specificity between related languages (JavaScript and TypeScript, C and Java) is not separated: vocabulary they share lowers the weight of patterns distinctive to either.
+- Generic `call` and `assignment` patterns get low weight, which can make a language whose grammar has mostly such patterns look weak.
+
 ## Writing a Grammar
 
 Grammars are TOML files. You can write one for any language without recompiling LASP.
@@ -865,7 +948,7 @@ This section is the authoritative list of the vocabulary. The vocabulary is clos
 
 ### Files and layout
 
-- One file per command or surface (`parse.feature`, `query.feature`, `parse-dir.feature`, `cli-errors.feature`, `help-version.feature`, `line-col.feature`, `grammar-features.feature`, `grammar-errors.feature`, `error-order.feature`, `default-grammar.feature`), never one per bug.
+- One file per command or surface (`parse.feature`, `query.feature`, `parse-dir.feature`, `calibrate.feature`, `cli-errors.feature`, `help-version.feature`, `line-col.feature`, `grammar-features.feature`, `grammar-errors.feature`, `error-order.feature`, `default-grammar.feature`), never one per bug.
 - A file has one `Feature: <name>` line, then one or more `Scenario: <name>` blocks. Names are the rest of the line, trimmed, and may contain any words.
 - Indentation does not matter. A line starting with `#` is a comment, and so is a `#` after a step, but not a `#` inside a quoted string or a docstring.
 - `Scenario Outline`, `Examples:`, `Background:` and tags are not supported (load error).

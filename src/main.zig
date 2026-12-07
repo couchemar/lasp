@@ -1,4 +1,5 @@
 const build_options = @import("build_options");
+pub const calibrate = @import("cli/calibrate.zig");
 pub const cli = @import("cli/args.zig");
 pub const diagnostics = @import("cli/diagnostics.zig");
 pub const enclosing = @import("cli/enclosing.zig");
@@ -110,6 +111,7 @@ fn run(
         .query => try runQuery(io, allocator, parsed, stdout),
         .parse, .enclosing => try runSingle(io, allocator, parsed, stdout),
         .parse_dir => try runParseDir(io, allocator, parsed, stdout),
+        .calibrate => try calibrate.run(io, allocator, parsed, stdout),
         .version => unreachable,
         .help => unreachable,
     }
@@ -348,6 +350,11 @@ test {
     _ = @import("parser/engine_test.zig");
     _ = @import("cli/output_test.zig");
     _ = @import("cli/tokens_test.zig");
+    _ = @import("cli/grammar_set_test.zig");
+    _ = @import("cli/calibrate_test.zig");
+    _ = @import("evidence/specificity_test.zig");
+    _ = @import("evidence/shape_test.zig");
+    _ = @import("evidence/weights_table_test.zig");
     _ = @import("cli/line_render_test.zig");
     _ = @import("cli/enclosing_test.zig");
     _ = @import("grammar/toml_access_test.zig");

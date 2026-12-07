@@ -1244,16 +1244,7 @@ fn requiredMatchCount(pattern: loader.Pattern, positions: []const usize) usize {
 fn hasLiteralWordMatch(pattern: loader.Pattern, positions: []const usize) bool {
     for (positions) |pos| {
         if (pos >= pattern.sequence.len) continue;
-        const m = pattern.sequence[pos].matcher;
-        const exact = switch (m.text) {
-            .exact => true,
-            .any => false,
-        };
-        const punct = switch (m.kind) {
-            .punctuation => true,
-            else => false,
-        };
-        if (exact and !punct) return true;
+        if (loader.isLiteralWord(pattern.sequence[pos])) return true;
     }
     return false;
 }

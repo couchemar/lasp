@@ -1,0 +1,7 @@
+[language]
+name = "alpha"
+extensions = [".erl"]
+
+[[patterns]]
+type = "call"
+sequence = ["$name:IDENTIFIER", "("]

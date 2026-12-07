@@ -1,0 +1,14 @@
+[language]
+name = "python"
+extensions = [".py"]
+
+[keywords]
+declaration = ["def"]
+
+[[patterns]]
+type = "def"
+sequence = ["def", "$name:IDENTIFIER", ":"]
+
+[[patterns]]
+type = "call"
+sequence = ["$name:IDENTIFIER", "("]
