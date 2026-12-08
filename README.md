@@ -134,14 +134,16 @@ A partial needs at least two matched elements, one of them a literal word (a key
 `lasp regions` runs every grammar over one file and reports which language explains each part of it, or that the part is `ambiguous`, `unknown` or `prose`. It has no host grammar and no mapping table: in `tests/fixtures/regions/sources/heredoc.sh`, a Bash script with a Python heredoc, both grammars contribute evidence line by line, and the result is three regions: lines 1-7 `bash`, 8-15 `python`, 16-22 `bash`.
 
 ```bash
-$L regions tests/fixtures/regions/sources/neutral.txt --grammar-dir tests/fixtures/regions/grammars
+$L regions tests/fixtures/regions/sources/neutral.txt --grammar-dir examples/grammars
 ```
 
 ```json
-{"file":"tests/fixtures/regions/sources/neutral.txt","params":{"window":9,"min_cov":0.20,"margin":0.15,"hysteresis":3,"tau_d":0.50,"vis_lines":3,"vis_share":0.50,"prose_share":0.60,"prose_win":0.50,"comment_weight":1.00,"class_hint":0.50,"boundary_hints":1},"weights":"shape","stale_grammars":[],"regions":[{"start":0,"end":19,"line":1,"end_line":3,"outcome":"ambiguous","languages":["javascript","typescript"],"candidates":[{"language":"javascript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"js.toml","coverage":0.75}]},{"language":"typescript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"ts.toml","coverage":0.75}]}],"unobservable":[]}]}
+{"file":"tests/fixtures/regions/sources/neutral.txt","params":{"window":9,"min_cov":0.20,"margin":0.15,"hysteresis":3,"tau_d":0.50,"vis_lines":3,"vis_share":0.50,"prose_share":0.60,"prose_win":0.50,"comment_weight":1.00,"class_hint":0.50,"boundary_hints":1},"weights":"shape","stale_grammars":[],"regions":[{"start":0,"end":19,"line":1,"end_line":3,"outcome":"ambiguous","languages":["javascript","typescript"],"candidates":[{"language":"javascript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"javascript.toml","coverage":0.75}]},{"language":"typescript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"typescript.toml","coverage":0.75}]}],"unobservable":[]}]}
 ```
 
 A snippet both JS and TS explain equally comes out `ambiguous` rather than picking a winner. Grammars can declare `[[patterns.embed]]` to mark an embedded part: the span's edges become region boundaries, its raw label is reported on the regions inside it, and a label equal to a language name boosts that language's score (`class_hint`). Thresholds are parameters (`--param name=value`) and `--weights` loads a specificity table; [AGENT_USAGE.md](AGENT_USAGE.md) documents the model, the outcomes and the known limits.
+
+`examples/grammars/` ships a polyglot set: `markdown`, `prose`, `bash`, `python`, `html`, `css`, `javascript`, `typescript`, `c`, `java` and `json`, alongside `zig`, `erlang`, `erlang_tokens`, `forth_tokens` and `markdown_tasks`. Copy the ones you need into `.lasp/grammars/` to make them the default for `parse`, `parse-dir` and `regions`.
 
 ## Architecture in brief
 

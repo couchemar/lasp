@@ -1,0 +1,299 @@
+# Example Python grammar: def, class, import, from-import, for/with/elif/
+# except/else/try, builtin calls (`len(`, `sorted(`, ...) and module access
+# (`os.`, `json.`, `self.`). Those Python-specific patterns cover the rest of
+# their line; `if`, `return`, `while`, `raise`, assignments and calls do not,
+# because JavaScript, Java and C share them. Module names (`os`, `json`, ...)
+# are exact-text identifiers, not keywords, so `import os` still captures them.
+# Limits: no indentation extents (a block's body is not part of its event), a
+# multi-line statement covers only its first line, no decorator patterns,
+# docstrings are plain strings, and `for x in` also matches bash loops.
+[language]
+name = "python"
+extensions = [".py"]
+[comments]
+line = ["#"]
+[keywords]
+definition = ["def", "class", "lambda"]
+module = ["import", "from", "as"]
+control = ["if", "elif", "else", "for", "in", "while", "with", "return", "try", "except", "raise", "pass", "not", "and", "or", "is"]
+constant = ["None", "True", "False"]
+builtin = ["print", "len", "range", "open", "sorted", "dict", "list", "set", "sum", "int", "str", "isinstance", "enumerate", "min", "max", "zip"]
+object = ["self"]
+[[patterns]]
+type = "function"
+sequence = ["def", "$name:IDENTIFIER", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "class"
+sequence = ["class", "$name:IDENTIFIER"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "import"
+sequence = ["import", "$module:IDENTIFIER"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "from_import"
+sequence = ["from", "$module:IDENTIFIER", "import"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "for_loop"
+sequence = ["for", "$var:IDENTIFIER", "in"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "with_block"
+sequence = ["with", "$ctx:IDENTIFIER"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "return"
+sequence = ["return"]
+[[patterns]]
+type = "if"
+sequence = ["if"]
+[[patterns]]
+type = "elif"
+sequence = ["elif"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "else"
+sequence = ["else", ":"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "try"
+sequence = ["try", ":"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "except"
+sequence = ["except"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "while"
+sequence = ["while"]
+[[patterns]]
+type = "raise"
+sequence = ["raise"]
+# Builtin calls; a preceding `.` (`cache.set(`) is a method call, not a builtin.
+[[patterns]]
+type = "builtin_call"
+sequence = ["print", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["len", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["range", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["open", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["sorted", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["dict", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["list", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["set", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["sum", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["int", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["str", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["isinstance", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["enumerate", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["min", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["max", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "builtin_call"
+sequence = ["zip", "("]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns.constraints]]
+type = "not"
+depth = 1
+values = ["."]
+[[patterns]]
+type = "module_access"
+sequence = ["os:IDENTIFIER", "."]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "module_access"
+sequence = ["sys:IDENTIFIER", "."]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "module_access"
+sequence = ["json:IDENTIFIER", "."]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "module_access"
+sequence = ["re:IDENTIFIER", "."]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "module_access"
+sequence = ["subprocess:IDENTIFIER", "."]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "module_access"
+sequence = ["self", "."]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "assignment"
+sequence = ["$name:IDENTIFIER", "="]
+[[patterns]]
+type = "method_call"
+sequence = ["$obj:IDENTIFIER", ".", "$method:IDENTIFIER", "("]
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]

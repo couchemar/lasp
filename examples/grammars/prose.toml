@@ -1,0 +1,26 @@
+# Example prose detector: six words in a row cover the rest of their line.
+# Its `[tokens]` are prose-safe: an apostrophe inside a word (`don't`, `it's`)
+# is part of the word, never the start of a string. Punctuation, digits and
+# backtick runs (a fence's "```bash") are their own tokens, so they break a run.
+# Limits: `"..."` is one token, so quoted words do not count and a stray `"`
+# hides the rest of the file from this grammar; a run of six words may cross
+# a line break, and a code line with six bare words in a row reads as prose;
+# lines shorter than six words are not prose by themselves.
+[language]
+role = "prose"
+# `#` lines are comments here, so shell comments and Markdown headings are
+# not prose.
+[comments]
+line = ["#"]
+[tokens]
+dq = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
+fence = { char_class_run = { start = "`", continue = "`A-Za-z0-9_+-" } }
+word = { char_class_run = { start = "A-Za-z", continue = "A-Za-z0-9_'-" } }
+num = { char_class_run = { start = "0-9", continue = "0-9A-Za-z_." } }
+punct = { literal_set = [".", ",", "'", "-", "=", "(", ")", "{", "}", "[", "]", ";", "<", ">", "$", "|", "&", "/", "\\", "*", "+", ":", "@", "%", "!", "?"] }
+[[patterns]]
+type = "sentence"
+sequence = ["$w1:word", "$w2:word", "$w3:word", "$w4:word", "$w5:word", "$w6:word"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"

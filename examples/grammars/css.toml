@@ -1,5 +1,9 @@
+# Example CSS grammar: class selectors before `{` and common property names.
+# Limits: only `.class {` selectors (no element, id or at-rule patterns), a
+# fixed list of properties, no value parsing and no rule-body extents.
 [language]
 name = "css"
+extensions = [".css"]
 
 [comments]
 line = []

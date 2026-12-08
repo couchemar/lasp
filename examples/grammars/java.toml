@@ -1,5 +1,10 @@
+# Example Java grammar: package, import, class, main, private fields, `int`
+# methods, `new`, `System.` calls.
+# Limits: only `int` methods are recognised (other return types are not), no
+# generics or annotation analysis, and no extents.
 [language]
 name = "java"
+extensions = [".java"]
 
 [comments]
 line = ["//"]

@@ -1,0 +1,10 @@
+{
+  "name": "lasp",
+  "version": 1,
+  "kind": "parser",
+  "tags": ["parser", "zig"],
+  "ok": true,
+  "nested": {
+    "depth": 2
+  }
+}

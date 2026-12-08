@@ -1,0 +1,32 @@
+# Example JSON grammar: object/array openings, keys and typed members.
+# Limits: no string-escape analysis, no value typing beyond identifier/number,
+# and no extents (the opening delimiter precedes the match, so a forward
+# extent scan would miss it).
+[language]
+name = "json"
+extensions = [".json"]
+
+[comments]
+line = []
+block_open = ""
+block_close = ""
+
+[[patterns]]
+type = "key"
+sequence = ["$key:STRING", ":"]
+
+[[patterns]]
+type = "object"
+sequence = ["{", "$key:STRING", ":"]
+
+[[patterns]]
+type = "array"
+sequence = ["[", "$item:STRING"]
+
+[[patterns]]
+type = "number_member"
+sequence = ["$key:STRING", ":", "$value:NUMBER"]
+
+[[patterns]]
+type = "ident_member"
+sequence = ["$key:STRING", ":", "$value:IDENTIFIER"]

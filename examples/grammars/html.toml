@@ -1,9 +1,21 @@
+# Example HTML grammar: tags, attributes and embedded <script>/<style>.
+# Limits: attribute values are one quoted string token, so the script/style
+# embeds carry no `type` label (an unquoted label needs a vocabulary that
+# also keeps markup evidence; deferred). Text content and entities are not
+# parsed, and the embedded extent ends at the </script / </style literal.
+# `script` and `style` events capture nothing (the tag word is a keyword), so
+# `--names-only` prints their start offsets; use `--format '{type}'` instead.
 [language]
 name = "html"
+extensions = [".html", ".htm"]
+
 [comments]
 line = []
 block_open = "<!--"
 block_close = "-->"
+
+[keywords]
+embed = ["script", "style"]
 [tokens]
 close_script = { literal_set = ["</script"] }
 close_style = { literal_set = ["</style"] }
@@ -14,41 +26,55 @@ bang = { literal_set = ["!"] }
 eq = { literal_set = ["="] }
 str = { delimited_span = { open = "\"", close = "\"" } }
 ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_-" } }
+
 [[patterns]]
 type = "script"
-sequence = ["lt", "script:ident"]
+sequence = ["lt", "script"]
+
 [[patterns.extent]]
 field = "script_end"
 terminator = "</script"
+
 [[patterns.embed]]
+
 [[patterns]]
 type = "style"
-sequence = ["lt", "style:ident"]
+sequence = ["lt", "style"]
+
 [[patterns.extent]]
 field = "style_end"
 terminator = "</style"
+
 [[patterns.embed]]
+
 [[patterns]]
 type = "open_tag"
 sequence = ["lt", "$tag:ident"]
+
 [[patterns.extent]]
 field = "tag_end"
 terminator = ">"
+
 [[patterns]]
 type = "close_embed"
 sequence = ["close_script", "gt"]
+
 [[patterns]]
 type = "close_embed"
 sequence = ["close_style", "gt"]
+
 [[patterns]]
 type = "close_tag"
 sequence = ["lt", "slash", "$tag:ident", "gt"]
+
 [[patterns]]
 type = "attribute"
 sequence = ["$name:ident", "eq", "$value:str"]
+
 [[patterns]]
 type = "doctype"
 sequence = ["lt", "bang"]
+
 [[patterns.extent]]
 field = "tag_end"
 terminator = ">"

@@ -1,5 +1,10 @@
+# Example TypeScript grammar: the JavaScript patterns plus interface, type
+# alias, enum keyword and `: type` annotations for string/number/boolean/void.
+# Limits: no generics, union or class-member analysis, and no extents.
+# Overlaps javascript.toml on plain JavaScript.
 [language]
 name = "typescript"
+extensions = [".ts"]
 
 [comments]
 line = ["//"]

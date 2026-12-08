@@ -222,3 +222,28 @@ Feature: regions discovery
         -V, --version          Print the version and exit
       """
     And stderr is empty
+
+  Scenario: the shipped grammars explain a bash script's Python heredoc
+    When I run "regions tests/fixtures/polyglot/mixed/tool.sh --grammar-dir examples/grammars --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":45,\"end_line\":151,\"outcome\":\"explained\",\"language\":\"python\""
+    And stdout contains "\"label\":\"python3\",\"label_source\":\"bash.toml:heredoc\""
+    And stderr is empty
+
+  Scenario: a Markdown file with a bash fence and prose explains the fence as bash
+    When I run "regions tests/fixtures/polyglot/mixed/doc.md --grammar-dir examples/grammars --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":1,\"end_line\":5,\"outcome\":\"prose\""
+    And stdout contains "\"line\":6,\"end_line\":7,\"outcome\":\"explained\",\"language\":\"bash\""
+    And stdout contains "\"label\":\"bash\",\"label_source\":\"markdown.toml:fence\""
+    And stdout contains "\"line\":8,\"end_line\":11,\"outcome\":\"prose\""
+    And stderr is empty
+
+  Scenario: an HTML page with style and script blocks explains CSS, JavaScript and JSON
+    When I run "regions tests/fixtures/polyglot/mixed/page.html --grammar-dir examples/grammars --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":5,\"end_line\":5,\"outcome\":\"explained\",\"language\":\"css\""
+    And stdout contains "\"line\":10,\"end_line\":12,\"outcome\":\"ambiguous\",\"languages\":[\"javascript\",\"typescript\"]"
+    And stdout contains "\"line\":15,\"end_line\":15,\"outcome\":\"ambiguous\",\"languages\":[\"json\",\"typescript\"]"
+    And stdout contains "\"line\":18,\"end_line\":18,\"outcome\":\"unknown\""
+    And stderr is empty

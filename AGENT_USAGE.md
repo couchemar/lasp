@@ -572,6 +572,10 @@ lasp regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir tests/fixtu
 cat tests/fixtures/regions/sources/unknown.txt | lasp regions - --grammar-dir tests/fixtures/regions/grammars --param window=7
 ```
 
+### Shipped grammars
+
+`examples/grammars/` ships a polyglot set: `markdown` (it shares the `markdown` association with `markdown_tasks`), `prose` (a prose detector with `role = "prose"` and no extensions), `bash`, `python`, `html`, `css`, `javascript`, `typescript`, `c`, `java` and `json`, next to `zig`, `erlang`, `erlang_tokens` and `forth_tokens`. Pass `--grammar-dir examples/grammars` to use them in place, or copy the ones you want into `.lasp/grammars/` to make them the default for every command. Each file declares `extensions` (except `prose`) and lists its known limits in a header comment. The host grammars mark embedded parts: a Markdown fence is labeled by its info string (```` ```bash ```` gives `bash`), a bash heredoc by the raw command word before `<<` (`python3` in `exec python3 - <<'PY'`; the label names no language unless it equals one), and HTML `<script>`/`<style>` interiors are embeds without a label, because the `type` value stays one quoted token. The prose detector counts six words in a row; apostrophes stay inside words.
+
 ### The three stages
 
 1. **Grammar execution.** Every grammar runs independently with its own tokenizer. Each event keeps its grammar identity, pattern index, region bytes and `unclosed` state. An unclosed event contributes only `start..end`, never its EOF-reaching region end.

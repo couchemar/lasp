@@ -110,7 +110,7 @@ Lists pairs of functions whose normalized token shapes are similar, not identica
 ```bash
 ./tools/regions_bench.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Runs `lasp regions <file> --grammar-dir tests/fixtures/regions/bench/grammars --jsonl --evidence` on every benchmark source and compares each non-blank line's Outcome with its `<file>.truth` label (`start-end label` per line; a language, `unknown`, `prose`, or `a|b` for honest ambiguity). Prints per-fixture and total shares of correct, honest-ambiguous, wrong and unknown lines, answered precision, the mean boundary error (lines from each truth boundary to the nearest Region start) and Region purity. The definitions are in the script header. It measures the evidence model; it is not a gate. Exit 0 on a report, 2 on a usage or tool failure.
+Runs `lasp regions <file> --grammar-dir examples/grammars --jsonl --evidence` (the shipped grammars; set `POLYGLOT_GRAMMARS=<dir>` to try another grammar directory) on every benchmark source and compares each non-blank line's Outcome with its `<file>.truth` label (`start-end label` per line; a language, `unknown`, `prose`, or `a|b` for honest ambiguity). Prints per-fixture and total shares of correct, honest-ambiguous, wrong and unknown lines, answered precision, the mean boundary error (lines from each truth boundary to the nearest Region start) and Region purity. The definitions are in the script header. It measures the evidence model; it is not a gate. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Function-size report (LASP on its own `src/**/*.zig`):**
 ```bash

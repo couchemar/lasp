@@ -1,0 +1,281 @@
+# Example bash grammar: control words, common builtins, functions,
+# assignments, command lines and heredocs. Every non-heredoc event covers the
+# rest of its line. A heredoc's extent ends at its captured delimiter, and its
+# interior is an embed labeled by the raw command word before `<<`
+# (`python3` in `exec python3 - "$LASP" <<'PY'`, `cat` in `cat <<EOF`).
+# Limits:
+# - `"..."` is one opaque token and `'` is punctuation; there is no other
+#   quoting analysis, and a `<<"EOF"` delimiter is not recognised (`<<EOF`,
+#   `<<'EOF'`, `<<-EOF` and `<<-'EOF'` are).
+# - The heredoc label is the word before `<<` or before up to two arguments of
+#   the forms `-`, `-x`, `"..."`, `- "..." "..."` or `$VAR`; other argument
+#   lists or a redirection (`cat > out.txt <<EOF`) give another word or no
+#   heredoc event.
+# - Command lines are a word followed by `$`, `--` or `-x`, at any column.
+#   Plain `cmd arg` lines have no pattern: newlines are invisible to sequences,
+#   so `word word` would match across lines.
+# - `for x in` inside an embedded Python heredoc also matches as a bash loop.
+[language]
+name = "bash"
+extensions = [".sh", ".bash"]
+[comments]
+line = ["#"]
+[keywords]
+control = ["if", "then", "else", "fi", "for", "do", "done", "in", "while", "case", "esac"]
+builtin = ["echo", "cd", "export", "local", "set", "exit", "source", "function", "exec", "shift"]
+[tokens]
+dq = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
+word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
+lbracket = { literal_set = ["["] }
+lparen = { literal_set = ["("] }
+rparen = { literal_set = [")"] }
+dash = { literal_set = ["-"] }
+here_mark = { literal_set = ["<<-", "<<"] }
+quote = { literal_set = ["'"] }
+dollar = { literal_set = ["$"] }
+eq = { literal_set = ["="] }
+# Single-keyword patterns come first: a later `$name:word` capture would
+# otherwise shadow them.
+[[patterns]]
+type = "conditional"
+sequence = ["if", "lbracket"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "fi"
+sequence = ["fi"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "for_loop"
+sequence = ["for", "$var:word", "in"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "done"
+sequence = ["done"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "echo"
+sequence = ["echo"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "cd"
+sequence = ["cd"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "export"
+sequence = ["export", "$name:word"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "local"
+sequence = ["local", "$name:word"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "set_flags"
+sequence = ["set", "dash"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "then"
+sequence = ["then"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "exit"
+sequence = ["exit"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "exec"
+sequence = ["exec"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "shift"
+sequence = ["shift"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "function"
+sequence = ["$name:word", "lparen", "rparen"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "assignment"
+sequence = ["$name:word", "eq"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+# Command lines carry no `position`: they share prefixes with the heredoc
+# shapes below, and a `position = "start"` rejection at that shared prefix
+# ends the match, so a mid-line heredoc (`exec python3 - <<'PY'`) would be lost.
+[[patterns]]
+type = "command"
+sequence = ["$cmd:word", "dollar"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "command"
+sequence = ["$cmd:word", "dash", "dash"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "command"
+sequence = ["$cmd:word", "dash", "$flag:word"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+# Heredocs: one shape per argument form, plain and single-quoted delimiter.
+# `here_mark` is `<<` or `<<-`.
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "word", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "dq", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "dq", "dq", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "dollar", "word", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dq", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dollar", "word", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "word", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "dq", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "dq", "dq", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dash", "dollar", "word", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dq", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"
+[[patterns]]
+type = "heredoc"
+sequence = ["$cmd:word", "dollar", "word", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "cmd"

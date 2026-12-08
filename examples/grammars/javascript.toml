@@ -1,5 +1,11 @@
+# Example JavaScript grammar: function, const/let, import, export function,
+# class, new, return, arrow `=>`.
+# Limits: no method, `var`, default-export or destructuring patterns, no
+# template-string analysis, and no extents. Overlaps typescript.toml on plain
+# JavaScript, so short snippets are reported as ambiguous.
 [language]
 name = "javascript"
+extensions = [".js", ".mjs"]
 
 [comments]
 line = ["//"]

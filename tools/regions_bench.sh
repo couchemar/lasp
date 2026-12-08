@@ -8,7 +8,8 @@
 # `<file>.truth` (one `start_line-end_line label` per line, 1-based, inclusive;
 # a label is a language name, `unknown`, `prose`, or `a|b` for honest
 # ambiguity; lines no range covers are not scored), and the grammars in
-# $BENCH_DIR/grammars. Each source runs once with
+# $GRAMMAR_DIR (default examples/grammars; POLYGLOT_GRAMMARS overrides it for
+# experiments). Each source runs once with
 # `lasp regions <file> --grammar-dir <grammars> --jsonl --evidence`; the
 # per-line Outcome is the `evidence` record of that line (non-blank lines).
 #
@@ -29,23 +30,24 @@
 set -u
 LASP="${1:-.bin/lasp}"
 BENCH_DIR="tests/fixtures/regions/bench"
+GRAMMAR_DIR="${POLYGLOT_GRAMMARS:-examples/grammars}"
 if [ ! -f "$LASP" ] || [ ! -x "$LASP" ]; then
   echo "error: LASP binary not found or not executable: $LASP" >&2
   exit 2
 fi
 command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" >&2; exit 2; }
-if [ ! -d "$BENCH_DIR/sources" ] || [ ! -d "$BENCH_DIR/grammars" ]; then
-  echo "error: benchmark fixtures not found under $BENCH_DIR (run from the repository root)" >&2
+if [ ! -d "$BENCH_DIR/sources" ] || [ ! -d "$GRAMMAR_DIR" ]; then
+  echo "error: benchmark fixtures not found under $BENCH_DIR or grammars under $GRAMMAR_DIR (run from the repository root)" >&2
   exit 2
 fi
-export BENCH_DIR
+export BENCH_DIR GRAMMAR_DIR
 exec python3 - "$LASP" <<'PY'
 import json, os, signal, subprocess, sys
 signal.signal(signal.SIGPIPE, lambda *_: os._exit(0))
 lasp = sys.argv[1]
 bench = os.environ["BENCH_DIR"]
 sources_dir = os.path.join(bench, "sources")
-grammars_dir = os.path.join(bench, "grammars")
+grammars_dir = os.environ["GRAMMAR_DIR"]
 
 def fail(msg):
     print("error: " + msg, file=sys.stderr)

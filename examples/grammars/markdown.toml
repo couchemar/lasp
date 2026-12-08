@@ -1,0 +1,72 @@
+# Example Markdown grammar: headings, bullets and fenced code blocks. A fence's
+# interior is an embed labeled by its info string (```bash gives `bash`). Its
+# `[tokens]` are prose-safe: an apostrophe is skipped, never a string opener.
+# Shares `name = "markdown"` with markdown_tasks.toml, so both run on `.md`.
+# Words starting lowercase are `lang` tokens and the others `word` tokens, so a
+# fence takes only a lowercase info string; headings and bullets accept both.
+# Limits: no links, emphasis, tables or numbered lists; only "```" fences
+# (not `~~~` or indented code); a fence without an info string is not matched;
+# the fence extent ends at the next "```" anywhere on a line. Newlines are
+# invisible to sequences, so a closing "```" followed by a paragraph that
+# starts with a lowercase word also reads as a fence opening.
+[language]
+name = "markdown"
+extensions = [".md"]
+[comments]
+line = []
+[tokens]
+fence_mark = { literal_set = ["```"] }
+hash = { literal_set = ["#"] }
+dash = { literal_set = ["-"] }
+lang = { char_class_run = { start = "a-z", continue = "a-z0-9_.-" } }
+word = { char_class_run = { start = "A-Z0-9_", continue = "A-Za-z0-9_.-" } }
+[[patterns]]
+type = "heading"
+sequence = ["hash", "$title:word"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "heading"
+sequence = ["hash", "$title:lang"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "subheading"
+sequence = ["hash", "hash", "$title:word"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "subheading"
+sequence = ["hash", "hash", "$title:lang"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "fence"
+sequence = ["fence_mark", "$lang:lang"]
+[[patterns.extent]]
+field = "fence_end"
+terminator = "```"
+[[patterns.embed]]
+label = "lang"
+[[patterns]]
+type = "bullet"
+sequence = ["dash", "$item:word"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+[[patterns]]
+type = "bullet"
+sequence = ["dash", "$item:lang"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"

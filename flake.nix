@@ -92,7 +92,13 @@
           };
 
           devShells.default = pkgs.mkShell {
-            buildInputs = [ pkgs.zig_0_16 pkgs.graphviz ];
+            buildInputs = [
+              pkgs.zig_0_16
+              pkgs.graphviz
+              # Python for agent scripts that inspect grammar TOML: tomllib
+              # (stdlib) reads, tomlkit writes while keeping comments and order.
+              (pkgs.python3.withPackages (ps: [ ps.tomlkit ]))
+            ];
           };
 
           formatter = pkgs.nixfmt-tree;

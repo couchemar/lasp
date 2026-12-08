@@ -1,5 +1,13 @@
+# Example C grammar: preprocessor lines, struct/typedef, keyword-anchored
+# functions, a few library calls.
+# Limits: only `int` and `void` return types make a function pattern (other
+# types are not recognised as definitions), and a parameter such as `int a,`
+# yields a partial `int_function` event; no declarator or macro analysis, and
+# no extents. The default tokenizer drops `#`, so preprocessor patterns start
+# at the `include`/`define` keyword.
 [language]
 name = "c"
+extensions = [".c", ".h"]
 
 [comments]
 line = ["//"]
@@ -14,11 +22,11 @@ library = ["printf", "malloc", "free", "NULL"]
 
 [[patterns]]
 type = "include"
-sequence = ["#", "include"]
+sequence = ["include"]
 
 [[patterns]]
 type = "define"
-sequence = ["#", "define", "$name:IDENTIFIER"]
+sequence = ["define", "$name:IDENTIFIER"]
 
 [[patterns]]
 type = "struct"

@@ -345,3 +345,153 @@ Feature: grammar features end to end
       { "events": [ { "type": "decl", "start": 0, "end": 10, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "name": "alpha", "body": 17, "alternatives": [ { "type": "decl", "confidence": 1.00, "name": "alpha" } ] } ] }
       """
     And stderr is empty
+
+  Scenario: markdown grammar finds a heading and a lowercase bullet
+    When I run "parse tests/fixtures/polyglot/markdown.md -g examples/grammars/markdown.toml --format {line}:{type}:{title}{item}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:heading:Title
+      3:bullet:item
+      """
+    And stderr is empty
+
+  Scenario: prose grammar keeps contractions inside words
+    When I run "parse tests/fixtures/polyglot/prose.txt -g examples/grammars/prose.toml --format {line}:{type}:{w1}:{w2}:{w5}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:sentence:The:quick:jumps
+      2:sentence:We:don't:it's
+      """
+    And stderr is empty
+
+  Scenario: bash grammar finds functions, command lines and heredocs labeled by their command word
+    When I run "parse tests/fixtures/polyglot/bash.sh -g examples/grammars/bash.toml --format {line}:{type}:{name}{cmd}:{tag}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:function:greet:
+      1:echo::
+      2:assignment:x:
+      3:then::
+      4:echo::
+      5:fi::
+      6:heredoc:cat:EOF
+      9:exec::
+      9:heredoc:python3:PY
+      10:function:print:
+      12:command:tar:
+      13:heredoc:cat:END
+      """
+    And stderr is empty
+
+  Scenario: python grammar finds a function, an import and a class
+    When I run "parse tests/fixtures/polyglot/python.py -g examples/grammars/python.toml --format {line}:{type}:{name}{module}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:function:add
+      2:return:
+      3:import:os
+      5:class:Thing
+      """
+    And stderr is empty
+
+  Scenario: html grammar finds tags and attributes
+    When I run "parse tests/fixtures/polyglot/html.html -g examples/grammars/html.toml --format {line}:{type}:{tag}{name}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:doctype:
+      2:open_tag:html
+      3:open_tag:body
+      4:open_tag:div
+      4:attribute:class
+      4:close_tag:div
+      5:close_tag:body
+      6:close_tag:html
+      """
+    And stderr is empty
+
+  Scenario: css grammar finds a class selector
+    When I run "parse tests/fixtures/polyglot/css.css -g examples/grammars/css.toml --format {line}:{type}:{name}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:class_selector:card
+      2:color:
+      """
+    And stderr is empty
+
+  Scenario: javascript grammar finds a function and a const
+    When I run "parse tests/fixtures/polyglot/javascript.js -g examples/grammars/javascript.toml --format {line}:{type}:{name}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:function:foo
+      2:return:
+      4:const:x
+      """
+    And stderr is empty
+
+  Scenario: typescript grammar finds an interface and a function
+    When I run "parse tests/fixtures/polyglot/typescript.ts -g examples/grammars/typescript.toml --format {line}:{type}:{name}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:interface:X
+      2:function:f
+      3:return:
+      """
+    And stderr is empty
+
+  Scenario: c grammar finds an include, a function and a struct
+    When I run "parse tests/fixtures/polyglot/c.c -g examples/grammars/c.toml --format {line}:{type}:{name}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:include:
+      2:int_function:add
+      2:int_function:a
+      2:int_function:b
+      2:return:
+      3:struct:Point
+      3:int_function:x
+      """
+    And stderr is empty
+
+  Scenario: java grammar finds a package, a class and a method
+    When I run "parse tests/fixtures/polyglot/java.java -g examples/grammars/java.toml --format {line}:{type}:{name}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:package:p
+      2:import:java
+      3:class:Main
+      4:int_method:add
+      4:int_method:a
+      4:int_method:b
+      4:return:
+      """
+    And stderr is empty
+
+  Scenario: json grammar finds an object and a key
+    When I run "parse tests/fixtures/polyglot/json.json -g examples/grammars/json.toml --format {line}:{type}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:object
+      3:key
+      """
+    And stderr is empty
+
+  Scenario: json grammar keeps the quotes of a key capture
+    When I run "parse tests/fixtures/polyglot/json.json -g examples/grammars/json.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      "a"
+      "b"
+      """
+    And stderr is empty
