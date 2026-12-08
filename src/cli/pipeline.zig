@@ -113,18 +113,23 @@ pub fn selectTokens(allocator: std.mem.Allocator, tokens: []const Token, names: 
     }
     return .{ .tokens = try kept.toOwnedSlice(allocator), .names = try kept_names.toOwnedSlice(allocator) };
 }
+/// The output-shaping options shared by `parseEvents` and `parseTokens`.
+pub const ParseOptions = struct {
+    node_filter: ?[]const u8 = null,
+    alternatives: bool = false,
+    resemble: bool = false,
+};
+
 /// Source + compiled grammar to structural events: tokenize (vocabulary when
 /// the grammar declares `[tokens]`), then `parseTokens`.
 pub fn parseEvents(
     allocator: std.mem.Allocator,
     lg: LoadedGrammar,
     source: []const u8,
-    node_filter: ?[]const u8,
-    alternatives: bool,
-    resemble: bool,
+    opts: ParseOptions,
 ) ![]events.StructuralEvent {
     const tokens = try grammarTokens(allocator, lg, source);
-    return parseTokens(allocator, lg, source, tokens, node_filter, alternatives, resemble);
+    return parseTokens(allocator, lg, source, tokens, opts);
 }
 
 /// Tokens + compiled grammar to structural events: `engine.parse`, then the
@@ -136,17 +141,15 @@ pub fn parseTokens(
     lg: LoadedGrammar,
     source: []const u8,
     tokens: []const Token,
-    node_filter: ?[]const u8,
-    alternatives: bool,
-    resemble: bool,
+    opts: ParseOptions,
 ) ![]events.StructuralEvent {
     const grammar = lg.grammar;
     // --resemble implies collecting alternatives so resemblance candidates are
     // surfaced through the alternatives path.
-    const collect_alternatives = alternatives or resemble;
-    var structural_events = try engine.parse(.{ .automaton = lg.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = resemble, .collect_alternatives = collect_alternatives }, allocator);
+    const collect_alternatives = opts.alternatives or opts.resemble;
+    var structural_events = try engine.parse(.{ .automaton = lg.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = opts.resemble, .collect_alternatives = collect_alternatives }, allocator);
 
-    if (node_filter) |filter| {
+    if (opts.node_filter) |filter| {
         var filtered_events: std.ArrayList(events.StructuralEvent) = .empty;
         defer filtered_events.deinit(allocator);
         for (structural_events) |event| {
@@ -229,7 +232,7 @@ test "parseEvents equals the inline query sequence" {
     const lg: LoadedGrammar = .{ .name = "t", .grammar = grammar, .automaton = automaton, .hash = 0 };
     const src = "fn add(a) {}\nfn sub(b) { add(b) }\n";
 
-    const got = try parseEvents(a, lg, src, null, false, false);
+    const got = try parseEvents(a, lg, src, .{});
 
     const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, a);
     const want = try engine.parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);

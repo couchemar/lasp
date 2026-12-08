@@ -125,6 +125,7 @@ digraph lasp_deps {
   "cli/regions_cmd" -> "evidence/specificity";
   "cli/regions_cmd" -> "evidence/weights_table";
   "cli/regions_cmd" -> "grammar/loader";
+  "cli/regions_cmd" -> "parser/events";
   "cli/regions_cmd" -> "parser/tokenizer";
   "cli/regions_cmd" -> "regions/outcome";
   "cli/regions_cmd" -> "regions/output";

@@ -63,22 +63,28 @@ pub const Aggregated = struct {
     /// Per line: is it a Prose_Line.
     prose: []const bool,
 };
-fn paintMax(credit: []f32, source: []const u8, span: types.Span, weight: f32) void {
+/// Walks `span`'s Content_Bytes and folds each into `values` with `combine`.
+fn paint(comptime T: type, values: []T, source: []const u8, span: types.Span, value: T, comptime combine: fn (T, T) T) void {
     const end = @min(span.end, source.len);
     var i = span.start;
     while (i < end) : (i += 1) {
         if (!isContentByte(source[i])) continue;
-        if (credit[i] < weight) credit[i] = weight;
+        values[i] = combine(values[i], value);
     }
+}
+fn maxWeight(a: f32, b: f32) f32 {
+    return @max(a, b);
+}
+fn markOnce(a: bool, b: bool) bool {
+    return a or b;
+}
+fn paintMax(credit: []f32, source: []const u8, span: types.Span, weight: f32) void {
+    paint(f32, credit, source, span, weight, maxWeight);
 }
 /// Marks in `mask` the Content_Bytes inside `span`; overlapping spans mark a
 /// byte once.
 fn markSpan(mask: []bool, source: []const u8, span: types.Span) void {
-    const end = @min(span.end, source.len);
-    var i = span.start;
-    while (i < end) : (i += 1) {
-        if (isContentByte(source[i])) mask[i] = true;
-    }
+    paint(bool, mask, source, span, true, markOnce);
 }
 fn LineSum(comptime T: type) type {
     return if (T == bool) u32 else T;
@@ -183,6 +189,72 @@ fn classStarts(allocator: std.mem.Allocator, evidences: []const types.GrammarEvi
     }
     return classes;
 }
+const OpaqueMasks = struct {
+    masks: []const []bool,
+    rows: []const []const u32,
+};
+
+/// One content-byte mask per grammar plus its per-line counts.
+fn opaqueMasks(allocator: std.mem.Allocator, source: []const u8, lines: LineTable, evidences: []const types.GrammarEvidence) !OpaqueMasks {
+    const masks = try allocator.alloc([]bool, evidences.len);
+    const rows = try allocator.alloc([]const u32, evidences.len);
+    for (masks, rows, evidences) |*mask, *row, ev| {
+        mask.* = try allocator.alloc(bool, source.len);
+        @memset(mask.*, false);
+        for (ev.opaque_spans) |span| markSpan(mask.*, source, span);
+        row.* = try lineSums(bool, allocator, mask.*, lines);
+    }
+    return .{ .masks = masks, .rows = rows };
+}
+
+const CandidateStatsInputs = struct {
+    source: []const u8,
+    lines: LineTable,
+    evidences: []const types.GrammarEvidence,
+    candidates: []const types.Candidate,
+    prose: []const bool,
+    opaque_masks: []const []bool,
+    params: types.Params,
+};
+
+/// Per candidate: byte-max credit, line credit/denominator, class starts, and
+/// the per-grammar line credit used by region-level evidence.
+fn candidateStats(allocator: std.mem.Allocator, in: CandidateStatsInputs) !struct { stats: []CandidateStats, grammar_credit: []const []const f32 } {
+    const zero_row = try allocator.alloc(f32, in.lines.count());
+    @memset(zero_row, 0);
+    const grammar_credit = try allocator.alloc([]const f32, in.evidences.len);
+    @memset(grammar_credit, zero_row);
+    const scratch = try allocator.alloc(f32, in.source.len);
+    const byte_credit = try allocator.alloc(f32, in.source.len);
+    const opaque_seen = try allocator.alloc(u32, in.source.len);
+    const stats = try allocator.alloc(CandidateStats, in.candidates.len);
+    for (in.candidates, stats) |cand, *out| {
+        @memset(byte_credit, 0);
+        @memset(opaque_seen, 0);
+        for (cand.grammars) |gi| {
+            // Each grammar is painted once: its own line sums and the candidate max.
+            paintGrammar(scratch, in.source, in.evidences[gi], in.params.comment_weight);
+            grammar_credit[gi] = try lineSums(f32, allocator, scratch, in.lines);
+            for (byte_credit, scratch) |*b, v| b.* = @max(b.*, v);
+            for (opaque_seen, in.opaque_masks[gi]) |*seen, m| seen.* += @intFromBool(m);
+        }
+        const cc = try candidateCredit(allocator, .{
+            .lines = in.lines,
+            .prose = in.prose,
+            .byte_credit = byte_credit,
+            .opaque_seen = opaque_seen,
+            .grammar_n = @intCast(cand.grammars.len),
+        });
+        out.* = .{
+            .grammars = cand.grammars,
+            .credit = cc.credit,
+            .denominator = cc.denominator,
+            .classes = try classStarts(allocator, in.evidences, cand.grammars, in.params.tau_d),
+        };
+    }
+    return .{ .stats = stats, .grammar_credit = grammar_credit };
+}
+
 /// Stage 2 entry point. `candidates[c].grammars` indexes `evidences`.
 pub fn aggregate(
     allocator: std.mem.Allocator,
@@ -192,52 +264,22 @@ pub fn aggregate(
     params: types.Params,
 ) !Aggregated {
     const lines = try lineTable(allocator, source);
-    const opaque_masks = try allocator.alloc([]bool, evidences.len);
-    const grammar_opaque = try allocator.alloc([]const u32, evidences.len);
-    for (opaque_masks, grammar_opaque, evidences) |*mask, *row, ev| {
-        mask.* = try allocator.alloc(bool, source.len);
-        @memset(mask.*, false);
-        for (ev.opaque_spans) |span| markSpan(mask.*, source, span);
-        row.* = try lineSums(bool, allocator, mask.*, lines);
-    }
+    const opaque_result = try opaqueMasks(allocator, source, lines, evidences);
     const prose = try proseLines(allocator, source, lines, evidences, params.prose_share);
-    const zero_row = try allocator.alloc(f32, lines.count());
-    @memset(zero_row, 0);
-    const grammar_credit = try allocator.alloc([]const f32, evidences.len);
-    @memset(grammar_credit, zero_row);
-    const scratch = try allocator.alloc(f32, source.len);
-    const byte_credit = try allocator.alloc(f32, source.len);
-    const opaque_seen = try allocator.alloc(u32, source.len);
-    const stats = try allocator.alloc(CandidateStats, candidates.len);
-    for (candidates, stats) |cand, *out| {
-        @memset(byte_credit, 0);
-        @memset(opaque_seen, 0);
-        for (cand.grammars) |gi| {
-            // Each grammar is painted once: its own line sums and the candidate max.
-            paintGrammar(scratch, source, evidences[gi], params.comment_weight);
-            grammar_credit[gi] = try lineSums(f32, allocator, scratch, lines);
-            for (byte_credit, scratch) |*b, v| b.* = @max(b.*, v);
-            for (opaque_seen, opaque_masks[gi]) |*seen, m| seen.* += @intFromBool(m);
-        }
-        const cc = try candidateCredit(allocator, .{
-            .lines = lines,
-            .prose = prose,
-            .byte_credit = byte_credit,
-            .opaque_seen = opaque_seen,
-            .grammar_n = @intCast(cand.grammars.len),
-        });
-        out.* = .{
-            .grammars = cand.grammars,
-            .credit = cc.credit,
-            .denominator = cc.denominator,
-            .classes = try classStarts(allocator, evidences, cand.grammars, params.tau_d),
-        };
-    }
+    const computed = try candidateStats(allocator, .{
+        .source = source,
+        .lines = lines,
+        .evidences = evidences,
+        .candidates = candidates,
+        .prose = prose,
+        .opaque_masks = opaque_result.masks,
+        .params = params,
+    });
     return .{
         .lines = lines,
-        .candidates = stats,
-        .grammar_opaque = grammar_opaque,
-        .grammar_credit = grammar_credit,
+        .candidates = computed.stats,
+        .grammar_opaque = opaque_result.rows,
+        .grammar_credit = computed.grammar_credit,
         .prose = prose,
     };
 }

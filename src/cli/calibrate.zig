@@ -104,7 +104,7 @@ fn labelCorpus(io: std.Io, allocator: std.mem.Allocator, set: []const LoadedGram
 /// `counts` (indexed by pattern index): a line counts once per pattern however
 /// many events start on it.
 fn countFile(allocator: std.mem.Allocator, lg: LoadedGrammar, file: LabeledFile, counts: []specificity.Counts) !void {
-    const found = try pipeline.parseEvents(allocator, lg, file.source, null, false, false);
+    const found = try pipeline.parseEvents(allocator, lg, file.source, .{});
     const keys = try allocator.alloc(u64, found.len);
     for (found, keys) |event, *key| key.* = (@as(u64, event.pattern_index) << 32) | @as(u64, event.line);
     std.mem.sort(u64, keys, {}, std.sort.asc(u64));

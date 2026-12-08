@@ -227,7 +227,7 @@ fn runEvents(cfg: EventConfig) !void {
     }
     var results: std.ArrayList(json.DirResult) = .empty;
     for (inputs.grammars) |lg| {
-        const found = try pipeline.parseEvents(allocator, lg, inputs.source, parsed.node_filter, alternatives, resemble);
+        const found = try pipeline.parseEvents(allocator, lg, inputs.source, .{ .node_filter = parsed.node_filter, .alternatives = alternatives, .resemble = resemble });
         const chosen = try select(allocator, found, parsed, inputs.source);
         if (results.items.len == 0) pipeline.rejectNamesOnlyMulti(parsed, inputs.grammars.len);
         try results.append(allocator, .{
@@ -320,7 +320,7 @@ fn selectParse(allocator: std.mem.Allocator, found: []const events.StructuralEve
 fn selectDirQuery(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, source: []const u8, rel: []const u8, parsed: cli.ParsedArgs) !?[]const events.StructuralEvent {
     _ = rel;
     const filter = pipeline.parseSelectorOrFatal(allocator, parsed.query_selector);
-    const found = try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, false, false);
+    const found = try pipeline.parseEvents(allocator, lg, source, .{ .node_filter = parsed.node_filter });
     const matched = try query_evaluator.evaluate(found, filter, allocator);
     if (matched.len == 0) return null; // only pairs with matches (D3)
     return matched;
@@ -328,7 +328,7 @@ fn selectDirQuery(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, s
 
 fn selectDirParse(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, source: []const u8, rel: []const u8, parsed: cli.ParsedArgs) !?[]const events.StructuralEvent {
     _ = rel;
-    return try pipeline.parseEvents(allocator, lg, source, parsed.node_filter, parsed.flags.alternatives, parsed.flags.resemble);
+    return try pipeline.parseEvents(allocator, lg, source, .{ .node_filter = parsed.node_filter, .alternatives = parsed.flags.alternatives, .resemble = parsed.flags.resemble });
 }
 
 test {

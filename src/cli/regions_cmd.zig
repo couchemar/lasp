@@ -4,6 +4,7 @@
 
 const cli = @import("args.zig");
 const diagnostics = @import("diagnostics.zig");
+const events = @import("../parser/events.zig");
 const grammar_set = @import("grammar_set.zig");
 const loader = @import("../grammar/loader.zig");
 const pipeline = @import("pipeline.zig");
@@ -293,11 +294,24 @@ pub const StageOneInput = struct {
 pub fn stageOne(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, source: []const u8, in: StageOneInput) !regions_types.GrammarEvidence {
     const grammar = lg.grammar;
     const tokens = try pipeline.grammarTokens(allocator, lg, source);
-    const found = try pipeline.parseTokens(allocator, lg, source, tokens, null, false, false);
+    const found = try pipeline.parseTokens(allocator, lg, source, tokens, .{});
+    const spans = try collectSpans(allocator, grammar, source, tokens, in.vis_lines);
+    return .{
+        .candidate = in.candidate,
+        .prose = grammar.prose_role,
+        .events = try reduceEvents(allocator, lg, found, in.weights, in.class_of),
+        .comments = spans.comments,
+        .opaque_spans = spans.opaque_spans,
+    };
+}
+
+/// One event per engine match, with its Region_Bytes and Effective_Weight.
+fn reduceEvents(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, found: []const events.StructuralEvent, weights: ?weights_table_mod.WeightsTable, class_of: []const u32) ![]regions_types.Ev {
+    const grammar = lg.grammar;
     const evs = try allocator.alloc(regions_types.Ev, found.len);
     for (found, evs) |ev, *out| {
         const pattern = grammar.patterns[ev.pattern_index];
-        const weight = if (in.weights) |t|
+        const weight = if (weights) |t|
             t.effective(lg.ref(), ev.pattern_index, pattern, grammar.tokens)
         else
             shape.fallbackWeight(shape.shapeCategory(pattern, grammar.tokens));
@@ -306,9 +320,17 @@ pub fn stageOne(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, sou
             .region_end = if (ev.unclosed) ev.end else (ev.region_end orelse ev.end),
             .line = @intCast(ev.line),
             .weight = weight,
-            .class = in.class_of[ev.pattern_index],
+            .class = class_of[ev.pattern_index],
         };
     }
+    return evs;
+}
+
+const Spans = struct { comments: []const regions_types.Span, opaque_spans: []const regions_types.Span };
+
+/// Comment spans and opaque spans (string-like tokens spanning `vis_lines`) from
+/// the grammar's one token stream.
+fn collectSpans(allocator: std.mem.Allocator, grammar: Grammar, source: []const u8, tokens: []const Token, vis_lines: u32) !Spans {
     var opaque_spans: std.ArrayList(regions_types.Span) = .empty;
     var comments: std.ArrayList(regions_types.Span) = .empty;
     for (tokens) |tok| {
@@ -316,16 +338,10 @@ pub fn stageOne(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, sou
             try comments.append(allocator, .{ .start = tok.start, .end = tok.end });
         } else if (isStringLike(grammar, tok)) {
             const span_lines = 1 + std.mem.count(u8, source[tok.start..tok.end], "\n");
-            if (span_lines >= in.vis_lines) try opaque_spans.append(allocator, .{ .start = tok.start, .end = tok.end });
+            if (span_lines >= vis_lines) try opaque_spans.append(allocator, .{ .start = tok.start, .end = tok.end });
         }
     }
-    return .{
-        .candidate = in.candidate,
-        .prose = grammar.prose_role,
-        .events = evs,
-        .comments = comments.items,
-        .opaque_spans = opaque_spans.items,
-    };
+    return .{ .comments = comments.items, .opaque_spans = opaque_spans.items };
 }
 
 pub fn run(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, stdout: *std.Io.Writer) !void {

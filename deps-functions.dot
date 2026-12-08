@@ -30,7 +30,6 @@ digraph lasp_deps {
     "helpScan" [label="helpScan"];
     "isFlagSpelling" [label="isFlagSpelling"];
     "isNone" [label="isNone"];
-    "isStringLike" [label="isStringLike"];
     "labelCorpus" [label="labelCorpus"];
     "loadDirGrammars" [label="loadDirGrammars"];
     "loadExplicitSet" [label="loadExplicitSet"];
@@ -54,6 +53,7 @@ digraph lasp_deps {
     "readOrFatal" [label="readOrFatal"];
     "readSourceFile" [label="readSourceFile"];
     "readWeightsTable" [label="readWeightsTable"];
+    "reduceEvents" [label="reduceEvents"];
     "ref" [label="ref"];
     "rejectLineFlagsWithoutGrammar" [label="rejectLineFlagsWithoutGrammar"];
     "rejectNamesOnlyMulti" [label="rejectNamesOnlyMulti"];
@@ -81,8 +81,10 @@ digraph lasp_deps {
     "category" [label="category"];
     "checkFormat" [label="checkFormat"];
     "effective" [label="effective"];
-    "fallbackWeight" [label="fallbackWeight"];
     "int" [label="int"];
+    "isIdentifierCapture" [label="isIdentifierCapture"];
+    "isLiteralPunct" [label="isLiteralPunct"];
+    "isStructKind" [label="isStructKind"];
     "load" [label="load"];
     "loadEntry" [label="loadEntry"];
     "missingKey" [label="missingKey"];
@@ -109,6 +111,7 @@ digraph lasp_deps {
     "formatGrammar" [label="formatGrammar"];
     "has" [label="has"];
     "init" [label="init"];
+    "isLiteralWord" [label="isLiteralWord"];
     "len" [label="len"];
     "lookup" [label="lookup"];
     "matchersEqual" [label="matchersEqual"];
@@ -208,6 +211,7 @@ digraph lasp_deps {
     "candidateCaptures" [label="candidateCaptures"];
     "candidateConfidence" [label="candidateConfidence"];
     "candidatePattern" [label="candidatePattern"];
+    "ccAlpha" [label="ccAlpha"];
     "clearRegion" [label="clearRegion"];
     "computeMaxConstraintDepth" [label="computeMaxConstraintDepth"];
     "contains" [label="contains"];
@@ -264,10 +268,7 @@ digraph lasp_deps {
     label="regions";
     style="rounded";
     color="#cccccc";
-    "aggregate" [label="aggregate"];
     "allocRows" [label="allocRows"];
-    "candidateCredit" [label="candidateCredit"];
-    "classStarts" [label="classStarts"];
     "classify" [label="classify"];
     "classifyAll" [label="classifyAll"];
     "count" [label="count"];
@@ -275,13 +276,7 @@ digraph lasp_deps {
     "discover" [label="discover"];
     "fillBlankLines" [label="fillBlankLines"];
     "lessThan" [label="lessThan"];
-    "lineOf" [label="lineOf"];
-    "lineSums" [label="lineSums"];
-    "lineTable" [label="lineTable"];
-    "markSpan" [label="markSpan"];
-    "paintGrammar" [label="paintGrammar"];
     "prefixSums" [label="prefixSums"];
-    "proseLines" [label="proseLines"];
     "score" [label="score"];
     "stats" [label="stats"];
     "windowBounds" [label="windowBounds"];
@@ -324,14 +319,6 @@ digraph lasp_deps {
     "shouldCleanExitOnWriteFailed" [label="shouldCleanExitOnWriteFailed"];
     "validateWorkdir" [label="validateWorkdir"];
   }
-  "aggregate" -> "candidateCredit";
-  "aggregate" -> "classStarts";
-  "aggregate" -> "count";
-  "aggregate" -> "lineSums";
-  "aggregate" -> "lineTable";
-  "aggregate" -> "markSpan";
-  "aggregate" -> "paintGrammar";
-  "aggregate" -> "proseLines";
   "appendResemblanceCandidates" -> "resembledKind";
   "applyCaptureTables" -> "at";
   "applyCaptureTables" -> "has";
@@ -387,6 +374,7 @@ digraph lasp_deps {
   "category" -> "path";
   "category" -> "set";
   "category" -> "text";
+  "ccAlpha" -> "set";
   "checkCoverage" -> "fail";
   "checkCoverage" -> "isStructural";
   "checkCoverage" -> "lineEndAt";
@@ -419,9 +407,7 @@ digraph lasp_deps {
   "compileCharSet" -> "set";
   "decodeArgv" -> "next";
   "decodeDocstring" -> "next";
-  "discover" -> "aggregate";
   "discover" -> "classifyAll";
-  "effective" -> "fallbackWeight";
   "effective" -> "shapeCategory";
   "fail" -> "set";
   "fatalError" -> "reportError";
@@ -444,6 +430,7 @@ digraph lasp_deps {
   "grammarErrorDetail" -> "path";
   "grammarTokens" -> "tokenize";
   "grammarTokens" -> "tokenizeWithVocab";
+  "hasLiteralWordMatch" -> "isLiteralWord";
   "hasRequiredMatch" -> "requiredMatchCount";
   "init" -> "count";
   "init" -> "init";
@@ -458,8 +445,6 @@ digraph lasp_deps {
   "labelCorpus" -> "fileBasename";
   "labelCorpus" -> "nonBlankLines";
   "labelCorpus" -> "readOrFatal";
-  "lineOf" -> "count";
-  "lineSums" -> "count";
   "load" -> "at";
   "load" -> "checkFormat";
   "load" -> "len";
@@ -661,9 +646,6 @@ digraph lasp_deps {
   "prop" -> "resembledKind";
   "prop" -> "sortDirPaths";
   "prop" -> "step";
-  "proseLines" -> "count";
-  "proseLines" -> "lineSums";
-  "proseLines" -> "markSpan";
   "readOrFatal" -> "fatalError";
   "readSourceFile" -> "reader";
   "readSourceFile" -> "reportError";
@@ -671,6 +653,9 @@ digraph lasp_deps {
   "readWeightsTable" -> "grammarErrorDetail";
   "readWeightsTable" -> "load";
   "readWeightsTable" -> "reader";
+  "reduceEvents" -> "effective";
+  "reduceEvents" -> "ref";
+  "reduceEvents" -> "shapeCategory";
   "rejectLineFlagsWithoutGrammar" -> "fatalError";
   "rejectNamesOnlyMulti" -> "fatalError";
   "rejectReserved" -> "set";
@@ -768,17 +753,16 @@ digraph lasp_deps {
   "serializeTokens" -> "writeTokenArray";
   "serializeTokensNdjson" -> "writeAll";
   "serializeTokensNdjson" -> "writeTokenObject";
+  "shapeCategory" -> "isIdentifierCapture";
+  "shapeCategory" -> "isLiteralPunct";
+  "shapeCategory" -> "isLiteralWord";
+  "shapeCategory" -> "isStructKind";
   "skipOptionals" -> "spanScan";
   "skipOptionals" -> "step";
   "skipOptionals" -> "tailAfter";
-  "stageOne" -> "count";
-  "stageOne" -> "effective";
-  "stageOne" -> "fallbackWeight";
   "stageOne" -> "grammarTokens";
-  "stageOne" -> "isStringLike";
   "stageOne" -> "parseTokens";
-  "stageOne" -> "ref";
-  "stageOne" -> "shapeCategory";
+  "stageOne" -> "reduceEvents";
   "stepStructural" -> "emit";
   "stringItemOf" -> "fail";
   "stringItemOf" -> "stringOf";
