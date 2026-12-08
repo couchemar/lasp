@@ -75,6 +75,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Report | Command | Look for |
 |---|---|---|
 | Hot paths and duplicates | `./tools/hot_paths.sh $L` | new entries under `Duplicate bodies`; new `Widest functions` |
+| Near-duplicates | `./tools/near_dups.sh $L` | similar-looking pairs in the files the change touched (mergeable helper families) |
 | Function sizes | `./tools/function_sizes.sh $L` | functions the change pushed into the top of either list |
 | Arity | `./tools/arity_report.sh $L` | new functions with many parameters (default threshold 4) |
 | Structs | `./tools/struct_report.sh $L` | new repeated field groups (a shared struct candidate) |
@@ -97,6 +98,12 @@ Section 1 `Unreferenced functions` lists production functions nothing mentions; 
 ./tools/hot_paths.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Section 1 `Hot functions` ranks callees by production call sites, section 2 `Widest functions` ranks production functions by distinct callees, section 3 `Duplicate bodies` groups production functions whose normalized token sequences are identical (identifiers, keywords, strings and numbers collapsed) as factoring candidates. It uses `tests/fixtures/grammars/zig_extent.toml` for function extents and the test-block grammar to exclude tests. Name-based, so same-name collisions and method-style calls count per name; clone detection finds token-shape clones, not near-misses. Exit 0 on a report, 2 on a usage or tool failure.
+
+**Near-duplicate report (LASP on its own `src/**/*.zig`):**
+```bash
+./tools/near_dups.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Lists pairs of functions whose normalized token shapes are similar, not identical (difflib ratio over identifiers/keywords collapsed to `I`, strings to `S`, numbers to `N`, punctuation kept). Production code only by default (test files and test blocks skipped); `--include-tests` scans everything. `NEAR_DUP_THRESHOLD` (0.8), `NEAR_DUP_MIN_TOKENS` (8), `NEAR_DUP_TOP` (40) and `SCAN_GLOB` override the defaults. Complements the exact `Duplicate bodies` section of `hot_paths.sh`: it finds near-misses, but small functions can score high for shallow reasons, so read the pairs. A pair inside a test block is annotated with the test's name, which makes unrelated same-shape closures (local `prop` functions) easy to dismiss. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Function-size report (LASP on its own `src/**/*.zig`):**
 ```bash

@@ -116,10 +116,7 @@ pub fn matchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
             }
             const needle = cond.value.string; // substring ops are always .string (parser-enforced)
             break :blk switch (resolved) {
-                .string => |s| if (resolution.ignore_case)
-                    stringPredicateIgnoreCase(cond.op, s, needle)
-                else
-                    stringPredicate(cond.op, s, needle),
+                .string => |s| stringPredicate(cond.op, s, needle, resolution.ignore_case),
                 // absent / non-string: eq→false, neq→true, substring ops→false
                 else => cond.op == .neq,
             };
@@ -129,26 +126,15 @@ pub fn matchesCondition(event: StructuralEvent, cond: AttributeCondition) bool {
     };
 }
 
-fn stringPredicate(op: ComparisonOp, haystack: []const u8, needle: []const u8) bool {
+/// String operator predicate. `ignore_case` is the `type` field's rule: it
+/// compares like the type selector, ASCII case-insensitively (Req 15.3).
+fn stringPredicate(op: ComparisonOp, haystack: []const u8, needle: []const u8, ignore_case: bool) bool {
     return switch (op) {
-        .eq => std.mem.eql(u8, haystack, needle),
-        .neq => !std.mem.eql(u8, haystack, needle),
-        .contains => std.mem.indexOf(u8, haystack, needle) != null,
-        .prefix => std.mem.startsWith(u8, haystack, needle),
-        .suffix => std.mem.endsWith(u8, haystack, needle),
-        else => unreachable,
-    };
-}
-
-/// The `type` field compares like the type selector: ASCII case-insensitive.
-/// The only field with this rule (Req 15.3).
-fn stringPredicateIgnoreCase(op: ComparisonOp, haystack: []const u8, needle: []const u8) bool {
-    return switch (op) {
-        .eq => std.ascii.eqlIgnoreCase(haystack, needle),
-        .neq => !std.ascii.eqlIgnoreCase(haystack, needle),
-        .contains => std.ascii.indexOfIgnoreCase(haystack, needle) != null,
-        .prefix => std.ascii.startsWithIgnoreCase(haystack, needle),
-        .suffix => std.ascii.endsWithIgnoreCase(haystack, needle),
+        .eq => if (ignore_case) std.ascii.eqlIgnoreCase(haystack, needle) else std.mem.eql(u8, haystack, needle),
+        .neq => if (ignore_case) !std.ascii.eqlIgnoreCase(haystack, needle) else !std.mem.eql(u8, haystack, needle),
+        .contains => if (ignore_case) std.ascii.indexOfIgnoreCase(haystack, needle) != null else std.mem.indexOf(u8, haystack, needle) != null,
+        .prefix => if (ignore_case) std.ascii.startsWithIgnoreCase(haystack, needle) else std.mem.startsWith(u8, haystack, needle),
+        .suffix => if (ignore_case) std.ascii.endsWithIgnoreCase(haystack, needle) else std.mem.endsWith(u8, haystack, needle),
         else => unreachable,
     };
 }
@@ -193,22 +179,22 @@ fn isAbsentResult(op: ComparisonOp) bool {
     return op == .neq;
 }
 
-/// Looks up a field name in the integer-field slice.
-pub fn lookupInt(int_fields: []const IntegerField, field: []const u8) ?u32 {
-    for (int_fields) |f| {
-        if (std.mem.eql(u8, f.field_name, field)) {
-            return f.value;
-        }
+/// Index of the first item whose `field_name` equals `field`, or null.
+fn findField(comptime T: type, items: []const T, field: []const u8) ?usize {
+    for (items, 0..) |item, i| {
+        if (std.mem.eql(u8, item.field_name, field)) return i;
     }
     return null;
 }
 
+/// Looks up a field name in the integer-field slice.
+pub fn lookupInt(int_fields: []const IntegerField, field: []const u8) ?u32 {
+    const i = findField(IntegerField, int_fields, field) orelse return null;
+    return int_fields[i].value;
+}
+
 /// Looks up a field name in the captures slice.
 pub fn lookupCapture(captures: []const CaptureEntry, field: []const u8) ?[]const u8 {
-    for (captures) |cap| {
-        if (std.mem.eql(u8, cap.field_name, field)) {
-            return cap.value;
-        }
-    }
-    return null;
+    const i = findField(CaptureEntry, captures, field) orelse return null;
+    return captures[i].value;
 }

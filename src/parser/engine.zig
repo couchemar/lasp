@@ -1223,10 +1223,7 @@ pub fn bufferCandidateWithMinEvidence(
 
 /// True when one of `positions` refers to a required (non-optional) element of `pattern`.
 fn hasRequiredMatch(pattern: loader.Pattern, positions: []const usize) bool {
-    for (positions) |pos| {
-        if (pos < pattern.sequence.len and !pattern.sequence[pos].is_optional) return true;
-    }
-    return false;
+    return requiredMatchCount(pattern, positions) > 0;
 }
 
 /// Number of `positions` that refer to required (non-optional) elements of `pattern`.

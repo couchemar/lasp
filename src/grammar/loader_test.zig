@@ -3425,22 +3425,36 @@ test "property: P-preserve-nonascii-literals non-ASCII literals match the item m
 
 // --- charset-escape-and-nonascii-ranges: unit tests U3-U13 ---
 
-/// Asserts the compiled set holds exactly `members` and no other byte.
-fn expectExactSet(spec: []const u8, members: []const u8) !void {
+/// What a compiled char set is expected to contain, checked one byte at a time.
+const ExpectedCharSet = union(enum) {
+    members: []const u8,
+    range: struct { lo: u8, hi: u8 },
+
+    fn holds(self: ExpectedCharSet, c: u8) bool {
+        return switch (self) {
+            .members => |m| std.mem.indexOfScalar(u8, m, c) != null,
+            .range => |r| c >= r.lo and c <= r.hi,
+        };
+    }
+};
+
+/// Asserts the compiled set contains exactly the bytes `expected` holds.
+fn expectCharSet(spec: []const u8, expected: ExpectedCharSet) !void {
     const cc = try compileCharSet(spec);
     for (cc.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
-        try testing.expectEqual(std.mem.indexOfScalar(u8, members, c) != null, b);
+        try testing.expectEqual(expected.holds(c), b);
     }
+}
+
+/// Asserts the compiled set holds exactly `members` and no other byte.
+fn expectExactSet(spec: []const u8, members: []const u8) !void {
+    try expectCharSet(spec, .{ .members = members });
 }
 
 /// Asserts the compiled set is exactly the inclusive byte range `lo..hi`.
 fn expectExactRange(spec: []const u8, lo: u8, hi: u8) !void {
-    const cc = try compileCharSet(spec);
-    for (cc.bits, 0..) |b, i| {
-        const c: u8 = @intCast(i);
-        try testing.expectEqual(c >= lo and c <= hi, b);
-    }
+    try expectCharSet(spec, .{ .range = .{ .lo = lo, .hi = hi } });
 }
 
 test "char-set U3: escaped '-' is a lone literal" {
@@ -4271,11 +4285,6 @@ test "property: extent tables round-trip unchanged" {
 // it was before the typed-accessor work; they must pass unchanged afterwards.
 const char_pat = "[[patterns]]\ntype = \"t\"\nsequence = [\"$n:IDENTIFIER\"]\n";
 const plain_pat = "[[patterns]]\ntype = \"t\"\nsequence = [\"(\"]\n";
-fn expectLoadError(expected: GrammarError, source: []const u8) !void {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    try testing.expectError(expected, parseGrammar(source, arena.allocator()));
-}
 fn expectLoadErrorWith(expected: GrammarError, head: []const u8, pattern: []const u8, tail: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -4424,9 +4433,9 @@ test "characterize: guarded rows keep their variant (capture, count, extent)" {
     try testing.expectEqual(@as(?u16, 65535), g1.patterns[0].extent.?.mode.terminator.at_column);
 }
 test "characterize: non-type errors do not move" {
-    try expectLoadError(error.MissingPatterns, "[language]\nname = \"x\"\n");
-    try expectLoadError(error.InvalidToml, "[[patterns\n");
-    try expectLoadError(error.EmptyPatternSequence, "[[patterns]]\ntype = \"t\"\nsequence = []\n");
+    try expectGrammarError("[language]\nname = \"x\"\n", error.MissingPatterns);
+    try expectGrammarError("[[patterns\n", error.InvalidToml);
+    try expectGrammarError("[[patterns]]\ntype = \"t\"\nsequence = []\n", error.EmptyPatternSequence);
     try expectLoadErrorWith(error.DeprecatedField, "", plain_pat, "exclude = [\"x\"]\n");
     try expectLoadErrorWith(error.DeprecatedField, "", plain_pat, "not_preceded_by = [\"x\"]\n");
     try expectLoadErrorWith(error.InvalidPositionValue, "", plain_pat, "position = \"end\"\n");
@@ -4437,14 +4446,14 @@ test "characterize: non-type errors do not move" {
     try expectLoadErrorWith(error.InvalidConstraintField, "", plain_pat, "\n[[patterns.constraints]]\ntype = \"not\"\ndepth = 1\nfield = \"n\"\nvalues = [\"x\"]\n");
     try expectLoadErrorWith(error.InvalidConstraintValues, "", plain_pat, "\n[[patterns.constraints]]\ntype = \"not\"\ndepth = 1\n");
     try expectLoadErrorWith(error.InvalidConstraintValues, "", plain_pat, "\n[[patterns.constraints]]\ntype = \"not\"\ndepth = 1\nvalues = []\n");
-    try expectLoadError(error.InvalidCaptureFormat, "[[patterns]]\ntype = \"t\"\nsequence = [\"$n\"]\n");
-    try expectLoadError(error.ParenthesizedCaptureParam, "[[patterns]]\ntype = \"t\"\nsequence = [\"$n:IDENTIFIER(x)\"]\n");
-    try expectLoadError(error.UnpairedBlockDelimiter, "[comments]\nblock_open = \"/*\"\n" ++ plain_pat);
-    try expectLoadError(error.CommentPrefixTooLong, "[comments]\nline = [\"123456789\"]\n" ++ plain_pat);
+    try expectGrammarError("[[patterns]]\ntype = \"t\"\nsequence = [\"$n\"]\n", error.InvalidCaptureFormat);
+    try expectGrammarError("[[patterns]]\ntype = \"t\"\nsequence = [\"$n:IDENTIFIER(x)\"]\n", error.ParenthesizedCaptureParam);
+    try expectGrammarError("[comments]\nblock_open = \"/*\"\n" ++ plain_pat, error.UnpairedBlockDelimiter);
+    try expectGrammarError("[comments]\nline = [\"123456789\"]\n" ++ plain_pat, error.CommentPrefixTooLong);
 }
 test "characterize: a guarded fault is reported before a later unchecked fault" {
     // Language extensions (guarded) come before keywords (unchecked).
-    try expectLoadError(error.InvalidExtensionsList, "keywords = 1\n\n[language]\nextensions = 1\n\n" ++ plain_pat);
+    try expectGrammarError("keywords = 1\n\n[language]\nextensions = 1\n\n" ++ plain_pat, error.InvalidExtensionsList);
     // Within one pattern: prior (guarded) is read before constraints (unchecked).
     try expectLoadErrorWith(error.InvalidPriorValue, "", plain_pat, "prior = \"x\"\nconstraints = 1\n");
     // Position (named variant) is read before prior and constraints.
@@ -4637,7 +4646,7 @@ test "order of checks: a guarded fault wins over a later wrong-typed value" {
     // Pattern `position` (guarded) is read before a non-array `constraints`.
     try expectLoadErrorWith(error.InvalidPositionValue, "", plain_pat, "position = 1\nconstraints = 1\n");
     // Language extensions (guarded) before a scalar `keywords` section.
-    try expectLoadError(error.InvalidExtensionsList, "keywords = 1\n\n[language]\nextensions = [1]\n\n" ++ plain_pat);
+    try expectGrammarError("keywords = 1\n\n[language]\nextensions = [1]\n\n" ++ plain_pat, error.InvalidExtensionsList);
 }
 
 test "parseGrammar: [language] name loads as the language association" {

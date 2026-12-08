@@ -3245,20 +3245,23 @@ fn tokenItem(kind: TokenKind, text: []const u8) TestTokenItem {
     return .{ .kind = kind, .text = text };
 }
 
-fn setKwCaptureSeq(seq: *[2]loader.SequenceElement, kw: []const u8, field: []const u8) void {
+/// Fills the shared keyword + captured-identifier prefix of a sequence.
+fn setKwCapture(seq: []loader.SequenceElement, kw: []const u8, field: []const u8) void {
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = kw } } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = field, .position = 1 } } };
 }
 
+fn setKwCaptureSeq(seq: *[2]loader.SequenceElement, kw: []const u8, field: []const u8) void {
+    setKwCapture(seq, kw, field);
+}
+
 fn setKwCaptureParenSeq(seq: *[3]loader.SequenceElement, kw: []const u8, field: []const u8) void {
-    seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = kw } } };
-    seq[1] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = field, .position = 1 } } };
+    setKwCapture(seq, kw, field);
     seq[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
 }
 
 fn setKwCaptureOptParenSeq(seq: *[3]loader.SequenceElement, kw: []const u8, field: []const u8) void {
-    seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = kw } } };
-    seq[1] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = field, .position = 1 } } };
+    setKwCapture(seq, kw, field);
     seq[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } }, .is_optional = true };
 }
 

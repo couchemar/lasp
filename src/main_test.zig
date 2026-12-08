@@ -1503,7 +1503,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\
     \\[[patterns]]
     \\type = "test_block"
-    \\sequence = ["test:IDENTIFIER", "string"]
+    \\sequence = ["test:IDENTIFIER", "$name:STRING"]
     \\position = "start"
     \\
     \\[[patterns.extent]]

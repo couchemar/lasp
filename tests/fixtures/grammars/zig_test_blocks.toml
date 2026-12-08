@@ -1,12 +1,13 @@
-# Test-region grammar for tests/scripts/dead_code.sh.
-# Emits one event per Zig `test` block; `start` .. `body_end` is the region.
+# Test-region grammar for tools/dead_code.sh.
+# Emits one event per Zig `test` block; `start` .. `body_end` is the region and
+# `name` is the test's string literal (quotes included) when it has one.
 [language]
 name = "zig"
 extensions = [".zig"]
 
 [[patterns]]
 type = "test_block"
-sequence = ["test:IDENTIFIER", "string"]
+sequence = ["test:IDENTIFIER", "$name:STRING"]
 position = "start"
 
 [[patterns.extent]]
