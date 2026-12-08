@@ -1,29 +1,54 @@
 [language]
 name = "html"
-
 [comments]
 line = []
 block_open = "<!--"
 block_close = "-->"
-
+[tokens]
+close_script = { literal_set = ["</script"] }
+close_style = { literal_set = ["</style"] }
+lt = { literal_set = ["<"] }
+gt = { literal_set = [">"] }
+slash = { literal_set = ["/"] }
+bang = { literal_set = ["!"] }
+eq = { literal_set = ["="] }
+str = { delimited_span = { open = "\"", close = "\"" } }
+ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_-" } }
+[[patterns]]
+type = "script"
+sequence = ["lt", "script:ident"]
+[[patterns.extent]]
+field = "script_end"
+terminator = "</script"
+[[patterns.embed]]
+[[patterns]]
+type = "style"
+sequence = ["lt", "style:ident"]
+[[patterns.extent]]
+field = "style_end"
+terminator = "</style"
+[[patterns.embed]]
 [[patterns]]
 type = "open_tag"
-sequence = ["<", "$tag:IDENTIFIER"]
+sequence = ["lt", "$tag:ident"]
 [[patterns.extent]]
 field = "tag_end"
 terminator = ">"
-
+[[patterns]]
+type = "close_embed"
+sequence = ["close_script", "gt"]
+[[patterns]]
+type = "close_embed"
+sequence = ["close_style", "gt"]
 [[patterns]]
 type = "close_tag"
-sequence = ["<", "/", "$tag:IDENTIFIER", ">"]
-
+sequence = ["lt", "slash", "$tag:ident", "gt"]
 [[patterns]]
 type = "attribute"
-sequence = ["$name:IDENTIFIER", "=", "$value:STRING"]
-
+sequence = ["$name:ident", "eq", "$value:str"]
 [[patterns]]
 type = "doctype"
-sequence = ["<", "!"]
+sequence = ["lt", "bang"]
 [[patterns.extent]]
 field = "tag_end"
 terminator = ">"

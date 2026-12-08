@@ -4096,6 +4096,73 @@ test "formatGrammar: emits both extent modes; round-trips" {
     try testing.expectEqual(@as(?u16, 0), e2.mode.terminator.at_column);
 }
 
+const embed_pat = "[[patterns]]\ntype = \"t\"\nsequence = [\"$name:IDENTIFIER\"]\n";
+const embed_extent = "\n[[patterns.extent]]\nfield = \"e\"\nterminator = \".\"\n";
+
+test "parseGrammar: [[patterns.embed]] stores label and from" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const g = try parseGrammar(embed_pat ++ embed_extent ++ "\n[[patterns.embed]]\nlabel = \"name\"\nfrom = \"end\"\n", arena.allocator());
+    const embed = g.patterns[0].embed.?;
+    try testing.expectEqualStrings("name", embed.label.?);
+    try testing.expectEqual(loader.EmbedFrom.end, embed.from);
+}
+
+test "parseGrammar: [[patterns.embed]] defaults to next_line and no label" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const g = try parseGrammar(embed_pat ++ embed_extent ++ "\n[[patterns.embed]]\n", arena.allocator());
+    const embed = g.patterns[0].embed.?;
+    try testing.expect(embed.label == null);
+    try testing.expectEqual(loader.EmbedFrom.next_line, embed.from);
+}
+
+test "parseGrammar: [[patterns.embed]] validation errors" {
+    try expectGrammarError(embed_pat ++ "\n[[patterns.embed]]\n", error.EmbedWithoutExtent);
+    try expectGrammarError(embed_pat ++ embed_extent ++ "\n[[patterns.embed]]\nlabel = \"nope\"\n", error.EmbedLabelNotCapture);
+    try expectGrammarError(embed_pat ++ embed_extent ++ "\n[[patterns.embed]]\nfrom = \"middle\"\n", error.InvalidEmbedFrom);
+    try expectGrammarError(embed_pat ++ embed_extent ++ "\n[[patterns.embed]]\n\n[[patterns.embed]]\n", error.DuplicateEmbedTable);
+}
+
+test "formatGrammar: emits [[patterns.embed]] and round-trips it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const g = try parseGrammar(embed_pat ++ embed_extent ++ "\n[[patterns.embed]]\nlabel = \"name\"\nfrom = \"end\"\n", a);
+    const text = try formatGrammar(g, a);
+    try testing.expect(std.mem.indexOf(u8, text, "[[patterns.embed]]") != null);
+    const back = try parseGrammar(text, a);
+    try testing.expectEqualStrings("name", back.patterns[0].embed.?.label.?);
+    try testing.expectEqual(loader.EmbedFrom.end, back.patterns[0].embed.?.from);
+}
+
+test "parseGrammar: [[patterns.extent]] terminator_capture names a capture" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const g = try parseGrammar(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator_capture = \"name\"\n", arena.allocator());
+    const t = g.patterns[0].extent.?.mode.terminator;
+    try testing.expectEqualStrings("name", t.capture.?);
+    try testing.expectEqualStrings("", t.terminator);
+}
+
+test "parseGrammar: terminator_capture validation" {
+    try expectGrammarError(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator_capture = \"nope\"\n", error.TerminatorCaptureNotCapture);
+    try expectGrammarError(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator = \".\"\nterminator_capture = \"name\"\n", error.ExtentModeConflict);
+}
+
+test "formatGrammar: terminator_capture round-trips" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const g = try parseGrammar(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator_capture = \"name\"\nat_column = 0\n", a);
+    const text = try formatGrammar(g, a);
+    try testing.expect(std.mem.indexOf(u8, text, "terminator_capture = \"name\"") != null);
+    const back = try parseGrammar(text, a);
+    const t = back.patterns[0].extent.?.mode.terminator;
+    try testing.expectEqualStrings("name", t.capture.?);
+    try testing.expectEqual(@as(?u16, 0), t.at_column);
+}
+
 test "parseGrammar: extent validation errors" {
     try expectGrammarError(
         \\[[patterns]]

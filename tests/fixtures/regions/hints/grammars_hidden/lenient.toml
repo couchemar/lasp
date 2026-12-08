@@ -1,0 +1,17 @@
+[language]
+name = "lenient"
+extensions = [".len"]
+[comments]
+line = []
+[tokens]
+word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
+mark = { literal_set = ["(", ":"] }
+[[patterns]]
+type = "def"
+sequence = ["def", "$name:word", "("]
+[[patterns]]
+type = "for"
+sequence = ["for", "$x:word", "in", "$y:word", ":"]
+[[patterns]]
+type = "import"
+sequence = ["import", "$m:word"]

@@ -25,6 +25,9 @@ fn writeParams(w: *std.Io.Writer, p: types.Params) !void {
     try writeFloat(w, p.prose_win);
     try w.writeAll(",\"comment_weight\":");
     try writeFloat(w, p.comment_weight);
+    try w.writeAll(",\"class_hint\":");
+    try writeFloat(w, p.class_hint);
+    try w.print(",\"boundary_hints\":{d}", .{p.boundary_hints});
     try w.writeAll("}");
 }
 
@@ -104,6 +107,14 @@ fn writeRegionBody(w: *std.Io.Writer, r: types.Region, candidates: []const types
         try json.writeJsonString(w, candidateLabel(candidates[ci], grammar_names));
     }
     try w.writeAll("]");
+    if (r.label) |label| {
+        try w.writeAll(",\"label\":");
+        try json.writeJsonString(w, label);
+        if (r.label_source) |src| {
+            try w.writeAll(",\"label_source\":");
+            try json.writeJsonString(w, src);
+        }
+    }
 }
 
 /// Everything one `lasp regions` result prints.

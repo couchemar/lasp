@@ -1,0 +1,26 @@
+[language]
+name = "bash"
+extensions = [".sh"]
+[comments]
+line = ["#"]
+[tokens]
+word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
+here_mark = { literal_set = ["<<"] }
+dash = { literal_set = ["-"] }
+quote = { literal_set = ["'"] }
+[[patterns]]
+type = "heredoc"
+sequence = ["$lang:word", "dash", "here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "lang"
+[[patterns]]
+type = "heredoc_q"
+sequence = ["$lang:word", "dash", "here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+label = "lang"

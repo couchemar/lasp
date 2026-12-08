@@ -1028,6 +1028,7 @@ fn buildIntFields(
     env: BufferEnv,
     pattern: loader.Pattern,
     tail: MatchTail,
+    captures: []const events_mod.CaptureEntry,
 ) !IntFieldsResult {
     if (pattern.count_specs.len == 0 and pattern.extent == null)
         return .{ .fields = &.{}, .region_end = null, .unclosed = false };
@@ -1061,15 +1062,26 @@ fn buildIntFields(
                 unclosed = !r.closed;
             },
             .terminator => |t| {
-                const idx = try indexFor(count, env, scan_index.TerminatorKey{
-                    .terminator = t.terminator,
-                    .at_column = t.at_column,
-                });
-                const end = idx.scan(search_from, env.tokens);
-                std.debug.assert(end >= tail.end);
-                try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(end) });
-                region_end = @max(tail.end, end);
-                unclosed = !idx.found(search_from);
+                // An absent or empty delimiter capture makes the extent unclosed.
+                const text: []const u8 = if (t.capture) |cap_name|
+                    events_mod.captureValue(captures, cap_name) orelse ""
+                else
+                    t.terminator;
+                if (text.len > 0) {
+                    const idx = try indexFor(count, env, scan_index.TerminatorKey{
+                        .terminator = text,
+                        .at_column = t.at_column,
+                    });
+                    const end = idx.scan(search_from, env.tokens);
+                    std.debug.assert(end >= tail.end);
+                    try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(end) });
+                    region_end = @max(tail.end, end);
+                    unclosed = !idx.found(search_from);
+                } else {
+                    try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(env.source.len) });
+                    region_end = env.source.len;
+                    unclosed = true;
+                }
             },
         }
     }
@@ -1116,7 +1128,7 @@ pub fn bufferCandidate(
     const pattern_line = lineOfMatch(count, env.tokens, view.origin, env.stats);
 
     const built: IntFieldsResult = if (pattern) |p|
-        try buildIntFields(count, env, p, view.tail)
+        try buildIntFields(count, env, p, view.tail, event_captures)
     else
         .{ .fields = &.{}, .region_end = null, .unclosed = false };
 

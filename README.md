@@ -138,10 +138,10 @@ $L regions tests/fixtures/regions/sources/neutral.txt --grammar-dir tests/fixtur
 ```
 
 ```json
-{"file":"tests/fixtures/regions/sources/neutral.txt","params":{"window":9,"min_cov":0.20,"margin":0.15,"hysteresis":3,"tau_d":0.50,"vis_lines":3,"vis_share":0.50,"prose_share":0.60,"prose_win":0.50,"comment_weight":1.00},"weights":"shape","stale_grammars":[],"regions":[{"start":0,"end":19,"line":1,"end_line":3,"outcome":"ambiguous","languages":["javascript","typescript"],"candidates":[{"language":"javascript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"js.toml","coverage":0.75}]},{"language":"typescript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"ts.toml","coverage":0.75}]}],"unobservable":[]}]}
+{"file":"tests/fixtures/regions/sources/neutral.txt","params":{"window":9,"min_cov":0.20,"margin":0.15,"hysteresis":3,"tau_d":0.50,"vis_lines":3,"vis_share":0.50,"prose_share":0.60,"prose_win":0.50,"comment_weight":1.00,"class_hint":0.50,"boundary_hints":1},"weights":"shape","stale_grammars":[],"regions":[{"start":0,"end":19,"line":1,"end_line":3,"outcome":"ambiguous","languages":["javascript","typescript"],"candidates":[{"language":"javascript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"js.toml","coverage":0.75}]},{"language":"typescript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"ts.toml","coverage":0.75}]}],"unobservable":[]}]}
 ```
 
-A snippet both JS and TS explain equally comes out `ambiguous` rather than picking a winner. Thresholds are parameters (`--param name=value`) and `--weights` loads a specificity table; [AGENT_USAGE.md](AGENT_USAGE.md) documents the model, the outcomes and the known limits.
+A snippet both JS and TS explain equally comes out `ambiguous` rather than picking a winner. Grammars can declare `[[patterns.embed]]` to mark an embedded part: the span's edges become region boundaries, its raw label is reported on the regions inside it, and a label equal to a language name boosts that language's score (`class_hint`). Thresholds are parameters (`--param name=value`) and `--weights` loads a specificity table; [AGENT_USAGE.md](AGENT_USAGE.md) documents the model, the outcomes and the known limits.
 
 ## Architecture in brief
 

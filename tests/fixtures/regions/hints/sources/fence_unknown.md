@@ -1,0 +1,12 @@
+intro line
+```mystery
+def main(x):
+    for i in x:
+        import os
+    return x
+def other(y):
+    for j in y:
+        import sys
+    return y
+```
+---

@@ -9,6 +9,13 @@ pub const CaptureEntry = struct {
     field_name: []const u8,
     value: []const u8,
 };
+/// The captured text of `field`, or null when the event captured nothing there.
+pub fn captureValue(captures: []const CaptureEntry, field: []const u8) ?[]const u8 {
+    for (captures) |cap| {
+        if (std.mem.eql(u8, cap.field_name, field)) return cap.value;
+    }
+    return null;
+}
 
 /// Origin of a candidate: `.grammar` (pattern match) or `.resemblance`
 /// (grammar-projected token resemblance, advisory).

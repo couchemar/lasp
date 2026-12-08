@@ -1,35 +1,38 @@
 [language]
 name = "markdown"
-
 [comments]
 line = []
-
+[tokens]
+fence_mark = { literal_set = ["```"] }
+hash = { literal_set = ["#"] }
+dash = { literal_set = ["-"] }
+lang = { char_class_run = { start = "a-z", continue = "a-z0-9_.-" } }
+word = { char_class_run = { start = "A-Za-z0-9_", continue = "A-Za-z0-9_.-" } }
 [[patterns]]
 type = "heading"
-sequence = ["#", "$title:IDENTIFIER"]
+sequence = ["hash", "$title:word"]
 position = "start"
 [[patterns.extent]]
 field = "line_end"
 terminator = "\n"
-
 [[patterns]]
 type = "subheading"
-sequence = ["#", "#", "$title:IDENTIFIER"]
+sequence = ["hash", "hash", "$title:word"]
 position = "start"
 [[patterns.extent]]
 field = "line_end"
 terminator = "\n"
-
 [[patterns]]
 type = "fence"
-sequence = ["`", "`", "`"]
+sequence = ["fence_mark", "$lang:lang"]
 [[patterns.extent]]
-field = "line_end"
-terminator = "\n"
-
+field = "fence_end"
+terminator = "```"
+[[patterns.embed]]
+label = "lang"
 [[patterns]]
 type = "bullet"
-sequence = ["-", "$item:IDENTIFIER"]
+sequence = ["dash", "$item:word"]
 position = "start"
 [[patterns.extent]]
 field = "line_end"

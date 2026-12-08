@@ -1,0 +1,9 @@
+[language]
+name = "bad"
+extensions = [".zig"]
+[[patterns]]
+type = "heredoc"
+sequence = ["fn", "$tag:IDENTIFIER", "("]
+[[patterns.extent]]
+field = "body"
+terminator_capture = "delim"

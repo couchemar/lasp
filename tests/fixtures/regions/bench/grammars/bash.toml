@@ -1,58 +1,66 @@
 [language]
 name = "bash"
-
 [comments]
 line = ["#"]
-
 [keywords]
 control = ["if", "then", "else", "fi", "for", "do", "done", "in", "while", "case", "esac"]
 builtin = ["echo", "cd", "export", "local", "set", "exit", "source", "function"]
-
+[tokens]
+word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
+lbracket = { literal_set = ["["] }
+lparen = { literal_set = ["("] }
+rparen = { literal_set = [")"] }
+dash = { literal_set = ["-"] }
+here_mark = { literal_set = ["<<"] }
+quote = { literal_set = ["'"] }
 [[patterns]]
 type = "conditional"
-sequence = ["if", "["]
-
+sequence = ["if", "lbracket"]
 [[patterns]]
 type = "fi"
 sequence = ["fi"]
-
 [[patterns]]
 type = "for_loop"
-sequence = ["for", "$var:IDENTIFIER", "in"]
-
+sequence = ["for", "$var:word", "in"]
 [[patterns]]
 type = "done"
 sequence = ["done"]
-
 [[patterns]]
 type = "echo"
 sequence = ["echo"]
-
 [[patterns]]
 type = "cd"
 sequence = ["cd"]
-
 [[patterns]]
 type = "export"
-sequence = ["export", "$name:IDENTIFIER"]
-
+sequence = ["export", "$name:word"]
 [[patterns]]
 type = "local"
-sequence = ["local", "$name:IDENTIFIER"]
-
+sequence = ["local", "$name:word"]
 [[patterns]]
 type = "set_flags"
-sequence = ["set", "-"]
-
-[[patterns]]
-type = "function"
-sequence = ["$name:IDENTIFIER", "(", ")"]
-position = "start"
-
+sequence = ["set", "dash"]
 [[patterns]]
 type = "then"
 sequence = ["then"]
-
 [[patterns]]
 type = "exit"
 sequence = ["exit"]
+[[patterns]]
+type = "function"
+sequence = ["$name:word", "lparen", "rparen"]
+position = "start"
+[[patterns]]
+type = "heredoc"
+sequence = ["here_mark", "$tag:word"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]
+[[patterns]]
+type = "heredoc_quoted"
+sequence = ["here_mark", "quote", "$tag:word", "quote"]
+[[patterns.extent]]
+field = "heredoc_end"
+terminator_capture = "tag"
+[[patterns.embed]]

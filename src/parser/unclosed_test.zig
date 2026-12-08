@@ -274,3 +274,92 @@ test "alternatives never carry unclosed" {
     const alt_start = std.mem.indexOf(u8, bytes, "\"alternatives\"").?;
     try testing.expect(std.mem.indexOf(u8, bytes[alt_start..], "unclosed") == null);
 }
+const grammar_capture_terminator =
+    \\[keywords]
+    \\function = ["fn"]
+    \\
+    \\[[patterns]]
+    \\type = "function"
+    \\sequence = ["fn", "$tag:IDENTIFIER"]
+    \\
+    \\[[patterns.extent]]
+    \\field = "stop"
+    \\terminator_capture = "tag"
+;
+const grammar_capture_terminator_col =
+    \\[keywords]
+    \\function = ["fn"]
+    \\
+    \\[[patterns]]
+    \\type = "function"
+    \\sequence = ["fn", "$tag:IDENTIFIER"]
+    \\
+    \\[[patterns.extent]]
+    \\field = "stop"
+    \\terminator_capture = "tag"
+    \\at_column = 0
+;
+// Feature: region-hints, Property 3: captured terminators equal the reference scan
+test "property: a captured terminator equals the reference scan with the captured text" {
+    const seed_gen = gen.string(.{ .min_len = 0, .max_len = 40, .charset = .custom, .custom_chars = "abcdefghijklmnopqrstuvwxyz" });
+    try minish.check(testing.allocator, seed_gen, struct {
+        fn prop(seed: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const src = try sourceFrom(a, seed);
+            inline for (.{ grammar_capture_terminator, grammar_capture_terminator_col }) |g| {
+                const r = try run(a, g, src, false);
+                const t = r.grammar.patterns[0].extent.?.mode.terminator;
+                for (r.events) |ev| {
+                    const text = events_mod.captureValue(ev.captures, t.capture.?).?;
+                    const search_from = engine.referenceSearchFrom(r.tokens, ev.end);
+                    const want_end = scan_ref.terminatorScan(r.tokens, src, search_from, text, t.at_column);
+                    const want_closed = terminatorClosed(r.tokens, src, search_from, text, t.at_column);
+                    try testing.expectEqual(!want_closed, ev.unclosed);
+                    try testing.expectEqual(@as(u32, @intCast(want_end)), ev.int_fields[0].value);
+                    try testing.expectEqual(@as(?usize, @max(ev.end, want_end)), ev.region_end);
+                }
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+test "a captured terminator that never occurs again is unclosed and ends at EOF" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src = "fn a\nb\nfn c\na\n";
+    const r = try run(a, grammar_capture_terminator, src, false);
+    try testing.expectEqual(@as(usize, 2), r.events.len);
+    try testing.expect(!r.events[0].unclosed);
+    try testing.expect(r.events[1].unclosed);
+    try testing.expectEqual(@as(u32, @intCast(src.len)), r.events[1].int_fields[0].value);
+}
+test "the same captured delimiter is indexed once and every lookup is counted" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const r = try run(a, grammar_capture_terminator, "fn a\nx\na\nfn a\nx\na\nfn b\nx\nb\n", false);
+    try testing.expectEqual(@as(usize, 3), r.events.len);
+    try testing.expectEqual(2 * r.tokens.len, r.stats.index_visits);
+    try testing.expectEqual(@as(usize, 3), r.stats.lookup_count);
+}
+// Feature: region-hints, Property 2: an embed table does not change parse output
+test "property: adding an embed table leaves the serialized events unchanged" {
+    const seed_gen = gen.string(.{ .min_len = 0, .max_len = 40, .charset = .custom, .custom_chars = "abcdefghijklmnopqrstuvwxyz" });
+    try minish.check(testing.allocator, seed_gen, struct {
+        fn prop(seed: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const src = try sourceFrom(a, seed);
+            inline for (.{ grammar_capture_terminator, grammar_balanced }) |g| {
+                const base = try serialize(a, (try run(a, g, src, true)).events, true);
+                inline for (.{ "", "from = \"end\"\n" }) |from| {
+                    const embedded = try run(a, g ++ "\n[[patterns.embed]]\nlabel = \"" ++ (if (g.len == grammar_balanced.len) "n" else "tag") ++ "\"\n" ++ from, src, true);
+                    try testing.expectEqualStrings(base, try serialize(a, embedded.events, true));
+                }
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
+}

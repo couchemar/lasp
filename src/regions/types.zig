@@ -4,6 +4,8 @@
 //! language, grammar file, CLI flag or output format. The CLI layer (`regions_cmd`)
 //! turns grammars and events into these values and renders the result.
 
+const std = @import("std");
+
 /// Every threshold of the model, with the prototype-2 defaults.
 pub const Params = struct {
     window: u32 = 9,
@@ -16,7 +18,41 @@ pub const Params = struct {
     prose_share: f32 = 0.6,
     prose_win: f32 = 0.5,
     comment_weight: f32 = 1.0,
+    class_hint: f32 = 0.5,
+    boundary_hints: u32 = 1,
 };
+
+/// The accepted range of one Param (decision D10), read by the CLI parser.
+pub const ParamLimit = union(enum) {
+    at_least: u32,
+    between_int: struct { lo: u32, hi: u32 },
+    between_float: struct { lo: f32, hi: f32 },
+};
+
+pub const ParamLimitEntry = struct { name: []const u8, limit: ParamLimit };
+
+/// One row per `Params` field, in declaration order.
+pub const param_limits = [_]ParamLimitEntry{
+    .{ .name = "window", .limit = .{ .at_least = 1 } },
+    .{ .name = "min_cov", .limit = .{ .between_float = .{ .lo = 0, .hi = 1 } } },
+    .{ .name = "margin", .limit = .{ .between_float = .{ .lo = 0, .hi = 1 } } },
+    .{ .name = "hysteresis", .limit = .{ .at_least = 1 } },
+    .{ .name = "tau_d", .limit = .{ .between_float = .{ .lo = 0, .hi = 1 } } },
+    .{ .name = "vis_lines", .limit = .{ .at_least = 1 } },
+    .{ .name = "vis_share", .limit = .{ .between_float = .{ .lo = 0, .hi = 1 } } },
+    .{ .name = "prose_share", .limit = .{ .between_float = .{ .lo = 0, .hi = 1 } } },
+    .{ .name = "prose_win", .limit = .{ .between_float = .{ .lo = 0, .hi = 1 } } },
+    .{ .name = "comment_weight", .limit = .{ .between_float = .{ .lo = 0, .hi = 1 } } },
+    .{ .name = "class_hint", .limit = .{ .between_float = .{ .lo = 0, .hi = 10 } } },
+    .{ .name = "boundary_hints", .limit = .{ .between_int = .{ .lo = 0, .hi = 1 } } },
+};
+
+pub fn paramLimit(name: []const u8) ?ParamLimit {
+    for (param_limits) |entry| {
+        if (std.mem.eql(u8, entry.name, name)) return entry.limit;
+    }
+    return null;
+}
 
 /// A byte range in the source.
 pub const Span = struct { start: usize, end: usize };
@@ -51,11 +87,32 @@ pub const Candidate = struct {
 
 /// Sorted, distinct 0-based start lines of one Equivalence_Class's qualifying events.
 pub const ClassStarts = struct { starts: []const u32 };
-/// Filled by spec 8 (region-hints); empty here.
-pub const ClassHint = struct { start: usize, delta: f32 };
+/// A labeled hinted span, lines `first..end` (end exclusive): its raw label,
+/// where it came from (decision D5), and the Candidate whose Language equals
+/// the label byte-for-byte (the class hint target), if any.
+pub const SpanHint = struct {
+    first: u32,
+    end: u32,
+    label: ?[]const u8 = null,
+    label_source: ?[]const u8 = null,
+    candidate: ?u32 = null,
+};
 pub const Hints = struct {
     boundaries: []const usize = &.{},
-    class: []const ClassHint = &.{},
+    spans: []const SpanHint = &.{},
+};
+
+/// One host event reduced to what hint derivation needs: the match end, the
+/// closed extent end, the closing delimiter's length, the embed's `from`, and
+/// the raw label with its source.
+pub const HostEvent = struct {
+    start: usize,
+    end: usize,
+    extent_end: usize,
+    closer_len: usize,
+    from_next_line: bool,
+    label: ?[]const u8 = null,
+    label_source: ?[]const u8 = null,
 };
 
 pub const Outcome = union(enum) {
@@ -83,6 +140,8 @@ pub const Region = struct {
     outcome: Outcome,
     candidates: []const RegionCandidate,
     unobservable: []const u32,
+    label: ?[]const u8 = null,
+    label_source: ?[]const u8 = null,
 };
 
 /// Per-line record used by `--evidence`.

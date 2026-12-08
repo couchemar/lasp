@@ -1,5 +1,6 @@
 //! Stage 3: per-line Outcomes, hysteresis and Regions.
 const evidence = @import("evidence.zig");
+const hints_mod = @import("hints.zig");
 const std = @import("std");
 const types = @import("types.zig");
 const window = @import("window.zig");
@@ -64,17 +65,23 @@ pub const WindowStats = struct {
 /// `prose_win`; else eligible candidates are observable with coverage at least
 /// `min_cov` and score above 0, and those within the relative margin of the
 /// best win. `score > 0` implies credited bytes > 0 (Requirement 4.6).
-pub fn classify(allocator: std.mem.Allocator, params: types.Params, stats: WindowStats) !types.Outcome {
+/// `labeled` is the class-hint Candidate of the Window's line (decision D8):
+/// `unknown` when it is unobservable (4.3), else its score is multiplied by
+/// `1 + class_hint` when it is eligible on its unscaled evidence.
+pub fn classify(allocator: std.mem.Allocator, params: types.Params, stats: WindowStats, labeled: ?u32) !types.Outcome {
     if (stats.content > 0 and
         @as(f32, @floatFromInt(stats.prose)) / @as(f32, @floatFromInt(stats.content)) >= params.prose_win) return .prose;
+    if (labeled) |li| {
+        if (!stats.candidates[li].observable) return .unknown;
+    }
     var best: f32 = 0;
-    for (stats.candidates) |cw| {
-        if (eligible(params, cw)) best = @max(best, cw.score());
+    for (stats.candidates, 0..) |cw, ci| {
+        if (eligible(params, cw)) best = @max(best, hintedScore(params, cw, ci, labeled));
     }
     const floor = best * (1.0 - params.margin);
     var winners: std.ArrayList(u32) = .empty;
     for (stats.candidates, 0..) |cw, ci| {
-        if (eligible(params, cw) and cw.score() >= floor) try winners.append(allocator, @intCast(ci));
+        if (eligible(params, cw) and hintedScore(params, cw, ci, labeled) >= floor) try winners.append(allocator, @intCast(ci));
     }
     return switch (winners.items.len) {
         0 => .unknown,
@@ -84,6 +91,11 @@ pub fn classify(allocator: std.mem.Allocator, params: types.Params, stats: Windo
 }
 fn eligible(params: types.Params, cw: CandidateWindow) bool {
     return cw.observable and cw.coverage() >= params.min_cov and cw.score() > 0;
+}
+/// The score `classify` compares: scaled by `1 + class_hint` for the labeled Candidate.
+fn hintedScore(params: types.Params, cw: CandidateWindow, ci: usize, labeled: ?u32) f32 {
+    const factor: f32 = if (labeled != null and labeled.? == ci) 1.0 + params.class_hint else 1.0;
+    return cw.score() * factor;
 }
 /// Window sums over lines: prefix tables for every per-line quantity a Window
 /// reads, plus one sliding class counter per candidate. Windows must be
@@ -169,12 +181,15 @@ fn fillBlankLines(outcome: []types.Outcome, content: []const u32) void {
         }
     }
 }
-/// Requirement 4 for every line, plus the blank-line rule (4.7).
+/// Requirement 4 for every line, plus the blank-line rule (4.7). `span_of` is
+/// `hints.innermostSpans` per line (empty when there are no spans); with
+/// `class_hint > 0` each line's innermost span names its labeled Candidate.
 pub fn classifyAll(
     allocator: std.mem.Allocator,
     agg: evidence.Aggregated,
     params: types.Params,
     hints: types.Hints,
+    span_of: []const ?u32,
 ) !PerLine {
     const n = agg.lines.count();
     const cand_n = agg.candidates.len;
@@ -186,6 +201,7 @@ pub fn classifyAll(
         .observable = try allocRows(bool, allocator, cand_n, n),
         .classes = try allocRows(u32, allocator, cand_n, n),
     };
+    const class_hints = params.class_hint > 0 and span_of.len == n;
     for (0..n) |line| {
         const stats = scan.stats(window.windowBounds(line, params.window, n, hints));
         for (stats.candidates, 0..) |cw, ci| {
@@ -194,7 +210,8 @@ pub fn classifyAll(
             per.observable[ci][line] = cw.observable;
             per.classes[ci][line] = cw.k;
         }
-        per.outcome[line] = try classify(allocator, params, stats);
+        const labeled: ?u32 = if (!class_hints) null else if (span_of[line]) |si| hints.spans[si].candidate else null;
+        per.outcome[line] = try classify(allocator, params, stats, labeled);
     }
     fillBlankLines(per.outcome, agg.lines.content);
     return per;
@@ -202,6 +219,27 @@ pub fn classifyAll(
 /// Replaces every run shorter than `hysteresis` by the Outcome of the previous
 /// kept run (after earlier replacements), except the first run, then coalesces.
 pub fn smooth(allocator: std.mem.Allocator, outcomes: []const types.Outcome, hysteresis: u32) ![]types.Outcome {
+    return smoothSegmented(allocator, outcomes, hysteresis, &.{});
+}
+
+/// `smooth` run independently on each segment between sorted `boundaries`
+/// (decision D9): a run never absorbs, or is absorbed by, a run across an edge.
+pub fn smoothSegmented(allocator: std.mem.Allocator, outcomes: []const types.Outcome, hysteresis: u32, boundaries: []const usize) ![]types.Outcome {
+    if (boundaries.len == 0) return smoothOne(allocator, outcomes, hysteresis);
+    const out = try allocator.alloc(types.Outcome, outcomes.len);
+    var start: usize = 0;
+    for (boundaries) |b| {
+        if (b <= start or b >= outcomes.len) continue;
+        const part = try smoothOne(allocator, outcomes[start..b], hysteresis);
+        @memcpy(out[start..b], part);
+        start = b;
+    }
+    const part = try smoothOne(allocator, outcomes[start..], hysteresis);
+    @memcpy(out[start..], part);
+    return out;
+}
+
+fn smoothOne(allocator: std.mem.Allocator, outcomes: []const types.Outcome, hysteresis: u32) ![]types.Outcome {
     if (outcomes.len == 0) return allocator.alloc(types.Outcome, 0);
     const Run = struct { outcome: types.Outcome, len: usize };
     var runs: std.ArrayList(Run) = .empty;
@@ -286,12 +324,17 @@ pub fn buildRegions(
     agg: evidence.Aggregated,
     per_line: PerLine,
     smoothed: []const types.Outcome,
+    boundaries: []const usize,
 ) ![]types.Region {
     const lines = agg.lines;
     var regions: std.ArrayList(types.Region) = .empty;
     var start: usize = 0;
+    var bi: usize = 0; // boundaries are sorted and unique; i + 1 only grows
     for (smoothed, 0..) |o, i| {
-        if (i + 1 < smoothed.len and outcomeEql(smoothed[i + 1], o)) continue;
+        const at_end = i + 1 == smoothed.len;
+        while (bi < boundaries.len and boundaries[bi] < i + 1) bi += 1;
+        const next_is_boundary = !at_end and bi < boundaries.len and boundaries[bi] == i + 1;
+        if (!at_end and outcomeEql(smoothed[i + 1], o) and !next_is_boundary) continue;
         const end = i + 1;
         try regions.append(allocator, .{
             .start = lines.start(start),
@@ -332,10 +375,24 @@ pub fn discover(
     hints: types.Hints,
 ) !types.Discovery {
     const agg = try evidence.aggregate(allocator, source, evidences, candidates, params);
-    const per_line = try classifyAll(allocator, agg, params, hints);
-    const smoothed = try smooth(allocator, per_line.outcome, params.hysteresis);
+    const span_of = try hints_mod.innermostSpans(allocator, agg.lines.count(), hints.spans);
+    const per_line = try classifyAll(allocator, agg, params, hints, span_of);
+    const smoothed = try smoothSegmented(allocator, per_line.outcome, params.hysteresis, hints.boundaries);
+    const regions = try buildRegions(allocator, agg, per_line, smoothed, hints.boundaries);
+    // Requirement 5.1/5.2: with boundary hints on, a Region lying fully inside
+    // the innermost span of its first line reports that span's raw label and
+    // source (D7).
+    if (params.boundary_hints == 1) {
+        for (regions) |*r| {
+            const si = span_of[r.line - 1] orelse continue;
+            const sp = hints.spans[si];
+            if (r.end_line > sp.end) continue;
+            r.label = sp.label;
+            r.label_source = sp.label_source;
+        }
+    }
     return .{
-        .regions = try buildRegions(allocator, agg, per_line, smoothed),
+        .regions = regions,
         .evidence = try lineEvidence(allocator, agg, per_line),
     };
 }

@@ -114,12 +114,7 @@ pub const Decoded = union(enum) {
     invalid: Invalid,
 };
 
-fn capture(captures: []const events.CaptureEntry, field: []const u8) ?[]const u8 {
-    for (captures) |c| {
-        if (std.mem.eql(u8, c.field_name, field)) return c.value;
-    }
-    return null;
-}
+const capture = events.captureValue;
 
 /// `"x"` to `x`; null when the first and last bytes are not both a quote (D2-A).
 fn unquote(raw: []const u8) ?[]const u8 {

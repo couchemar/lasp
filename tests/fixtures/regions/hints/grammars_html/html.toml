@@ -1,0 +1,20 @@
+[language]
+name = "html"
+extensions = [".html"]
+[comments]
+line = []
+[tokens]
+close_script = { literal_set = ["</script"] }
+open = { literal_set = ["<"] }
+close = { literal_set = [">"] }
+eq = { literal_set = ["="] }
+quote = { literal_set = ["\""] }
+word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_/.-" } }
+[[patterns]]
+type = "script"
+sequence = ["open", "script:word", "type:word", "eq", "quote", "$kind:word", "quote", "close"]
+[[patterns.extent]]
+field = "script_end"
+terminator = "</script"
+[[patterns.embed]]
+label = "kind"

@@ -1,0 +1,16 @@
+[language]
+name = "markdown"
+extensions = [".md"]
+[comments]
+line = []
+[tokens]
+fence_mark = { literal_set = ["```"] }
+word = { char_class_run = { start = "a-zA-Z0-9_", continue = "a-zA-Z0-9_/.-" } }
+[[patterns]]
+type = "fence"
+sequence = ["fence_mark", "$lang:word"]
+[[patterns.extent]]
+field = "fence_end"
+terminator = "```"
+[[patterns.embed]]
+label = "lang"

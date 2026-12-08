@@ -1,0 +1,12 @@
+[language]
+name = "bad"
+extensions = [".zig"]
+[[patterns]]
+type = "fence"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+[[patterns.extent]]
+field = "body"
+open = "{"
+close = "}"
+[[patterns.embed]]
+from = "start"

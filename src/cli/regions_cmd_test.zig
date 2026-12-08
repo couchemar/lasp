@@ -128,8 +128,8 @@ test "property: stage 1 events equal parse --provenance --jsonl" {
             while (it.next()) |line| : (i += 1) {
                 const parsed = try std.json.parseFromSliceLeaky(std.json.Value, a, line, .{});
                 const obj = parsed.object;
-                try testing.expect(i < ev.events.len);
-                const e = ev.events[i];
+                try testing.expect(i < ev.evidence.events.len);
+                const e = ev.evidence.events[i];
                 const pattern_index: usize = @intCast(jsonInt(obj, "pattern").?);
                 const pattern = lg.grammar.patterns[pattern_index];
                 try testing.expectEqual(jsonInt(obj, "start").?, @as(i64, @intCast(e.start)));
@@ -144,12 +144,12 @@ test "property: stage 1 events equal parse --provenance --jsonl" {
                     jsonInt(obj, "end").?;
                 try testing.expectEqual(region_end, @as(i64, @intCast(e.region_end)));
             }
-            try testing.expectEqual(ev.events.len, i);
+            try testing.expectEqual(ev.evidence.events.len, i);
         }
     }.prop, .{ .num_runs = 100 });
 }
 
-const param_choices = [_][]const u8{ "window=1", "window=5", "min_cov=0.5", "margin=0.3", "hysteresis=1", "tau_d=0.2", "vis_lines=2", "vis_share=0.8", "prose_share=0.4", "prose_win=0.7", "comment_weight=0" };
+const param_choices = [_][]const u8{ "window=1", "window=5", "min_cov=0.5", "margin=0.3", "hysteresis=1", "tau_d=0.2", "vis_lines=2", "vis_share=0.8", "prose_share=0.4", "prose_win=0.7", "comment_weight=0", "class_hint=2", "boundary_hints=0" };
 
 fn expectParamsEcho(echo: std.json.ObjectMap, args: []const []const u8) !void {
     var want: @import("../regions/types.zig").Params = .{};

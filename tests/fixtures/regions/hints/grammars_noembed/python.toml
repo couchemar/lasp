@@ -1,0 +1,15 @@
+[language]
+name = "python"
+extensions = [".py"]
+
+[[patterns]]
+type = "def"
+sequence = ["def", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "for"
+sequence = ["for", "$x:IDENTIFIER", "in", "$y:IDENTIFIER", ":"]
+
+[[patterns]]
+type = "import"
+sequence = ["import", "$m:IDENTIFIER"]

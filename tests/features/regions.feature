@@ -71,6 +71,79 @@ Feature: regions discovery
     Then the exit code is 0
     And stdout contains "\"outcome\":\"prose\""
     And stderr is empty
+  Scenario: a fence label naming a language is reported on the fenced region
+    When I run "regions tests/fixtures/regions/hints/sources/fence_python.md --grammar-dir tests/fixtures/regions/hints/grammars --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":1,\"end_line\":2,\"outcome\":\"unknown\""
+    And stdout contains "\"line\":3,\"end_line\":10,\"outcome\":\"explained\",\"language\":\"python\""
+    And stdout contains "\"unobservable\":[],\"label\":\"python\",\"label_source\":\"markdown.toml:fence\"}"
+    And stdout contains "\"line\":11,\"end_line\":13,\"outcome\":\"unknown\""
+    And stderr is empty
+  Scenario: a fence label naming no language is kept as a raw label
+    When I run "regions tests/fixtures/regions/hints/sources/fence_unknown.md --grammar-dir tests/fixtures/regions/hints/grammars --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":3,\"end_line\":10,\"outcome\":\"explained\",\"language\":\"python\""
+    And stdout contains "\"label\":\"mystery\",\"label_source\":\"markdown.toml:fence\""
+    And stderr is empty
+  Scenario: quoted and unquoted heredocs with a captured terminator are hinted spans
+    When I run "regions tests/fixtures/regions/hints/sources/heredocs.sh --grammar-dir tests/fixtures/regions/hints/grammars_sh --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":3,\"end_line\":10,\"outcome\":\"explained\",\"language\":\"python\""
+    And stdout contains "\"line\":14,\"end_line\":21,\"outcome\":\"explained\",\"language\":\"python\""
+    And stdout contains "\"label\":\"python\",\"label_source\":\"bash.toml:heredoc_q\""
+    And stdout contains "\"label\":\"python\",\"label_source\":\"bash.toml:heredoc\""
+    And stderr is empty
+  Scenario: a script type no grammar explains keeps its label and is unknown
+    When I run "regions tests/fixtures/regions/hints/sources/page_custom.html --grammar-dir tests/fixtures/regions/hints/grammars_html --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":3,\"end_line\":6,\"outcome\":\"unknown\""
+    And stdout contains "\"label\":\"text/x-custom\",\"label_source\":\"html.toml:script\""
+    And stdout does not contain "\"label\":\"\\\"text/x-custom\\\"\""
+    And stderr is empty
+  Scenario: a wrong label does not explain lines without evidence
+    When I run "regions tests/fixtures/regions/hints/sources/fence_wrong.md --grammar-dir tests/fixtures/regions/hints/grammars --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":3,\"end_line\":6,\"outcome\":\"unknown\",\"candidates\":[],\"unobservable\":[],\"label\":\"python\""
+    And stdout does not contain "\"outcome\":\"explained\""
+    And stderr is empty
+  Scenario: a typescript fence label resolves a JS/TS-neutral body
+    When I run "regions tests/fixtures/regions/hints/sources/fence_typescript.md --grammar-dir tests/fixtures/regions/hints/grammars --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":3,\"end_line\":4,\"outcome\":\"explained\",\"language\":\"typescript\""
+    And stdout contains "\"label\":\"typescript\",\"label_source\":\"markdown.toml:fence\""
+    And stdout does not contain "\"outcome\":\"ambiguous\""
+    And stderr is empty
+  Scenario: class_hint=0 leaves the typescript-labeled neutral fence ambiguous
+    When I run "regions tests/fixtures/regions/hints/sources/fence_typescript.md --grammar-dir tests/fixtures/regions/hints/grammars --jsonl --param class_hint=0"
+    Then the exit code is 0
+    And stdout contains "\"line\":3,\"end_line\":4,\"outcome\":\"ambiguous\",\"languages\":[\"javascript\",\"typescript\"]"
+    And stdout contains "\"label\":\"typescript\""
+    And stderr is empty
+  Scenario: boundary_hints=0 and class_hint=0 give the output of grammars without embed tables
+    When I run "regions tests/fixtures/regions/hints/sources/fence_python.md --grammar-dir tests/fixtures/regions/hints/grammars --jsonl --param boundary_hints=0 --param class_hint=0"
+    Then the exit code is 0
+    And stdout contains "\"line\":1,\"end_line\":13,\"outcome\":\"explained\",\"language\":\"python\",\"candidates\":[{\"language\":\"python\",\"coverage\":0.53,\"score\":1.06,\"classes\":3,\"grammars\":[{\"grammar\":\"python.toml\",\"coverage\":0.53}]}],\"unobservable\":[]}\n"
+    And stdout does not contain "\"label\""
+    And stderr is empty
+  Scenario: the same file with grammars that declare no embed tables
+    When I run "regions tests/fixtures/regions/hints/sources/fence_python.md --grammar-dir tests/fixtures/regions/hints/grammars_noembed --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":1,\"end_line\":13,\"outcome\":\"explained\",\"language\":\"python\",\"candidates\":[{\"language\":\"python\",\"coverage\":0.53,\"score\":1.06,\"classes\":3,\"grammars\":[{\"grammar\":\"python.toml\",\"coverage\":0.53}]}],\"unobservable\":[]}\n"
+    And stdout does not contain "\"label\""
+    And stderr is empty
+  Scenario: a labeled language that is unobservable in the span gives unknown
+    When I run "regions tests/fixtures/regions/hints/sources/fence_hidden.md --grammar-dir tests/fixtures/regions/hints/grammars_hidden --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":3,\"end_line\":9,\"outcome\":\"unknown\""
+    And stdout contains "\"unobservable\":[\"python\"],\"label\":\"python\""
+    And stdout does not contain "\"outcome\":\"explained\",\"language\":\"lenient\""
+    And stderr is empty
+  Scenario: a STRING-captured label keeps its quotes and names no language
+    When I run "regions tests/fixtures/regions/hints/sources/quoted.html --grammar-dir tests/fixtures/regions/hints/grammars_quoted --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":3,\"end_line\":4,\"outcome\":\"ambiguous\",\"languages\":[\"javascript\",\"typescript\"]"
+    And stdout contains "\"label\":\"\\\"typescript\\\"\",\"label_source\":\"html_string.toml:script\""
+    And stderr is empty
 
   Scenario: --jsonl starts with a params record
     When I run "regions tests/fixtures/regions/sources/unknown.txt --grammar-dir tests/fixtures/regions/grammars --jsonl"

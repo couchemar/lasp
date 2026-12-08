@@ -582,6 +582,33 @@ cat tests/fixtures/regions/sources/unknown.txt | lasp regions - --grammar-dir te
 
 A candidate is a language association shared by one or more grammars, or a grammar without one (it stands alone). Grammars that share `[language] name` are one candidate. A grammar with `[language] role = "prose"` detects prose instead: it never competes as a language, and lines it covers are excluded from every candidate's numerator and denominator. `prose` is the only accepted role.
 
+### Hints from embedding
+
+A grammar that declares a `[[patterns.embed]]` table contributes hints. The Interior's full lines become a Hinted_Span: its edges clip windows and split regions, so no hysteresis run crosses them. A Region gets `label` and `label_source` (`<grammar>:<type>`) when it lies fully inside the innermost labeled span of its first line, whether or not the label names a language. Labels are raw strings: `<script type="text/x-custom">` stays a label, with no invented language. `--param boundary_hints=0` turns off boundaries and labels.
+
+**Spans are full lines.** Only lines that lie entirely inside the Interior belong to a span. A closer on the same line as embedded code (`print(1) </script>`) costs that line.
+
+**Class hints.** A label that equals a candidate's `[language] name` byte for byte (no case folding, no trimming) multiplies that candidate's score by `1 + class_hint` on the lines of the span, where the innermost span wins. The factor can lift the labeled candidate over rivals that tie or trail it, but the candidate must still reach `min_cov` on its unscaled coverage: a label with no evidence behind it does not explain a line. If every grammar of the labeled candidate is unobservable in the window, the line is `unknown`. A label that names no language still shadows outer spans. Reported `score` fields stay unscaled. `--param class_hint=0` turns class hints off; it is independent of `boundary_hints`.
+
+**Quoted captures.** A `$x:STRING` capture keeps its quotes, so `"python"` never equals `python`. To get an unquoted label, declare a `[tokens]` vocabulary where the quote is its own literal token and the label is an identifier-like run:
+```toml
+[tokens]
+open = { literal_set = ["<"] }
+close = { literal_set = [">"] }
+eq = { literal_set = ["="] }
+quote = { literal_set = ["\""] }
+word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_/.-" } }
+[[patterns]]
+type = "script"
+sequence = ["open", "script:word", "type:word", "eq", "quote", "$kind:word", "quote", "close"]
+[[patterns.extent]]
+field = "script_end"
+terminator = "</script"
+[[patterns.embed]]
+label = "kind"
+```
+Extent delimiters are at most 8 bytes, so the closer is `</script` without the `>`.
+
 ### Outcomes and parameters
 
 | Param | Default | Meaning |
@@ -596,8 +623,10 @@ A candidate is a language association shared by one or more grammars, or a gramm
 | `prose_share` | 0.60 | Covered share for a line to be prose |
 | `prose_win` | 0.50 | Prose share of a window that makes its line prose |
 | `comment_weight` | 1.00 | Credit for comment bytes |
+| `class_hint` | 0.50 | Class hint factor (0 to 10): a labeled candidate's score is multiplied by `1 + class_hint`; 0 turns class hints off |
+| `boundary_hints` | 1 | 1 uses hinted spans as boundaries and labels; 0 turns both off |
 
-`--param name=value` overrides one threshold and may be repeated (last wins). Integer params must be at least 1; the others range over 0 to 1. An unknown name or a bad value is a usage error. Every effective value is echoed in the output.
+`--param name=value` overrides one threshold and may be repeated (last wins). `window`, `hysteresis` and `vis_lines` must be at least 1; `boundary_hints` is 0 or 1; `class_hint` ranges over 0 to 10; the others range over 0 to 1. An unknown name or a bad value is a usage error. Every effective value is echoed in the output.
 
 ### Weights
 
@@ -905,6 +934,8 @@ close = "}"
 ```
 - **Balanced mode** (`open` + `close`): depth-balanced forward scan to the matching close delimiter; extent = that close token's end. Unclosed, or no `open` at/after the match, ⇒ EOF. `open == close` ⇒ no nesting (first occurrence opens, next closes).
 - **Terminator mode** (`terminator`, optional `at_column`): extent = end of the first token byte-equal to `terminator`, restricted to 0-based `at_column` when supplied; none found ⇒ EOF.
+- **Captured terminator** (`terminator_capture = "<capture>"`, optional `at_column`): like terminator mode, but the delimiter text is the event's captured value (a heredoc `<<'PY' … PY`). Exclusive with `terminator`; the name must be a capture of the pattern. An absent capture, or one that never occurs, makes the extent unclosed (it reaches EOF).
+- **Embed tables** (`[[patterns.embed]]`): `label = "<capture>"` and/or `from = "next_line" | "end"`, on a pattern with an extent. The embedded Interior runs from the match end (`end`) or the next line's start (`next_line`, the default) to the start of the extent's closing delimiter; an unclosed extent has no Interior. `label` must name a capture. An embed table never changes `parse`/`query` output.
 - Output: bare JSON integer (never quoted), queryable with numeric conditions (`[body>100]`), `--names-only` prints the first string capture and falls back to this integer only when the event has no string capture; `block_end` stays `null` (extent is the single region-end answer).
 - **Unclosed extents**: an event whose extent ran to EOF (no close, no `open` after the match, or no terminator) also carries `"unclosed": true`, printed after the partial keys and before captures. Closed events have no `unclosed` key at all, so the output stays byte-identical for them. The field is queryable (`[unclosed="true"]`), printable (`--field unclosed`, `--format '{unclosed}'`), and never set on `--alternatives` entries. The extent field of an unclosed event keeps its value: it stays the source length (EOF), so `unclosed` is the only signal that the region did not close.
 - Validation: mode conflict / missing mode / half-balanced / `field` empty or >64 bytes / delimiter empty or >8 bytes / `at_column` without terminator or outside 0–65535 / field collision with captures·counts / >1 table per pattern — each a load-time grammar error.

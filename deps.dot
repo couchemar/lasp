@@ -67,6 +67,7 @@ digraph lasp_deps {
     style="rounded";
     color="#cccccc";
     "regions/evidence" [label="regions/evidence"];
+    "regions/hints" [label="regions/hints"];
     "regions/outcome" [label="regions/outcome"];
     "regions/output" [label="regions/output"];
     "regions/types" [label="regions/types"];
@@ -127,6 +128,7 @@ digraph lasp_deps {
   "cli/regions_cmd" -> "grammar/loader";
   "cli/regions_cmd" -> "parser/events";
   "cli/regions_cmd" -> "parser/tokenizer";
+  "cli/regions_cmd" -> "regions/hints";
   "cli/regions_cmd" -> "regions/outcome";
   "cli/regions_cmd" -> "regions/output";
   "cli/regions_cmd" -> "regions/types";
@@ -195,7 +197,10 @@ digraph lasp_deps {
   "query/filter" -> "query/types";
   "query/parser" -> "query/types";
   "regions/evidence" -> "regions/types";
+  "regions/hints" -> "regions/evidence";
+  "regions/hints" -> "regions/types";
   "regions/outcome" -> "regions/evidence";
+  "regions/outcome" -> "regions/hints";
   "regions/outcome" -> "regions/types";
   "regions/outcome" -> "regions/window";
   "regions/output" -> "output/json";

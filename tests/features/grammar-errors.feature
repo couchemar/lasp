@@ -100,3 +100,33 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid capture name 'pattern': reserved for an event field: tests/fixtures/grammars_err/reserved_capture_pattern.toml\n"
+  Scenario: an embed table on a pattern without an extent is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/embed_no_extent.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid [[patterns.embed]]: the pattern has no [[patterns.extent]]: tests/fixtures/grammars_err/embed_no_extent.toml\n"
+  Scenario: an embed label that names no capture is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/embed_label_not_capture.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid [[patterns.embed]] label: it must name a capture of the pattern: tests/fixtures/grammars_err/embed_label_not_capture.toml\n"
+  Scenario: an embed from value other than next_line or end is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/embed_bad_from.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid value for '[[patterns.embed]] from': expected \"next_line\" or \"end\": tests/fixtures/grammars_err/embed_bad_from.toml\n"
+  Scenario: two embed tables on one pattern are a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/embed_duplicate.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: at most one [[patterns.embed]] table is allowed per pattern: tests/fixtures/grammars_err/embed_duplicate.toml\n"
+  Scenario: terminator together with terminator_capture is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/terminator_both.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.extent]] cannot combine terminator with open/close: tests/fixtures/grammars_err/terminator_both.toml\n"
+  Scenario: a terminator_capture that names no capture is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/terminator_capture_not_capture.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid '[[patterns.extent]] terminator_capture': it must name a capture of the pattern: tests/fixtures/grammars_err/terminator_capture_not_capture.toml\n"

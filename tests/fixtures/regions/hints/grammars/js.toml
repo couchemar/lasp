@@ -1,0 +1,11 @@
+[language]
+name = "javascript"
+extensions = [".js"]
+
+[[patterns]]
+type = "function"
+sequence = ["function", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]

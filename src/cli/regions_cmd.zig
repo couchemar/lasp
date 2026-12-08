@@ -8,6 +8,7 @@ const events = @import("../parser/events.zig");
 const grammar_set = @import("grammar_set.zig");
 const loader = @import("../grammar/loader.zig");
 const pipeline = @import("pipeline.zig");
+const regions_hints = @import("../regions/hints.zig");
 const regions_outcome = @import("../regions/outcome.zig");
 const regions_output = @import("../regions/output.zig");
 const regions_types = @import("../regions/types.zig");
@@ -22,19 +23,34 @@ const fatalError = diagnostics.fatalError;
 const Grammar = loader.Grammar;
 const Token = tokenizer.Token;
 
-/// One Param value: integer Params are at least 1, float Params lie in 0..1.
+/// One Param value, validated against the per-Param table (decision D10).
 fn parseParam(comptime T: type, name: []const u8, text: []const u8) T {
+    const limit = regions_types.paramLimit(name) orelse
+        fatalError("invalid --param '{s}={s}': unknown parameter", .{ name, text });
     switch (@typeInfo(T)) {
         .int => {
             const v = std.fmt.parseInt(T, text, 10) catch
                 fatalError("invalid --param '{s}={s}': expected an integer", .{ name, text });
-            if (v < 1) fatalError("invalid --param '{s}={s}': must be at least 1", .{ name, text });
+            switch (limit) {
+                .at_least => |min| {
+                    if (v < @as(T, @intCast(min))) fatalError("invalid --param '{s}={s}': must be at least {d}", .{ name, text, min });
+                },
+                .between_int => |b| {
+                    if (v < @as(T, @intCast(b.lo)) or v > @as(T, @intCast(b.hi))) fatalError("invalid --param '{s}={s}': must be between {d} and {d}", .{ name, text, b.lo, b.hi });
+                },
+                .between_float => fatalError("invalid --param '{s}={s}': expected an integer", .{ name, text }),
+            }
             return v;
         },
         .float => {
             const v = std.fmt.parseFloat(T, text) catch
                 fatalError("invalid --param '{s}={s}': expected a number", .{ name, text });
-            if (!(v >= 0 and v <= 1)) fatalError("invalid --param '{s}={s}': must be between 0 and 1", .{ name, text });
+            switch (limit) {
+                .between_float => |b| {
+                    if (!(v >= b.lo and v <= b.hi)) fatalError("invalid --param '{s}={s}': must be between {d} and {d}", .{ name, text, b.lo, b.hi });
+                },
+                else => fatalError("invalid --param '{s}={s}': expected a number", .{ name, text }),
+            }
             return v;
         },
         else => @compileError("unsupported Param type"),
@@ -143,7 +159,7 @@ fn sameExtentMode(a: loader.ExtentMode, b: loader.ExtentMode) bool {
             else => false,
         },
         .terminator => |x| switch (b) {
-            .terminator => |y| std.mem.eql(u8, x.terminator, y.terminator) and x.at_column == y.at_column,
+            .terminator => |y| std.mem.eql(u8, x.terminator, y.terminator) and sameOptionalText(x.capture, y.capture) and x.at_column == y.at_column,
             else => false,
         },
     };
@@ -287,21 +303,65 @@ pub const StageOneInput = struct {
     vis_lines: u32,
 };
 
+pub const StageOneResult = struct {
+    evidence: regions_types.GrammarEvidence,
+    hosts: []const regions_types.HostEvent,
+};
+
+/// Length of the extent's closing delimiter (the terminator's captured text for
+/// `terminator_capture`).
+fn closerLength(pattern: loader.Pattern, captures: []const events.CaptureEntry) usize {
+    const ext = pattern.extent.?;
+    return switch (ext.mode) {
+        .balanced => |b| b.close.len,
+        .terminator => |t| blk: {
+            if (t.capture) |name| {
+                const v = events.captureValue(captures, name) orelse break :blk 0;
+                break :blk v.len;
+            }
+            break :blk t.terminator.len;
+        },
+    };
+}
+
 /// Stage 1 for one grammar: tokenize once, run the engine on those tokens and
 /// keep each event's start, Region_Bytes (`end` when unclosed, D12), line,
 /// Effective_Weight and class; comment spans and opaque spans (string-like
 /// tokens spanning at least `vis_lines` lines) come from the same tokens.
-pub fn stageOne(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, source: []const u8, in: StageOneInput) !regions_types.GrammarEvidence {
+/// Closed host events (embed table + extent) are collected for hint derivation.
+pub fn stageOne(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, source: []const u8, in: StageOneInput) !StageOneResult {
     const grammar = lg.grammar;
     const tokens = try pipeline.grammarTokens(allocator, lg, source);
     const found = try pipeline.parseTokens(allocator, lg, source, tokens, .{});
     const spans = try collectSpans(allocator, grammar, source, tokens, in.vis_lines);
+
+    var hosts: std.ArrayList(regions_types.HostEvent) = .empty;
+    for (found) |ev| {
+        const pattern = grammar.patterns[ev.pattern_index];
+        const embed = pattern.embed orelse continue;
+        if (ev.unclosed) continue;
+        const extent_end = ev.region_end orelse continue;
+        const label = if (embed.label) |name| events.captureValue(ev.captures, name) else null;
+        try hosts.append(allocator, .{
+            .start = ev.start,
+            .end = ev.end,
+            .extent_end = extent_end,
+            .closer_len = closerLength(pattern, ev.captures),
+            .from_next_line = embed.from == .next_line,
+            .label = label,
+            .label_source = if (label != null) try std.fmt.allocPrint(allocator, "{s}:{s}", .{ lg.name, ev.type_name }) else null,
+        });
+    }
+
     return .{
-        .candidate = in.candidate,
-        .prose = grammar.prose_role,
-        .events = try reduceEvents(allocator, lg, found, in.weights, in.class_of),
-        .comments = spans.comments,
-        .opaque_spans = spans.opaque_spans,
+        .evidence = .{
+            .candidate = in.candidate,
+            .prose = grammar.prose_role,
+            .events = try reduceEvents(allocator, lg, found, in.weights, in.class_of),
+            .comments = spans.comments,
+            .opaque_spans = spans.opaque_spans,
+        },
+        .hosts = hosts.items,
     };
 }
 
@@ -365,21 +425,26 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedArgs, std
     const set = try buildCandidates(allocator, grammars);
 
     const evidences = try allocator.alloc(regions_types.GrammarEvidence, loaded.len);
+    var hosts: std.ArrayList(regions_types.HostEvent) = .empty;
     for (loaded, evidences, 0..) |lg, *ev, gi| {
-        ev.* = try stageOne(allocator, lg, source, .{
+        const one = try stageOne(allocator, lg, source, .{
             .weights = weights.table,
             .class_of = set.class_of[gi],
             .candidate = set.candidate_of[gi],
             .vis_lines = params.vis_lines,
         });
+        ev.* = one.evidence;
+        try hosts.appendSlice(allocator, one.hosts);
     }
+
+    const hints = try regions_hints.fromHostEvents(allocator, hosts.items, source, set.candidates, params);
 
     const ctx: regions_output.Context = .{
         .file = parsed.target_path,
         .params = params,
         .weights = weights.label,
         .stale = if (weights.table) |t| try t.staleGrammars(allocator, refs) else &.{},
-        .discovery = try regions_outcome.discover(allocator, source, evidences, set.candidates, params, .{}),
+        .discovery = try regions_outcome.discover(allocator, source, evidences, set.candidates, params, hints),
         .candidates = set.candidates,
         .grammar_names = grammar_names,
     };

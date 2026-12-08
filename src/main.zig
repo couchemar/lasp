@@ -363,5 +363,6 @@ test {
     _ = @import("parser/tokenizer_test.zig");
     _ = @import("query/evaluator_test.zig");
     _ = @import("regions/regions_test.zig");
+    _ = @import("regions/hints_test.zig");
     _ = @import("cli/regions_cmd_test.zig");
 }

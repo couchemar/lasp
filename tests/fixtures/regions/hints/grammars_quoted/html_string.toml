@@ -1,0 +1,16 @@
+[language]
+name = "html"
+extensions = [".html"]
+[comments]
+line = []
+[keywords]
+script = ["script"]
+type = ["type"]
+[[patterns]]
+type = "script"
+sequence = ["<", "script", "type", "=", "$kind:STRING", ">"]
+[[patterns.extent]]
+field = "script_end"
+terminator = "<"
+[[patterns.embed]]
+label = "kind"

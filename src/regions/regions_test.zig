@@ -1,4 +1,5 @@
 const evidence = @import("evidence.zig");
+const hints_mod = @import("hints.zig");
 const minish = @import("minish");
 const outcome = @import("outcome.zig");
 const std = @import("std");
@@ -276,7 +277,7 @@ test "property: classify matches the reference of Requirement 4" {
                 .margin = weights_pool[rnd.uintLessThan(usize, weights_pool.len)],
                 .prose_win = weights_pool[rnd.intRangeAtMost(usize, 1, 4)],
             };
-            const got = try outcome.classify(a, params, stats);
+            const got = try outcome.classify(a, params, stats, null);
             try testing.expect(outcome.outcomeEql(try reference(a, params, stats), got));
         }
         /// Requirement 3.4 then 4.1-4.5, written from the text.
@@ -511,7 +512,7 @@ test "diversity k counts classes, not class start lines (Requirement 2.4)" {
     };
     const cands = [_]types.Candidate{.{ .language = "x", .grammars = &[_]u32{0} }};
     const agg = try evidence.aggregate(a, source, &[_]types.GrammarEvidence{ev}, &cands, .{});
-    const per = try outcome.classifyAll(a, agg, .{}, .{});
+    const per = try outcome.classifyAll(a, agg, .{}, .{}, &.{});
     try testing.expectEqual(@as(u32, 2), per.classes[0][1]);
 }
 
@@ -574,7 +575,7 @@ test "blank lines take the previous non-blank Outcome, leading blanks the first 
     };
     const cands = [_]types.Candidate{.{ .language = "x", .grammars = &[_]u32{0} }};
     const agg = try evidence.aggregate(a, source, &[_]types.GrammarEvidence{ev}, &cands, .{});
-    const per = try outcome.classifyAll(a, agg, .{ .window = 1, .hysteresis = 1 }, .{});
+    const per = try outcome.classifyAll(a, agg, .{ .window = 1, .hysteresis = 1 }, .{}, &.{});
     try testing.expectEqual(@as(usize, 5), per.outcome.len);
     try testing.expect(outcome.outcomeEql(.{ .explained = 0 }, per.outcome[0]));
     try testing.expect(outcome.outcomeEql(.{ .explained = 0 }, per.outcome[1]));
@@ -604,4 +605,139 @@ test "an empty source gives no Region and no evidence" {
     const d = try outcome.discover(a, "", &[_]types.GrammarEvidence{ev}, &cands, .{}, .{});
     try testing.expectEqual(@as(usize, 0), d.regions.len);
     try testing.expectEqual(@as(usize, 0), d.evidence.len);
+}
+// ---------------------------------------------------------------------------
+// Hints (spec region-hints), Properties 4-6.
+const label_pool = [_][]const u8{ "alpha", "beta", "gamma" };
+/// Random full-line spans over `n_lines`; boundaries are the sorted unique span
+/// edges (what `hints.fromHostEvents` derives with `boundary_hints` 1).
+fn randomHints(rnd: std.Random, a: std.mem.Allocator, n_lines: usize, cand_n: usize, with_boundaries: bool) !types.Hints {
+    var spans: std.ArrayList(types.SpanHint) = .empty;
+    var bounds: std.ArrayList(usize) = .empty;
+    if (n_lines > 0) {
+        for (0..rnd.intRangeAtMost(usize, 0, 4)) |_| {
+            const first = rnd.uintLessThan(usize, n_lines);
+            const end = rnd.intRangeAtMost(usize, first + 1, n_lines);
+            try spans.append(a, .{
+                .first = @intCast(first),
+                .end = @intCast(end),
+                .label = label_pool[rnd.uintLessThan(usize, label_pool.len)],
+                .label_source = "g:t",
+                .candidate = if (rnd.boolean()) rnd.uintLessThan(u32, @intCast(cand_n)) else null,
+            });
+            try bounds.appendSlice(a, &.{ first, end });
+        }
+    }
+    std.mem.sort(usize, bounds.items, {}, std.sort.asc(usize));
+    var n: usize = 0;
+    for (bounds.items) |v| {
+        if (n == 0 or bounds.items[n - 1] != v) {
+            bounds.items[n] = v;
+            n += 1;
+        }
+    }
+    return .{ .boundaries = if (with_boundaries) bounds.items[0..n] else &.{}, .spans = spans.items };
+}
+// Feature: region-hints, Property 4: Nothing crosses a hint edge
+test "property: no Window and no Region crosses a hint edge" {
+    try minish.check(testing.allocator, seed_gen, struct {
+        fn prop(seed: u32) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var prng = std.Random.DefaultPrng.init(seed);
+            const rnd = prng.random();
+            const c = try randomCase(rnd, a, rnd.boolean());
+            const lines = try evidence.lineTable(a, c.source);
+            const h = try randomHints(rnd, a, lines.count(), c.candidates.len, true);
+            var params = c.params;
+            params.boundary_hints = 1;
+            const d = try outcome.discover(a, c.source, c.evidences, c.candidates, params, h);
+            for (h.boundaries) |b| {
+                if (b == 0 or b >= lines.count()) continue;
+                for (d.regions) |r| try testing.expect(!(r.line <= b and b < r.end_line));
+                for (0..lines.count()) |li| {
+                    const wb = window.windowBounds(li, params.window, lines.count(), h);
+                    try testing.expect(!(wb.lo < b and b < wb.hi));
+                }
+            }
+            // Boundary and class hints both off: the output is the no-hints output.
+            var off = c.params;
+            off.boundary_hints = 0;
+            off.class_hint = 0;
+            const plain = try outcome.discover(a, c.source, c.evidences, c.candidates, off, .{});
+            const spans_only: types.Hints = .{ .spans = h.spans };
+            const hinted = try outcome.discover(a, c.source, c.evidences, c.candidates, off, spans_only);
+            try expectSameDiscovery(plain, hinted);
+            for (hinted.regions) |r| try testing.expect(r.label == null);
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+// Feature: region-hints, Property 5: Boundary hints ignore labels
+test "property: replacing every label changes only the label fields" {
+    try minish.check(testing.allocator, seed_gen, struct {
+        fn prop(seed: u32) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var prng = std.Random.DefaultPrng.init(seed);
+            const rnd = prng.random();
+            const c = try randomCase(rnd, a, rnd.boolean());
+            const lines = try evidence.lineTable(a, c.source);
+            const h = try randomHints(rnd, a, lines.count(), c.candidates.len, true);
+            const relabeled = try a.dupe(types.SpanHint, h.spans);
+            for (relabeled) |*s| s.label = "other";
+            var params = c.params;
+            params.class_hint = 0;
+            const x = try outcome.discover(a, c.source, c.evidences, c.candidates, params, h);
+            const y = try outcome.discover(a, c.source, c.evidences, c.candidates, params, .{ .boundaries = h.boundaries, .spans = relabeled });
+            try expectSameDiscovery(x, y);
+        }
+    }.prop, .{ .num_runs = 100 });
+}
+// Feature: region-hints, Property 6: Class hints never create evidence
+test "property: a class hint explains only eligible candidates or forces unknown" {
+    try minish.check(testing.allocator, seed_gen, struct {
+        fn prop(seed: u32) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var prng = std.Random.DefaultPrng.init(seed);
+            const rnd = prng.random();
+            const c = try randomCase(rnd, a, rnd.boolean());
+            const lines = try evidence.lineTable(a, c.source);
+            const h = try randomHints(rnd, a, lines.count(), c.candidates.len, false);
+            var params = c.params;
+            params.class_hint = weights_pool[rnd.intRangeAtMost(usize, 1, weights_pool.len - 1)] * 5;
+            const with = try outcome.discover(a, c.source, c.evidences, c.candidates, params, h);
+            params.class_hint = 0;
+            const without = try outcome.discover(a, c.source, c.evidences, c.candidates, params, h);
+            const span_of = try hints_mod.innermostSpans(a, lines.count(), h.spans);
+            try testing.expectEqual(without.evidence.len, with.evidence.len);
+            for (with.evidence, without.evidence) |w, wo| {
+                try testing.expectEqual(w.line, wo.line);
+                const labeled: ?u32 = if (span_of[w.line - 1]) |si| h.spans[si].candidate else null;
+                if (outcome.outcomeEql(w.outcome, wo.outcome)) continue;
+                var one: [1]u32 = undefined;
+                const named = outcomeNames(w.outcome, &one);
+                switch (w.outcome) {
+                    .unknown => {
+                        // Requirement 4.3: only an unobservable labeled Candidate forces unknown.
+                        const lc = labeled orelse return error.UnknownWithoutLabel;
+                        try testing.expect(!w.candidates[lc].observable);
+                    },
+                    .explained, .ambiguous => {
+                        for (named) |ci| {
+                            const lc = w.candidates[ci];
+                            try testing.expect(lc.observable and lc.score > 0 and lc.coverage >= params.min_cov);
+                        }
+                        // A changed Outcome must involve the labeled Candidate.
+                        const lab = labeled orelse return error.ChangedWithoutLabel;
+                        try testing.expect(std.mem.indexOfScalar(u32, named, lab) != null);
+                    },
+                    .prose => return error.HintCreatedProse,
+                }
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
 }

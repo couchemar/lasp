@@ -71,6 +71,7 @@ pub const Pattern = struct {
     prior: f32 = 1.0,
     count_specs: []const CountSpec = &.{},
     extent: ?ExtentSpec = null,
+    embed: ?EmbedSpec = null,
 };
 
 /// Kind axis: a resolved reference, not a per-kind variant. The fixed default Kind_Table
@@ -133,7 +134,9 @@ pub const ExtentMode = union(enum) {
         close: []const u8,
     },
     terminator: struct {
-        terminator: []const u8,
+        terminator: []const u8 = "",
+        /// `terminator_capture`: the terminator text is this capture's value.
+        capture: ?[]const u8 = null,
         at_column: ?u16 = null,
     },
 };
@@ -143,6 +146,15 @@ pub const ExtentMode = union(enum) {
 pub const ExtentSpec = struct {
     field: []const u8,
     mode: ExtentMode,
+};
+
+pub const EmbedFrom = enum { next_line, end };
+
+/// `[[patterns.embed]]`: the pattern's extent interior is an embedded part of
+/// another language. `label` names a capture holding the raw language label.
+pub const EmbedSpec = struct {
+    label: ?[]const u8 = null,
+    from: EmbedFrom = .next_line,
 };
 
 pub const BlockConfig = struct {
@@ -309,23 +321,41 @@ fn parseExtentSpec(
     const has_open = et.has("open");
     const has_close = et.has("close");
     const has_terminator = et.has("terminator");
+    const has_terminator_capture = et.has("terminator_capture");
     const has_at_column = et.has("at_column");
+    const has_terminator_mode = has_terminator or has_terminator_capture;
 
-    if (has_terminator and (has_open or has_close)) return error.ExtentModeConflict;
-    if (!has_open and !has_close and !has_terminator) return error.ExtentNoMode;
-    if (has_open != has_close and !has_terminator) return error.ExtentIncompleteBalanced;
-    if (has_at_column and !has_terminator) return error.ExtentAtColumnWithoutTerminator;
+    if (has_terminator and has_terminator_capture) return error.ExtentModeConflict;
+    if (has_terminator_mode and (has_open or has_close)) return error.ExtentModeConflict;
+    if (!has_open and !has_close and !has_terminator_mode) return error.ExtentNoMode;
+    if (has_open != has_close and !has_terminator_mode) return error.ExtentIncompleteBalanced;
+    if (has_at_column and !has_terminator_mode) return error.ExtentAtColumnWithoutTerminator;
 
-    const mode: ExtentMode = if (has_terminator) blk: {
-        const term_str = try r.reqString(et, .{ .name = "terminator", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
-        if (term_str.len == 0 or term_str.len > 8) return error.InvalidExtentDelimiter;
+    const mode: ExtentMode = if (has_terminator_mode) blk: {
+        var terminator: []const u8 = "";
+        var terminator_capture: ?[]const u8 = null;
+        if (has_terminator) {
+            const term_str = try r.reqString(et, .{ .name = "terminator", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
+            if (term_str.len == 0 or term_str.len > 8) return error.InvalidExtentDelimiter;
+            terminator = try allocator.dupe(u8, term_str);
+        } else {
+            const cap_name = try r.reqString(et, .{ .name = "terminator_capture", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
+            if (cap_name.len == 0) return error.InvalidExtentDelimiter;
+            var found = false;
+            for (captures) |cap| {
+                if (std.mem.eql(u8, cap.field_name, cap_name)) found = true;
+            }
+            if (!found) return error.TerminatorCaptureNotCapture;
+            terminator_capture = try allocator.dupe(u8, cap_name);
+        }
         var at_column: ?u16 = null;
         if (has_at_column) {
             const col = (try r.optInt(et, .{ .name = "at_column", .invalid = error.InvalidExtentAtColumn }, 0, 65535)).?;
             at_column = std.math.cast(u16, col) orelse return error.InvalidExtentAtColumn;
         }
         break :blk .{ .terminator = .{
-            .terminator = try allocator.dupe(u8, term_str),
+            .terminator = terminator,
+            .capture = terminator_capture,
             .at_column = at_column,
         } };
     } else blk: {
@@ -347,6 +377,40 @@ fn parseExtentSpec(
     }
 
     return .{ .field = field, .mode = mode };
+}
+
+/// Parses and validates the optional `[[patterns.embed]]` table. It requires
+/// an extent on the same pattern (the Interior is the extent's interior) and,
+/// when `label` is present, that it names a declared capture.
+fn parseEmbedSpec(
+    r: Reader,
+    pattern_table: Node,
+    captures: []const Capture,
+    extent: ?ExtentSpec,
+    allocator: std.mem.Allocator,
+) GrammarError!?EmbedSpec {
+    const embed_list = (try r.optTableArray(pattern_table, .{ .name = "embed", .path = "patterns[].embed" })) orelse return null;
+    if (embed_list.len() > 1) return error.DuplicateEmbedTable;
+    if (embed_list.len() == 0) return null;
+    if (extent == null) return error.EmbedWithoutExtent;
+    const et = embed_list.at(0);
+
+    const label = if (try r.optString(et, .{ .name = "label", .path = "patterns[].embed.label" })) |name| blk: {
+        var found = false;
+        for (captures) |cap| {
+            if (std.mem.eql(u8, cap.field_name, name)) found = true;
+        }
+        if (!found) return error.EmbedLabelNotCapture;
+        break :blk try allocator.dupe(u8, name);
+    } else null;
+
+    const from = if (try r.optString(et, .{ .name = "from", .path = "patterns[].embed.from" })) |value| blk: {
+        if (std.mem.eql(u8, value, "next_line")) break :blk EmbedFrom.next_line;
+        if (std.mem.eql(u8, value, "end")) break :blk EmbedFrom.end;
+        return error.InvalidEmbedFrom;
+    } else EmbedFrom.next_line;
+
+    return .{ .label = label, .from = from };
 }
 
 const SequenceElementResult = struct {
@@ -658,6 +722,7 @@ fn parsePattern(
     // Phase D: [[patterns.extent]] tables (validated after captures and
     // count specs exist so field collisions are caught deterministically).
     const extent_spec = try parseExtentSpec(r, pattern_table, captures.items, count_specs, allocator);
+    const embed_spec = try parseEmbedSpec(r, pattern_table, captures.items, extent_spec, allocator);
 
     return .{
         .type_name = type_name,
@@ -665,6 +730,7 @@ fn parsePattern(
         .captures = try captures.toOwnedSlice(allocator),
         .count_specs = count_specs,
         .extent = extent_spec,
+        .embed = embed_spec,
         .position = try parsePatternPosition(r, pattern_table),
         .prior = try parsePatternPrior(r, pattern_table),
         .constraints = try parsePatternConstraints(r, pattern_table, allocator),
@@ -1009,6 +1075,7 @@ fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
     try writeCaptureTables(w, pattern);
     try writeCountTables(w, pattern);
     try writeExtentTable(w, pattern);
+    try writeEmbedTable(w, pattern);
     try w.writeAll("\n");
 }
 
@@ -1158,15 +1225,32 @@ fn writeExtentTable(w: anytype, pattern: Pattern) !void {
                 try w.writeAll("\"\n");
             },
             .terminator => |t| {
-                try w.writeAll("terminator = \"");
-                try writeEscaped(w, t.terminator);
-                try w.writeAll("\"\n");
+                if (t.capture) |cap| {
+                    try w.writeAll("terminator_capture = \"");
+                    try writeEscaped(w, cap);
+                    try w.writeAll("\"\n");
+                } else {
+                    try w.writeAll("terminator = \"");
+                    try writeEscaped(w, t.terminator);
+                    try w.writeAll("\"\n");
+                }
                 if (t.at_column) |c| {
                     try w.print("at_column = {d}\n", .{c});
                 }
             },
         }
     }
+}
+
+fn writeEmbedTable(w: anytype, pattern: Pattern) !void {
+    const embed = pattern.embed orelse return;
+    try w.writeAll("\n[[patterns.embed]]\n");
+    if (embed.label) |label| {
+        try w.writeAll("label = \"");
+        try writeEscaped(w, label);
+        try w.writeAll("\"\n");
+    }
+    if (embed.from == .end) try w.writeAll("from = \"end\"\n");
 }
 
 fn writeBlocksSection(w: anytype, grammar: Grammar) !void {
