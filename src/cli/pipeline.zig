@@ -114,8 +114,7 @@ pub fn selectTokens(allocator: std.mem.Allocator, tokens: []const Token, names: 
     return .{ .tokens = try kept.toOwnedSlice(allocator), .names = try kept_names.toOwnedSlice(allocator) };
 }
 /// Source + compiled grammar to structural events: tokenize (vocabulary when
-/// the grammar declares `[tokens]`), `engine.parse`, then the case-insensitive
-/// `--node` filter.
+/// the grammar declares `[tokens]`), then `parseTokens`.
 pub fn parseEvents(
     allocator: std.mem.Allocator,
     lg: LoadedGrammar,
@@ -124,8 +123,24 @@ pub fn parseEvents(
     alternatives: bool,
     resemble: bool,
 ) ![]events.StructuralEvent {
-    const grammar = lg.grammar;
     const tokens = try grammarTokens(allocator, lg, source);
+    return parseTokens(allocator, lg, source, tokens, node_filter, alternatives, resemble);
+}
+
+/// Tokens + compiled grammar to structural events: `engine.parse`, then the
+/// case-insensitive `--node` filter. Callers that already tokenized (the
+/// Regions_Command reuses the tokens for events, opaque bytes and comments)
+/// call this directly so one token stream feeds every consumer.
+pub fn parseTokens(
+    allocator: std.mem.Allocator,
+    lg: LoadedGrammar,
+    source: []const u8,
+    tokens: []const Token,
+    node_filter: ?[]const u8,
+    alternatives: bool,
+    resemble: bool,
+) ![]events.StructuralEvent {
+    const grammar = lg.grammar;
     // --resemble implies collecting alternatives so resemblance candidates are
     // surfaced through the alternatives path.
     const collect_alternatives = alternatives or resemble;

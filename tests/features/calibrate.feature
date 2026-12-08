@@ -112,6 +112,11 @@ Feature: calibrate weights table
     And stdout contains "skipped_grammars = [ { grammar = \"generic.toml\", reason = \"no_language\" } ]\n"
     And stdout does not contain "grammar = \"generic.toml\"\n"
     And stderr is empty
+  Scenario: a prose-role grammar is skipped
+    When I run "calibrate tests/fixtures/calibrate/corpus --grammar-dir tests/fixtures/calibrate/grammars_prose"
+    Then the exit code is 0
+    And stdout contains "skipped_grammars = [ { grammar = \"prose.toml\", reason = \"prose_role\" } ]\n"
+    And stderr is empty
   Scenario: a corpus with one language gives no measured weight
     When I run "calibrate tests/fixtures/calibrate/corpus --grammar-dir tests/fixtures/calibrate/grammars_py_only"
     Then the exit code is 0

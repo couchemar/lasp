@@ -65,6 +65,7 @@ pub const GrammarError = error{
     TooManyExtentTables,
     InvalidExtensionsList,
     EmptyLanguageName,
+    InvalidLanguageRole,
     ReservedCaptureName,
     ReservedFieldName,
     WrongValueType,

@@ -1,0 +1,6 @@
+[language]
+role = "prose"
+
+[[patterns]]
+type = "sentence"
+sequence = ["$word:IDENTIFIER", "$next:IDENTIFIER"]

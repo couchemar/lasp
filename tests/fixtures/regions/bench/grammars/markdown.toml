@@ -1,0 +1,36 @@
+[language]
+name = "markdown"
+
+[comments]
+line = []
+
+[[patterns]]
+type = "heading"
+sequence = ["#", "$title:IDENTIFIER"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+
+[[patterns]]
+type = "subheading"
+sequence = ["#", "#", "$title:IDENTIFIER"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+
+[[patterns]]
+type = "fence"
+sequence = ["`", "`", "`"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"
+
+[[patterns]]
+type = "bullet"
+sequence = ["-", "$item:IDENTIFIER"]
+position = "start"
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"

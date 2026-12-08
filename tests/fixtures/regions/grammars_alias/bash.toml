@@ -1,0 +1,37 @@
+[language]
+name = "bash"
+extensions = [".sh"]
+
+[keywords]
+echo = ["echo"]
+cd = ["cd"]
+ls = ["ls"]
+mkdir = ["mkdir"]
+
+[[patterns]]
+type = "assign"
+sequence = ["$name:IDENTIFIER", "=", "$value:IDENTIFIER"]
+
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]
+
+[[patterns]]
+type = "word_pair"
+sequence = ["$a:IDENTIFIER", "$b:IDENTIFIER"]
+
+[[patterns]]
+type = "echo"
+sequence = ["echo", "$arg:IDENTIFIER"]
+
+[[patterns]]
+type = "cd"
+sequence = ["cd", "$dir:IDENTIFIER"]
+
+[[patterns]]
+type = "ls"
+sequence = ["ls", "$arg:IDENTIFIER"]
+
+[[patterns]]
+type = "mkdir"
+sequence = ["mkdir", "$dir:IDENTIFIER"]

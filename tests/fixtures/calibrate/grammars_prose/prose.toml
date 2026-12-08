@@ -1,0 +1,8 @@
+[language]
+name = "prose"
+extensions = [".txt"]
+role = "prose"
+
+[[patterns]]
+type = "word"
+sequence = ["identifier"]

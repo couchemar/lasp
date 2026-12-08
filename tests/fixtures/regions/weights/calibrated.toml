@@ -1,0 +1,187 @@
+[meta]
+format = 1
+grammar_dir = "tests/fixtures/regions/grammars"
+labeled_files = 4
+skipped = []
+skipped_grammars = []
+no_other_language = []
+
+[meta.lines]
+bash = 21
+javascript = 3
+python = 5
+typescript = 3
+
+[[pattern]]
+grammar = "bash.toml"
+grammar_hash = "96a74bc739f977e5"
+pattern = 0
+type = "assign"
+category = "generic"
+n_fire_own = 0
+n_fire_other = 0
+lines_other = 11
+
+[[pattern]]
+grammar = "bash.toml"
+grammar_hash = "96a74bc739f977e5"
+pattern = 1
+type = "call"
+category = "generic"
+n_fire_own = 0
+n_fire_other = 3
+lines_other = 11
+weight = 0.4421
+
+[[pattern]]
+grammar = "bash.toml"
+grammar_hash = "96a74bc739f977e5"
+pattern = 2
+type = "word_pair"
+category = "generic"
+n_fire_own = 8
+n_fire_other = 6
+lines_other = 11
+weight = 0.2169
+
+[[pattern]]
+grammar = "bash.toml"
+grammar_hash = "96a74bc739f977e5"
+pattern = 3
+type = "echo"
+category = "word"
+n_fire_own = 4
+n_fire_other = 0
+lines_other = 11
+weight = 1.0000
+
+[[pattern]]
+grammar = "bash.toml"
+grammar_hash = "96a74bc739f977e5"
+pattern = 4
+type = "cd"
+category = "word"
+n_fire_own = 2
+n_fire_other = 0
+lines_other = 11
+weight = 1.0000
+
+[[pattern]]
+grammar = "bash.toml"
+grammar_hash = "96a74bc739f977e5"
+pattern = 5
+type = "ls"
+category = "word"
+n_fire_own = 2
+n_fire_other = 0
+lines_other = 11
+weight = 1.0000
+
+[[pattern]]
+grammar = "bash.toml"
+grammar_hash = "96a74bc739f977e5"
+pattern = 6
+type = "mkdir"
+category = "word"
+n_fire_own = 2
+n_fire_other = 0
+lines_other = 11
+weight = 1.0000
+
+[[pattern]]
+grammar = "js.toml"
+grammar_hash = "71c90e4c102decfc"
+pattern = 0
+type = "function"
+category = "word"
+n_fire_own = 1
+n_fire_other = 1
+lines_other = 29
+weight = 0.7962
+
+[[pattern]]
+grammar = "js.toml"
+grammar_hash = "71c90e4c102decfc"
+pattern = 1
+type = "call"
+category = "generic"
+n_fire_own = 1
+n_fire_other = 5
+lines_other = 29
+weight = 0.4732
+
+[[pattern]]
+grammar = "python.toml"
+grammar_hash = "8981099d8665478f"
+pattern = 0
+type = "def"
+category = "word"
+n_fire_own = 1
+n_fire_other = 2
+lines_other = 27
+weight = 0.6703
+
+[[pattern]]
+grammar = "python.toml"
+grammar_hash = "8981099d8665478f"
+pattern = 1
+type = "for"
+category = "word"
+n_fire_own = 1
+n_fire_other = 2
+lines_other = 27
+weight = 0.6703
+
+[[pattern]]
+grammar = "python.toml"
+grammar_hash = "8981099d8665478f"
+pattern = 2
+type = "import"
+category = "word"
+n_fire_own = 1
+n_fire_other = 2
+lines_other = 27
+weight = 0.6703
+
+[[pattern]]
+grammar = "python_split.toml"
+grammar_hash = "cc45f9d7747fb167"
+pattern = 0
+type = "call"
+category = "generic"
+n_fire_own = 2
+n_fire_other = 6
+lines_other = 27
+weight = 0.4160
+
+[[pattern]]
+grammar = "python_split.toml"
+grammar_hash = "cc45f9d7747fb167"
+pattern = 1
+type = "assign"
+category = "generic"
+n_fire_own = 0
+n_fire_other = 0
+lines_other = 27
+
+[[pattern]]
+grammar = "ts.toml"
+grammar_hash = "624d9a5d6048879a"
+pattern = 0
+type = "function"
+category = "word"
+n_fire_own = 1
+n_fire_other = 1
+lines_other = 29
+weight = 0.7962
+
+[[pattern]]
+grammar = "ts.toml"
+grammar_hash = "624d9a5d6048879a"
+pattern = 1
+type = "call"
+category = "generic"
+n_fire_own = 1
+n_fire_other = 5
+lines_other = 29
+weight = 0.4732

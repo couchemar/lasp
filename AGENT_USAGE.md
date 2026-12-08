@@ -562,6 +562,71 @@ The effective weight of a pattern is its measured weight when the table has one 
 - Specificity between related languages (JavaScript and TypeScript, C and Java) is not separated: vocabulary they share lowers the weight of patterns distinctive to either.
 - Generic `call` and `assignment` patterns get low weight, which can make a language whose grammar has mostly such patterns look weak.
 
+## `lasp regions`
+
+`lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]` discovers which grammars explain which parts of one file. It has no host grammar and no mapping table: every grammar of the set runs on the whole source, regardless of `extensions`, and the command reports contiguous regions with an outcome each.
+
+```bash
+lasp regions tests/fixtures/regions/sources/neutral.txt --grammar-dir tests/fixtures/regions/grammars
+lasp regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir tests/fixtures/regions/grammars --jsonl --evidence
+cat tests/fixtures/regions/sources/unknown.txt | lasp regions - --grammar-dir tests/fixtures/regions/grammars --param window=7
+```
+
+### The three stages
+
+1. **Grammar execution.** Every grammar runs independently with its own tokenizer. Each event keeps its grammar identity, pattern index, region bytes and `unclosed` state. An unclosed event contributes only `start..end`, never its EOF-reaching region end.
+2. **Evidence.** Each content byte covered by a grammar's events is credited with the highest effective weight among the covering events; comment bytes get `comment_weight` when nothing credits more. A candidate's credit is the maximum over its grammars (a union, never a sum). Diversity is `log2(1 + k)`, where `k` counts the candidate's equivalence classes with at least one event starting in the span whose weight is at least `tau_d` (a class counts once however many of its events start there). Two patterns are equivalent when their sequences are equal element by element ignoring capture names and their count/extent specs are equal, so installing a duplicate grammar cannot raise a score. Bytes inside a grammar's long string-like tokens are opaque: a grammar whose opaque bytes exceed `1 - vis_share` of a window is unobservable there (not a loser), and opaque bytes common to every grammar of a candidate leave both its numerator and its denominator.
+3. **Regions.** Per line and candidate, `coverage` is credited bytes over the denominator in the line's window and `score = coverage × diversity`. Window sums use prefix sums and class presence a sliding count, so the cost after grammar execution is linear in bytes and lines per candidate. A candidate is eligible when it is observable, its coverage is at least `min_cov` and its score is above 0. Outcomes are `explained` (one eligible candidate at or above `best × (1 - margin)`), `ambiguous` (two or more), `unknown` (none) or `prose`. A line whose only credit is comments or events below `tau_d` has score 0, so it is `unknown`, never a zero-score tie. Blank lines take the outcome of the previous non-blank line (the first non-blank line at the start of the file). A run shorter than `hysteresis` lines takes the outcome of the previous kept run (the first run is exempt), then maximal equal runs become regions.
+
+### Candidates and prose
+
+A candidate is a language association shared by one or more grammars, or a grammar without one (it stands alone). Grammars that share `[language] name` are one candidate. A grammar with `[language] role = "prose"` detects prose instead: it never competes as a language, and lines it covers are excluded from every candidate's numerator and denominator. `prose` is the only accepted role.
+
+### Outcomes and parameters
+
+| Param | Default | Meaning |
+|---|---|---|
+| `window` | 9 | Lines in the sliding window (`window / 2` each side) |
+| `min_cov` | 0.20 | Minimum coverage for a candidate to be eligible |
+| `margin` | 0.15 | Relative margin: eligible candidates at or above `best × (1 - margin)` |
+| `hysteresis` | 3 | Shortest run kept as its own region |
+| `tau_d` | 0.50 | Minimum pattern weight counted in diversity |
+| `vis_lines` | 3 | A string token spanning this many lines is opaque |
+| `vis_share` | 0.50 | Opaque share above `1 - vis_share` makes a grammar unobservable |
+| `prose_share` | 0.60 | Covered share for a line to be prose |
+| `prose_win` | 0.50 | Prose share of a window that makes its line prose |
+| `comment_weight` | 1.00 | Credit for comment bytes |
+
+`--param name=value` overrides one threshold and may be repeated (last wins). Integer params must be at least 1; the others range over 0 to 1. An unknown name or a bad value is a usage error. Every effective value is echoed in the output.
+
+### Weights
+
+Effective weights come from `--weights <file>`, else `.lasp/weights.toml` when it exists, else the corpus-free shape-category fallback (see `lasp calibrate`). The output echoes the source (`shape` for the fallback) and lists stale grammars whose file hash no longer matches the table. A missing table is `error: weights file not found: <path>`; a table that is not TOML is `error: invalid TOML syntax in weights file: <path>`; any other table error names the file (`error: invalid weights file <path>: <detail>`). All exit 1.
+
+### Output
+
+Wrapped JSON by default:
+
+```json
+{ "file": "s", "params": { "window": 9, "min_cov": 0.20, ... }, "weights": "shape", "stale_grammars": [],
+  "regions": [ { "start": 0, "end": 19, "line": 1, "end_line": 3, "outcome": "ambiguous",
+                 "languages": ["javascript", "typescript"],
+                 "candidates": [ { "language": "javascript", "coverage": 0.75, "score": 0.75, "classes": 1,
+                                   "grammars": [ { "grammar": "js.toml", "coverage": 0.75 } ] } ],
+                 "unobservable": [] } ] }
+```
+
+`explained` regions carry `language` (or `language: null` and `grammar` for an unassociated grammar) instead of `languages`. With `--jsonl`, one `params` record comes first, then one `region` record per region, all with a `kind` and the `file`. `--evidence` (only with `--jsonl`) adds one `evidence` record per non-blank line with its outcome and each candidate's coverage, score and observability. A region's `candidates` lists those with coverage above 0 over the region's own lines, best score first (ties: coverage, then grammar-directory order); its `unobservable` lists the candidates unobservable on more than half of its lines, for example when a stray `'` makes every tokenizer swallow the following lines into one string.
+
+`tools/regions_bench.sh` runs the command on tracked benchmark fixtures with per-line truth labels (`tests/fixtures/regions/bench/`) and prints correct, honest-ambiguous, wrong and unknown shares, boundary error and purity. It is a measurement, not a gate.
+
+### Open limits
+
+- Prose beside code is not always separated, and comment-heavy code can be mistaken for prose.
+- Related languages (JS/TS, C/Java) that share vocabulary often come out `ambiguous`; that is honest, not an error.
+- Bash command lines are weakly covered by identifier-shaped patterns.
+- Thresholds are uncalibrated prototype values; tune them per grammar set with `--param`.
+
 ## Writing a Grammar
 
 Grammars are TOML files. You can write one for any language without recompiling LASP.

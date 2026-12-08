@@ -1,0 +1,29 @@
+[language]
+name = "html"
+
+[comments]
+line = []
+block_open = "<!--"
+block_close = "-->"
+
+[[patterns]]
+type = "open_tag"
+sequence = ["<", "$tag:IDENTIFIER"]
+[[patterns.extent]]
+field = "tag_end"
+terminator = ">"
+
+[[patterns]]
+type = "close_tag"
+sequence = ["<", "/", "$tag:IDENTIFIER", ">"]
+
+[[patterns]]
+type = "attribute"
+sequence = ["$name:IDENTIFIER", "=", "$value:STRING"]
+
+[[patterns]]
+type = "doctype"
+sequence = ["<", "!"]
+[[patterns.extent]]
+field = "tag_end"
+terminator = ">"

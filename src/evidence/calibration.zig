@@ -4,7 +4,7 @@ const shape = @import("shape.zig");
 pub const SkipReason = enum { ambiguous, unlabeled };
 
 /// Why a grammar was not measured.
-pub const GrammarSkipReason = enum { no_language };
+pub const GrammarSkipReason = enum { no_language, prose_role };
 
 pub const LangLines = struct { language: []const u8, lines: u64 };
 

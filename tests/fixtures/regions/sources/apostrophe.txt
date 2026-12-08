@@ -1,0 +1,6 @@
+cd it's
+echo one
+echo two
+echo three
+echo four
+ls five's

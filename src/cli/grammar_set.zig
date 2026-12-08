@@ -19,6 +19,7 @@ pub fn byteLessThan(_: void, a: []const u8, b: []const u8) bool {
 }
 
 pub const default_grammar_dir = ".lasp/grammars";
+pub const default_weights_path = ".lasp/weights.toml";
 
 pub const LoadedGrammar = struct {
     name: []const u8,

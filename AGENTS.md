@@ -80,6 +80,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Arity | `./tools/arity_report.sh $L` | new functions with many parameters (default threshold 4) |
 | Structs | `./tools/struct_report.sh $L` | new repeated field groups (a shared struct candidate) |
 | Callers | `./tools/callers.sh --exclude-tests <symbol> src --grammar-dir <dir>` | blast radius before changing a function's contract |
+| Region benchmark | `./tools/regions_bench.sh $L` | after a change to `lasp regions` or its fixture grammars: correct / honest-ambiguous / wrong / unknown shares, boundary error, purity |
 
 Situational:
 - Engine changes that touch per-candidate bookkeeping: `./tools/scale_check.sh .bin/lasp $L` (human timing check; the `ScanStats` counter tests are the gate).
@@ -104,6 +105,12 @@ Section 1 `Hot functions` ranks callees by production call sites, section 2 `Wid
 ./tools/near_dups.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Lists pairs of functions whose normalized token shapes are similar, not identical (difflib ratio over identifiers/keywords collapsed to `I`, strings to `S`, numbers to `N`, punctuation kept). Production code only by default (test files and test blocks skipped); `--include-tests` scans everything. `NEAR_DUP_THRESHOLD` (0.8), `NEAR_DUP_MIN_TOKENS` (8), `NEAR_DUP_TOP` (40) and `SCAN_GLOB` override the defaults. Complements the exact `Duplicate bodies` section of `hot_paths.sh`: it finds near-misses, but small functions can score high for shallow reasons, so read the pairs. A pair inside a test block is annotated with the test's name, which makes unrelated same-shape closures (local `prop` functions) easy to dismiss. Exit 0 on a report, 2 on a usage or tool failure.
+
+**Region-benchmark report (`lasp regions` on `tests/fixtures/regions/bench/`):**
+```bash
+./tools/regions_bench.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Runs `lasp regions <file> --grammar-dir tests/fixtures/regions/bench/grammars --jsonl --evidence` on every benchmark source and compares each non-blank line's Outcome with its `<file>.truth` label (`start-end label` per line; a language, `unknown`, `prose`, or `a|b` for honest ambiguity). Prints per-fixture and total shares of correct, honest-ambiguous, wrong and unknown lines, answered precision, the mean boundary error (lines from each truth boundary to the nearest Region start) and Region purity. The definitions are in the script header. It measures the evidence model; it is not a gate. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Function-size report (LASP on its own `src/**/*.zig`):**
 ```bash

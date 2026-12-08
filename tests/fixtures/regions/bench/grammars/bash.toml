@@ -1,0 +1,58 @@
+[language]
+name = "bash"
+
+[comments]
+line = ["#"]
+
+[keywords]
+control = ["if", "then", "else", "fi", "for", "do", "done", "in", "while", "case", "esac"]
+builtin = ["echo", "cd", "export", "local", "set", "exit", "source", "function"]
+
+[[patterns]]
+type = "conditional"
+sequence = ["if", "["]
+
+[[patterns]]
+type = "fi"
+sequence = ["fi"]
+
+[[patterns]]
+type = "for_loop"
+sequence = ["for", "$var:IDENTIFIER", "in"]
+
+[[patterns]]
+type = "done"
+sequence = ["done"]
+
+[[patterns]]
+type = "echo"
+sequence = ["echo"]
+
+[[patterns]]
+type = "cd"
+sequence = ["cd"]
+
+[[patterns]]
+type = "export"
+sequence = ["export", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "local"
+sequence = ["local", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "set_flags"
+sequence = ["set", "-"]
+
+[[patterns]]
+type = "function"
+sequence = ["$name:IDENTIFIER", "(", ")"]
+position = "start"
+
+[[patterns]]
+type = "then"
+sequence = ["then"]
+
+[[patterns]]
+type = "exit"
+sequence = ["exit"]

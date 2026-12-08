@@ -129,6 +129,10 @@ fn buildCalibration(allocator: std.mem.Allocator, grammar_dir: []const u8, set: 
     var skipped_grammars: std.ArrayList(calibration.SkippedGrammar) = .empty;
     var no_other: std.ArrayList([]const u8) = .empty;
     for (set) |lg| {
+        if (lg.grammar.prose_role) {
+            try skipped_grammars.append(allocator, .{ .grammar = lg.name, .reason = .prose_role });
+            continue;
+        }
         const language = lg.grammar.language orelse {
             try skipped_grammars.append(allocator, .{ .grammar = lg.name, .reason = .no_language });
             continue;

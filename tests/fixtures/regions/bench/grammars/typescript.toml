@@ -1,0 +1,73 @@
+[language]
+name = "typescript"
+
+[comments]
+line = ["//"]
+block_open = "/*"
+block_close = "*/"
+
+[keywords]
+definition = ["function", "const", "let", "var", "class", "new", "interface", "type", "enum"]
+module = ["import", "export", "from"]
+control = ["if", "else", "for", "while", "return"]
+types = ["string", "number", "boolean", "void"]
+
+[[patterns]]
+type = "function"
+sequence = ["function", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "const"
+sequence = ["const", "$name:IDENTIFIER", "="]
+
+[[patterns]]
+type = "let"
+sequence = ["let", "$name:IDENTIFIER", "="]
+
+[[patterns]]
+type = "import"
+sequence = ["import", "$name:IDENTIFIER", "from"]
+
+[[patterns]]
+type = "export"
+sequence = ["export", "function"]
+
+[[patterns]]
+type = "class"
+sequence = ["class", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "new"
+sequence = ["new", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "return"
+sequence = ["return"]
+
+[[patterns]]
+type = "arrow"
+sequence = ["=", ">"]
+
+[[patterns]]
+type = "interface"
+sequence = ["interface", "$name:IDENTIFIER", "{"]
+
+[[patterns]]
+type = "type_alias"
+sequence = ["type", "$name:IDENTIFIER", "="]
+
+[[patterns]]
+type = "annotation_string"
+sequence = [":", "string"]
+
+[[patterns]]
+type = "annotation_number"
+sequence = [":", "number"]
+
+[[patterns]]
+type = "annotation_boolean"
+sequence = [":", "boolean"]
+
+[[patterns]]
+type = "annotation_void"
+sequence = [":", "void"]

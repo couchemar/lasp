@@ -98,6 +98,7 @@ pub fn grammarErrorMessage(err: GrammarError) []const u8 {
         error.TooManyExtentTables => "at most one [[patterns.extent]] table per pattern",
         error.InvalidExtensionsList => "[language] extensions must be an array of non-empty strings",
         error.EmptyLanguageName => "invalid value for '[language] name': expected a non-empty string",
+        error.InvalidLanguageRole => "invalid value for '[language] role': expected \"prose\"",
         error.ReservedCaptureName => "invalid capture name: reserved for an event field",
         error.ReservedFieldName => "invalid field name: reserved for an event field",
         error.OutOfMemory => "out of memory",

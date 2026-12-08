@@ -1,0 +1,57 @@
+[language]
+name = "c"
+
+[comments]
+line = ["//"]
+block_open = "/*"
+block_close = "*/"
+
+[keywords]
+preprocessor = ["include", "define", "ifdef", "endif"]
+type = ["struct", "typedef", "int", "char", "void", "unsigned", "static", "const"]
+control = ["if", "else", "for", "while", "return", "sizeof"]
+library = ["printf", "malloc", "free", "NULL"]
+
+[[patterns]]
+type = "include"
+sequence = ["#", "include"]
+
+[[patterns]]
+type = "define"
+sequence = ["#", "define", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "struct"
+sequence = ["struct", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "typedef"
+sequence = ["typedef", "struct"]
+
+[[patterns]]
+type = "int_function"
+sequence = ["int", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "void_function"
+sequence = ["void", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "pointer"
+sequence = ["char", "*", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "printf"
+sequence = ["printf", "("]
+
+[[patterns]]
+type = "malloc"
+sequence = ["malloc", "("]
+
+[[patterns]]
+type = "return"
+sequence = ["return"]
+
+[[patterns]]
+type = "for_loop"
+sequence = ["for", "("]

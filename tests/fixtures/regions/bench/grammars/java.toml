@@ -1,0 +1,53 @@
+[language]
+name = "java"
+
+[comments]
+line = ["//"]
+block_open = "/*"
+block_close = "*/"
+
+[keywords]
+modifier = ["public", "private", "protected", "static", "final"]
+type = ["class", "interface", "extends", "implements", "package", "import", "new", "void", "int", "String"]
+control = ["if", "else", "for", "while", "return", "try", "catch"]
+library = ["System"]
+
+[[patterns]]
+type = "package"
+sequence = ["package", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "import"
+sequence = ["import", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "class"
+sequence = ["public", "class", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "main"
+sequence = ["public", "static", "void"]
+
+[[patterns]]
+type = "private_field"
+sequence = ["private", "$ftype:IDENTIFIER", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "int_method"
+sequence = ["int", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "new"
+sequence = ["new", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "println"
+sequence = ["System", "."]
+
+[[patterns]]
+type = "return"
+sequence = ["return"]
+
+[[patterns]]
+type = "for_loop"
+sequence = ["for", "("]

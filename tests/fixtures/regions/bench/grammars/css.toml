@@ -1,0 +1,42 @@
+[language]
+name = "css"
+
+[comments]
+line = []
+block_open = "/*"
+block_close = "*/"
+
+[keywords]
+property = ["color", "margin", "padding", "display", "background", "font", "border", "width", "height"]
+
+[[patterns]]
+type = "class_selector"
+sequence = [".", "$name:IDENTIFIER", "{"]
+
+[[patterns]]
+type = "color"
+sequence = ["color", ":"]
+
+[[patterns]]
+type = "margin"
+sequence = ["margin", ":"]
+
+[[patterns]]
+type = "padding"
+sequence = ["padding", ":"]
+
+[[patterns]]
+type = "display"
+sequence = ["display", ":"]
+
+[[patterns]]
+type = "background"
+sequence = ["background", ":"]
+
+[[patterns]]
+type = "border"
+sequence = ["border", ":"]
+
+[[patterns]]
+type = "size"
+sequence = ["width", ":"]

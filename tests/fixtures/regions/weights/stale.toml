@@ -1,0 +1,35 @@
+[meta]
+format = 1
+grammar_dir = "tests/fixtures/regions/grammars"
+labeled_files = 4
+skipped = []
+skipped_grammars = []
+no_other_language = []
+
+[meta.lines]
+bash = 21
+javascript = 3
+python = 5
+typescript = 3
+
+[[pattern]]
+grammar = "bash.toml"
+grammar_hash = "96a74bc739f977e5"
+pattern = 3
+type = "echo"
+category = "word"
+n_fire_own = 4
+n_fire_other = 0
+lines_other = 11
+weight = 1.0000
+
+[[pattern]]
+grammar = "python.toml"
+grammar_hash = "0000000000000000"
+pattern = 0
+type = "def"
+category = "word"
+n_fire_own = 1
+n_fire_other = 2
+lines_other = 27
+weight = 0.6703

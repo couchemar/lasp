@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Status</title>
+<style>
+.card {
+  color: black;
+  margin: 4px;
+  padding: 8px;
+  border: none;
+}
+.hidden {
+  display: none;
+  background: white;
+  width: 10px;
+}
+</style>
+</head>
+<body>
+<div class="card">
+<p>Build status</p>
+<ul>
+<li>first</li>
+<li>second</li>
+</ul>
+</div>
+<script>
+import render from "./render.js";
+const root = document.getElementById("root");
+function refresh(data) {
+  const items = data.map((x) => x.name);
+  let count = items.length;
+  return render(root, items, count);
+}
+export function start() {
+  return refresh([]);
+}
+</script>
+</body>
+</html>

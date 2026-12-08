@@ -1,0 +1,46 @@
+[language]
+name = "python"
+
+[comments]
+line = ["#"]
+
+[keywords]
+definition = ["def", "class", "lambda"]
+module = ["import", "from", "as"]
+control = ["if", "elif", "else", "for", "in", "while", "with", "return", "try", "except"]
+
+[[patterns]]
+type = "function"
+sequence = ["def", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "class"
+sequence = ["class", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "import"
+sequence = ["import", "$module:IDENTIFIER"]
+
+[[patterns]]
+type = "from_import"
+sequence = ["from", "$module:IDENTIFIER", "import"]
+
+[[patterns]]
+type = "for_loop"
+sequence = ["for", "$var:IDENTIFIER", "in"]
+
+[[patterns]]
+type = "with_block"
+sequence = ["with", "$ctx:IDENTIFIER"]
+
+[[patterns]]
+type = "return"
+sequence = ["return"]
+
+[[patterns]]
+type = "elif"
+sequence = ["elif"]
+
+[[patterns]]
+type = "except"
+sequence = ["except"]

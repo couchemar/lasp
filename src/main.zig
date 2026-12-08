@@ -20,6 +20,7 @@ const fatalError = diagnostics.fatalError;
 pub const grammar_set = @import("cli/grammar_set.zig");
 pub const output = @import("cli/output.zig");
 pub const pipeline = @import("cli/pipeline.zig");
+pub const regions_cmd = @import("cli/regions_cmd.zig");
 pub const source_reader = @import("cli/source.zig");
 
 pub fn main(init: std.process.Init) !void {
@@ -112,6 +113,7 @@ fn run(
         .parse, .enclosing => try runSingle(io, allocator, parsed, stdout),
         .parse_dir => try runParseDir(io, allocator, parsed, stdout),
         .calibrate => try calibrate.run(io, allocator, parsed, stdout),
+        .regions => try regions_cmd.run(io, allocator, parsed, stdout),
         .version => unreachable,
         .help => unreachable,
     }
@@ -360,4 +362,6 @@ test {
     _ = @import("grammar/toml_access_test.zig");
     _ = @import("parser/tokenizer_test.zig");
     _ = @import("query/evaluator_test.zig");
+    _ = @import("regions/regions_test.zig");
+    _ = @import("cli/regions_cmd_test.zig");
 }

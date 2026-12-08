@@ -129,6 +129,20 @@ LASP reports constructs that are cut off. When the input ends, or a token cannot
 
 A partial needs at least two matched elements, one of them a literal word (a keyword or an exact-text element), so a lone identifier never becomes one. A full match in the same place always wins over a partial. A construct whose block never closes is a full event with `"unclosed": true`, and its extent field reaches the end of the file. Select or exclude these with `query '*[partial="true"]'` and `query '*[unclosed="true"]'`; [AGENT_USAGE.md](AGENT_USAGE.md) has the full rules.
 
+## Region discovery
+
+`lasp regions` runs every grammar over one file and reports which language explains each part of it, or that the part is `ambiguous`, `unknown` or `prose`. It has no host grammar and no mapping table: in `tests/fixtures/regions/sources/heredoc.sh`, a Bash script with a Python heredoc, both grammars contribute evidence line by line, and the result is three regions: lines 1-7 `bash`, 8-15 `python`, 16-22 `bash`.
+
+```bash
+$L regions tests/fixtures/regions/sources/neutral.txt --grammar-dir tests/fixtures/regions/grammars
+```
+
+```json
+{"file":"tests/fixtures/regions/sources/neutral.txt","params":{"window":9,"min_cov":0.20,"margin":0.15,"hysteresis":3,"tau_d":0.50,"vis_lines":3,"vis_share":0.50,"prose_share":0.60,"prose_win":0.50,"comment_weight":1.00},"weights":"shape","stale_grammars":[],"regions":[{"start":0,"end":19,"line":1,"end_line":3,"outcome":"ambiguous","languages":["javascript","typescript"],"candidates":[{"language":"javascript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"js.toml","coverage":0.75}]},{"language":"typescript","coverage":0.75,"score":0.75,"classes":1,"grammars":[{"grammar":"ts.toml","coverage":0.75}]}],"unobservable":[]}]}
+```
+
+A snippet both JS and TS explain equally comes out `ambiguous` rather than picking a winner. Thresholds are parameters (`--param name=value`) and `--weights` loads a specificity table; [AGENT_USAGE.md](AGENT_USAGE.md) documents the model, the outcomes and the known limits.
+
 ## Architecture in brief
 
 ```text
@@ -157,6 +171,7 @@ src/evidence/          pattern shape categories, weights table writer and loader
 src/grammar/           TOML loader and automaton compiler
 src/parser/            tokenizer, engine, events
 src/query/             selector parser and evaluator
+src/regions/           region-discovery model: evidence, windows, outcomes, output
 src/output/            JSON serialization
 examples/grammars/     shipped example grammars
 tests/features/        .feature scenarios that pin CLI behavior

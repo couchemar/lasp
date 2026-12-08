@@ -32,6 +32,9 @@ pub const Grammar = struct {
     /// means the grammar matches no files (absent `[language]` / absent
     /// `extensions` / `extensions = []` all yield the empty slice).
     extensions: []const []const u8 = &.{},
+    /// `[language] role = "prose"`: this grammar detects prose and never
+    /// competes as a Language in region discovery.
+    prose_role: bool = false,
 };
 
 pub const KeywordCategory = struct {
@@ -519,13 +522,16 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
         .comments = comments,
         .tokens = tokens_vocab,
         .extensions = language.extensions,
+        .prose_role = language.prose_role,
     };
 }
 
-/// The `[language]` section: an optional name and an optional extension list.
+/// The `[language]` section: an optional name, an optional extension list and
+/// an optional prose role.
 const LanguageSection = struct {
     name: ?[]const u8,
     extensions: []const []const u8,
+    prose_role: bool,
 };
 
 /// The `[keywords]` section: per-category tables plus the flattened table.
@@ -558,7 +564,15 @@ fn parseLanguageSection(r: Reader, root: Node, allocator: std.mem.Allocator) Gra
         }
         break :blk &.{};
     };
-    return .{ .name = language_name, .extensions = extensions };
+    const prose_role = if (lang_table) |lt| blk: {
+        const role = try r.optString(lt, .{ .name = "role", .path = "[language] role" });
+        if (role) |value| {
+            if (std.mem.eql(u8, value, "prose")) break :blk true;
+            return error.InvalidLanguageRole;
+        }
+        break :blk false;
+    } else false;
+    return .{ .name = language_name, .extensions = extensions, .prose_role = prose_role };
 }
 
 fn parseKeywordsSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!KeywordsSection {
@@ -937,22 +951,25 @@ pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8
 }
 
 fn writeLanguageSection(w: anytype, grammar: Grammar) !void {
+    if (grammar.language == null and !grammar.prose_role) return;
+    try w.writeAll("[language]\n");
     if (grammar.language) |name| {
-        try w.writeAll("[language]\nname = \"");
+        try w.writeAll("name = \"");
         try json_escape.writeJsonEscaped(w, name);
         try w.writeAll("\"\n");
-        if (grammar.extensions.len > 0) {
-            try w.writeAll("extensions = [");
-            for (grammar.extensions, 0..) |ext, i| {
-                if (i > 0) try w.writeAll(", ");
-                try w.writeAll("\"");
-                try w.writeAll(ext);
-                try w.writeAll("\"");
-            }
-            try w.writeAll("]\n");
-        }
-        try w.writeAll("\n");
     }
+    if (grammar.extensions.len > 0) {
+        try w.writeAll("extensions = [");
+        for (grammar.extensions, 0..) |ext, i| {
+            if (i > 0) try w.writeAll(", ");
+            try w.writeAll("\"");
+            try w.writeAll(ext);
+            try w.writeAll("\"");
+        }
+        try w.writeAll("]\n");
+    }
+    if (grammar.prose_role) try w.writeAll("role = \"prose\"\n");
+    try w.writeAll("\n");
 }
 
 fn writeKeywordsSection(w: anytype, grammar: Grammar) !void {

@@ -1,0 +1,15 @@
+[language]
+role = "prose"
+
+# `#` lines are comments here, so shell comments and Markdown headings are
+# not prose.
+[comments]
+line = ["#"]
+
+# Four words in a row, anywhere on a line, cover the rest of that line.
+[[patterns]]
+type = "sentence"
+sequence = ["$w1:IDENTIFIER", "$w2:IDENTIFIER", "$w3:IDENTIFIER", "$w4:IDENTIFIER"]
+[[patterns.extent]]
+field = "line_end"
+terminator = "\n"

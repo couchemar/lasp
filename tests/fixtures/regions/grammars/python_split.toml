@@ -1,0 +1,11 @@
+[language]
+name = "python"
+extensions = [".py"]
+
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]
+
+[[patterns]]
+type = "assign"
+sequence = ["$name:IDENTIFIER", "=", "$value:IDENTIFIER"]

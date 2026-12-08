@@ -4683,6 +4683,35 @@ test "parseGrammar: a whitespace-only name returns EmptyLanguageName" {
     );
 }
 
+test "parseGrammar: [language] role = prose marks a prose detector" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const g = try parseGrammar("[language]\nrole = \"prose\"\n\n" ++ plain_pat, arena.allocator());
+    try testing.expect(g.prose_role);
+    try testing.expect(g.language == null);
+}
+
+test "parseGrammar: any role other than prose is InvalidLanguageRole" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try testing.expectError(
+        error.InvalidLanguageRole,
+        parseGrammar("[language]\nrole = \"code\"\n\n" ++ plain_pat, arena.allocator()),
+    );
+}
+
+test "formatGrammar: emits the prose role and round-trips it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const g = try parseGrammar("[language]\nname = \"md\"\nrole = \"prose\"\n\n" ++ plain_pat, a);
+    const text = try formatGrammar(g, a);
+    try testing.expect(std.mem.indexOf(u8, text, "role = \"prose\"") != null);
+    const back = try parseGrammar(text, a);
+    try testing.expect(back.prose_role);
+    try testing.expectEqualStrings("md", back.language.?);
+}
+
 // Feature: language-association, Property 1: Association round trip
 test "property: association round trip" {
     const t = gen.string(.{ .min_len = 1, .max_len = 12, .charset = .custom, .custom_chars = "a\"\\\n\t" });

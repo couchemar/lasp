@@ -6,6 +6,7 @@ pub const Command = enum {
     query,
     enclosing,
     calibrate,
+    regions,
     version,
     help,
 };
@@ -31,6 +32,7 @@ pub const Flags = struct {
     alternatives: bool = false,
     resemble: bool = false,
     list_all: bool = false,
+    evidence: bool = false,
 };
 
 pub const ParsedArgs = struct {
@@ -54,6 +56,10 @@ pub const ParsedArgs = struct {
     has_grammar_dir: bool = false,
     /// calibrate only: `-o`/`--output` path.
     output_path: ?[]const u8 = null,
+    /// regions only: `--weights` path.
+    weights_path: ?[]const u8 = null,
+    /// Repeatable value flags (`FlagKind.values`), one list per slot.
+    params: std.ArrayList([]const u8) = .empty,
 };
 
 pub const CliError = error{
@@ -108,6 +114,7 @@ pub const general_help_text =
     \\  lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\  lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
     \\  lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
+    \\  lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]
     \\  lasp version
     \\  lasp help
     \\
@@ -180,6 +187,25 @@ pub const calibrate_help_text =
     \\Flags:
     \\      --grammar-dir <dir>   Grammar directory (required); a grammar needs [language] name to be measured
     \\  -o, --output <path>       Write the weights table to a file instead of stdout
+    \\
+;
+
+pub const regions_help_text =
+    \\lasp regions - discover which grammars explain which parts of a file
+    \\
+    \\Usage:
+    \\  lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]
+    \\
+    \\Arguments:
+    \\  <file|->   Source file path, or '-' to read from standard input
+    \\
+    \\Flags:
+    \\      --grammar-dir <d>  Grammar directory (default: .lasp/grammars); every grammar runs
+    \\      --weights <path>   Specificity weights table (default: .lasp/weights.toml when present)
+    \\      --param <name=v>   Override a threshold; repeatable (window, min_cov, margin, ...)
+    \\      --jsonl            Emit NDJSON: one params record, then region records
+    \\      --evidence         With --jsonl, add one evidence record per non-blank line
+    \\  -V, --version          Print the version and exit
     \\
 ;
 
@@ -299,6 +325,8 @@ pub fn formatCliErrorDetail(err: CliError, detail: ErrorDetail, buf: []u8) []con
 const FlagKind = union(enum) {
     /// Consumes the next argument into a string slot.
     value: Slot,
+    /// Consumes the next argument and appends it to a list slot (repeatable).
+    values: ListSlot,
     /// Sets a boolean slot.
     flag: BoolSlot,
     /// Rejected outright on this command.
@@ -307,8 +335,10 @@ const FlagKind = union(enum) {
     version,
 };
 
-const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text, output_path };
-const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance, tokens };
+const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text, output_path, weights_path };
+/// Appendable value slots, one list per slot in `ParsedArgs`.
+const ListSlot = enum { params };
+const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance, tokens, evidence };
 
 const FlagSpec = struct {
     spellings: []const []const u8,
@@ -366,6 +396,16 @@ const enclosing_flag_specs = [_]FlagSpec{
 const calibrate_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
     .{ .spellings = &.{ "--output", "-o" }, .kind = .{ .value = .output_path } },
+    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
+};
+
+/// Flags accepted by `regions`.
+const regions_flag_specs = [_]FlagSpec{
+    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
+    .{ .spellings = &.{"--weights"}, .kind = .{ .value = .weights_path } },
+    .{ .spellings = &.{"--param"}, .kind = .{ .values = .params } },
+    .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
+    .{ .spellings = &.{"--evidence"}, .kind = .{ .flag = .evidence } },
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 /// One positional argument's destination and the error when it is absent.
@@ -510,6 +550,13 @@ const command_specs = [_]CommandSpec{
         .help = calibrate_help_text,
     },
     .{
+        .command = .regions,
+        .name = "regions",
+        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingFilePath }},
+        .flags = &regions_flag_specs,
+        .help = regions_help_text,
+    },
+    .{
         .command = .version,
         .name = "version",
         .aliases = &.{ "--version", "-V" },
@@ -548,6 +595,14 @@ fn setSlot(out: *ParsedArgs, slot: Slot, value: []const u8) void {
         .field_name => out.field_name = value,
         .format_template_text => out.format_template_text = value,
         .output_path => out.output_path = value,
+        .weights_path => out.weights_path = value,
+    }
+}
+
+/// Appends one occurrence of a repeatable value flag to its list slot.
+fn appendSlot(allocator: std.mem.Allocator, out: *ParsedArgs, slot: ListSlot, value: []const u8) !void {
+    switch (slot) {
+        .params => try out.params.append(allocator, value),
     }
 }
 
@@ -559,6 +614,7 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .resemble => out.flags.resemble = value,
         .provenance => out.flags.provenance = value,
         .tokens => out.flags.tokens = value,
+        .evidence => out.flags.evidence = value,
         .list_all => out.flags.list_all = value,
         // Derived from the string slots; never stored (see `slotEnabled`).
         .has_field, .has_format, .has_grammar_file, .has_grammar_dir => unreachable,
@@ -573,6 +629,7 @@ fn slotEnabled(out: *const ParsedArgs, slot: BoolSlot) bool {
         .resemble => out.flags.resemble,
         .provenance => out.flags.provenance,
         .tokens => out.flags.tokens,
+        .evidence => out.flags.evidence,
         .list_all => out.flags.list_all,
         .has_field => out.field_name != null,
         .has_format => out.format_template_text != null,
@@ -618,6 +675,7 @@ fn missingValue(spec: FlagSpec, detail: *ErrorDetail) CliError {
 /// version flag short-circuits the command. `out` is only read for the
 /// `--jsonl`-before-`--version` check.
 fn scanFlags(
+    allocator: std.mem.Allocator,
     args: []const []const u8,
     start: usize,
     specs: []const FlagSpec,
@@ -636,6 +694,12 @@ fn scanFlags(
                     // A following flag spelling of this command is a missing value.
                     if (isFlagSpelling(specs, args[i])) return missingValue(spec, detail);
                     setSlot(out, slot, args[i]);
+                },
+                .values => |slot| {
+                    i += 1;
+                    if (i >= args.len) return missingValue(spec, detail);
+                    if (isFlagSpelling(specs, args[i])) return missingValue(spec, detail);
+                    try appendSlot(allocator, out, slot, args[i]);
                 },
                 .flag => |slot| setBoolSlot(out, slot, true),
                 .reject => |err| return err,
@@ -699,7 +763,7 @@ pub fn parseArgsAlloc(
         setSlot(&parsed, p.slot, args[i]);
         i += 1;
     }
-    if (try scanFlags(args, i, spec.flags, &parsed, detail)) |early| return early;
+    if (try scanFlags(allocator, args, i, spec.flags, &parsed, detail)) |early| return early;
     try applyLineRender(allocator, &parsed, detail);
 
     for (spec.conflicts) |c| {
@@ -1798,7 +1862,7 @@ test "command_specs: every flag spelling is accepted by its command" {
                 buf[0] = sp;
                 var n: usize = 1;
                 switch (f.kind) {
-                    .value => {
+                    .value, .values => {
                         buf[1] = "V";
                         n = 2;
                     },
@@ -1806,11 +1870,12 @@ test "command_specs: every flag spelling is accepted by its command" {
                 }
                 const argv = buf[0..n];
                 var out = ParsedArgs{ .command = s.command, .target_path = "" };
+                defer out.params.deinit(testing.allocator);
                 var detail: ErrorDetail = .{};
                 switch (f.kind) {
-                    .reject => |e| try testing.expectError(e, scanFlags(argv, 0, s.flags, &out, &detail)),
+                    .reject => |e| try testing.expectError(e, scanFlags(testing.allocator, argv, 0, s.flags, &out, &detail)),
                     .version => {},
-                    else => try testing.expect((try scanFlags(argv, 0, s.flags, &out, &detail)) == null),
+                    else => try testing.expect((try scanFlags(testing.allocator, argv, 0, s.flags, &out, &detail)) == null),
                 }
             }
         }
@@ -1835,6 +1900,17 @@ test "command_specs: conflicts and forbids yield their declared errors" {
     try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "parse-dir", "d", "--names-only", "--bogus" }));
 }
 
+test "scanFlags: a repeatable value flag appends every occurrence" {
+    const specs = [_]FlagSpec{.{ .spellings = &.{"--param"}, .kind = .{ .values = .params } }};
+    var out = ParsedArgs{ .command = .parse, .target_path = "" };
+    var detail: ErrorDetail = .{};
+    try testing.expect((try scanFlags(testing.allocator, &.{ "--param", "a=1", "--param", "b=2" }, 0, &specs, &out, &detail)) == null);
+    defer out.params.deinit(testing.allocator);
+    try testing.expectEqual(@as(usize, 2), out.params.items.len);
+    try testing.expectEqualStrings("a=1", out.params.items[0]);
+    try testing.expectEqualStrings("b=2", out.params.items[1]);
+}
+
 test "command_specs: help lists every documented flag spelling" {
     specs: for (command_specs) |s| {
         if (s.global) continue :specs;
@@ -1849,6 +1925,7 @@ test "command_specs: help lists every documented flag spelling" {
                     if (forbidden) continue :flags;
                 },
                 .value => {},
+                .values => {},
             }
             spellings: for (f.spellings) |sp| {
                 var exempt = false;

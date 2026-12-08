@@ -15,6 +15,7 @@ digraph lasp_deps {
     "cli/line_render" [label="cli/line_render"];
     "cli/output" [label="cli/output"];
     "cli/pipeline" [label="cli/pipeline"];
+    "cli/regions_cmd" [label="cli/regions_cmd"];
     "cli/source" [label="cli/source"];
   }
   subgraph "cluster_evidence" {
@@ -61,6 +62,16 @@ digraph lasp_deps {
     "query/parser" [label="query/parser"];
     "query/types" [label="query/types"];
   }
+  subgraph "cluster_regions" {
+    label="regions";
+    style="rounded";
+    color="#cccccc";
+    "regions/evidence" [label="regions/evidence"];
+    "regions/outcome" [label="regions/outcome"];
+    "regions/output" [label="regions/output"];
+    "regions/types" [label="regions/types"];
+    "regions/window" [label="regions/window"];
+  }
   subgraph "cluster_root" {
     label="root";
     style="rounded";
@@ -105,6 +116,19 @@ digraph lasp_deps {
   "cli/pipeline" -> "parser/tokenizer";
   "cli/pipeline" -> "query/filter";
   "cli/pipeline" -> "query/parser";
+  "cli/regions_cmd" -> "cli/args";
+  "cli/regions_cmd" -> "cli/diagnostics";
+  "cli/regions_cmd" -> "cli/grammar_set";
+  "cli/regions_cmd" -> "cli/pipeline";
+  "cli/regions_cmd" -> "cli/source";
+  "cli/regions_cmd" -> "evidence/shape";
+  "cli/regions_cmd" -> "evidence/specificity";
+  "cli/regions_cmd" -> "evidence/weights_table";
+  "cli/regions_cmd" -> "grammar/loader";
+  "cli/regions_cmd" -> "parser/tokenizer";
+  "cli/regions_cmd" -> "regions/outcome";
+  "cli/regions_cmd" -> "regions/output";
+  "cli/regions_cmd" -> "regions/types";
   "cli/source" -> "cli/diagnostics";
   "evidence/calibration" -> "evidence/shape";
   "evidence/shape" -> "grammar/loader";
@@ -136,6 +160,7 @@ digraph lasp_deps {
   "main" -> "cli/line_render";
   "main" -> "cli/output";
   "main" -> "cli/pipeline";
+  "main" -> "cli/regions_cmd";
   "main" -> "cli/source";
   "main" -> "feature";
   "main" -> "grammar/compiler";
@@ -168,4 +193,11 @@ digraph lasp_deps {
   "query/filter" -> "query/parser";
   "query/filter" -> "query/types";
   "query/parser" -> "query/types";
+  "regions/evidence" -> "regions/types";
+  "regions/outcome" -> "regions/evidence";
+  "regions/outcome" -> "regions/types";
+  "regions/outcome" -> "regions/window";
+  "regions/output" -> "output/json";
+  "regions/output" -> "regions/types";
+  "regions/window" -> "regions/types";
 }

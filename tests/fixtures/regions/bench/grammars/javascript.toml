@@ -1,0 +1,48 @@
+[language]
+name = "javascript"
+
+[comments]
+line = ["//"]
+block_open = "/*"
+block_close = "*/"
+
+[keywords]
+definition = ["function", "const", "let", "var", "class", "new"]
+module = ["import", "export", "from"]
+control = ["if", "else", "for", "while", "return"]
+
+[[patterns]]
+type = "function"
+sequence = ["function", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "const"
+sequence = ["const", "$name:IDENTIFIER", "="]
+
+[[patterns]]
+type = "let"
+sequence = ["let", "$name:IDENTIFIER", "="]
+
+[[patterns]]
+type = "import"
+sequence = ["import", "$name:IDENTIFIER", "from"]
+
+[[patterns]]
+type = "export"
+sequence = ["export", "function"]
+
+[[patterns]]
+type = "class"
+sequence = ["class", "$name:IDENTIFIER"]
+
+[[patterns]]
+type = "new"
+sequence = ["new", "$name:IDENTIFIER", "("]
+
+[[patterns]]
+type = "return"
+sequence = ["return"]
+
+[[patterns]]
+type = "arrow"
+sequence = ["=", ">"]
