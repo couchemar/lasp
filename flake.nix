@@ -95,6 +95,9 @@
             buildInputs = [
               pkgs.zig_0_16
               pkgs.graphviz
+              # Quint model checker for the region-rule models; the package
+              # brings its own Apalache and JRE.
+              pkgs.quint
               # Python for agent scripts that inspect grammar TOML: tomllib
               # (stdlib) reads, tomlkit writes while keeping comments and order.
               (pkgs.python3.withPackages (ps: [ ps.tomlkit ]))

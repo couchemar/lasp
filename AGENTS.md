@@ -84,6 +84,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 
 Situational:
 - Engine changes that touch per-candidate bookkeeping: `./tools/scale_check.sh .bin/lasp $L` (human timing check; the `ScanStats` counter tests are the gate).
+- Changes to the region rules or their Quint models: `./tools/quint_check.sh` inside `nix develop` runs the models and bounded Apalache checks (a report, not a gate; `zig build test` stays free of Quint, Java and Node).
 - Changes to imports or to which functions call which: regenerate the checked-in graphs with `nix develop --command make all` (`make deps` for `deps.dot`/`deps.svg`, `make deps-functions` for `deps-functions.dot`/`deps-functions.svg`; `LASP=`, `ENGINE=` override the binary and the Graphviz layout engine).
 
 The report scripts are name-based and skip only `test "..." {}` blocks, so helper functions in `*_test.zig`, `*_test_helpers.zig`, `src/test_support.zig` and `src/feature.zig` can appear as production code. Read such entries as test code.

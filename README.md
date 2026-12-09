@@ -178,6 +178,7 @@ src/output/            JSON serialization
 examples/grammars/     shipped example grammars
 tests/features/        .feature scenarios that pin CLI behavior
 tests/fixtures/        sample sources and test grammars
+tests/quint/           Quint models of the region rules and their ITF traces
 tools/                 reports that run LASP on its own code
 ```
 
