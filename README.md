@@ -178,7 +178,8 @@ src/output/            JSON serialization
 examples/grammars/     shipped example grammars
 tests/features/        .feature scenarios that pin CLI behavior
 tests/fixtures/        sample sources and test grammars
-tests/quint/           Quint models of the region rules and their ITF traces
+tests/quint/           Quint models of the region rules (*.qnt)
+tests/quint/traces/    checked-in ITF traces, one directory per model (traces/<model>/)
 tools/                 reports that run LASP on its own code
 ```
 

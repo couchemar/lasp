@@ -10,7 +10,8 @@ const std = @import("std");
 
 pub const Trace = struct { states: []const std.json.Value };
 
-fn invalid(comptime fmt: []const u8, args: anytype) error{InvalidTrace} {
+/// Prints the detail and returns `error.InvalidTrace`.
+pub fn invalid(comptime fmt: []const u8, args: anytype) error{InvalidTrace} {
     std.debug.print("InvalidTrace: " ++ fmt ++ "\n", args);
     return error.InvalidTrace;
 }
@@ -56,6 +57,20 @@ fn tagged(v: std.json.Value, tag: []const u8) ![]const std.json.Value {
     };
 }
 
+/// A Quint list: a plain JSON array.
+pub fn list(v: std.json.Value) ![]const std.json.Value {
+    return switch (v) {
+        .array => |a| a.items,
+        else => invalid("expected a list", .{}),
+    };
+}
+/// A Quint bool: a plain JSON boolean.
+pub fn boolean(v: std.json.Value) !bool {
+    return switch (v) {
+        .bool => |b| b,
+        else => invalid("expected a bool", .{}),
+    };
+}
 /// `{"#tup": [...]}`.
 pub fn tuple(v: std.json.Value) ![]const std.json.Value {
     return tagged(v, "#tup");
@@ -117,6 +132,17 @@ test "ITF: reads tuple, set, map and variant" {
     try std.testing.expectEqualStrings("Explained", try variantTag(try field(v, "x")));
 }
 
+test "ITF: reads list and bool; other shapes are InvalidTrace" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const v = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), "{\"l\": [true, false], \"b\": true, \"n\": 1}", .{});
+    const items = try list(try field(v, "l"));
+    try std.testing.expectEqual(@as(usize, 2), items.len);
+    try std.testing.expect(try boolean(items[0]));
+    try std.testing.expect(!try boolean(items[1]));
+    try std.testing.expectError(error.InvalidTrace, list(try field(v, "n")));
+    try std.testing.expectError(error.InvalidTrace, boolean(try field(v, "n")));
+}
 test "ITF: reads mbt keys and tolerates the repeated vars quirk" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

@@ -91,6 +91,7 @@ pub fn build(b: *std.Build) void {
     // `git_commit` means an external feeder owns git facts — skip local git.
     const git_commit = b.option([]const u8, "git_commit", "Short commit supplied by an external feeder (e.g. the Nix flake)") orelse "";
     const git_dirty = b.option(bool, "git_dirty", "Dirty flag supplied by an external feeder") orelse false;
+    const quint_traces = b.option([]const u8, "quint_traces", "Directory of <model>/*.itf.json traces the Quint replay test reads (default tests/quint/traces)") orelse "tests/quint/traces";
     const git_tagged = b.option(bool, "git_tagged", "Release-tag fact supplied by an external feeder (the commit carries a tag matching the version)") orelse false;
 
     var git_info: ?GitInfo = null;
@@ -126,6 +127,7 @@ pub fn build(b: *std.Build) void {
     version_options.addOption([]const u8, "version", computed_version);
     // The `lasp` executable and the `test` step never print scenario PASS lines.
     version_options.addOption(bool, "features_verbose", false);
+    version_options.addOption([]const u8, "quint_traces", quint_traces);
     exe.root_module.addOptions("build_options", version_options);
     b.installArtifact(exe);
 
@@ -166,6 +168,7 @@ pub fn build(b: *std.Build) void {
     const features_options = b.addOptions();
     features_options.addOption([]const u8, "version", computed_version);
     features_options.addOption(bool, "features_verbose", true);
+    features_options.addOption([]const u8, "quint_traces", quint_traces);
     const features_module = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,

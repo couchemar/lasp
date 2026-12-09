@@ -364,6 +364,7 @@ test {
     _ = @import("query/evaluator_test.zig");
     _ = @import("regions/regions_test.zig");
     _ = @import("regions/itf_test_helpers.zig");
+    _ = @import("regions/quint_decode_test_helpers.zig");
     _ = @import("regions/quint_replay_test.zig");
     _ = @import("regions/hints_test.zig");
     _ = @import("cli/regions_cmd_test.zig");
