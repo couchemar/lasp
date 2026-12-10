@@ -1,0 +1,43 @@
+# Alloy 6 models of LASP structure and cursor rules
+
+Alloy 6 models for the relational, interval-topology, schema, and
+temporal-cursor rules of LASP (complementing the numeric/window Quint oracle in
+`tests/quint/`). Checked-in JSON solutions under `instances/` are replayed by
+Zig tests during `zig build test` without invoking Alloy or Java. Run all
+Alloy tools inside `nix develop`.
+
+| File | Content |
+|---|---|
+| `engine_cursor.als` | automaton prefix trie, `position = "start"` prefix rejection, mismatch/EOF rewind, `BlockStack` soundness |
+| `intervals.als` | `enclosing` ordering, unclosed extents, `not_within` stack feasibility, `regions/hints` & `buildCandidates` |
+| `grammar_schema.als` | `reserved_event_keys`, `[tokens]` shadowing, `embed`/`extent` schema rules |
+| `cli_flags.als` | `command_specs` flags, `ForbidSpec` vs `FlagKind.reject`, `help_exempt` |
+| `architecture.als` | module layering policy (checked against live `@import` facts via `tools/alloy_arch_check.sh`) |
+| `instances/<model>/` | checked-in JSON solutions of `intervals.als` commands, replayed against the real code by `zig build test` (`src/alloy_replay_test.zig`) |
+
+Commands (reports, not gates; `zig build test` is the gate and never needs Alloy or Java):
+
+```bash
+./tools/alloy_check.sh               # check all models, Mutants, Witnesses, and // Source: lint
+./tools/alloy_arch_check.sh          # check live src/**/*.zig @import edges against architecture.als
+./tools/alloy_instances.sh --check   # verify checked-in instances match models and stay <= 512 KiB
+```
+
+## Model rules: assertions, Mutants, and Witnesses
+
+1. **Assertions (`check`)** state intended invariants or temporal laws and must evaluate to `UNSAT` (no counterexample within the declared scope).
+2. **Mutants (`check Mutant*`)** deliberately break one rule or model a known bug; they must evaluate to `SAT` (counterexample found), proving the corresponding assertion is falsifiable.
+3. **Witnesses (`run witness*`)** ask "can this happen, and what does a minimal example look like?" and must evaluate to `SAT`.
+4. **Bounded-scope caveat:** Alloy checks are exhaustive only up to the command's `for ...` atom and `steps` bounds. `UNSAT` inside a bound is strong structural confidence, not an unbounded proof; state bounds explicitly on every `check`/`run`.
+
+## Property-source rule
+
+Every `assert` and every `run`-invoked `pred` has a `// Source:` comment within the three lines above it naming a requirement clause, a steering doc section, a `TODO.md` entry, or a recorded user decision — never a source line (`src/...` or `*.zig:<digits>`). `tools/alloy_check.sh` rejects missing or code-citing `// Source:` lines.
+
+## Finding protocol
+
+If an Alloy assertion fails (`SAT`) on the real design, a Mutant unexpectedly passes (`UNSAT`), or a Zig replay test disagrees with a checked-in `Alloy_Solution`: stop. Record the input, both outputs, and the cited clause in the spec notes, and ask the user whether the code, the expectation, or the model is wrong. Never weaken an assertion or edit checked-in JSON by hand to silence a failure.
+
+## Instance size cap
+
+Checked-in JSON solutions under `instances/` stay within 512 KiB (524,288 bytes) in total so diffs stay small and `zig build test` stays fast. Regenerate them with `./tools/alloy_instances.sh`, which exports each pinned command with `alloy6 exec -t xml` and converts it to JSON with `python3` (both come from `nix develop`). Only `intervals.als` commands are pinned; the other models are checked by `./tools/alloy_check.sh` alone.

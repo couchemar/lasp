@@ -1,0 +1,229 @@
+{
+ "command": "Check MutantAssignClassesSplitsAcrossGrammars for 4 but 3 Language, 3 PatternShape, 4 EquivClass, 0 HostEvent, 0 SpanHint, 0 Region, 0 Label",
+ "instances": [
+  {
+   "skolems": {},
+   "values": {
+    "Candidate$0": {
+     "members": [
+      [
+       "Grammar$3"
+      ]
+     ]
+    },
+    "Candidate$1": {
+     "members": [
+      [
+       "Grammar$2"
+      ]
+     ]
+    },
+    "Candidate$2": {
+     "members": [
+      [
+       "Grammar$0"
+      ],
+      [
+       "Grammar$1"
+      ]
+     ]
+    },
+    "EquivClass$0": {
+     "cmembers": [
+      [
+       "Pattern$1"
+      ],
+      [
+       "Pattern$2"
+      ],
+      [
+       "Pattern$3"
+      ]
+     ],
+     "owner": [
+      [
+       "Candidate$2"
+      ]
+     ]
+    },
+    "EquivClass$1": {
+     "cmembers": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "owner": [
+      [
+       "Candidate$2"
+      ]
+     ]
+    },
+    "Event$0": {
+     "end": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "unclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "ExtentStack$0": {
+     "post": [
+      [
+       "Idx$0",
+       "Event$0"
+      ]
+     ],
+     "pre": [
+      [
+       "Idx$0",
+       "Event$0"
+      ],
+      [
+       "Idx$1",
+       "Event$0"
+      ]
+     ]
+    },
+    "False$0": {},
+    "Grammar$0": {
+     "lang": [
+      [
+       "Language$0"
+      ]
+     ],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Grammar$1": {
+     "lang": [
+      [
+       "Language$0"
+      ]
+     ],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Grammar$2": {
+     "lang": [],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Grammar$3": {
+     "lang": [],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "HintConfig$0": {
+     "boundaries": [],
+     "boundaryHints": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "Idx$0": {},
+    "Idx$1": {},
+    "Idx$2": {},
+    "Idx$3": {},
+    "Language$0": {},
+    "Pattern$0": {
+     "grammar": [
+      [
+       "Grammar$1"
+      ]
+     ],
+     "shape": [
+      [
+       "PatternShape$0"
+      ]
+     ]
+    },
+    "Pattern$1": {
+     "grammar": [
+      [
+       "Grammar$0"
+      ]
+     ],
+     "shape": [
+      [
+       "PatternShape$0"
+      ]
+     ]
+    },
+    "Pattern$2": {
+     "grammar": [
+      [
+       "Grammar$0"
+      ]
+     ],
+     "shape": [
+      [
+       "PatternShape$0"
+      ]
+     ]
+    },
+    "Pattern$3": {
+     "grammar": [
+      [
+       "Grammar$0"
+      ]
+     ],
+     "shape": [
+      [
+       "PatternShape$0"
+      ]
+     ]
+    },
+    "PatternShape$0": {},
+    "True$0": {},
+    "idxOrd/Ord$0": {
+     "First": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "Next": [
+      [
+       "Idx$0",
+       "Idx$1"
+      ],
+      [
+       "Idx$1",
+       "Idx$2"
+      ],
+      [
+       "Idx$2",
+       "Idx$3"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

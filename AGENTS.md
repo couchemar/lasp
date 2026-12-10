@@ -85,6 +85,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 Situational:
 - Engine changes that touch per-candidate bookkeeping: `./tools/scale_check.sh .bin/lasp $L` (human timing check; the `ScanStats` counter tests are the gate).
 - Changes to the region rules or their Quint models: the replay of the checked-in traces in `zig build test` is the gate. Three reports, run inside `nix develop`, are not gates (`zig build test` stays free of Quint, Java and Node): `./tools/quint_check.sh` runs the models, Mutants, Witnesses and bounded Apalache checks; `./tools/quint_traces.sh --check` reports drift between the checked-in traces and the models; `./tools/quint_traces.sh --explore <model> <seed> <n>` replays fresh random traces against the real code. See [tests/quint/README.md](tests/quint/README.md).
+- Changes to the Alloy models (`tests/alloy/`): the replay of the checked-in solutions in `zig build test` is the gate. Three reports, run inside `nix develop`, are not gates (`zig build test` stays free of Alloy and Java): `./tools/alloy_check.sh` runs every model's assertions, Mutants and Witnesses and lints the `// Source:` lines; `./tools/alloy_arch_check.sh` checks the live `@import` edges against `architecture.md`'s layering model (`architecture.als`), and currently exits 1 on two known Findings (`src/parser/resemblance.zig` and `src/query/parser.zig` import their `*_test_helpers.zig`); `./tools/alloy_instances.sh --check` reports drift between the checked-in solutions and the models and enforces the 512 KiB cap. See [tests/alloy/README.md](tests/alloy/README.md).
 - Changes to imports or to which functions call which: regenerate the checked-in graphs with `nix develop --command make all` (`make deps` for `deps.dot`/`deps.svg`, `make deps-functions` for `deps-functions.dot`/`deps-functions.svg`; `LASP=`, `ENGINE=` override the binary and the Graphviz layout engine).
 
 The report scripts are name-based and skip only `test "..." {}` blocks, so helper functions in `*_test.zig`, `*_test_helpers.zig`, `src/test_support.zig` and `src/feature.zig` can appear as production code. Read such entries as test code.
@@ -191,12 +192,13 @@ CLI behavior is pinned by `.feature` scenarios in `tests/features/`, one file pe
 
 ## Model complex logic first
 
-When a feature or change involves complex decision logic, write or update a Quint model in `tests/quint/` before the Zig tests and code. Complex means several interacting thresholds or precedence rules, state that evolves over steps, or properties that relate two runs. The model holds laws with sources from intent, mutants, witnesses where they explain behavior, and replayed traces. The replay test is then the gate for the code.
+When a feature or change involves complex decision logic, write or update a model (Quint in `tests/quint/`, Alloy in `tests/alloy/`) before the Zig tests and code. Complex means several interacting thresholds or precedence rules, state that evolves over steps, or properties that relate two runs. The model holds laws with sources from intent, mutants, witnesses where they explain behavior, and replayed traces. The replay test is then the gate for the code.
 
+- Quint models logic over steps and properties of two runs. Alloy (`tests/alloy/`) models structural and relational invariants: data shapes, intervals, schemas, layering. Alloy models follow the same rules: sources from intent, genuine Mutants, and the Zig replay as the gate.
 - Simple features are not modeled: CLI flags, output formatting, plumbing, grammar TOML.
 - A change to an already modeled rule (the winner rule, smoothing, `ClassWindow`) always updates the model first.
 - A spec states in its design whether the change is modeled and why. Its tasks put the model step before the Zig tests.
-- How to write and run models: [tests/quint/README.md](tests/quint/README.md).
+- How to write and run models: [tests/quint/README.md](tests/quint/README.md) and [tests/alloy/README.md](tests/alloy/README.md).
 
 ## Prefer general solutions over ad hoc fixes
 

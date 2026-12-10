@@ -1,0 +1,243 @@
+{
+ "command": "Run witnessNestedSpansSelectInner for 3 but 5 int, 5 Idx, 2 SpanHint, 2 HostEvent, 3 Region, 2 Label",
+ "instances": [
+  {
+   "skolems": {
+    "$witnessNestedSpansSelectInner_inner": {
+     "arity": 1,
+     "data": [
+      [
+       "SpanHint$1"
+      ]
+     ]
+    },
+    "$witnessNestedSpansSelectInner_outer": {
+     "arity": 1,
+     "data": [
+      [
+       "SpanHint$0"
+      ]
+     ]
+    },
+    "$witnessNestedSpansSelectInner_r": {
+     "arity": 1,
+     "data": [
+      [
+       "Region$2"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Event$0": {
+     "end": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$4"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "unclosed": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "ExtentStack$0": {
+     "post": [
+      [
+       "Idx$0",
+       "Event$0"
+      ],
+      [
+       "Idx$1",
+       "Event$0"
+      ],
+      [
+       "Idx$2",
+       "Event$0"
+      ]
+     ],
+     "pre": []
+    },
+    "False$0": {},
+    "HintConfig$0": {
+     "boundaries": [
+      [
+       "Idx$2"
+      ],
+      [
+       "Idx$3"
+      ],
+      [
+       "Idx$4"
+      ]
+     ],
+     "boundaryHints": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "HostEvent$0": {
+     "hEnd": [
+      [
+       "Idx$4"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "hLabel": [
+      [
+       "Label$1"
+      ]
+     ],
+     "hUnclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "HostEvent$1": {
+     "hEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "hLabel": [
+      [
+       "Label$0"
+      ]
+     ],
+     "hUnclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Idx$0": {},
+    "Idx$1": {},
+    "Idx$2": {},
+    "Idx$3": {},
+    "Idx$4": {},
+    "Label$0": {},
+    "Label$1": {},
+    "Language$0": {},
+    "PatternShape$0": {},
+    "Region$0": {
+     "rEnd": [
+      [
+       "Idx$4"
+      ]
+     ],
+     "rFirst": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "rLabel": [
+      [
+       "Label$1"
+      ]
+     ]
+    },
+    "Region$1": {
+     "rEnd": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "rFirst": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "rLabel": []
+    },
+    "Region$2": {
+     "rEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "rFirst": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "rLabel": [
+      [
+       "Label$0"
+      ]
+     ]
+    },
+    "SpanHint$0": {
+     "host": [
+      [
+       "HostEvent$0"
+      ]
+     ],
+     "spOrder": [
+      [
+       "Idx$4"
+      ]
+     ]
+    },
+    "SpanHint$1": {
+     "host": [
+      [
+       "HostEvent$1"
+      ]
+     ],
+     "spOrder": [
+      [
+       "Idx$1"
+      ]
+     ]
+    },
+    "True$0": {},
+    "idxOrd/Ord$0": {
+     "First": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "Next": [
+      [
+       "Idx$0",
+       "Idx$1"
+      ],
+      [
+       "Idx$1",
+       "Idx$2"
+      ],
+      [
+       "Idx$2",
+       "Idx$3"
+      ],
+      [
+       "Idx$3",
+       "Idx$4"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

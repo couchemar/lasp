@@ -363,6 +363,8 @@ test {
     _ = @import("parser/tokenizer_test.zig");
     _ = @import("query/evaluator_test.zig");
     _ = @import("regions/regions_test.zig");
+    _ = @import("alloy_decode_test_helpers.zig");
+    _ = @import("alloy_replay_test.zig");
     _ = @import("regions/itf_test_helpers.zig");
     _ = @import("regions/quint_decode_test_helpers.zig");
     _ = @import("regions/quint_replay_test.zig");

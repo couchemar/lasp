@@ -1,0 +1,294 @@
+{
+ "command": "Run witnessUnclosedMasksClosed for 3 but 5 int, 3 Event, 5 Idx",
+ "instances": [
+  {
+   "skolems": {
+    "$witnessUnclosedMasksClosed_c": {
+     "arity": 1,
+     "data": [
+      [
+       "Event$1"
+      ]
+     ]
+    },
+    "$witnessUnclosedMasksClosed_l": {
+     "arity": 1,
+     "data": [
+      [
+       "Idx$2"
+      ]
+     ]
+    },
+    "$witnessUnclosedMasksClosed_u": {
+     "arity": 1,
+     "data": [
+      [
+       "Event$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Candidate$0": {
+     "members": [
+      [
+       "Grammar$1"
+      ]
+     ]
+    },
+    "Candidate$1": {
+     "members": [
+      [
+       "Grammar$0"
+      ]
+     ]
+    },
+    "Candidate$2": {
+     "members": [
+      [
+       "Grammar$0"
+      ]
+     ]
+    },
+    "EquivClass$0": {
+     "cmembers": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "owner": [
+      [
+       "Candidate$2"
+      ]
+     ]
+    },
+    "EquivClass$1": {
+     "cmembers": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "owner": [
+      [
+       "Candidate$1"
+      ]
+     ]
+    },
+    "EquivClass$2": {
+     "cmembers": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "owner": [
+      [
+       "Candidate$0"
+      ]
+     ]
+    },
+    "Event$0": {
+     "end": [
+      [
+       "Idx$4"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$4"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "unclosed": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "Event$1": {
+     "end": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "unclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "ExtentStack$0": {
+     "post": [],
+     "pre": []
+    },
+    "False$0": {},
+    "Grammar$0": {
+     "lang": [
+      [
+       "Language$1"
+      ]
+     ],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Grammar$1": {
+     "lang": [
+      [
+       "Language$0"
+      ]
+     ],
+     "proseRole": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "HintConfig$0": {
+     "boundaries": [],
+     "boundaryHints": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "HostEvent$0": {
+     "hEnd": [
+      [
+       "Idx$4"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "hLabel": [],
+     "hUnclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "HostEvent$1": {
+     "hEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "hLabel": [],
+     "hUnclosed": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "Idx$0": {},
+    "Idx$1": {},
+    "Idx$2": {},
+    "Idx$3": {},
+    "Idx$4": {},
+    "Label$0": {},
+    "Language$0": {},
+    "Language$1": {},
+    "Pattern$0": {
+     "grammar": [
+      [
+       "Grammar$1"
+      ]
+     ],
+     "shape": [
+      [
+       "PatternShape$0"
+      ]
+     ]
+    },
+    "PatternShape$0": {},
+    "Region$0": {
+     "rEnd": [
+      [
+       "Idx$4"
+      ]
+     ],
+     "rFirst": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "rLabel": []
+    },
+    "Region$1": {
+     "rEnd": [
+      [
+       "Idx$4"
+      ]
+     ],
+     "rFirst": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "rLabel": []
+    },
+    "SpanHint$0": {
+     "host": [
+      [
+       "HostEvent$1"
+      ]
+     ],
+     "spOrder": [
+      [
+       "Idx$0"
+      ]
+     ]
+    },
+    "True$0": {},
+    "idxOrd/Ord$0": {
+     "First": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "Next": [
+      [
+       "Idx$0",
+       "Idx$1"
+      ],
+      [
+       "Idx$1",
+       "Idx$2"
+      ],
+      [
+       "Idx$2",
+       "Idx$3"
+      ],
+      [
+       "Idx$3",
+       "Idx$4"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

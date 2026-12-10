@@ -1,0 +1,236 @@
+{
+ "command": "Check MutantInnermostNoTiebreakHasNoWinner for 3 but 5 int, 4 Idx, 3 SpanHint, 3 HostEvent",
+ "instances": [
+  {
+   "skolems": {
+    "$MutantInnermostNoTiebreakHasNoWinner_l": {
+     "arity": 1,
+     "data": [
+      [
+       "Idx$2"
+      ]
+     ]
+    },
+    "$MutantInnermostNoTiebreakHasNoWinner_s": {
+     "arity": 1,
+     "data": [
+      [
+       "SpanHint$2"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Candidate$0": {
+     "members": [
+      [
+       "Grammar$1"
+      ],
+      [
+       "Grammar$2"
+      ]
+     ]
+    },
+    "Candidate$1": {
+     "members": [
+      [
+       "Grammar$0"
+      ]
+     ]
+    },
+    "Candidate$2": {
+     "members": [
+      [
+       "Grammar$0"
+      ],
+      [
+       "Grammar$2"
+      ]
+     ]
+    },
+    "Event$0": {
+     "end": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "unclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "ExtentStack$0": {
+     "post": [
+      [
+       "Idx$0",
+       "Event$0"
+      ],
+      [
+       "Idx$2",
+       "Event$0"
+      ],
+      [
+       "Idx$3",
+       "Event$0"
+      ]
+     ],
+     "pre": [
+      [
+       "Idx$0",
+       "Event$0"
+      ],
+      [
+       "Idx$2",
+       "Event$0"
+      ]
+     ]
+    },
+    "False$0": {},
+    "Grammar$0": {
+     "lang": [
+      [
+       "Language$2"
+      ]
+     ],
+     "proseRole": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "Grammar$1": {
+     "lang": [
+      [
+       "Language$1"
+      ]
+     ],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Grammar$2": {
+     "lang": [
+      [
+       "Language$0"
+      ]
+     ],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "HintConfig$0": {
+     "boundaries": [],
+     "boundaryHints": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "HostEvent$0": {
+     "hEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "hLabel": [
+      [
+       "Label$0"
+      ]
+     ],
+     "hUnclosed": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "Idx$0": {},
+    "Idx$1": {},
+    "Idx$2": {},
+    "Idx$3": {},
+    "Label$0": {},
+    "Language$0": {},
+    "Language$1": {},
+    "Language$2": {},
+    "PatternShape$0": {},
+    "SpanHint$0": {
+     "host": [
+      [
+       "HostEvent$0"
+      ]
+     ],
+     "spOrder": [
+      [
+       "Idx$3"
+      ]
+     ]
+    },
+    "SpanHint$1": {
+     "host": [
+      [
+       "HostEvent$0"
+      ]
+     ],
+     "spOrder": [
+      [
+       "Idx$1"
+      ]
+     ]
+    },
+    "SpanHint$2": {
+     "host": [
+      [
+       "HostEvent$0"
+      ]
+     ],
+     "spOrder": [
+      [
+       "Idx$2"
+      ]
+     ]
+    },
+    "True$0": {},
+    "idxOrd/Ord$0": {
+     "First": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "Next": [
+      [
+       "Idx$0",
+       "Idx$1"
+      ],
+      [
+       "Idx$1",
+       "Idx$2"
+      ],
+      [
+       "Idx$2",
+       "Idx$3"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,183 @@
+{
+ "command": "Check MutantInnerThanNoTiebreakLeavesTies for 3 but 5 int, 2 Event, 4 Idx",
+ "instances": [
+  {
+   "skolems": {
+    "$distinctRegionsOrdered_a": {
+     "arity": 1,
+     "data": [
+      [
+       "Event$1"
+      ]
+     ]
+    },
+    "$distinctRegionsOrdered_b": {
+     "arity": 1,
+     "data": [
+      [
+       "Event$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Event$0": {
+     "end": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "unclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Event$1": {
+     "end": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "unclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "ExtentStack$0": {
+     "post": [
+      [
+       "Idx$1",
+       "Event$0"
+      ],
+      [
+       "Idx$2",
+       "Event$0"
+      ]
+     ],
+     "pre": []
+    },
+    "False$0": {},
+    "HintConfig$0": {
+     "boundaries": [],
+     "boundaryHints": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "HostEvent$0": {
+     "hEnd": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "hLabel": [
+      [
+       "Label$0"
+      ]
+     ],
+     "hUnclosed": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "Idx$0": {},
+    "Idx$1": {},
+    "Idx$2": {},
+    "Idx$3": {},
+    "Label$0": {},
+    "Language$0": {},
+    "Language$1": {},
+    "PatternShape$0": {},
+    "Region$0": {
+     "rEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "rFirst": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "rLabel": []
+    },
+    "Region$1": {
+     "rEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "rFirst": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "rLabel": []
+    },
+    "SpanHint$0": {
+     "host": [
+      [
+       "HostEvent$0"
+      ]
+     ],
+     "spOrder": [
+      [
+       "Idx$0"
+      ]
+     ]
+    },
+    "True$0": {},
+    "idxOrd/Ord$0": {
+     "First": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "Next": [
+      [
+       "Idx$0",
+       "Idx$1"
+      ],
+      [
+       "Idx$1",
+       "Idx$2"
+      ],
+      [
+       "Idx$2",
+       "Idx$3"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,258 @@
+{
+ "command": "Check MutantInnerThanNonStrictBreaksOrder for 3 but 5 int, 3 Event, 4 Idx",
+ "instances": [
+  {
+   "skolems": {},
+   "values": {
+    "Candidate$0": {
+     "members": [
+      [
+       "Grammar$1"
+      ],
+      [
+       "Grammar$2"
+      ]
+     ]
+    },
+    "Event$0": {
+     "end": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "unclosed": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "Event$1": {
+     "end": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "regionEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "start": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "unclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "ExtentStack$0": {
+     "post": [
+      [
+       "Idx$0",
+       "Event$0"
+      ],
+      [
+       "Idx$1",
+       "Event$0"
+      ],
+      [
+       "Idx$2",
+       "Event$0"
+      ],
+      [
+       "Idx$3",
+       "Event$0"
+      ]
+     ],
+     "pre": [
+      [
+       "Idx$0",
+       "Event$1"
+      ],
+      [
+       "Idx$1",
+       "Event$0"
+      ],
+      [
+       "Idx$2",
+       "Event$0"
+      ]
+     ]
+    },
+    "False$0": {},
+    "Grammar$0": {
+     "lang": [
+      [
+       "Language$0"
+      ]
+     ],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Grammar$1": {
+     "lang": [
+      [
+       "Language$0"
+      ]
+     ],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Grammar$2": {
+     "lang": [
+      [
+       "Language$0"
+      ]
+     ],
+     "proseRole": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "HintConfig$0": {
+     "boundaries": [],
+     "boundaryHints": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "HostEvent$0": {
+     "hEnd": [
+      [
+       "Idx$3"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "hLabel": [
+      [
+       "Label$0"
+      ]
+     ],
+     "hUnclosed": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "HostEvent$1": {
+     "hEnd": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$1"
+      ]
+     ],
+     "hLabel": [],
+     "hUnclosed": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "HostEvent$2": {
+     "hEnd": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "hFirst": [
+      [
+       "Idx$2"
+      ]
+     ],
+     "hLabel": [
+      [
+       "Label$0"
+      ]
+     ],
+     "hUnclosed": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "Idx$0": {},
+    "Idx$1": {},
+    "Idx$2": {},
+    "Idx$3": {},
+    "Label$0": {},
+    "Language$0": {},
+    "Pattern$0": {
+     "grammar": [
+      [
+       "Grammar$0"
+      ]
+     ],
+     "shape": [
+      [
+       "PatternShape$0"
+      ]
+     ]
+    },
+    "PatternShape$0": {},
+    "SpanHint$0": {
+     "host": [
+      [
+       "HostEvent$2"
+      ]
+     ],
+     "spOrder": [
+      [
+       "Idx$0"
+      ]
+     ]
+    },
+    "True$0": {},
+    "idxOrd/Ord$0": {
+     "First": [
+      [
+       "Idx$0"
+      ]
+     ],
+     "Next": [
+      [
+       "Idx$0",
+       "Idx$1"
+      ],
+      [
+       "Idx$1",
+       "Idx$2"
+      ],
+      [
+       "Idx$2",
+       "Idx$3"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

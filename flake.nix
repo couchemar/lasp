@@ -98,6 +98,8 @@
               # Quint model checker for the region-rule models; the package
               # brings its own Apalache and JRE.
               pkgs.quint
+              # Alloy 6 relational and temporal model checker.
+              pkgs.alloy6
               # Python for agent scripts that inspect grammar TOML: tomllib
               # (stdlib) reads, tomlkit writes while keeping comments and order.
               (pkgs.python3.withPackages (ps: [ ps.tomlkit ]))

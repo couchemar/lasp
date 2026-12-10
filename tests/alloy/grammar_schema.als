@@ -1,0 +1,305 @@
+// Alloy 6 model of LASP's grammar DSL schema: the grammar loader's validation
+// checks, the output keys they protect, `[tokens]` built-in shadowing, and the
+// embed/extent cross-field rules.
+//
+// The loader is modeled as a set of named checks (`Check` atoms). A grammar is
+// accepted when every ENABLED check passes. Properties are stated on what an
+// accepted grammar guarantees downstream (output keys, interior end), not as a
+// restatement of one check. A Mutant disables one check and re-asserts the same
+// property; it must produce a counterexample.
+//
+// Source-line rule: every assert and run pred carries a `// Source:` comment citing
+// grammar-dsl.md, TODO.md, or a spec clause, never a code path or line number.
+
+module lasp/grammar_schema
+
+abstract sig Bool {}
+one sig True, False extends Bool {}
+
+sig Name {}
+
+one sig ReservedSet {
+  // Names the serializer writes itself (type, start, end, line, col, confidence, ...).
+  reserved: some Name
+}
+
+one sig BuiltinKinds {
+  // identifier, keyword, number, string, operator, symbol, delimiter
+  builtins: some Name
+}
+
+sig VocabKind {
+  kname: one Name
+}
+
+sig Capture {
+  cname: one Name
+}
+
+sig CountSpec {
+  cfield: one Name
+}
+
+// An extent names exactly one mode source: a closing delimiter (balanced),
+// a literal terminator, or a captured terminator.
+sig ExtentSpec {
+  efield: one Name,
+  closeDelim: lone Name,
+  terminator: lone Name,
+  termCapture: lone Capture
+}
+
+sig EmbedSpec {
+  labelCap: lone Capture
+}
+
+sig Elem {
+  refKindName: lone Name,
+  isLiteralWord: one Bool,
+  declaredInKeywords: one Bool,
+  capture: lone Capture
+}
+
+sig Pattern {
+  elems: some Elem,
+  counts: set CountSpec,
+  extent: lone ExtentSpec,
+  embed: lone EmbedSpec
+}
+
+one sig Grammar {
+  vocab: set VocabKind,
+  patterns: some Pattern
+}
+
+abstract sig Check {}
+one sig ReservedKeys, DupCaptureNames, DupCountFields, CaptureVsCount, ExtentVsFields,
+        EmbedNeedsExtent, EmbedLabelCapture, ExtentModeConflict, ExtentModeMissing,
+        TermCaptureIsCapture extends Check {}
+
+fun capsOf[p: Pattern]: set Capture {
+  p.elems.capture
+}
+
+fun fname: (Capture + CountSpec + ExtentSpec) -> Name {
+  cname + cfield + efield
+}
+
+// The attributes of an event that become output keys.
+fun fieldAtoms[p: Pattern]: set (Capture + CountSpec + ExtentSpec) {
+  capsOf[p] + p.counts + p.extent
+}
+
+fun extentSources[e: ExtentSpec]: set univ {
+  e.closeDelim + e.terminator + e.termCapture
+}
+
+// Where an embed's interior ends: the closing delimiter of the pattern's extent.
+fun embedEnd[p: Pattern]: set univ {
+  extentSources[p.extent]
+}
+
+// Effective kind resolution (`vocabKindRef`, TODO H1): built-in kind names resolve first.
+fun resolvedToCustom[n: Name]: lone VocabKind {
+  { vk: Grammar.vocab | vk.kname = n and n not in BuiltinKinds.builtins }
+}
+
+// The loader accepts a grammar when every enabled check passes.
+pred loaderAccepts[en: set Check] {
+  all disj v1, v2: Grammar.vocab | v1.kname != v2.kname
+  ReservedKeys in en implies
+    (all p: Grammar.patterns | no (fieldAtoms[p].fname & ReservedSet.reserved))
+  DupCaptureNames in en implies
+    (all p: Grammar.patterns | all disj c1, c2: capsOf[p] | c1.cname != c2.cname)
+  DupCountFields in en implies
+    (all p: Grammar.patterns | all disj k1, k2: p.counts | k1.cfield != k2.cfield)
+  CaptureVsCount in en implies
+    (all p: Grammar.patterns | no (capsOf[p].cname & p.counts.cfield))
+  ExtentVsFields in en implies
+    (all p: Grammar.patterns | some p.extent implies
+      p.extent.efield not in (capsOf[p].cname + p.counts.cfield))
+  EmbedNeedsExtent in en implies
+    (all p: Grammar.patterns | some p.embed implies some p.extent)
+  EmbedLabelCapture in en implies
+    (all p: Grammar.patterns | p.embed.labelCap in capsOf[p])
+  ExtentModeConflict in en implies
+    (all p: Grammar.patterns, e: p.extent |
+      not (some e.closeDelim and some e.terminator) and
+      not (some e.closeDelim and some e.termCapture) and
+      not (some e.terminator and some e.termCapture))
+  ExtentModeMissing in en implies
+    (all p: Grammar.patterns, e: p.extent | some extentSources[e])
+  TermCaptureIsCapture in en implies
+    (all p: Grammar.patterns, e: p.extent | e.termCapture in capsOf[p])
+}
+
+// Output keys of an event never collide with each other or with a serializer key.
+pred outputKeysSound {
+  all p: Grammar.patterns | {
+    all disj a, b: fieldAtoms[p] | a.fname != b.fname
+    no (fieldAtoms[p].fname & ReservedSet.reserved)
+  }
+}
+
+// Every embed has a defined interior end, so its hint span can be computed.
+pred embedHasInteriorEnd {
+  all p: Grammar.patterns | some p.embed implies some embedEnd[p]
+}
+
+// An extent has exactly one mode source.
+pred extentHasOneMode {
+  all p: Grammar.patterns, e: p.extent | one extentSources[e]
+}
+
+pred termCaptureNamesCapture {
+  all p: Grammar.patterns, e: p.extent | e.termCapture in capsOf[p]
+}
+
+pred embedLabelNamesCapture {
+  all p: Grammar.patterns | p.embed.labelCap in capsOf[p]
+}
+
+// Source: .kiro/steering/grammar-dsl.md "Reserved names" (a capture or count/extent field named like a serializer key is rejected) and .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+assert OutputKeysUniqueAndUnreserved {
+  loaderAccepts[Check] implies outputKeysSound
+}
+
+// Mutant: the reserved-name check is disabled.
+// Source: .kiro/steering/grammar-dsl.md "Reserved names"
+assert MutantNoReservedCheck {
+  loaderAccepts[Check - ReservedKeys] implies outputKeysSound
+}
+
+// Mutant: an extent field may reuse a capture or count name.
+// Source: .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+assert MutantNoExtentFieldCheck {
+  loaderAccepts[Check - ExtentVsFields] implies outputKeysSound
+}
+
+// Mutant: a capture may reuse a count field name.
+// Source: .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+assert MutantNoCaptureCountCheck {
+  loaderAccepts[Check - CaptureVsCount] implies outputKeysSound
+}
+
+// Mutant: two captures may share a name.
+// Source: .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+assert MutantNoDupCaptureCheck {
+  loaderAccepts[Check - DupCaptureNames] implies outputKeysSound
+}
+
+// Mutant: two count fields may share a name.
+// Source: .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+assert MutantNoDupCountCheck {
+  loaderAccepts[Check - DupCountFields] implies outputKeysSound
+}
+
+// Source: .kiro/specs/region-hints/requirements.md decision D1 and Requirement 1, criterion 2 (an embed pattern must declare an extent)
+assert EmbedHasInteriorEnd {
+  loaderAccepts[Check] implies embedHasInteriorEnd
+}
+
+// Mutant: an embed without an extent is accepted.
+// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 2
+assert MutantNoEmbedNeedsExtent {
+  loaderAccepts[Check - EmbedNeedsExtent] implies embedHasInteriorEnd
+}
+
+// Mutant: an extent with no close, terminator or captured terminator is accepted.
+// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 2
+assert MutantNoExtentModeMissingCheck {
+  loaderAccepts[Check - ExtentModeMissing] implies embedHasInteriorEnd
+}
+
+// Source: .kiro/specs/region-hints/requirements.md decision D2 (terminator_capture is exclusive with terminator) and .kiro/steering/grammar-dsl.md "Extent tables"
+assert ExtentHasExactlyOneMode {
+  loaderAccepts[Check] implies extentHasOneMode
+}
+
+// Mutant: terminator and terminator_capture may be combined.
+// Source: .kiro/specs/region-hints/requirements.md decision D2
+assert MutantNoExtentModeConflictCheck {
+  loaderAccepts[Check - ExtentModeConflict] implies extentHasOneMode
+}
+
+// Source: .kiro/specs/region-hints/requirements.md Requirement 2, criterion 1 (a terminator_capture name that is not a capture is rejected)
+assert TerminatorCaptureNamesPatternCapture {
+  loaderAccepts[Check] implies termCaptureNamesCapture
+}
+
+// Mutant: terminator_capture may name something that is not a capture of the pattern.
+// Source: .kiro/specs/region-hints/requirements.md Requirement 2, criterion 1
+assert MutantNoTermCaptureCheck {
+  loaderAccepts[Check - TermCaptureIsCapture] implies termCaptureNamesCapture
+}
+
+// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 3 (an embed label must name a capture of the pattern)
+assert EmbedLabelNamesPatternCapture {
+  loaderAccepts[Check] implies embedLabelNamesCapture
+}
+
+// Mutant: an embed label may name something that is not a capture of the pattern.
+// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 3
+assert MutantNoEmbedLabelCheck {
+  loaderAccepts[Check - EmbedLabelCapture] implies embedLabelNamesCapture
+}
+
+// Witness (H1): the loader accepts a custom `[tokens]` kind named like a built-in kind,
+// yet a pattern element naming that kind never resolves to the custom kind.
+// Source: .kiro/steering/TODO.md "Confidence: signal roadmap" entry "Follow-up from feature-contract" (H1)
+pred witnessShadowedBuiltinTokenKind {
+  loaderAccepts[Check]
+  some vk: Grammar.vocab, p: Grammar.patterns, e: p.elems | {
+    vk.kname in BuiltinKinds.builtins
+    e.refKindName = vk.kname
+    no resolvedToCustom[e.refKindName]
+  }
+}
+
+// Silent drop of a pattern made only of keyword literals when no `[keywords]` section
+// declares them (TODO "Side findings"). Scores in tenths: a relaxed literal scores 1,
+// every other element 5 (weight 5 each); a match below the 0.3 floor is dropped
+// (10 * score < 3 * weight).
+fun elemScore[e: Elem]: Int {
+  (e.isLiteralWord = True and e.declaredInKeywords = False) => 1 else 5
+}
+
+fun patternScore[p: Pattern]: Int {
+  sum e: p.elems | elemScore[e]
+}
+
+fun patternWeight[p: Pattern]: Int {
+  mul[#p.elems, 5]
+}
+
+pred droppedBelowFloor[p: Pattern] {
+  mul[patternScore[p], 10] < mul[patternWeight[p], 3]
+}
+
+// Source: .kiro/steering/TODO.md "Side findings (2026-11-27 investigation)" (a pattern of keyword literals with no `[keywords]` section emits nothing)
+pred witnessUndeclaredKeywordsDrop {
+  loaderAccepts[Check]
+  some p: Grammar.patterns | {
+    #p.elems = 3
+    all e: p.elems | e.isLiteralWord = True and e.declaredInKeywords = False
+    droppedBelowFloor[p]
+  }
+}
+
+check OutputKeysUniqueAndUnreserved for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoReservedCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoExtentFieldCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoCaptureCountCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoDupCaptureCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoDupCountCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check EmbedHasInteriorEnd for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoEmbedNeedsExtent for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoExtentModeMissingCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check ExtentHasExactlyOneMode for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoExtentModeConflictCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check TerminatorCaptureNamesPatternCapture for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoTermCaptureCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check EmbedLabelNamesPatternCapture for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoEmbedLabelCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+run witnessShadowedBuiltinTokenKind for 3 but 4 Name, 2 VocabKind, 2 Capture, 1 CountSpec, 1 ExtentSpec, 1 EmbedSpec, 3 Elem, 2 Pattern
+run witnessUndeclaredKeywordsDrop for 3 but 3 Name, 0 VocabKind, 1 Capture, 1 CountSpec, 1 ExtentSpec, 1 EmbedSpec, 3 Elem, 1 Pattern, 9 Int

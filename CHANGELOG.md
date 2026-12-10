@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `alloy6` (with Java) is in the dev shell, for the models under `tests/alloy/`. `zig build test` and `nix build` do not need it.
+- Alloy 6 models under `tests/alloy/` (`intervals`, `engine_cursor`, `grammar_schema`, `cli_flags`, `architecture`) for structural and relational rules: enclosing order, unclosed extents, region hints and candidates, the automaton cursor, grammar schema keys, CLI flag specs and module layering. Assertions have `// Source:` lines, Mutants that must be found and Witnesses.
+- Instance replay: `zig build test` decodes the checked-in Alloy solutions in `tests/alloy/instances/` and replays them against the real `enclosing`, `hints` and `buildCandidates` code (test-only code in `src/alloy_*`).
+- Reports `tools/alloy_check.sh`, `tools/alloy_instances.sh --check` (drift and 512 KiB cap) and `tools/alloy_arch_check.sh`, which checks the live `@import` edges against the layering model and reports edges that break it. They are not gates; the replay in `zig build test` is.
 - Random-input Quint models of the region rules under `tests/quint/` (`classify`, `smooth`, `classwindow`, shared `regions_common`): inputs are drawn over exact domains, with a Reference_Function written from the spec clauses and Mutants that the models must kill. Traces live in `tests/quint/traces/<model>/`.
 - Oracle replay: `zig build test` decodes the checked-in ITF traces and replays them against the real `outcome.classify`, `outcome.smoothSegmented` and `window.ClassWindow`, reporting the first mismatch (test-only code in `src/regions/`). `-Dquint_traces=<dir>` replays another trace directory.
 - Laws with sources from intent: winner-rule relations over two runs (`relations.qnt`: irrelevant competitor, more credit, below-`min_cov` competitor, margin monotonicity), smoothing idempotence, no leakage and hysteresis, and the `ClassWindow` class count. The class-hint factor of the winner rule is modeled.

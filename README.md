@@ -180,6 +180,8 @@ tests/features/        .feature scenarios that pin CLI behavior
 tests/fixtures/        sample sources and test grammars
 tests/quint/           Quint models of the region rules (*.qnt)
 tests/quint/traces/    checked-in ITF traces, one directory per model (traces/<model>/)
+tests/alloy/           Alloy models of structural rules (*.als)
+tests/alloy/instances/ checked-in Alloy solutions, one directory per model (instances/<model>/)
 tools/                 reports that run LASP on its own code
 ```
 
