@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Count and extent scans are linear in the token count: each distinct `[[patterns.count]]`/`[[patterns.extent]]` spec is indexed once per parse and every candidate is answered by a lookup, so a delimiter that never closes no longer re-walks to EOF for every candidate. Output bytes are unchanged apart from the `unclosed` key. (Spec: unclosed-extents)
 - Shipped and fixture grammars set `[language] name` to language strings (`zig`, `erlang`, `python`, `forth`, `markdown`, `text`) instead of grammar descriptions. (Spec: language-association)
 - **Breaking:** every token stream is wrapped as `{ "tokens": [...] }` instead of `{ "events": [...] }`, including plain `parse` output without a grammar (decision D3-C). Token objects and no-grammar `--jsonl` lines are byte-identical. (Spec: grammar-token-output)
+- The unit tests of `src/parser/resemblance.zig` and `src/query/parser.zig` moved into sibling `resemblance_test.zig` and `parser_test.zig`. Neither production module imports its `*_test_helpers.zig` any more, so `tools/alloy_arch_check.sh` now passes.
 
 ## [0.9.0] - 2026-12-05
 ### Added
