@@ -6,7 +6,9 @@
 #
 # Section 1 "Unreferenced functions": no mention outside the definition and no
 #   mention in tests. Exit 1 when non-empty.
-# Section 2 "Test-only functions": mentioned only inside test blocks (info).
+# Section 2 "Test-only functions": mentioned only in tests (test blocks or
+#   test files; see tools/test_files.inc). Test files contribute no
+#   production definitions and no production mentions.
 # Exit codes: 0 section 1 empty, 1 section 1 non-empty,
 #             2 usage/tool failure (binary missing/not executable, lasp failed).
 #
@@ -20,6 +22,8 @@ LASP="${1:-.bin/lasp}"
 ZIG_GRAMMAR="examples/grammars/zig.toml"
 TEST_BLOCK_GRAMMAR="tests/fixtures/grammars/zig_test_blocks.toml"
 SCAN_GLOB="src/**/*.zig"
+# Shared test-file list (TEST_FILE_SUFFIXES / TEST_FILE_NAMES).
+. "$(dirname "${BASH_SOURCE[0]}")/test_files.inc"
 DEFINITION_TYPES="function pub_function"
 # Names exempt from failing section 1. One reason per entry.
 #   main: program entry point, referenced by the Zig runtime, not by name.
@@ -44,6 +48,11 @@ test_grammar = os.environ["TEST_BLOCK_GRAMMAR"]
 scan_glob = os.environ["SCAN_GLOB"]
 def_types = set(os.environ["DEFINITION_TYPES"].split())
 allowlist = set(os.environ["ALLOWLIST"].split())
+test_suffixes = tuple(os.environ["TEST_FILE_SUFFIXES"].split())
+test_names = set(os.environ["TEST_FILE_NAMES"].split())
+def is_test_file(f):
+    base = os.path.basename(f)
+    return base.endswith(test_suffixes) or base in test_names
 
 def run(args):
     cmd = [lasp] + args
@@ -76,9 +85,12 @@ for f in files:
     regions = sorted((e["start"], e["body_end"]) for e in run(["parse", f, "-g", test_grammar, "--jsonl"]) if "body_end" in e)
     starts = [r[0] for r in regions]
     ends = [r[1] for r in regions]
+    file_is_test = is_test_file(f)
     def in_test(pos):
+        if file_is_test:
+            return True
         i = bisect_right(starts, pos) - 1
-        return i >= 0 and pos < ends[i]
+        return i >= 0 and ends[i] > pos
     for e in run(["parse", f, "-g", zig_grammar, "--jsonl"]):
         if e.get("type") in def_types and "name" in e and not in_test(e["start"]):
             prod_defs[e["name"]].append((f, e["line"]))

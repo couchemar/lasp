@@ -23,6 +23,8 @@ LASP="${1:-.bin/lasp}"
 ZIG_GRAMMAR="tests/fixtures/grammars/zig_extent.toml"
 TEST_BLOCK_GRAMMAR="tests/fixtures/grammars/zig_test_blocks.toml"
 SCAN_GLOB="src/**/*.zig"
+# Shared test-file list (TEST_FILE_SUFFIXES / TEST_FILE_NAMES).
+. "$(dirname "${BASH_SOURCE[0]}")/test_files.inc"
 DEFINITION_TYPES="function pub_function"
 TOP=20
 # ---------------------------------------------------------------------------
@@ -47,6 +49,11 @@ zig_grammar = os.environ["ZIG_GRAMMAR"]
 test_grammar = os.environ["TEST_BLOCK_GRAMMAR"]
 scan_glob = os.environ["SCAN_GLOB"]
 def_types = set(os.environ["DEFINITION_TYPES"].split())
+test_suffixes = tuple(os.environ["TEST_FILE_SUFFIXES"].split())
+test_names = set(os.environ["TEST_FILE_NAMES"].split())
+def is_test_file(f):
+    base = os.path.basename(f)
+    return base.endswith(test_suffixes) or base in test_names
 top = int(os.environ["TOP"])
 
 
@@ -84,9 +91,12 @@ for f in files:
     starts = [r[0] for r in regions]
     ends = [r[1] for r in regions]
 
+    file_is_test = is_test_file(f)
     def in_test(pos):
+        if file_is_test:
+            return True
         i = bisect_right(starts, pos) - 1
-        return i >= 0 and pos < ends[i]
+        return i >= 0 and ends[i] > pos
 
     funcs = []
     calls = []

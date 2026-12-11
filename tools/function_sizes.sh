@@ -12,7 +12,7 @@
 #
 # The analysis is name-based. Limits: a function's extent is its balanced
 # `{...}` body, so a body-less declaration has no size; same-name collisions
-# are counted per name; test blocks are excluded via the test-block grammar.
+# are counted per name; test blocks are excluded via the test-block grammar and test files via the shared list in tools/test_files.inc.
 set -u
 
 # --- All Zig-specific knowledge lives here ---------------------------------
@@ -20,6 +20,8 @@ LASP="${1:-.bin/lasp}"
 ZIG_GRAMMAR="tests/fixtures/grammars/zig_extent.toml"
 TEST_BLOCK_GRAMMAR="tests/fixtures/grammars/zig_test_blocks.toml"
 SCAN_GLOB="src/**/*.zig"
+# Shared test-file list (TEST_FILE_SUFFIXES / TEST_FILE_NAMES).
+. "$(dirname "${BASH_SOURCE[0]}")/test_files.inc"
 DEFINITION_TYPES="function pub_function"
 TOP=20
 # ---------------------------------------------------------------------------
@@ -42,6 +44,11 @@ zig_grammar = os.environ["ZIG_GRAMMAR"]
 test_grammar = os.environ["TEST_BLOCK_GRAMMAR"]
 scan_glob = os.environ["SCAN_GLOB"]
 def_types = set(os.environ["DEFINITION_TYPES"].split())
+test_suffixes = tuple(os.environ["TEST_FILE_SUFFIXES"].split())
+test_names = set(os.environ["TEST_FILE_NAMES"].split())
+def is_test_file(f):
+    base = os.path.basename(f)
+    return base.endswith(test_suffixes) or base in test_names
 top = int(os.environ["TOP"])
 
 
@@ -75,9 +82,12 @@ for f in files:
     starts = [r[0] for r in regions]
     ends = [r[1] for r in regions]
 
+    file_is_test = is_test_file(f)
     def in_test(pos):
+        if file_is_test:
+            return True
         i = bisect_right(starts, pos) - 1
-        return i >= 0 and pos < ends[i]
+        return i >= 0 and ends[i] > pos
 
     for e in run(["parse", f, "-g", zig_grammar, "--jsonl"]):
         if e.get("type") not in def_types or "name" not in e or "body_end" not in e:
@@ -89,7 +99,7 @@ for f in files:
 
 rows.sort(key=lambda r: (-r[0], r[3], r[4]))
 print("LASP function-size report (binary: %s)" % lasp)
-print("note: name-based; size is the balanced `{...}` body extent; lines span the body; test blocks excluded")
+print("note: name-based; size is the balanced `{...}` body extent; lines span the body; test blocks and test files excluded")
 print("== Largest functions (bytes) ==")
 for size, lines, name, f, line in rows[:top]:
     print("%7d %5d %s %s:%d" % (size, lines, name, f, line))

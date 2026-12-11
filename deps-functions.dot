@@ -55,7 +55,7 @@ digraph lasp_deps {
     "readSourceFile" [label="readSourceFile"];
     "readWeightsTable" [label="readWeightsTable"];
     "ref" [label="ref"];
-    "rejectLineFlagsWithoutGrammar" [label="rejectLineFlagsWithoutGrammar"];
+    "rejectFlagsWithoutGrammar" [label="rejectFlagsWithoutGrammar"];
     "rejectNamesOnlyMulti" [label="rejectNamesOnlyMulti"];
     "renderLine" [label="renderLine"];
     "reportError" [label="reportError"];
@@ -209,7 +209,6 @@ digraph lasp_deps {
     "candidatePattern" [label="candidatePattern"];
     "clearRegion" [label="clearRegion"];
     "computeMaxConstraintDepth" [label="computeMaxConstraintDepth"];
-    "contains" [label="contains"];
     "done" [label="done"];
     "emit" [label="emit"];
     "evaluateConstraints" [label="evaluateConstraints"];
@@ -226,7 +225,6 @@ digraph lasp_deps {
     "kindTokenKind" [label="kindTokenKind"];
     "lineOfMatch" [label="lineOfMatch"];
     "makeEnv" [label="makeEnv"];
-    "membership" [label="membership"];
     "oneOf" [label="oneOf"];
     "originAt" [label="originAt"];
     "parse" [label="parse"];
@@ -236,7 +234,6 @@ digraph lasp_deps {
     "regionHasFull" [label="regionHasFull"];
     "regionSharesOrigin" [label="regionSharesOrigin"];
     "requiredMatchCount" [label="requiredMatchCount"];
-    "resembledKind" [label="resembledKind"];
     "retryFromRoot" [label="retryFromRoot"];
     "saturateU16" [label="saturateU16"];
     "selectBestCandidate" [label="selectBestCandidate"];
@@ -324,7 +321,6 @@ digraph lasp_deps {
     "validateWorkdir" [label="validateWorkdir"];
   }
   "aggregate" -> "proseLines";
-  "appendResemblanceCandidates" -> "resembledKind";
   "applyCaptureTables" -> "at";
   "applyCaptureTables" -> "has";
   "applyCaptureTables" -> "len";
@@ -494,7 +490,6 @@ digraph lasp_deps {
   "main" -> "parseArgsAlloc";
   "main" -> "run";
   "main" -> "shouldCleanExitOnWriteFailed";
-  "membership" -> "contains";
   "namesOnlyLine" -> "writeAll";
   "next" -> "atom";
   "next" -> "next";
@@ -650,16 +645,13 @@ digraph lasp_deps {
   "parseWeightsSection" -> "optTable";
   "pop" -> "pop";
   "prop" -> "compile";
-  "prop" -> "contains";
   "prop" -> "init";
   "prop" -> "lessThan";
   "prop" -> "matchersEqual";
   "prop" -> "matchesTransition";
-  "prop" -> "membership";
   "prop" -> "next";
   "prop" -> "parseArgs";
   "prop" -> "path";
-  "prop" -> "resembledKind";
   "prop" -> "sortDirPaths";
   "prop" -> "step";
   "proseLines" -> "count";
@@ -671,14 +663,13 @@ digraph lasp_deps {
   "readWeightsTable" -> "grammarErrorDetail";
   "readWeightsTable" -> "load";
   "readWeightsTable" -> "reader";
-  "rejectLineFlagsWithoutGrammar" -> "fatalError";
+  "rejectFlagsWithoutGrammar" -> "fatalError";
   "rejectNamesOnlyMulti" -> "fatalError";
   "rejectReserved" -> "set";
   "renderLine" -> "namesOnlyLine";
   "renderLine" -> "writeAll";
   "reqString" -> "optString";
   "reqTableArray" -> "optTableArray";
-  "resembledKind" -> "membership";
   "resolveWeights" -> "readWeightsTable";
   "retryFromRoot" -> "bufferTerminal";
   "retryFromRoot" -> "clearRegion";
@@ -720,7 +711,7 @@ digraph lasp_deps {
   "runDir" -> "isNone";
   "runDir" -> "loadDirGrammars";
   "runDir" -> "readOrFatal";
-  "runDir" -> "rejectLineFlagsWithoutGrammar";
+  "runDir" -> "rejectFlagsWithoutGrammar";
   "runDir" -> "serializeOptsOf";
   "runDir" -> "write";
   "runDir" -> "writeAll";
@@ -731,7 +722,7 @@ digraph lasp_deps {
   "runEvents" -> "isNone";
   "runEvents" -> "loadInputs";
   "runEvents" -> "parseEvents";
-  "runEvents" -> "rejectLineFlagsWithoutGrammar";
+  "runEvents" -> "rejectFlagsWithoutGrammar";
   "runEvents" -> "rejectNamesOnlyMulti";
   "runEvents" -> "selectTokens";
   "runEvents" -> "serializeOptsOf";
@@ -803,7 +794,6 @@ digraph lasp_deps {
   "tokenizeWithVocab" -> "kindTokenKind";
   "tokenizeWithVocab" -> "stepStructural";
   "tokenizeWithVocab" -> "tryRecognizer";
-  "tryRecognizer" -> "contains";
   "validateWorkdir" -> "next";
   "weight" -> "optNumber";
   "weight" -> "path";
