@@ -1,9 +1,12 @@
 //! Test-only decoders from ITF values (see `itf_test_helpers.zig`) to the real
 //! regions types. Never imported by a production module. Every function
-//! returns `error.InvalidTrace` (with a printed detail) on a missing key, a
-//! wrong shape or an out-of-range integer, and contains no model constant:
-//! the parameter denominator, candidate list and outcomes all come from the
-//! trace.
+//! returns `error.InvalidTrace` (with a printed detail, through
+//! `itf.invalid`) on a missing key, a wrong shape or an out-of-range integer.
+//! The model's numeric domains are not copied: the parameter denominator,
+//! candidate list and outcomes all come from the trace; only the structural
+//! limits (`max_candidates`, `max_outcomes`) and the `types.Params` ranges of
+//! the real code appear here. The shape checks come from `itf_test_helpers.zig`,
+//! which shares `json_test_helpers.zig` with the Alloy decoder.
 const itf = @import("itf_test_helpers.zig");
 const outcome = @import("outcome.zig");
 const std = @import("std");

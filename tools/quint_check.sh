@@ -118,6 +118,14 @@ check "$MODELS/classwindow.qnt" check_presentIsClassCount step pass
 check "$MODELS/classwindow.qnt" check_presentIsClassCount stepBackwards violation
 verify "$MODELS/classwindow.qnt" check_presentIsClassCount 8
 check "$MODELS/classify.qnt" check_generatedWellFormed step pass
+check "$MODELS/classify.qnt" check_classHintNoEvidence step pass
+check "$MODELS/classify.qnt" check_classHintOnlyLabeledGains step pass
+check "$MODELS/classify.qnt" check_classHintFactor step pass
+# Class-hint Mutants (factor 1 + 2*class_hint; hint scaling the other
+# candidates; hint lifting the labeled candidate's coverage): each violates its law.
+check "$MODELS/classify.qnt" mutant_hintFactorDoubledHolds step violation
+check "$MODELS/classify.qnt" mutant_hintScalesOthersHolds step violation
+check "$MODELS/classify.qnt" mutant_hintLiftsCoverageHolds step violation
 # Mutants of the classify Reference_Function: each must disagree with it on a
 # generated input (the Zig replay then kills it).
 check "$MODELS/classify.qnt" mutant_eligibleScoreNonNegAgrees step violation

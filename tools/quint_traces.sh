@@ -24,7 +24,7 @@ USAGE="usage: $0 [--check] [MODELS_DIR] | $0 --explore <model> <seed> <n> [MODEL
 # This table is the single place for seeds and sizes.
 #   model     seed  T   M
 MODEL_TABLE="
-classify    1     20  10
+classify    1     18  10
 relations   1     10  10
 smooth      1     8   7
 classwindow 1     12  10

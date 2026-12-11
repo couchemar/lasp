@@ -34,8 +34,11 @@ module classify {
   // eligible candidates whose score is at least best * (1 - margin). "At least
   // best * (1 - margin)" is "at least s * (1 - margin) for every eligible s",
   // because best is the largest eligible score.
-  pure def winnersOf(i: Input, el: Set[int]): Set[int] =
-    el.filter(w => el.forall(j => withinMargin(i.cands[w], hintWeight(i, w), i.cands[j], hintWeight(i, j), i.margin, i.den)))
+  // `winnersWith` takes the weight function so the class-hint Mutants below can
+  // swap it; `winnersOf` is the Reference_Function (hintWeight).
+  pure def winnersWith(i: Input, el: Set[int], wt: (Input, int) => int): Set[int] =
+    el.filter(w => el.forall(j => withinMargin(i.cands[w], wt(i, w), i.cands[j], wt(i, j), i.margin, i.den)))
+  pure def winnersOf(i: Input, el: Set[int]): Set[int] = winnersWith(i, el, hintWeight)
 
   pure def winners(i: Input): Set[int] = winnersOf(i, eligibleSet(i))
 
@@ -74,6 +77,43 @@ module classify {
     else if (proseAtLeast(i.content, i.prose, i.proseWin, i.den)) Prose
     else Unknown
 
+  // Class-hint Mutants, each a wrong weight or eligibility rule that one of the
+  // three class-hint laws below must reject.
+  // Mutant hintFactorDoubled: factor 1 + 2 * class_hint.
+  pure def hintWeightDoubled(i: Input, j: int): int =
+    if (i.labeled == j) i.den + 2 * i.classHint else i.den
+  // Mutant hintScalesOthers: the hint scales every candidate except the labeled one.
+  pure def hintWeightOthers(i: Input, j: int): int =
+    if (i.labeled == j) i.den else i.den + i.classHint
+  // Mutant hintLiftsCoverage: the labeled candidate's coverage is also scaled by
+  // 1 + class_hint before the min_cov test, so the hint changes eligibility.
+  pure def eligibleHintCoverage(i: Input, j: int): bool =
+    i.cands[j].observable
+      and (if (i.labeled == j) i.cands[j].credit * (i.den + i.classHint) >= i.minCov * i.cands[j].denom
+           else covAtLeast(i.cands[j], i.minCov, i.den))
+      and scorePositive(i.cands[j])
+  pure def eligibleSetHintCoverage(i: Input): Set[int] =
+    i.cands.indices().filter(j => eligibleHintCoverage(i, j))
+  // ---- Class-hint laws as functions of the weight and eligibility rule ----
+  // Scaled score numerator of candidate j: credit * log2(1 + k) * weight, that
+  // is score * denom * den.
+  pure def scoreNum(i: Input, wt: (Input, int) => int, j: int): int =
+    i.cands[j].credit * logK(i.cands[j].k) * wt(i, j)
+  // The labeled candidate's hinted score is its unhinted score times
+  // (1 + class_hint): hinted * den == unhinted * (den + classHint), where the
+  // unhinted numerator is the same input with classHint 0.
+  pure def hintFactorHolds(i: Input, wt: (Input, int) => int): bool =
+    i.labeled < 0
+      or not (eligible(i, i.labeled))
+      or scoreNum(i, wt, i.labeled) * i.den == scoreNum({ ...i, classHint: 0 }, wt, i.labeled) * (i.den + i.classHint)
+  pure def onlyLabeledGainsHolds(i: Input, wt: (Input, int) => int): bool =
+    winnersWith(i, eligibleSet(i), wt).forall(w =>
+      winnersWith({ ...i, classHint: 0 }, eligibleSet(i), wt).contains(w) or w == i.labeled)
+      and (i.labeled >= 0 implies
+        (winnersWith({ ...i, classHint: 0 }, eligibleSet(i), wt).contains(i.labeled)
+          implies winnersWith(i, eligibleSet(i), wt).contains(i.labeled)))
+  pure def noEvidenceHolds(i: Input, el: Input => Set[int]): bool =
+    el(i) == el({ ...i, classHint: 0 })
   // ---- Generator (Requirement 2.1, 2.7) ----
 
   // Every candidate of the exact domain: denom a power of two, credit in
@@ -82,6 +122,9 @@ module classify {
     denomValues.map(d => 0.to(d).map(c => kValues.map(k =>
       Set(true, false).map(o => { credit: c, denom: d, observable: o, k: k })).flatten()).flatten()).flatten()
 
+  // Candidates of a hint duel: observable, full coverage, k above 0.
+  pure val duelGen: Set[Cand] =
+    candGen.filter(c => c.observable and c.credit == c.denom and c.k > 0)
   pure val maxContent: int = 16
 
   var input: Input
@@ -107,12 +150,26 @@ module classify {
     nondet minCov = 0.to(paramDen).oneOf()
     nondet margin = 0.to(paramDen).oneOf()
     nondet proseWin = 0.to(paramDen).oneOf()
-    nondet classHint = 0.to(maxClassHint).oneOf()
+    // Half the draws take a small hint (1/8 to 1), where the labeled
+    // candidate's scaled score lands near its competitors and the factor value
+    // decides the winner set; the others range over 0..maxClassHint.
+    nondet hintSmall = 0.to(1).oneOf()
+    nondet hintLow = 1.to(paramDen).oneOf()
+    nondet hintAny = 0.to(maxClassHint).oneOf()
+    // One draw in two is a hint duel: candidates 0 (labeled) and 1 are
+    // observable with full coverage (so both are eligible whatever min_cov is),
+    // no prose bytes, and a small hint. The labeled score is then near the
+    // competitor's, and the factor value decides the winner set.
+    nondet duel = 0.to(1).oneOf()
+    nondet d0 = duelGen.oneOf()
+    nondet d1 = duelGen.oneOf()
+    val isDuel = duel == 0
+    val classHint = if (isDuel or hintSmall == 0) hintLow else hintAny
     val i: Input = {
-      cands: [c0, c1, c2, c3, c4].slice(0, n),
+      cands: (if (isDuel) [d0, d1, c2, c3, c4] else [c0, c1, c2, c3, c4]).slice(0, if (isDuel and n < 2) 2 else n),
       content: content,
-      prose: prose,
-      labeled: labeled,
+      prose: if (isDuel) 0 else prose,
+      labeled: if (isDuel) 0 else labeled,
       minCov: minCov,
       margin: margin,
       proseWin: proseWin,
@@ -139,10 +196,35 @@ module classify {
   // Source: quint-oracle Requirement 2.4 and 2.7 (well-formed inputs from the
   // exactly representable domains of Requirement 8.1)
   val check_generatedWellFormed = inputWellFormed(input)
+  // The class hint never creates eligibility: the eligible set is the same
+  // with classHint 0, and a hinted winner was already eligible without it.
+  // Source: region-hints R4.1 and R4.2 (the hint never changes coverage or
+  // eligibility)
+  val noHintInput = { ...input, classHint: 0 }
+  val check_classHintNoEvidence =
+    noEvidenceHolds(input, eligibleSet)
+      and (expected == Explained(input.labeled) implies eligibleSet(noHintInput).contains(input.labeled))
+
+  // The hint scales only the labeled candidate: a winner that appears only
+  // under the hint is the labeled candidate, and raising the hint never
+  // loses a labeled winner.
+  // Source: region-hints R4.1 and R4.2 (multiply only the labeled candidate's
+  // score by 1 + class_hint)
+  val check_classHintOnlyLabeledGains = onlyLabeledGainsHolds(input, hintWeight)
+
+  // The factor value: the labeled eligible candidate's hinted score is its
+  // unhinted score times (1 + class_hint), exactly, over the OD1 domain.
+  // Source: region-hints R4.1 (multiply the labeled candidate's score by
+  // 1 + class_hint)
+  val check_classHintFactor = hintFactorHolds(input, hintWeight)
 
   // ---- Mutant agreement checks (expected to be violated) ----
   // A Mutant that agrees with the Reference_Function on every generated input
   // could not be killed by the oracle comparison.
   val mutant_eligibleScoreNonNegAgrees = classifyEligibleScoreNonNeg(input) == classify(input)
   val mutant_proseLastAgrees = classifyProseLast(input) == classify(input)
+  // Each class-hint Mutant must violate its law on some generated input.
+  val mutant_hintFactorDoubledHolds = hintFactorHolds(input, hintWeightDoubled)
+  val mutant_hintScalesOthersHolds = onlyLabeledGainsHolds(input, hintWeightOthers)
+  val mutant_hintLiftsCoverageHolds = noEvidenceHolds(input, eligibleSetHintCoverage)
 }

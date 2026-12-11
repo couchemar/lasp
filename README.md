@@ -131,7 +131,7 @@ A partial needs at least two matched elements, one of them a literal word (a key
 
 ## Region discovery
 
-`lasp regions` runs every grammar over one file and reports which language explains each part of it, or that the part is `ambiguous`, `unknown` or `prose`. It has no host grammar and no mapping table: in `tests/fixtures/regions/sources/heredoc.sh`, a Bash script with a Python heredoc, both grammars contribute evidence line by line, and the result is three regions: lines 1-7 `bash`, 8-15 `python`, 16-22 `bash`.
+`lasp regions` runs every grammar over one file and reports which language explains each part of it, or that the part is `ambiguous`, `unknown` or `prose`. It has no host grammar and no mapping table: in `tests/fixtures/regions/sources/heredoc.sh` (run below with the fixture grammars in `tests/fixtures/regions/grammars`), a Bash script with a Python heredoc, both grammars contribute evidence line by line, and the result is three regions: lines 1-7 `bash`, 8-15 `python`, 16-22 `bash`. With the shipped `examples/grammars` set the same file currently comes out mostly `prose` — the Python lines carry too little per-line evidence — so the example uses the fixture grammars.
 
 ```bash
 $L regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir tests/fixtures/regions/grammars

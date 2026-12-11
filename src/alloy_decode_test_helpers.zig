@@ -8,6 +8,7 @@
 //! `Idx` atom comes from the `util/ordering` atom `idxOrd/Ord$0` (`First`, `Next`).
 //! `std.json` parses the file; this layer reads those relations.
 
+const J = @import("json_test_helpers.zig");
 const std = @import("std");
 
 pub const Instance = struct {
@@ -18,23 +19,14 @@ pub const Instance = struct {
 const order_atom = "idxOrd/Ord$0";
 
 /// Prints the detail and returns `error.InvalidInstance`.
-pub fn invalid(comptime fmt: []const u8, args: anytype) error{InvalidInstance} {
-    std.debug.print("InvalidInstance: " ++ fmt ++ "\n", args);
-    return error.InvalidInstance;
-}
+pub const invalid = J.Invalid(error.InvalidInstance).invalid;
 
 fn object(v: std.json.Value, what: []const u8) !std.json.ObjectMap {
-    return switch (v) {
-        .object => |o| o,
-        else => invalid("{s} is not an object", .{what}),
-    };
+    return J.object(v, what, error.InvalidInstance);
 }
 
 fn array(v: std.json.Value, what: []const u8) ![]const std.json.Value {
-    return switch (v) {
-        .array => |a| a.items,
-        else => invalid("{s} is not an array", .{what}),
-    };
+    return J.array(v, what, error.InvalidInstance);
 }
 
 /// Decodes one solution file; the first instance is the one replayed.
@@ -107,11 +99,7 @@ pub fn atoms(arena: std.mem.Allocator, inst: Instance, prefix: []const u8, requi
         if ((try tuples(inst, name, required)).len == 0) continue;
         try found.append(arena, name);
     }
-    std.mem.sort([]const u8, found.items, {}, struct {
-        fn less(_: void, a: []const u8, b: []const u8) bool {
-            return std.mem.lessThan(u8, a, b);
-        }
-    }.less);
+    J.sortBytes(found.items);
     return found.items;
 }
 

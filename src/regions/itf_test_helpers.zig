@@ -6,21 +6,16 @@
 //! `{"tag": "T", "value": v}`. `std.json` parses the file; this layer unwraps
 //! those encodings.
 
+const J = @import("../json_test_helpers.zig");
 const std = @import("std");
 
 pub const Trace = struct { states: []const std.json.Value };
 
 /// Prints the detail and returns `error.InvalidTrace`.
-pub fn invalid(comptime fmt: []const u8, args: anytype) error{InvalidTrace} {
-    std.debug.print("InvalidTrace: " ++ fmt ++ "\n", args);
-    return error.InvalidTrace;
-}
+pub const invalid = J.Invalid(error.InvalidTrace).invalid;
 
 fn object(v: std.json.Value) !std.json.ObjectMap {
-    return switch (v) {
-        .object => |o| o,
-        else => invalid("expected an object", .{}),
-    };
+    return J.object(v, "value", error.InvalidTrace);
 }
 
 /// The `states` array of a trace object.
@@ -28,10 +23,7 @@ pub fn parseTrace(arena: std.mem.Allocator, bytes: []const u8) !Trace {
     const root = std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{}) catch
         return invalid("trace is not JSON", .{});
     const states = (try object(root)).get("states") orelse return invalid("missing 'states'", .{});
-    return .{ .states = switch (states) {
-        .array => |a| a.items,
-        else => return invalid("'states' is not an array", .{}),
-    } };
+    return .{ .states = try J.array(states, "'states'", error.InvalidTrace) };
 }
 
 /// `{"#bigint": "n"}` as an i64.
@@ -51,18 +43,12 @@ pub fn field(v: std.json.Value, name: []const u8) !std.json.Value {
 
 fn tagged(v: std.json.Value, tag: []const u8) ![]const std.json.Value {
     const inner = (try object(v)).get(tag) orelse return invalid("expected {s}", .{tag});
-    return switch (inner) {
-        .array => |a| a.items,
-        else => invalid("{s} is not an array", .{tag}),
-    };
+    return J.array(inner, tag, error.InvalidTrace);
 }
 
 /// A Quint list: a plain JSON array.
 pub fn list(v: std.json.Value) ![]const std.json.Value {
-    return switch (v) {
-        .array => |a| a.items,
-        else => invalid("expected a list", .{}),
-    };
+    return J.array(v, "value", error.InvalidTrace);
 }
 /// A Quint bool: a plain JSON boolean.
 pub fn boolean(v: std.json.Value) !bool {

@@ -8,6 +8,7 @@
 const build_options = @import("build_options");
 const decode = @import("quint_decode_test_helpers.zig");
 const itf = @import("itf_test_helpers.zig");
+const json = @import("../json_test_helpers.zig");
 const outcome = @import("outcome.zig");
 const std = @import("std");
 const types = @import("types.zig");
@@ -20,13 +21,6 @@ fn readFile(arena: std.mem.Allocator, path: []const u8) !itf.Trace {
     var reader = file.reader(std.testing.io, &buf);
     const bytes = try reader.interface.allocRemaining(arena, .limited(4 * 1024 * 1024));
     return itf.parseTrace(arena, bytes);
-}
-fn sortNames(names: []const []const u8) void {
-    std.mem.sort([]const u8, @constCast(names), {}, struct {
-        fn less(_: void, a: []const u8, b: []const u8) bool {
-            return std.mem.lessThan(u8, a, b);
-        }
-    }.less);
 }
 /// The sorted `*.itf.json` file names of `<traces_dir>/<model>`, where
 /// `traces_dir` is `tests/quint/traces` unless `-Dquint_traces=<dir>` is given. A
@@ -45,7 +39,7 @@ fn traceFiles(arena: std.mem.Allocator, model: []const u8) ![]const []const u8 {
         std.debug.print("NoTraces: {s} has no *.itf.json file\n", .{path});
         return error.NoTraces;
     }
-    sortNames(names.items);
+    json.sortBytes(names.items);
     return names.items;
 }
 fn describe(arena: std.mem.Allocator, o: types.Outcome) ![]const u8 {
