@@ -162,3 +162,9 @@ pub const Discovery = struct {
     regions: []const Region,
     evidence: []const LineEvidence,
 };
+
+/// Equality of two optional texts: both absent, or both present and equal.
+pub fn sameOptionalText(a: ?[]const u8, b: ?[]const u8) bool {
+    if (a == null or b == null) return a == null and b == null;
+    return std.mem.eql(u8, a.?, b.?);
+}

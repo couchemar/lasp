@@ -138,18 +138,13 @@ fn sameText(a: loader.TextConstraint, b: loader.TextConstraint) bool {
     };
 }
 
-fn sameOptionalText(a: ?[]const u8, b: ?[]const u8) bool {
-    if (a == null or b == null) return a == null and b == null;
-    return std.mem.eql(u8, a.?, b.?);
-}
-
 fn sameCapture(a: ?loader.Capture, b: ?loader.Capture) bool {
     if (a == null or b == null) return a == null and b == null;
     const x = a.?;
     const y = b.?;
     return x.position == y.position and
-        sameOptionalText(x.separator, y.separator) and
-        sameOptionalText(x.suffix_set, y.suffix_set);
+        regions_types.sameOptionalText(x.separator, y.separator) and
+        regions_types.sameOptionalText(x.suffix_set, y.suffix_set);
 }
 
 fn sameExtentMode(a: loader.ExtentMode, b: loader.ExtentMode) bool {
@@ -159,7 +154,7 @@ fn sameExtentMode(a: loader.ExtentMode, b: loader.ExtentMode) bool {
             else => false,
         },
         .terminator => |x| switch (b) {
-            .terminator => |y| std.mem.eql(u8, x.terminator, y.terminator) and sameOptionalText(x.capture, y.capture) and x.at_column == y.at_column,
+            .terminator => |y| std.mem.eql(u8, x.terminator, y.terminator) and regions_types.sameOptionalText(x.capture, y.capture) and x.at_column == y.at_column,
             else => false,
         },
     };

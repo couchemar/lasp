@@ -311,10 +311,7 @@ fn spanLess(_: void, a: types.SpanHint, b: types.SpanHint) bool {
     return std.mem.lessThan(u8, a.label orelse "", b.label orelse "");
 }
 
-fn sameLabel(a: ?[]const u8, b: ?[]const u8) bool {
-    if (a == null or b == null) return a == null and b == null;
-    return std.mem.eql(u8, a.?, b.?);
-}
+const sameLabel = types.sameOptionalText;
 
 /// witnessNestedSpansSelectInner: the spans and boundaries `fromHostEvents` derives
 /// equal the instance's, and the innermost span of each labeled Region's first line
