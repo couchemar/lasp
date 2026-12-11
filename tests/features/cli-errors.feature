@@ -285,6 +285,21 @@ Feature: CLI usage errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --tokens and --resemble are mutually exclusive\n"
+  Scenario: grammar file flag on parse-dir is reported before a missing directory
+    When I run "parse-dir nonexistent_dir -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: -g/--grammar is not supported on parse-dir; use --grammar-dir\n"
+  Scenario: help wins over the grammar file flag on parse-dir
+    When I run "parse-dir tests/fixtures/dir_sample -g tests/fixtures/grammars/zig.toml --help"
+    Then the exit code is 0
+    And stdout contains "lasp parse-dir - parse all files in a directory"
+    And stderr is empty
+  Scenario: a flag conflict is reported before the grammar requirement
+    When I run "parse tests/fixtures/sample.zig --alternatives --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --alternatives is only valid with JSON output\n"
   Scenario: tokens on parse-dir is rejected
     When I run "parse-dir tests/fixtures/dir_sample --tokens"
     Then the exit code is 1

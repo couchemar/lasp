@@ -84,16 +84,11 @@ Feature: grammar features end to end
     Then the exit code is 1
     And stdout is empty
     And stderr contains "--alternatives is supported on the parse command only"
-  Scenario: alternatives flag leaves names-only output unchanged
+  Scenario: alternatives flag with names-only is a usage error
     When I run "parse tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --names-only --alternatives"
-    Then the exit code is 0
-    And stdout is:
-      """
-      alpha
-      beta
-      gamma
-      """
-    And stderr is empty
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --alternatives is only valid with JSON output\n"
   Scenario: names-only without the alternatives flag
     When I run "parse tests/fixtures/union_sample.txt -g tests/fixtures/grammars/union.toml --names-only"
     Then the exit code is 0

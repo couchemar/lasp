@@ -178,14 +178,13 @@ pub fn rejectNamesOnlyMulti(parsed: cli.ParsedArgs, grammar_count: usize) void {
     }
 }
 
-/// `--field`/`--format` need a grammar (Req 18.1), for single-file and
-/// directory targets alike; `--names-only` keeps raw tokens.
-pub fn rejectLineFlagsWithoutGrammar(parsed: cli.ParsedArgs, grammar_count: usize) void {
+/// A flag the command accepts only when a grammar applies (`needs_grammar` in
+/// `command_specs`) is a usage error when no grammar was found at all, for
+/// single-file and directory targets alike.
+pub fn rejectFlagsWithoutGrammar(parsed: cli.ParsedArgs, grammar_count: usize) void {
     if (grammar_count > 0) return;
-    switch (parsed.line_render) {
-        .field, .format => fatalError("{s}", .{cli.formatCliError(error.LineFlagsNeedGrammar)}),
-        else => {},
-    }
+    var buf: [256]u8 = undefined;
+    if (cli.ignoredWithoutGrammar(parsed, &buf)) |msg| fatalError("{s}", .{msg});
 }
 
 /// Orders `paths` in byte order (`std.mem.lessThan`), the one place that

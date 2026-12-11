@@ -76,6 +76,9 @@ pub const CliError = error{
     ResembleOnQuery,
     JsonlWithNamesOnly,
     NamesOnlyOnParseDir,
+    GrammarOnParseDir,
+    AlternativesWithLineOutput,
+    ResembleWithLineOutput,
     JsonlOnNonOutputCommand,
     GrammarAndGrammarDir,
     EmptyFieldName,
@@ -93,7 +96,6 @@ pub const CliError = error{
     FieldOrFormatOnNonOutputCommand,
     InvalidTemplate,
     OutOfMemory,
-    LineFlagsNeedGrammar,
 };
 
 /// Extra detail a `CliError` cannot carry itself (the template byte offset).
@@ -168,9 +170,12 @@ pub const parse_dir_help_text =
     \\  <dir>   Directory to parse
     \\
     \\Flags:
+    \\      --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
     \\      --jsonl          Emit NDJSON (one JSON value per line)
     \\      --field <name>     Print one field value per event (e.g. --field callee)
     \\      --format <tpl>     Print one line per event from a template ({file}:{line})
+    \\      --alternatives     Emit candidate alternatives for every event
+    \\      --resemble         Annotate alternatives with grammar-projected token resemblance
     \\      --provenance       Emit the pattern index as "pattern": N in JSON
     \\
 ;
@@ -282,6 +287,9 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.ResembleOnQuery => "--resemble is supported on the parse command only",
         error.JsonlWithNamesOnly => "--jsonl and --names-only are mutually exclusive",
         error.NamesOnlyOnParseDir => "--names-only is not supported on parse-dir",
+        error.GrammarOnParseDir => "-g/--grammar is not supported on parse-dir; use --grammar-dir",
+        error.AlternativesWithLineOutput => "--alternatives is only valid with JSON output",
+        error.ResembleWithLineOutput => "--resemble is only valid with JSON output",
         error.JsonlOnNonOutputCommand => "--jsonl is only supported on parse, parse-dir, and query commands",
         error.EmptyFieldName => "--field requires a non-empty name",
         error.FieldAndFormatConflict => "--field and --format are mutually exclusive",
@@ -298,7 +306,6 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.FieldOrFormatOnNonOutputCommand => "--field/--format is only supported on parse, parse-dir, query, and enclosing commands",
         error.InvalidTemplate => "invalid --format template",
         error.OutOfMemory => "out of memory",
-        error.LineFlagsNeedGrammar => "--field/--format requires a grammar",
     };
 }
 
@@ -361,6 +368,14 @@ const parse_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
 };
 
+/// Flags accepted by `parse-dir`: `parse_flag_specs` with `-g/--grammar` (row 0)
+/// turned into a reject row, because the directory grammars come from
+/// `--grammar-dir` or the default directory.
+const parse_dir_flag_specs = blk: {
+    var specs = parse_flag_specs;
+    specs[0] = .{ .spellings = parse_flag_specs[0].spellings, .kind = .{ .reject = error.GrammarOnParseDir } };
+    break :blk specs;
+};
 /// Flags accepted by `query` (which rejects the parse-only annotations).
 const query_flag_specs = [_]FlagSpec{
     .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
@@ -428,6 +443,21 @@ const ForbidSpec = struct {
     err: CliError,
 };
 
+/// A flag that has an effect only when a grammar applies: the command rejects
+/// it, naming `fix`, when the target resolves to no grammar.
+const NeedsGrammarSpec = struct {
+    /// Long spelling of a row in the command's `flags`.
+    flag: []const u8,
+    fix: []const u8,
+    /// The fix for a stdin target (`-`), which never reads the default
+    /// directory; null when the command takes no stdin or `fix` applies there.
+    fix_stdin: ?[]const u8 = null,
+    /// The flag still filters tokens under `--tokens`, so it is kept there.
+    with_tokens: bool = false,
+};
+const fix_parse = "-g/--grammar, --grammar-dir, or add grammars to .lasp/grammars";
+const fix_parse_stdin = "-g/--grammar or --grammar-dir";
+const fix_dir = "--grammar-dir or add grammars to .lasp/grammars";
 /// The single description of a command: name, positionals, flags, conflicts,
 /// forbids and help.
 const CommandSpec = struct {
@@ -441,6 +471,8 @@ const CommandSpec = struct {
     flags: []const FlagSpec = &.{},
     conflicts: []const ConflictSpec = &.{},
     forbids: []const ForbidSpec = &.{},
+    /// Flags accepted only when a grammar applies; checked once the grammars are resolved.
+    needs_grammar: []const NeedsGrammarSpec = &.{},
     help: []const u8,
     /// Accepted spellings deliberately absent from `help`; the help-coverage
     /// test skips them (design D8-C).
@@ -470,16 +502,31 @@ const command_specs = [_]CommandSpec{
             .{ .a = .tokens, .b = .alternatives, .err = error.TokensWithAlternatives },
             .{ .a = .tokens, .b = .resemble, .err = error.TokensWithResemble },
             .{ .a = .tokens, .b = .provenance, .err = error.TokensWithProvenance },
+            .{ .a = .alternatives, .b = .names_only, .err = error.AlternativesWithLineOutput },
+            .{ .a = .alternatives, .b = .has_field, .err = error.AlternativesWithLineOutput },
+            .{ .a = .alternatives, .b = .has_format, .err = error.AlternativesWithLineOutput },
+            .{ .a = .resemble, .b = .names_only, .err = error.ResembleWithLineOutput },
+            .{ .a = .resemble, .b = .has_field, .err = error.ResembleWithLineOutput },
+            .{ .a = .resemble, .b = .has_format, .err = error.ResembleWithLineOutput },
+        },
+        .needs_grammar = &.{
+            .{ .flag = "--field", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
+            .{ .flag = "--format", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
+            .{ .flag = "--node", .fix = "-g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars", .fix_stdin = "-g/--grammar, --grammar-dir, or --tokens", .with_tokens = true },
+            .{ .flag = "--names-only", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
+            .{ .flag = "--alternatives", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
+            .{ .flag = "--resemble", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
+            .{ .flag = "--provenance", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
         },
         .help = parse_help_text,
-        // Accepted and ignored on `parse` (D8 table).
+        // Accepted; absent from help, documented in AGENT_USAGE.md.
         .help_exempt = &.{"--alternatives"},
     },
     .{
         .command = .parse_dir,
         .name = "parse-dir",
         .positionals = &.{.{ .slot = .target_path, .missing = error.MissingDirectoryPath }},
-        .flags = &parse_flag_specs,
+        .flags = &parse_dir_flag_specs,
         .conflicts = &.{
             .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
             .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
@@ -490,11 +537,23 @@ const command_specs = [_]CommandSpec{
             .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
             .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
             .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
+            .{ .a = .alternatives, .b = .has_field, .err = error.AlternativesWithLineOutput },
+            .{ .a = .alternatives, .b = .has_format, .err = error.AlternativesWithLineOutput },
+            .{ .a = .resemble, .b = .has_field, .err = error.ResembleWithLineOutput },
+            .{ .a = .resemble, .b = .has_format, .err = error.ResembleWithLineOutput },
         },
         .forbids = &.{ .{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }, .{ .slot = .tokens, .err = error.TokensOnParseDir } },
+        .needs_grammar = &.{
+            .{ .flag = "--field", .fix = fix_dir },
+            .{ .flag = "--format", .fix = fix_dir },
+            .{ .flag = "--node", .fix = fix_dir },
+            .{ .flag = "--alternatives", .fix = fix_dir },
+            .{ .flag = "--resemble", .fix = fix_dir },
+            .{ .flag = "--provenance", .fix = fix_dir },
+        },
         .help = parse_dir_help_text,
-        // Accepted via the shared `parse_flag_specs` but absent from help (D8 table).
-        .help_exempt = &.{ "-g", "--grammar", "-n", "--node", "--alternatives", "--resemble" },
+        // `-n` stays exempt: accepted, absent from help, documented in AGENT_USAGE.md.
+        .help_exempt = &.{ "-n", "--node" },
     },
     .{
         .command = .query,
@@ -516,8 +575,14 @@ const command_specs = [_]CommandSpec{
             .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
             .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
         },
+        .needs_grammar = &.{
+            .{ .flag = "--field", .fix = fix_dir },
+            .{ .flag = "--format", .fix = fix_dir },
+            .{ .flag = "--node", .fix = fix_dir },
+            .{ .flag = "--provenance", .fix = fix_dir },
+        },
         .help = query_help_text,
-        // Accepted for directory mode; absent from help (D8 table).
+        // Accepted; absent from help, documented in AGENT_USAGE.md (D8 table).
         .help_exempt = &.{ "-n", "--node" },
     },
     .{
@@ -571,6 +636,35 @@ const command_specs = [_]CommandSpec{
     },
 };
 
+/// The message for the first flag in `parsed` that has no effect because no
+/// grammar applies, or null. The caller checks this only when no grammar
+/// applies (after the target is read and the grammars are resolved).
+pub fn ignoredWithoutGrammar(parsed: ParsedArgs, buf: []u8) ?[]const u8 {
+    specs: for (command_specs) |spec| {
+        if (spec.command != parsed.command) continue :specs;
+        rules: for (spec.needs_grammar) |r| {
+            if (!flagUsed(spec, &parsed, r.flag)) continue :rules;
+            if (r.with_tokens and parsed.flags.tokens) continue :rules;
+            const stdin = std.mem.eql(u8, parsed.target_path, "-");
+            const fix = if (stdin) r.fix_stdin orelse r.fix else r.fix;
+            return std.fmt.bufPrint(buf, "{s} has no effect on {s} without a grammar; pass {s}", .{ r.flag, spec.name, fix }) catch "flag has no effect without a grammar";
+        }
+    }
+    return null;
+}
+/// True when `parsed` set the flag with long spelling `long`, read through the
+/// slot the command's own flag row names for it.
+fn flagUsed(spec: CommandSpec, parsed: *const ParsedArgs, long: []const u8) bool {
+    for (spec.flags) |f| {
+        if (!std.mem.eql(u8, longSpelling(f), long)) continue;
+        return switch (f.kind) {
+            .flag => |slot| slotEnabled(parsed, slot),
+            .value => |slot| slotValue(parsed, slot) != null,
+            else => false,
+        };
+    }
+    return false;
+}
 fn matchesAny(spellings: []const []const u8, arg: []const u8) bool {
     for (spellings) |s| {
         if (std.mem.eql(u8, s, arg)) return true;
@@ -599,6 +693,27 @@ fn setSlot(out: *ParsedArgs, slot: Slot, value: []const u8) void {
     }
 }
 
+/// The value `setSlot` stored in `slot`, or null when the flag was not given.
+fn slotValue(out: *const ParsedArgs, slot: Slot) ?[]const u8 {
+    return switch (slot) {
+        .grammar_path => if (out.grammar) |g| switch (g) {
+            .file => |p| p,
+            .dir => null,
+        } else null,
+        .grammar_dir => if (out.grammar) |g| switch (g) {
+            .dir => |p| p,
+            .file => null,
+        } else null,
+        .node_filter => out.node_filter,
+        .target_path => out.target_path,
+        .query_selector => out.query_selector,
+        .line_text => out.line_text,
+        .field_name => out.field_name,
+        .format_template_text => out.format_template_text,
+        .output_path => out.output_path,
+        .weights_path => out.weights_path,
+    };
+}
 /// Appends one occurrence of a repeatable value flag to its list slot.
 fn appendSlot(allocator: std.mem.Allocator, out: *ParsedArgs, slot: ListSlot, value: []const u8) !void {
     switch (slot) {
@@ -1668,11 +1783,13 @@ test "--alternatives on query is rejected" {
 }
 
 test "--alternatives composes with other flags" {
-    const args = &[_][]const u8{ "parse", "file.zig", "-g", "g.toml", "--node", "function", "--names-only", "--alternatives" };
+    const args = &[_][]const u8{ "parse", "file.zig", "-g", "g.toml", "--node", "function", "--jsonl", "--alternatives" };
     const result = try parseArgs(args);
     try testing.expect(result.flags.alternatives);
-    try testing.expect(result.flags.names_only);
+    try testing.expect(result.flags.jsonl);
     try testing.expectEqualStrings("function", result.node_filter.?);
+    // Line output prints no alternatives, so the combination is rejected.
+    try testing.expectError(error.AlternativesWithLineOutput, parseArgs(&.{ "parse", "file.zig", "-g", "g.toml", "--names-only", "--alternatives" }));
 }
 
 test "formatCliError: AlternativesOnQuery message" {
@@ -2031,17 +2148,55 @@ test "a value starting with a dash is accepted when it is not a flag" {
     }
 }
 
-test "line flags need a grammar error text" {
-    try testing.expectEqualStrings("--field/--format requires a grammar", formatCliError(error.LineFlagsNeedGrammar));
-}
-
 test "-g and --grammar-dir are mutually exclusive on single-file commands" {
     try testing.expectError(error.GrammarAndGrammarDir, parseArgs(&.{ "parse", "f", "-g", "g.toml", "--grammar-dir", "d" }));
     try testing.expectError(error.GrammarAndGrammarDir, parseArgs(&.{ "query", "sel", "f", "-g", "g.toml", "--grammar-dir", "d" }));
     try testing.expectError(error.GrammarAndGrammarDir, parseArgs(&.{ "enclosing", "f", "1", "-g", "g.toml", "--grammar-dir", "d" }));
-    // parse-dir keeps accepting both (the grammar file is ignored there).
-    const r = try parseArgs(&.{ "parse-dir", "d", "-g", "g.toml", "--grammar-dir", "d2" });
-    try testing.expectEqualStrings("d2", r.grammar.?.path(true).?);
+    // parse-dir rejects the grammar file outright, with or without --grammar-dir.
+    try testing.expectError(error.GrammarOnParseDir, parseArgs(&.{ "parse-dir", "d", "-g", "g.toml", "--grammar-dir", "d2" }));
+    try testing.expectError(error.GrammarOnParseDir, parseArgs(&.{ "parse-dir", "d", "--grammar", "g.toml" }));
+}
+test "alternatives and resemble conflict with line output" {
+    try testing.expectError(error.AlternativesWithLineOutput, parseArgs(&.{ "parse", "f", "--alternatives", "--names-only" }));
+    try testing.expectError(error.ResembleWithLineOutput, parseArgs(&.{ "parse", "f", "--resemble", "--field", "name" }));
+    try testing.expectError(error.AlternativesWithLineOutput, parseArgs(&.{ "parse-dir", "d", "--alternatives", "--format", "{file}" }));
+    try testing.expectError(error.NamesOnlyOnParseDir, parseArgs(&.{ "parse-dir", "d", "--alternatives", "--names-only" }));
+}
+test "needs_grammar rows name a flag the command accepts" {
+    for (command_specs) |s| {
+        for (s.needs_grammar) |r| {
+            var found = false;
+            for (s.flags) |f| {
+                if (std.mem.eql(u8, longSpelling(f), r.flag)) {
+                    found = true;
+                    try testing.expect(f.kind == .flag or f.kind == .value);
+                }
+            }
+            try testing.expect(found);
+        }
+    }
+}
+test "ignoredWithoutGrammar names the flag, command and fix" {
+    var buf: [256]u8 = undefined;
+    const node = try parseArgs(&.{ "parse", "f", "-n", "function" });
+    try testing.expectEqualStrings(
+        "--node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars",
+        ignoredWithoutGrammar(node, &buf).?,
+    );
+    const stdin = try parseArgs(&.{ "parse", "-", "--provenance" });
+    try testing.expectEqualStrings(
+        "--provenance has no effect on parse without a grammar; pass -g/--grammar or --grammar-dir",
+        ignoredWithoutGrammar(stdin, &buf).?,
+    );
+    const tokens = try parseArgs(&.{ "parse", "f", "-n", "function", "--tokens" });
+    try testing.expect(ignoredWithoutGrammar(tokens, &buf) == null);
+    const dir = try parseArgs(&.{ "parse-dir", "d", "--resemble" });
+    try testing.expectEqualStrings(
+        "--resemble has no effect on parse-dir without a grammar; pass --grammar-dir or add grammars to .lasp/grammars",
+        ignoredWithoutGrammar(dir, &buf).?,
+    );
+    const plain = try parseArgs(&.{ "parse", "f" });
+    try testing.expect(ignoredWithoutGrammar(plain, &buf) == null);
 }
 
 test "grammar-dir help lines are present" {

@@ -190,6 +190,9 @@ Behavior:
   `.bin/lasp parse <file> -g <grammar>` emits for that file.
 - `--node <type>` filters each entry's `events` (empty array when nothing
   matches). `--names-only` is rejected on `parse-dir` (`error: --names-only is not supported on parse-dir`, exit 1, empty stdout).
+- `-g`/`--grammar` is rejected on `parse-dir` (`error: -g/--grammar is not supported on parse-dir; use --grammar-dir`, exit 1, empty stdout): the grammars come from `--grammar-dir` or the default directory. The rejection applies with or without `--grammar-dir`.
+- A flag with no effect is a usage error, never silently ignored. With no grammar at all (empty default directory), `--node`, `--alternatives`, `--resemble` and `--provenance` give `error: <flag> has no effect on parse-dir without a grammar; pass --grammar-dir or add grammars to .lasp/grammars`. `--alternatives`/`--resemble` with `--field`/`--format` give `error: <flag> is only valid with JSON output`.
+- `--alternatives` and `--resemble` apply per file exactly as on `parse` (see Alternatives output): every event in every entry carries its `alternatives` array when requested.
 - No `--grammar-dir` ⇒ the default `.lasp/grammars` is used when present (same
   loader, order, and behavior); with no default dir either, every file matches
   nothing ⇒ `[]` with exit zero.
@@ -212,11 +215,11 @@ Emit only structural events matching a specific type name:
 .bin/lasp parse file.zig -g examples/grammars/zig.toml -n call
 ```
 
-The comparison is case-insensitive. When the filter matches zero events, the output is a valid JSON object with an empty events array. When no grammar is specified, `--node` is silently ignored and raw token JSON is emitted.
+The comparison is case-insensitive. When the filter matches zero events, the output is a valid JSON object with an empty events array. When no grammar is specified, `--node` has no effect and is a usage error (`error: --node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars`, exit 1; on stdin, which never reads the default directory, the fix is `-g/--grammar, --grammar-dir, or --tokens`); with `--tokens` it filters the token stream. A matching default grammar from `.lasp/grammars` counts as a grammar.
 
 ### Alternatives output (`--alternatives`)
 
-Opt-in, parse-only boolean flag: every winning event gains an `alternatives` JSON array listing the losing competitors from the same overlapping region, each with only `type`, `confidence`, and its captures (no position fields). A loser that is a partial candidate also carries `"partial": true` right after `confidence`; full losers are unchanged. The winner keeps all its fields. When the flag is absent, output is byte-for-byte identical and no `alternatives` key appears. The flag is rejected on `query` and ignored by `--names-only`.
+Opt-in, parse-only boolean flag: every winning event gains an `alternatives` JSON array listing the losing competitors from the same overlapping region, each with only `type`, `confidence`, and its captures (no position fields). A loser that is a partial candidate also carries `"partial": true` right after `confidence`; full losers are unchanged. The winner keeps all its fields. When the flag is absent, output is byte-for-byte identical and no `alternatives` key appears. The flag is rejected on `query`, rejected with `--names-only`, `--field` and `--format` (`error: --alternatives is only valid with JSON output`) and rejected without a grammar (`error: --alternatives has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars`).
 
 ```bash
 .bin/lasp parse file.zig -g examples/grammars/zig.toml --alternatives
@@ -233,7 +236,7 @@ Opt-in, parse-only boolean flag: every winning event gains an `alternatives` JSO
 
 Opt-in, parse-only boolean flag: scores each token's partial membership against the grammar's own `char_class_run` kinds (relaxed recognition) and surfaces the best above-floor match as an advisory alternative on the affected event. A token that no kind fully recognizes (e.g. `0x01` under a `number` kind whose set is `0-9`) appears as a low-confidence `number` candidate — the grammar is the feature basis, the binary supplies only the scoring.
 
-`--resemble` implies `--alternatives` collection for the affected regions; resemblance candidates appear in the event's `alternatives` array with `"source": "resemblance"`, `"resembled_kind"` (the resembled kind name), and `"membership"` (the score, which equals the confidence). Grammar-matched candidates win their region unchanged; resemblance can never become the winner or create a primary event the grammar did not license. Rejected on `query`; ignored by `--names-only`; no char-class kinds ⇒ no resemblance.
+`--resemble` implies `--alternatives` collection for the affected regions; resemblance candidates appear in the event's `alternatives` array with `"source": "resemblance"`, `"resembled_kind"` (the resembled kind name), and `"membership"` (the score, which equals the confidence). Grammar-matched candidates win their region unchanged; resemblance can never become the winner or create a primary event the grammar did not license. Rejected on `query`; with `--names-only`, `--field` or `--format` it is `error: --resemble is only valid with JSON output`; without a grammar it is `error: --resemble has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars`. No char-class kinds ⇒ no resemblance.
 
 ```bash
 .bin/lasp parse file.txt -g grammars/num.toml --resemble
@@ -262,7 +265,7 @@ subtract
 multiply
 ```
 
-Events with no captures are skipped. `--names-only` prints the raw capture bytes, not escaped, so a capture that spans lines prints over several lines; use `--field` for escaped one-line values. When no grammar is specified, `--names-only` is silently ignored and raw token JSON is emitted, ending in a final newline like every other wrapped JSON output.
+Events with no captures are skipped. `--names-only` prints the raw capture bytes, not escaped, so a capture that spans lines prints over several lines; use `--field` for escaped one-line values. When no grammar is specified, `--names-only` is a usage error (`error: --names-only has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars`, exit 1, empty stdout); `--provenance` gives the same shape.
 
 ### Field and template output (`--field`, `--format`)
 
@@ -282,7 +285,7 @@ Missing fields: `--field` prints no line for an event without the field (still e
 
 `{file}`, `{grammar}` and `{language}` are reserved: they resolve from the output entry (the relative path, the grammar file name, and the grammar's `[language] name`; `-` for stdin); no capture can use these names (see Reserved field names). `{language}` renders empty for a grammar without a name, and `--field language` then prints no line. Both work with a single `-g` grammar even though single-grammar JSON has no `language` field. They are how `parse-dir`, a directory `query` and multi-grammar runs carry file context; without them those lines have none.
 
-`confidence` prints with two decimals, exactly as `--jsonl` prints it. String values are escaped with the JSON string escape table (`\n`, `\t`, `\r`, `\\`, `\"`, other control bytes as `\u00xx`) without surrounding quotes, so one event is always one line; template literal text is never escaped. `--field` and `--format` require a grammar, for a file, stdin or a directory target (`parse-dir`, directory `query`): with no grammar LASP prints `error: --field/--format requires a grammar` and exits 1, while `--names-only` still prints raw token JSON. A value flag with no value reports the flag (`error: --node requires a value`, `error: --field requires a value`), and a following flag spelling counts as a missing value. `--field` and `--format` are mutually exclusive, and each is mutually exclusive with `--names-only` and `--jsonl`; `--names-only` keeps its rejections on `parse-dir` and directory targets.
+`confidence` prints with two decimals, exactly as `--jsonl` prints it. String values are escaped with the JSON string escape table (`\n`, `\t`, `\r`, `\\`, `\"`, other control bytes as `\u00xx`) without surrounding quotes, so one event is always one line; template literal text is never escaped. `--field` and `--format` require a grammar, for a file, stdin or a directory target (`parse-dir`, directory `query`): with no grammar at all LASP prints `error: <flag> has no effect on <command> without a grammar; pass <fix>` naming `--field` or `--format` and exits 1 (`<fix>` is `-g/--grammar, --grammar-dir, or add grammars to .lasp/grammars` on `parse`, `-g/--grammar or --grammar-dir` on `parse` from stdin, `--grammar-dir or add grammars to .lasp/grammars` on `parse-dir` and directory `query`). A matching default grammar from `.lasp/grammars` counts as a grammar. A value flag with no value reports the flag (`error: --node requires a value`, `error: --field requires a value`), and a following flag spelling counts as a missing value. `--field` and `--format` are mutually exclusive, and each is mutually exclusive with `--names-only` and `--jsonl`; `--names-only` keeps its rejections on `parse-dir` and directory targets.
 
 ### Composable pipelines
 
@@ -441,7 +444,7 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 lasp query 'function[name="parseArgs"]' src --grammar-dir examples/grammars
 ```
 
-`-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged; `--grammar-dir` and `-n`/`--node` are accepted there and ignored.
+`-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged: `-n`/`--node` there filters the events before the selector runs. For a directory target with no grammar at all, `--node` and `--provenance` give `error: <flag> has no effect on query without a grammar; pass --grammar-dir or add grammars to .lasp/grammars`.
 
 ## `lasp enclosing`
 
@@ -1205,6 +1208,9 @@ A `parse`, `query` or `enclosing` with no matches exits 0, unlike `grep`. Script
 | No args | Usage message on stderr, exit 1 (the help text is the same as `--help`, which exits 0) |
 | Downstream reader closes the pipe early (e.g. `\| head`, `\| less` quit) | Broken pipe (EPIPE) is a clean exit: nothing on stderr, exit 0, like `grep`/`jq`. Other stdout write failures (disk full, I/O error) are errors and exit 1 |
 | `--names-only` on `parse-dir` | `error: --names-only is not supported on parse-dir` on stderr, exit 1, empty stdout |
+| `-g`/`--grammar` on `parse-dir` | `error: -g/--grammar is not supported on parse-dir; use --grammar-dir` on stderr, empty stdout, exit 1 |
+| A grammar-only flag when no grammar applies, not even a matching default grammar from `.lasp/grammars` (`parse`: `--field`, `--format`, `--node` without `--tokens`, `--names-only`, `--alternatives`, `--resemble`, `--provenance`; `parse-dir` and directory `query`: `--field`, `--format`, `--node`, `--provenance`, and on `parse-dir` `--alternatives`, `--resemble`) | `error: <flag> has no effect on <command> without a grammar; pass <fix>` on stderr, empty stdout, exit 1; on stdin `<fix>` omits `.lasp/grammars`, which stdin never reads |
+| `--alternatives` or `--resemble` with `--names-only`, `--field` or `--format` on `parse` (`--field`/`--format` on `parse-dir`) | `error: <flag> is only valid with JSON output` on stderr, empty stdout, exit 1 |
 | `parse-dir` target is missing or not a directory | `directory not found` on stderr, exit 1 |
 | `--grammar-dir` is missing or not a directory | `grammar directory not found` on stderr, exit 1 |
 | `--grammar-dir` is missing or not a directory, target is a single file | `error: grammar directory not found: <dir>` on stderr, empty stdout, exit 1 |

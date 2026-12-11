@@ -7,6 +7,17 @@ Feature: query results
       { "events": [ { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 } ] }
       """
 
+  # --node on a single file keeps its effect: it filters the events before the selector runs.
+  Scenario: node filter on a single file narrows the events before the selector
+    When I run "query call tests/fixtures/sample.zig -g examples/grammars/zig.toml --node pub_function --names-only"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+  Scenario: node filter on a single file keeps matching events
+    When I run "query call tests/fixtures/sample.zig -g examples/grammars/zig.toml --node call --names-only"
+    Then the exit code is 0
+    And stdout is "import\n"
+    And stderr is empty
   Scenario: names-only result
     When I run "query pub_function tests/fixtures/sample.zig -g examples/grammars/zig.toml --names-only"
     Then the exit code is 0

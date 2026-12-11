@@ -210,14 +210,67 @@ Feature: parse output framing
       { "events": [] }
       """
     And stderr is empty
-  Scenario: node filter without a grammar is ignored
+  Scenario: node filter without a grammar is a usage error
     When I run "parse tests/fixtures/sample.zig --node function"
-    Then the exit code is 0
-    And stdout is:
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars\n"
+  Scenario: short node filter without a grammar names the long flag
+    When I run "parse tests/fixtures/sample.zig -n function"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars\n"
+  Scenario: node filter on stdin without a grammar is a usage error
+    When I run "parse - --node function" with stdin:
       """
-      { "tokens": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
+      fn add() void {}
       """
-    And stderr is empty
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or --tokens\n"
+  Scenario: names-only on stdin without a grammar does not offer the default directory
+    When I run "parse - --names-only" with stdin:
+      """
+      fn add() void {}
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --names-only has no effect on parse without a grammar; pass -g/--grammar or --grammar-dir\n"
+  Scenario: alternatives without a grammar is a usage error
+    When I run "parse tests/fixtures/sample.zig --alternatives"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --alternatives has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
+  Scenario: resemble without a grammar is a usage error
+    When I run "parse tests/fixtures/sample.zig --resemble"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --resemble has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
+  Scenario: provenance without a grammar is a usage error
+    When I run "parse tests/fixtures/sample.zig --provenance"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --provenance has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
+  Scenario: alternatives with names-only is a usage error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml --alternatives --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --alternatives is only valid with JSON output\n"
+  Scenario: alternatives with field is a usage error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml --alternatives --field name"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --alternatives is only valid with JSON output\n"
+  Scenario: resemble with format is a usage error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml --resemble --format {name}"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --resemble is only valid with JSON output\n"
+  Scenario: a missing source is reported before a flag that needs a grammar
+    When I run "parse missing.zig --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: file not found: missing.zig\nerror: failed to read file: missing.zig\n"
   Scenario: names-only with the fixture grammar
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/zig.toml --names-only"
     Then the exit code is 0
@@ -227,14 +280,11 @@ Feature: parse output framing
       add
       """
     And stderr is empty
-  Scenario: names-only without a grammar is ignored
+  Scenario: names-only without a grammar is a usage error
     When I run "parse tests/fixtures/sample.zig --names-only"
-    Then the exit code is 0
-    And stdout is:
-      """
-      { "tokens": [ { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "identifier", "start": 6, "end": 9, "line": 1, "col": 6 }, { "type": "operator", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "symbol", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "identifier", "start": 13, "end": 19, "line": 1, "col": 13 }, { "type": "delimiter", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "string", "start": 20, "end": 25, "line": 1, "col": 20 }, { "type": "delimiter", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "symbol", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "newline", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "newline", "start": 28, "end": 29, "line": 2, "col": 0 }, { "type": "identifier", "start": 29, "end": 32, "line": 3, "col": 0 }, { "type": "identifier", "start": 33, "end": 35, "line": 3, "col": 4 }, { "type": "identifier", "start": 36, "end": 39, "line": 3, "col": 7 }, { "type": "delimiter", "start": 39, "end": 40, "line": 3, "col": 10 }, { "type": "identifier", "start": 40, "end": 41, "line": 3, "col": 11 }, { "type": "symbol", "start": 41, "end": 42, "line": 3, "col": 12 }, { "type": "identifier", "start": 43, "end": 46, "line": 3, "col": 14 }, { "type": "symbol", "start": 46, "end": 47, "line": 3, "col": 17 }, { "type": "identifier", "start": 48, "end": 49, "line": 3, "col": 19 }, { "type": "symbol", "start": 49, "end": 50, "line": 3, "col": 20 }, { "type": "identifier", "start": 51, "end": 54, "line": 3, "col": 22 }, { "type": "delimiter", "start": 54, "end": 55, "line": 3, "col": 25 }, { "type": "identifier", "start": 56, "end": 59, "line": 3, "col": 27 }, { "type": "delimiter", "start": 60, "end": 61, "line": 3, "col": 31 }, { "type": "newline", "start": 61, "end": 62, "line": 3, "col": 32 }, { "type": "indent", "start": 62, "end": 66, "line": 4, "col": 0 }, { "type": "identifier", "start": 66, "end": 72, "line": 4, "col": 4 }, { "type": "identifier", "start": 73, "end": 74, "line": 4, "col": 11 }, { "type": "operator", "start": 75, "end": 76, "line": 4, "col": 13 }, { "type": "identifier", "start": 77, "end": 78, "line": 4, "col": 15 }, { "type": "symbol", "start": 78, "end": 79, "line": 4, "col": 16 }, { "type": "newline", "start": 79, "end": 80, "line": 4, "col": 17 }, { "type": "delimiter", "start": 80, "end": 81, "line": 5, "col": 0 }, { "type": "newline", "start": 81, "end": 82, "line": 5, "col": 1 } ] }
-      """
-    And stderr is empty
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --names-only has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
   Scenario: stdin with node and names-only over two functions
     When I run "parse - --grammar tests/fixtures/grammars/zig.toml --node function --names-only" with stdin:
       """
@@ -543,17 +593,22 @@ Feature: parse output framing
     When I run "parse tests/fixtures/sample.zig --field name"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: --field/--format requires a grammar\n"
+    And stderr is "error: --field has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
   Scenario: format without a grammar is a usage error
     When I run "parse tests/fixtures/sample.zig --format {name}"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: --field/--format requires a grammar\n"
-  Scenario: names-only without a grammar still prints raw tokens
+    And stderr is "error: --format has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
+  Scenario: field without a grammar is reported before node without a grammar
+    When I run "parse tests/fixtures/sample.zig --node function --field name"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --field has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
+  Scenario: names-only without a grammar exits 1 with one error line and no tokens
     When I run "parse tests/fixtures/sample.zig --names-only"
-    Then the exit code is 0
-    And stdout contains "\"tokens\""
-    And stderr is empty
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --names-only has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
 
   Scenario: grammar-dir runs every grammar regardless of extensions
     When I run "parse tests/fixtures/sample.zig --grammar-dir tests/fixtures/grammars_multi_dir"

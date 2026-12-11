@@ -146,6 +146,31 @@ Feature: Default grammar search
     Then the exit code is 0
     And stdout is "add\none\n"
     And stderr is empty
+  # A default grammar from .lasp/grammars counts as a grammar: grammar-only flags take effect.
+  Scenario: field prints values for parse with a default grammar
+    Given the working directory "tests/fixtures/cwd/default_counts"
+    When I run "parse names_only_default.cnt --field n"
+    Then the exit code is 0
+    And stdout is "add\none\n"
+    And stderr is empty
+  Scenario: format prints lines for parse with a default grammar
+    Given the working directory "tests/fixtures/cwd/default_counts"
+    When I run "parse names_only_default.cnt --format {n}:{args}"
+    Then the exit code is 0
+    And stdout is "add:3\none:1\n"
+    And stderr is empty
+  Scenario: node filter with names-only works for parse with a default grammar
+    Given the working directory "tests/fixtures/cwd/default_counts"
+    When I run "parse names_only_default.cnt --node fn --names-only"
+    Then the exit code is 0
+    And stdout is "add\none\n"
+    And stderr is empty
+  Scenario: node filter with field works for parse with a default grammar
+    Given the working directory "tests/fixtures/cwd/default_counts"
+    When I run "parse names_only_default.cnt -n fn --field n"
+    Then the exit code is 0
+    And stdout is "add\none\n"
+    And stderr is empty
   Scenario: names-only prints names for query with a default grammar
     Given the working directory "tests/fixtures/cwd/default_counts"
     When I run "query fn[args>0] names_only_default.cnt --names-only"

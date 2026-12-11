@@ -196,7 +196,7 @@ fn runEvents(cfg: EventConfig) !void {
     // Names-only with several grammars is rejected after the first payload is
     // built, so a bad selector is still reported first (error precedence).
     if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
-        pipeline.rejectLineFlagsWithoutGrammar(parsed, inputs.grammars.len);
+        pipeline.rejectFlagsWithoutGrammar(parsed, inputs.grammars.len);
         // No grammar applies: default-profile token output.
         const tokens = try tokenizer.tokenize(inputs.source, null, .{}, allocator);
         if (!parsed.flags.tokens) return output.write(stdout, .{ .tokens = .{ .list = tokens, .names = null } }, framing);
@@ -270,7 +270,7 @@ fn runDir(
     };
     defer root.close(io);
     const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
-    pipeline.rejectLineFlagsWithoutGrammar(parsed, loaded.len);
+    pipeline.rejectFlagsWithoutGrammar(parsed, loaded.len);
     var entries: std.ArrayList(json.DirResult) = .empty;
     for (paths) |rel| {
         const base = grammar_set.fileBasename(rel);

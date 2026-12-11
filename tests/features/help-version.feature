@@ -53,6 +53,15 @@ Feature: help and usage output
     And stdout contains "lasp parse-dir - parse all files in a directory"
     And stdout contains "<dir>"
     And stderr is empty
+  Scenario: parse-dir --help documents --alternatives and --resemble, not -g
+    When I run "parse-dir --help"
+    Then the exit code is 0
+    And stdout does not contain "-g, --grammar"
+    And stdout does not contain "accepted but ignored"
+    And stdout contains "--grammar-dir"
+    And stdout contains "--alternatives"
+    And stdout contains "--resemble"
+    And stderr is empty
   Scenario: help wins over missing file and grammar
     When I run "parse nonexistent.zig -g nope.toml --help"
     Then the exit code is 0

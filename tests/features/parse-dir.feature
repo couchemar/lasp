@@ -131,19 +131,107 @@ Feature: parse-dir results
     When I run "parse-dir . --field name"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: --field/--format requires a grammar\n"
+    And stderr is "error: --field has no effect on parse-dir without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
   Scenario: format without any grammar is an error
     Given the working directory "tests/fixtures/cwd/default_none"
     When I run "parse-dir . --format {name}"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: --field/--format requires a grammar\n"
+    And stderr is "error: --format has no effect on parse-dir without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
   Scenario: directory query field without any grammar is an error
     Given the working directory "tests/fixtures/cwd/default_none"
     When I run "query * . --field name"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: --field/--format requires a grammar\n"
+    And stderr is "error: --field has no effect on query without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
+  Scenario: directory query format without any grammar is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "query * . --format {name}"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --format has no effect on query without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
+  # Accepted-only-when-effective: a flag with no effect in its context is a usage error.
+  Scenario: grammar file flag on parse-dir is an error
+    When I run "parse-dir tests/fixtures/dir_sample -g tests/fixtures/grammars/zig.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: -g/--grammar is not supported on parse-dir; use --grammar-dir\n"
+  Scenario: long grammar file flag on parse-dir is an error
+    When I run "parse-dir tests/fixtures/dir_sample --grammar tests/fixtures/grammars/zig.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: -g/--grammar is not supported on parse-dir; use --grammar-dir\n"
+  Scenario: grammar file flag with grammar-dir on parse-dir is an error
+    When I run "parse-dir tests/fixtures/dir_sample -g tests/fixtures/grammars/zig.toml --grammar-dir tests/fixtures/grammars_dir"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: -g/--grammar is not supported on parse-dir; use --grammar-dir\n"
+  Scenario: grammar file flag outranks the names-only rejection on parse-dir
+    When I run "parse-dir tests/fixtures/dir_sample -g tests/fixtures/grammars/zig.toml --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: -g/--grammar is not supported on parse-dir; use --grammar-dir\n"
+  Scenario: alternatives on parse-dir adds the alternatives array to every event
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --alternatives"
+    Then the exit code is 0
+    And stdout contains "\"alternatives\": []"
+    And stderr is empty
+  Scenario: resemble on parse-dir adds the alternatives array to every event
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --resemble"
+    Then the exit code is 0
+    And stdout contains "\"alternatives\": []"
+    And stderr is empty
+  Scenario: alternatives with field on parse-dir is an error
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --alternatives --field name"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --alternatives is only valid with JSON output\n"
+  Scenario: resemble with format on parse-dir is an error
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --resemble --format {file}"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --resemble is only valid with JSON output\n"
+  Scenario: node filter without any grammar on parse-dir is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "parse-dir . --node function"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --node has no effect on parse-dir without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
+  Scenario: alternatives without any grammar on parse-dir is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "parse-dir . --alternatives"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --alternatives has no effect on parse-dir without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
+  Scenario: resemble without any grammar on parse-dir is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "parse-dir . --resemble"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --resemble has no effect on parse-dir without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
+  Scenario: provenance without any grammar on parse-dir is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "parse-dir . --provenance"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --provenance has no effect on parse-dir without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
+  Scenario: node filter without any grammar on a directory query is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "query * . --node function"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --node has no effect on query without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
+  Scenario: provenance without any grammar on a directory query is an error
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "query * . --provenance"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --provenance has no effect on query without a grammar; pass --grammar-dir or add grammars to .lasp/grammars\n"
+  Scenario: jsonl without any grammar on parse-dir keeps its effect
+    Given the working directory "tests/fixtures/cwd/default_none"
+    When I run "parse-dir . --jsonl"
+    Then the exit code is 0
+    And stderr is empty
   Scenario: provenance writes the pattern index of every directory entry
     When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --provenance"
     Then the exit code is 0
