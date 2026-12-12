@@ -53,6 +53,18 @@
           mkGitArgs = gitTagged:
             if versionCommit == null then ""
             else "-Dgit_commit=${versionCommit} -Dgit_dirty=${if versionDirty then "true" else "false"} -Dgit_tagged=${if gitTagged then "true" else "false"}";
+          # Vendored build.zig.zon dependencies: the build sandbox has no
+          # network, so `zig build` cannot fetch them itself. The cache
+          # directory names are name-version-zonhash, from build.zig.zon; keep
+          # URLs, hashes and directory names in sync with it.
+          minishSrc = pkgs.fetchurl {
+            url = "https://github.com/CogitatorTech/minish/archive/dc49fbe5de746c4562379e31d752c31cb804f1d1.tar.gz";
+            hash = "sha256-RWTnjsW2N4+HSHIZB8mkyc0DpnS+UX/PShiT/CfRjZU=";
+          };
+          tomlSrc = pkgs.fetchurl {
+            url = "https://gitlab.com/devnw/zig/toml/-/archive/204bdeec0e88caaeb23876ab9746b31a6f633711/toml-204bdeec0e88caaeb23876ab9746b31a6f633711.tar.gz";
+            hash = "sha256-dHgAT4obx/EGO/O8GqIjaf7kWjc4Tw8tNwmL8KcOzxU=";
+          };
           mkLasp = { gitTagged ? false }:
             pkgs.stdenv.mkDerivation {
               pname = "lasp";
@@ -65,6 +77,10 @@
 
               buildPhase = ''
                 runHook preBuild
+                mkdir -p .zig-global-cache/p/minish-0.4.0-SQtSTf4pAwD_cAeVB-_rEHWmgovGY-yaCGjX9hpVKxKH
+                tar xzf ${minishSrc} -C .zig-global-cache/p/minish-0.4.0-SQtSTf4pAwD_cAeVB-_rEHWmgovGY-yaCGjX9hpVKxKH --strip-components=1
+                mkdir -p .zig-global-cache/p/toml-0.1.16-MHnShwN5GQBYxI1w_gSsmUnNFOSD01kD32H2auSV9yM0
+                tar xzf ${tomlSrc} -C .zig-global-cache/p/toml-0.1.16-MHnShwN5GQBYxI1w_gSsmUnNFOSD01kD32H2auSV9yM0 --strip-components=1
                 zig build -Doptimize=ReleaseSafe ${mkGitArgs gitTagged} \
                   --cache-dir $(pwd)/.zig-cache \
                   --global-cache-dir $(pwd)/.zig-global-cache \
