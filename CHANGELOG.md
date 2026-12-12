@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-12
 ### Added
 - The argument and flag tables of `AGENT_USAGE.md` (`parse`, `parse-dir`, `query`, `enclosing`, `calibrate`, `regions`) are generated from the command table between `<!-- generated:flags <command> -->` markers. `zig build docs` rewrites them, `zig build docs-check` fails (exit 1) when one differs, and a test in `zig build test` fails with the same message, naming the block and `zig build docs`.
 - `alloy6` (with Java) is in the dev shell, for the models under `tests/alloy/`. `zig build test` and `nix build` do not need it.
