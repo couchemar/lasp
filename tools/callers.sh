@@ -5,8 +5,9 @@
 #        LASP=<binary> ./tools/callers.sh [--exclude-tests] <symbol> <path> ...
 #
 # Builds a name-based call graph from the events of one `lasp query '*'`
-# run: each `call` is attributed to the innermost `function`/`pub_function`
-# whose region (`start..@max(end, body_end)`) contains the call start, then the
+# run: each `call` is attributed to the nearest preceding `function`/
+# `pub_function` definition start in the same file (grammar extents can end
+# early, e.g. at a return-type `struct {...}` brace), then the
 # reverse graph is walked from <symbol>. Prints one `file:line name` per
 # transitive caller definition site, then a summary of distinct names and sites.
 #
@@ -66,8 +67,7 @@ printf '%s\n' "$events" | jq -s -r --arg sym "$symbol" --arg target "$target" --
     [ .[] | . as $e | select(in_test($e) | not) ] as $ev
     | def fns:
         [ $ev[] | select(.type == "function" or .type == "pub_function")
-          | { name: (.name // ""), file: (.file // $target), line, start, end,
-              region: (if .body_end != null then ([.end, .body_end] | max) else .end end) }
+          | { name: (.name // ""), file: (.file // $target), line, start }
           | select(.name != "") ];
     def calls:
         [ $ev[] | select(.type == "call")
@@ -75,8 +75,8 @@ printf '%s\n' "$events" | jq -s -r --arg sym "$symbol" --arg target "$target" --
           | select(.callee != "") ];
     fns as $f
     | [ calls[] as $call
-        | ( [ $f[] | select(.file == $call.file and .start <= $call.start and $call.start < .region) ]
-            | sort_by(.region - .start) | .[0].name ) as $caller
+        | ( [ $f[] | select(.file == $call.file and ($call.start - .start) >= 0) ]
+            | sort_by(.start) | last | .name ) as $caller
         | select($caller != null)
         | { from: $caller, to: $call.callee, file: $call.file, line: $call.line } ] as $edges
     | ( def rec($g; $s; $seen):

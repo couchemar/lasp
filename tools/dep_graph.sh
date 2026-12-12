@@ -15,7 +15,7 @@
 #
 # Both graphs are name-based: module edges are `@import("*.zig")` paths that
 # resolve to a scanned file; function edges attribute each `call` to the
-# innermost enclosing `function`/`pub_function` and connect caller name to
+# nearest preceding `function`/`pub_function` definition start and connect caller name to
 # callee name. Non-relative imports and same-name functions are conflated.
 set -u
 
@@ -154,8 +154,7 @@ else:
         for e in run(["query", "*", f, "-g", zig_grammar, "--jsonl"]):
             t = e.get("type")
             if t in ("function", "pub_function") and e.get("name"):
-                end = e.get("body_end") or e.get("end") or 0
-                funcs.append((e["name"], f, e["start"], max(e.get("end") or 0, end)))
+                funcs.append((e["name"], f, e["start"]))
             elif t == "call" and e.get("callee"):
                 calls.append((e["callee"], f, e["start"]))
 
@@ -168,10 +167,13 @@ else:
     for callee, f, start in calls:
         if callee not in defined:
             continue
+        # Nearest preceding definition start wins: definitions are sequential
+        # in a file, and a grammar extent can end early (a return-type
+        # struct brace), so body_end is not a safe region end.
         best = None
         for fn in by_file.get(f, []):
-            if fn[2] <= start < fn[3]:
-                if best is None or (fn[3] - fn[2]) < (best[3] - best[2]):
+            if not (fn[2] > start):
+                if best is None or fn[2] > best[2]:
                     best = fn
         if best is not None:
             edge_counts[(best[0], callee)] = edge_counts.get((best[0], callee), 0) + 1
@@ -189,7 +191,7 @@ else:
         keep.update(neighbors.get(name, ()))
 
     def_file = {}
-    for name, f, _s, _e in funcs:
+    for name, f, _s in funcs:
         def_file.setdefault(name, group(f))
 
     if cluster:
