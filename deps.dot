@@ -9,14 +9,17 @@ digraph lasp_deps {
     color="#cccccc";
     "cli/args" [label="cli/args"];
     "cli/calibrate" [label="cli/calibrate"];
+    "cli/command_table" [label="cli/command_table"];
     "cli/diagnostics" [label="cli/diagnostics"];
     "cli/enclosing" [label="cli/enclosing"];
     "cli/grammar_set" [label="cli/grammar_set"];
+    "cli/help_render" [label="cli/help_render"];
     "cli/line_render" [label="cli/line_render"];
     "cli/output" [label="cli/output"];
     "cli/pipeline" [label="cli/pipeline"];
     "cli/regions_cmd" [label="cli/regions_cmd"];
     "cli/source" [label="cli/source"];
+    "cli/usage_docs" [label="cli/usage_docs"];
   }
   subgraph "cluster_evidence" {
     label="evidence";

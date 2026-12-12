@@ -372,4 +372,7 @@ test {
     _ = @import("regions/quint_replay_test.zig");
     _ = @import("regions/hints_test.zig");
     _ = @import("cli/regions_cmd_test.zig");
+    _ = @import("cli/help_render_test.zig");
+    _ = @import("cli/command_table_test.zig");
+    _ = @import("cli/usage_docs_test.zig");
 }

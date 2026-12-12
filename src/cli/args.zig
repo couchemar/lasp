@@ -1,15 +1,16 @@
+const help_render = @import("help_render");
 const line_render = @import("line_render.zig");
 const std = @import("std");
-pub const Command = enum {
-    parse,
-    parse_dir,
-    query,
-    enclosing,
-    calibrate,
-    regions,
-    version,
-    help,
-};
+const table = @import("command_table");
+
+pub const Command = table.Command;
+pub const CliError = table.CliError;
+const Slot = table.Slot;
+const ListSlot = table.ListSlot;
+const BoolSlot = table.BoolSlot;
+const FlagSpec = table.FlagSpec;
+const CommandSpec = table.CommandSpec;
+const command_specs = table.command_specs;
 
 pub const Grammar = union(enum) {
     file: []const u8,
@@ -62,42 +63,6 @@ pub const ParsedArgs = struct {
     params: std.ArrayList([]const u8) = .empty,
 };
 
-pub const CliError = error{
-    NoCommand,
-    UnrecognizedCommand,
-    UnrecognizedFlag,
-    MissingFilePath,
-    MissingDirectoryPath,
-    MissingCorpusPath,
-    MissingFlagValue,
-    MissingSelectorString,
-    MissingLineNumber,
-    AlternativesOnQuery,
-    ResembleOnQuery,
-    JsonlWithNamesOnly,
-    NamesOnlyOnParseDir,
-    GrammarOnParseDir,
-    AlternativesWithLineOutput,
-    ResembleWithLineOutput,
-    JsonlOnNonOutputCommand,
-    GrammarAndGrammarDir,
-    EmptyFieldName,
-    FieldAndFormatConflict,
-    FieldOrFormatWithNamesOnly,
-    FieldOrFormatWithJsonl,
-    ProvenanceWithLineOutput,
-    TokensWithNamesOnly,
-    TokensWithField,
-    TokensWithFormat,
-    TokensWithAlternatives,
-    TokensWithResemble,
-    TokensWithProvenance,
-    TokensOnParseDir,
-    FieldOrFormatOnNonOutputCommand,
-    InvalidTemplate,
-    OutOfMemory,
-};
-
 /// Extra detail a `CliError` cannot carry itself (the template byte offset).
 pub const ErrorDetail = struct {
     offset: usize = 0,
@@ -107,172 +72,25 @@ pub const ErrorDetail = struct {
     flag: []const u8 = "",
 };
 
-pub const general_help_text =
-    \\lasp - Language-Agnostic Structural Parser
-    \\
-    \\Usage:
-    \\  lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
-    \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
-    \\  lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
-    \\  lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
-    \\  lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
-    \\  lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]
-    \\  lasp version
-    \\  lasp help
-    \\
-    \\Flags:
-    \\  -g, --grammar <path>   Grammar TOML file (structural parsing)
-    \\      --grammar-dir <d>  Grammar directory: run every grammar in it (parse-dir, or one file)
-    \\  -n, --node <type>      Emit only events of this type (case-insensitive)
-    \\      --jsonl          Emit NDJSON (one JSON value per line)
-    \\      --field <name>     Print one field value per event (e.g. --field callee)
-    \\      --format <tpl>     Print one line per event from a template ({line} {name})
-    \\      --resemble         Annotate alternatives with grammar-projected token resemblance
-    \\  -V, --version          Print the version and exit
-    \\  -h, --help             Print help and exit
-    \\
-    \\Stdin: use '-' as the file path to read source from standard input.
-    \\
-    \\Grammars are TOML files with sections [language], [keywords], [[patterns]],
-    \\[blocks], [weights], [comments], and [[patterns.constraints]].
-    \\
-;
-
-pub const parse_help_text =
-    \\lasp parse - parse a single file into structural or token events
-    \\
-    \\Usage:
-    \\  lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
-    \\
-    \\Arguments:
-    \\  <file|->   Source file path, or '-' to read from standard input
-    \\
-    \\Flags:
-    \\  -g, --grammar <path>   Grammar TOML file; omit for raw token output
-    \\      --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
-    \\  -n, --node <type>      Emit only events of this type (case-insensitive)
-    \\      --jsonl          Emit NDJSON (one JSON value per line)
-    \\      --field <name>     Print one field value per event (e.g. --field callee)
-    \\      --format <tpl>     Print one line per event from a template ({line} {name})
-    \\      --resemble         Annotate alternatives with grammar-projected token resemblance
-    \\      --provenance       Emit the pattern index as "pattern": N in JSON
-    \\      --tokens           Print the grammar's token stream instead of events
-    \\
-;
-
-pub const parse_dir_help_text =
-    \\lasp parse-dir - parse all files in a directory
-    \\
-    \\Usage:
-    \\  lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
-    \\
-    \\Arguments:
-    \\  <dir>   Directory to parse
-    \\
-    \\Flags:
-    \\      --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
-    \\      --jsonl          Emit NDJSON (one JSON value per line)
-    \\      --field <name>     Print one field value per event (e.g. --field callee)
-    \\      --format <tpl>     Print one line per event from a template ({file}:{line})
-    \\      --alternatives     Emit candidate alternatives for every event
-    \\      --resemble         Annotate alternatives with grammar-projected token resemblance
-    \\      --provenance       Emit the pattern index as "pattern": N in JSON
-    \\
-;
-
-pub const calibrate_help_text =
-    \\lasp calibrate - measure per-pattern specificity from a labeled corpus
-    \\
-    \\Usage:
-    \\  lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
-    \\
-    \\Arguments:
-    \\  <corpus-dir>   Directory of source files to label and measure
-    \\
-    \\Flags:
-    \\      --grammar-dir <dir>   Grammar directory (required); a grammar needs [language] name to be measured
-    \\  -o, --output <path>       Write the weights table to a file instead of stdout
-    \\
-;
-
-pub const regions_help_text =
-    \\lasp regions - discover which grammars explain which parts of a file
-    \\
-    \\Usage:
-    \\  lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]
-    \\
-    \\Arguments:
-    \\  <file|->   Source file path, or '-' to read from standard input
-    \\
-    \\Flags:
-    \\      --grammar-dir <d>  Grammar directory (default: .lasp/grammars); every grammar runs
-    \\      --weights <path>   Specificity weights table (default: .lasp/weights.toml when present)
-    \\      --param <name=v>   Override a threshold; repeatable (window, min_cov, margin, ...)
-    \\      --jsonl            Emit NDJSON: one params record, then region records
-    \\      --evidence         With --jsonl, add one evidence record per non-blank line
-    \\  -V, --version          Print the version and exit
-    \\
-;
-
-pub const query_help_text =
-    \\lasp query - filter structural events with a CSS-like selector
-    \\
-    \\Usage:
-    \\  lasp query <selector> <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
-    \\
-    \\Arguments:
-    \\  <selector>   e.g. 'function', 'function[name="foo"]', '*[confidence>0.8]'
-    \\  <file|->     Source file path, or '-' to read from standard input
-    \\
-    \\Flags:
-    \\  -g, --grammar <path>   Grammar TOML file; or use --grammar-dir, or a matching default
-    \\      --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
-    \\      --jsonl          Emit NDJSON (one JSON value per line)
-    \\      --field <name>     Print one field value per event (e.g. --field callee)
-    \\      --format <tpl>     Print one line per event from a template ({type}:{callee})
-    \\      --provenance       Emit the pattern index as "pattern": N in JSON
-    \\
-;
-
-pub const enclosing_help_text =
-    \\lasp enclosing - find the innermost structural event covering a line
-    \\
-    \\Usage:
-    \\  lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
-    \\
-    \\Arguments:
-    \\  <file|->   Source file path, or '-' to read from standard input
-    \\  <line>     1-based line number
-    \\
-    \\Flags:
-    \\  -g, --grammar <path>   Grammar TOML file; or use --grammar-dir, or a matching default
-    \\      --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
-    \\  -n, --node <type>      Consider only events of this type (case-insensitive)
-    \\      --all              Print every containing event, outermost first
-    \\      --names-only       Print the first capture of each event, one per line
-    \\      --field <name>     Print one field value per event (e.g. --field name)
-    \\      --format <tpl>     Print one line per event from a template ({line} {name})
-    \\      --jsonl            Emit NDJSON (one JSON value per line)
-    \\      --provenance       Emit the pattern index as "pattern": N in JSON
-    \\
-    \\No containing event is an empty result with exit code 0.
-    \\
-;
+/// The general help, rendered from the command table at compile time.
+const general_help: []const u8 = help_render.generalHelp();
 
 /// Returns the help text for a given topic. null → general help.
 pub fn helpText(topic: ?Command) []const u8 {
-    const t = topic orelse return general_help_text;
-    for (command_specs) |s| {
-        if (s.command == t) return s.help;
+    const t = topic orelse return general_help;
+    inline for (command_specs) |s| {
+        if (s.command == t) {
+            return if (s.global) general_help else comptime help_render.commandHelp(s);
+        }
     }
-    return general_help_text;
+    return general_help;
 }
 
 /// Returns a human-readable error message for a CliError.
 pub fn formatCliError(err: CliError) []const u8 {
     return switch (err) {
         error.GrammarAndGrammarDir => "-g/--grammar and --grammar-dir are mutually exclusive",
-        error.NoCommand => general_help_text,
+        error.NoCommand => general_help,
         error.UnrecognizedCommand => "unrecognized command",
         error.UnrecognizedFlag => "unrecognized flag",
         error.MissingFilePath => "command requires a file path",
@@ -327,314 +145,6 @@ pub fn formatCliErrorDetail(err: CliError, detail: ErrorDetail, buf: []u8) []con
             return formatCliError(err);
     return body;
 }
-
-/// One optional flag: its accepted spellings and what it does.
-const FlagKind = union(enum) {
-    /// Consumes the next argument into a string slot.
-    value: Slot,
-    /// Consumes the next argument and appends it to a list slot (repeatable).
-    values: ListSlot,
-    /// Sets a boolean slot.
-    flag: BoolSlot,
-    /// Rejected outright on this command.
-    reject: CliError,
-    /// Prints the version and exits before any positional parsing.
-    version,
-};
-
-const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text, output_path, weights_path };
-/// Appendable value slots, one list per slot in `ParsedArgs`.
-const ListSlot = enum { params };
-const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance, tokens, evidence };
-
-const FlagSpec = struct {
-    spellings: []const []const u8,
-    kind: FlagKind,
-};
-
-/// Flags accepted by `parse` and `parse-dir`.
-const parse_flag_specs = [_]FlagSpec{
-    .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
-    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
-    .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
-    .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
-    .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
-    .{ .spellings = &.{"--field"}, .kind = .{ .value = .field_name } },
-    .{ .spellings = &.{"--format"}, .kind = .{ .value = .format_template_text } },
-    .{ .spellings = &.{"--alternatives"}, .kind = .{ .flag = .alternatives } },
-    .{ .spellings = &.{"--resemble"}, .kind = .{ .flag = .resemble } },
-    .{ .spellings = &.{"--provenance"}, .kind = .{ .flag = .provenance } },
-    .{ .spellings = &.{"--tokens"}, .kind = .{ .flag = .tokens } },
-    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
-};
-
-/// Flags accepted by `parse-dir`: `parse_flag_specs` with `-g/--grammar` (row 0)
-/// turned into a reject row, because the directory grammars come from
-/// `--grammar-dir` or the default directory.
-const parse_dir_flag_specs = blk: {
-    var specs = parse_flag_specs;
-    specs[0] = .{ .spellings = parse_flag_specs[0].spellings, .kind = .{ .reject = error.GrammarOnParseDir } };
-    break :blk specs;
-};
-/// Flags accepted by `query` (which rejects the parse-only annotations).
-const query_flag_specs = [_]FlagSpec{
-    .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
-    .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
-    .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
-    .{ .spellings = &.{"--field"}, .kind = .{ .value = .field_name } },
-    .{ .spellings = &.{"--format"}, .kind = .{ .value = .format_template_text } },
-    .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
-    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
-    .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
-    .{ .spellings = &.{"--resemble"}, .kind = .{ .reject = error.ResembleOnQuery } },
-    .{ .spellings = &.{"--provenance"}, .kind = .{ .flag = .provenance } },
-    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
-};
-
-/// Flags accepted by `enclosing` (which rejects the parse-only annotations).
-const enclosing_flag_specs = [_]FlagSpec{
-    .{ .spellings = &.{ "--grammar", "-g" }, .kind = .{ .value = .grammar_path } },
-    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
-    .{ .spellings = &.{ "--node", "-n" }, .kind = .{ .value = .node_filter } },
-    .{ .spellings = &.{"--all"}, .kind = .{ .flag = .list_all } },
-    .{ .spellings = &.{"--names-only"}, .kind = .{ .flag = .names_only } },
-    .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
-    .{ .spellings = &.{"--field"}, .kind = .{ .value = .field_name } },
-    .{ .spellings = &.{"--format"}, .kind = .{ .value = .format_template_text } },
-    .{ .spellings = &.{"--alternatives"}, .kind = .{ .reject = error.AlternativesOnQuery } },
-    .{ .spellings = &.{"--resemble"}, .kind = .{ .reject = error.ResembleOnQuery } },
-    .{ .spellings = &.{"--provenance"}, .kind = .{ .flag = .provenance } },
-    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
-};
-
-/// Flags accepted by `calibrate`.
-const calibrate_flag_specs = [_]FlagSpec{
-    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
-    .{ .spellings = &.{ "--output", "-o" }, .kind = .{ .value = .output_path } },
-    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
-};
-
-/// Flags accepted by `regions`.
-const regions_flag_specs = [_]FlagSpec{
-    .{ .spellings = &.{"--grammar-dir"}, .kind = .{ .value = .grammar_dir } },
-    .{ .spellings = &.{"--weights"}, .kind = .{ .value = .weights_path } },
-    .{ .spellings = &.{"--param"}, .kind = .{ .values = .params } },
-    .{ .spellings = &.{"--jsonl"}, .kind = .{ .flag = .jsonl } },
-    .{ .spellings = &.{"--evidence"}, .kind = .{ .flag = .evidence } },
-    .{ .spellings = &.{ "--version", "-V" }, .kind = .version },
-};
-/// One positional argument's destination and the error when it is absent.
-const PositionalSpec = struct {
-    slot: Slot,
-    missing: CliError,
-};
-
-/// Two boolean slots that may not both be set.
-const ConflictSpec = struct {
-    a: BoolSlot,
-    b: BoolSlot,
-    err: CliError,
-};
-
-/// A boolean slot a command does not accept. Checked after the conflicts, so a
-/// conflict outranks a forbid (design D6).
-const ForbidSpec = struct {
-    slot: BoolSlot,
-    err: CliError,
-};
-
-/// A flag that has an effect only when a grammar applies: the command rejects
-/// it, naming `fix`, when the target resolves to no grammar.
-const NeedsGrammarSpec = struct {
-    /// Long spelling of a row in the command's `flags`.
-    flag: []const u8,
-    fix: []const u8,
-    /// The fix for a stdin target (`-`), which never reads the default
-    /// directory; null when the command takes no stdin or `fix` applies there.
-    fix_stdin: ?[]const u8 = null,
-    /// The flag still filters tokens under `--tokens`, so it is kept there.
-    with_tokens: bool = false,
-};
-const fix_parse = "-g/--grammar, --grammar-dir, or add grammars to .lasp/grammars";
-const fix_parse_stdin = "-g/--grammar or --grammar-dir";
-const fix_dir = "--grammar-dir or add grammars to .lasp/grammars";
-/// The single description of a command: name, positionals, flags, conflicts,
-/// forbids and help.
-const CommandSpec = struct {
-    command: Command,
-    name: []const u8,
-    /// Extra spellings that resolve to this command (`--version`, `-V`).
-    aliases: []const []const u8 = &.{},
-    /// True for `version`/`help`: no positionals, no flags, no help topic.
-    global: bool = false,
-    positionals: []const PositionalSpec = &.{},
-    flags: []const FlagSpec = &.{},
-    conflicts: []const ConflictSpec = &.{},
-    forbids: []const ForbidSpec = &.{},
-    /// Flags accepted only when a grammar applies; checked once the grammars are resolved.
-    needs_grammar: []const NeedsGrammarSpec = &.{},
-    help: []const u8,
-    /// Accepted spellings deliberately absent from `help`; the help-coverage
-    /// test skips them (design D8-C).
-    help_exempt: []const []const u8 = &.{},
-};
-
-const command_specs = [_]CommandSpec{
-    .{
-        .command = .parse,
-        .name = "parse",
-        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingFilePath }},
-        .flags = &parse_flag_specs,
-        .conflicts = &.{
-            .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
-            .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
-            .{ .a = .names_only, .b = .has_field, .err = error.FieldOrFormatWithNamesOnly },
-            .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
-            .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
-            .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
-            .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
-            .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .tokens, .b = .names_only, .err = error.TokensWithNamesOnly },
-            .{ .a = .tokens, .b = .has_field, .err = error.TokensWithField },
-            .{ .a = .tokens, .b = .has_format, .err = error.TokensWithFormat },
-            .{ .a = .tokens, .b = .alternatives, .err = error.TokensWithAlternatives },
-            .{ .a = .tokens, .b = .resemble, .err = error.TokensWithResemble },
-            .{ .a = .tokens, .b = .provenance, .err = error.TokensWithProvenance },
-            .{ .a = .alternatives, .b = .names_only, .err = error.AlternativesWithLineOutput },
-            .{ .a = .alternatives, .b = .has_field, .err = error.AlternativesWithLineOutput },
-            .{ .a = .alternatives, .b = .has_format, .err = error.AlternativesWithLineOutput },
-            .{ .a = .resemble, .b = .names_only, .err = error.ResembleWithLineOutput },
-            .{ .a = .resemble, .b = .has_field, .err = error.ResembleWithLineOutput },
-            .{ .a = .resemble, .b = .has_format, .err = error.ResembleWithLineOutput },
-        },
-        .needs_grammar = &.{
-            .{ .flag = "--field", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
-            .{ .flag = "--format", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
-            .{ .flag = "--node", .fix = "-g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars", .fix_stdin = "-g/--grammar, --grammar-dir, or --tokens", .with_tokens = true },
-            .{ .flag = "--names-only", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
-            .{ .flag = "--alternatives", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
-            .{ .flag = "--resemble", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
-            .{ .flag = "--provenance", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
-        },
-        .help = parse_help_text,
-        // Accepted; absent from help, documented in AGENT_USAGE.md.
-        .help_exempt = &.{"--alternatives"},
-    },
-    .{
-        .command = .parse_dir,
-        .name = "parse-dir",
-        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingDirectoryPath }},
-        .flags = &parse_dir_flag_specs,
-        .conflicts = &.{
-            .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
-            .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
-            .{ .a = .names_only, .b = .has_field, .err = error.FieldOrFormatWithNamesOnly },
-            .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
-            .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
-            .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
-            .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .alternatives, .b = .has_field, .err = error.AlternativesWithLineOutput },
-            .{ .a = .alternatives, .b = .has_format, .err = error.AlternativesWithLineOutput },
-            .{ .a = .resemble, .b = .has_field, .err = error.ResembleWithLineOutput },
-            .{ .a = .resemble, .b = .has_format, .err = error.ResembleWithLineOutput },
-        },
-        .forbids = &.{ .{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }, .{ .slot = .tokens, .err = error.TokensOnParseDir } },
-        .needs_grammar = &.{
-            .{ .flag = "--field", .fix = fix_dir },
-            .{ .flag = "--format", .fix = fix_dir },
-            .{ .flag = "--node", .fix = fix_dir },
-            .{ .flag = "--alternatives", .fix = fix_dir },
-            .{ .flag = "--resemble", .fix = fix_dir },
-            .{ .flag = "--provenance", .fix = fix_dir },
-        },
-        .help = parse_dir_help_text,
-        // `-n` stays exempt: accepted, absent from help, documented in AGENT_USAGE.md.
-        .help_exempt = &.{ "-n", "--node" },
-    },
-    .{
-        .command = .query,
-        .name = "query",
-        .positionals = &.{
-            .{ .slot = .query_selector, .missing = error.MissingSelectorString },
-            .{ .slot = .target_path, .missing = error.MissingFilePath },
-        },
-        .flags = &query_flag_specs,
-        .conflicts = &.{
-            .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
-            .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
-            .{ .a = .names_only, .b = .has_field, .err = error.FieldOrFormatWithNamesOnly },
-            .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
-            .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
-            .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
-            .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
-            .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
-        },
-        .needs_grammar = &.{
-            .{ .flag = "--field", .fix = fix_dir },
-            .{ .flag = "--format", .fix = fix_dir },
-            .{ .flag = "--node", .fix = fix_dir },
-            .{ .flag = "--provenance", .fix = fix_dir },
-        },
-        .help = query_help_text,
-        // Accepted; absent from help, documented in AGENT_USAGE.md (D8 table).
-        .help_exempt = &.{ "-n", "--node" },
-    },
-    .{
-        .command = .enclosing,
-        .name = "enclosing",
-        .positionals = &.{
-            .{ .slot = .target_path, .missing = error.MissingFilePath },
-            .{ .slot = .line_text, .missing = error.MissingLineNumber },
-        },
-        .flags = &enclosing_flag_specs,
-        .conflicts = &.{
-            .{ .a = .names_only, .b = .jsonl, .err = error.JsonlWithNamesOnly },
-            .{ .a = .has_field, .b = .has_format, .err = error.FieldAndFormatConflict },
-            .{ .a = .names_only, .b = .has_field, .err = error.FieldOrFormatWithNamesOnly },
-            .{ .a = .names_only, .b = .has_format, .err = error.FieldOrFormatWithNamesOnly },
-            .{ .a = .jsonl, .b = .has_field, .err = error.FieldOrFormatWithJsonl },
-            .{ .a = .jsonl, .b = .has_format, .err = error.FieldOrFormatWithJsonl },
-            .{ .a = .has_grammar_file, .b = .has_grammar_dir, .err = error.GrammarAndGrammarDir },
-            .{ .a = .provenance, .b = .names_only, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .provenance, .b = .has_field, .err = error.ProvenanceWithLineOutput },
-            .{ .a = .provenance, .b = .has_format, .err = error.ProvenanceWithLineOutput },
-        },
-        .help = enclosing_help_text,
-    },
-    .{
-        .command = .calibrate,
-        .name = "calibrate",
-        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingCorpusPath }},
-        .flags = &calibrate_flag_specs,
-        .help = calibrate_help_text,
-    },
-    .{
-        .command = .regions,
-        .name = "regions",
-        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingFilePath }},
-        .flags = &regions_flag_specs,
-        .help = regions_help_text,
-    },
-    .{
-        .command = .version,
-        .name = "version",
-        .aliases = &.{ "--version", "-V" },
-        .global = true,
-        .help = general_help_text,
-    },
-    .{
-        .command = .help,
-        .name = "help",
-        .global = true,
-        .help = general_help_text,
-    },
-};
 
 /// The message for the first flag in `parsed` that has no effect because no
 /// grammar applies, or null. The caller checks this only when no grammar
@@ -763,13 +273,7 @@ fn findSpec(name: []const u8) ?CommandSpec {
     return null;
 }
 
-/// The long spelling of a value flag (`-n` reports `--node`).
-fn longSpelling(spec: FlagSpec) []const u8 {
-    for (spec.spellings) |s| {
-        if (std.mem.startsWith(u8, s, "--")) return s;
-    }
-    return spec.spellings[0];
-}
+const longSpelling = table.longSpelling;
 
 /// True when `arg` is any flag spelling of this command.
 fn isFlagSpelling(specs: []const FlagSpec, arg: []const u8) bool {
@@ -1027,7 +531,7 @@ test "calibrate: missing corpus path and rejected flags" {
 test "calibrate --help returns help with calibrate topic" {
     const result = try parseArgs(&.{ "calibrate", "--help" });
     try testing.expect(result.help_topic == .calibrate);
-    try testing.expect(std.mem.eql(u8, helpText(.calibrate), calibrate_help_text));
+    try testing.expect(std.mem.startsWith(u8, helpText(.calibrate), "lasp calibrate - "));
 }
 test "parse-dir without directory path returns MissingDirectoryPath" {
     const args = &[_][]const u8{"parse-dir"};
@@ -1416,7 +920,7 @@ test "parseArgs with empty array returns NoCommand" {
 
 test "formatCliError for NoCommand returns general help text" {
     const error_text = formatCliError(error.NoCommand);
-    try testing.expectEqualStrings(error_text, general_help_text);
+    try testing.expectEqualStrings(error_text, helpText(null));
 }
 
 test "isHelpFlag recognizes --help and -h" {
@@ -1451,8 +955,8 @@ test "parseSubcommand maps subcommands correctly" {
 
 // --- Help Text Content Assertion Tests ---
 
-test "general_help_text contains all command names" {
-    const help = general_help_text;
+test "general help contains all command names" {
+    const help = helpText(null);
     try testing.expect(std.mem.indexOf(u8, help, "parse") != null);
     try testing.expect(std.mem.indexOf(u8, help, "parse-dir") != null);
     try testing.expect(std.mem.indexOf(u8, help, "query") != null);
@@ -1460,16 +964,15 @@ test "general_help_text contains all command names" {
     try testing.expect(std.mem.indexOf(u8, help, "help") != null);
 }
 
-test "general_help_text contains all flag spellings" {
-    const help = general_help_text;
+test "general help contains the usage flag spellings and the global flags" {
+    const help = helpText(null);
     // -g/--grammar flags
     try testing.expect(std.mem.indexOf(u8, help, "-g") != null);
     try testing.expect(std.mem.indexOf(u8, help, "--grammar") != null);
     // --grammar-dir flag
     try testing.expect(std.mem.indexOf(u8, help, "--grammar-dir") != null);
-    // -n/--node flags
+    // -n (the per-command flag lists are in `lasp <command> --help`)
     try testing.expect(std.mem.indexOf(u8, help, "-n") != null);
-    try testing.expect(std.mem.indexOf(u8, help, "--node") != null);
     // --names-only flag
     try testing.expect(std.mem.indexOf(u8, help, "--names-only") != null);
     // -V/--version flags
@@ -1480,14 +983,14 @@ test "general_help_text contains all flag spellings" {
     try testing.expect(std.mem.indexOf(u8, help, "--help") != null);
 }
 
-test "general_help_text contains stdin '-' note" {
-    const help = general_help_text;
+test "general help contains stdin '-' note" {
+    const help = helpText(null);
     try testing.expect(std.mem.indexOf(u8, help, "Stdin:") != null);
     try testing.expect(std.mem.indexOf(u8, help, "'-'") != null);
 }
 
-test "general_help_text contains all grammar section tokens" {
-    const help = general_help_text;
+test "general help contains all grammar section tokens" {
+    const help = helpText(null);
     try testing.expect(std.mem.indexOf(u8, help, "[language]") != null);
     try testing.expect(std.mem.indexOf(u8, help, "[keywords]") != null);
     try testing.expect(std.mem.indexOf(u8, help, "[[patterns]]") != null);
@@ -1497,43 +1000,31 @@ test "general_help_text contains all grammar section tokens" {
     try testing.expect(std.mem.indexOf(u8, help, "[[patterns.constraints]]") != null);
 }
 
-test "query_help_text mentions selector argument and -g flag" {
-    const help = query_help_text;
+test "query help mentions selector argument and -g flag" {
+    const help = helpText(.query);
     try testing.expect(std.mem.indexOf(u8, help, "<selector>") != null);
     try testing.expect(std.mem.indexOf(u8, help, "-g") != null);
     try testing.expect(std.mem.indexOf(u8, help, "--grammar") != null);
 }
 
-test "parse_help_text mentions -n/--node and --names-only flags" {
-    const help = parse_help_text;
+test "parse help mentions -n/--node and --names-only flags" {
+    const help = helpText(.parse);
     try testing.expect(std.mem.indexOf(u8, help, "-n") != null);
     try testing.expect(std.mem.indexOf(u8, help, "--node") != null);
     try testing.expect(std.mem.indexOf(u8, help, "--names-only") != null);
 }
 
-test "parse_dir_help_text mentions --grammar-dir flag" {
-    const help = parse_dir_help_text;
+test "parse-dir help mentions --grammar-dir flag" {
+    const help = helpText(.parse_dir);
     try testing.expect(std.mem.indexOf(u8, help, "--grammar-dir") != null);
 }
 
-test "helpText function returns correct texts for various inputs" {
-    // null returns general help text
-    try testing.expect(std.mem.eql(u8, helpText(null), general_help_text));
-
-    // .parse returns parse_help_text
-    try testing.expect(std.mem.eql(u8, helpText(.parse), parse_help_text));
-
-    // .parse_dir returns parse_dir_help_text
-    try testing.expect(std.mem.eql(u8, helpText(.parse_dir), parse_dir_help_text));
-
-    // .query returns query_help_text
-    try testing.expect(std.mem.eql(u8, helpText(.query), query_help_text));
-
-    // .version returns general_help_text (else clause)
-    try testing.expect(std.mem.eql(u8, helpText(.version), general_help_text));
-
-    // .help returns general_help_text (else clause)
-    try testing.expect(std.mem.eql(u8, helpText(.help), general_help_text));
+test "helpText returns the rendered text of each topic" {
+    try testing.expectEqualStrings(comptime help_render.generalHelp(), helpText(null));
+    inline for (command_specs) |s| {
+        const want = if (s.global) comptime help_render.generalHelp() else comptime help_render.commandHelp(s);
+        try testing.expectEqualStrings(want, helpText(s.command));
+    }
 }
 
 test "helpText function edge cases" {
@@ -1545,7 +1036,7 @@ test "helpText function edge cases" {
 
     // Verify null returns general help (already tested above)
     const null_help = helpText(null);
-    try testing.expect(std.mem.eql(u8, null_help, general_help_text));
+    try testing.expect(std.mem.eql(u8, null_help, comptime help_render.generalHelp()));
 }
 
 // --- CLI Help Text Property Tests ---
@@ -1822,8 +1313,8 @@ test "formatCliError: ResembleOnQuery message" {
 }
 
 test "help text mentions --resemble" {
-    try testing.expect(std.mem.indexOf(u8, general_help_text, "--resemble") != null);
-    try testing.expect(std.mem.indexOf(u8, parse_help_text, "--resemble") != null);
+    try testing.expect(std.mem.indexOf(u8, helpText(.parse), "--resemble") != null);
+    try testing.expect(std.mem.indexOf(u8, helpText(.parse_dir), "--resemble") != null);
 }
 
 // --- `--jsonl` flag tests (Spec: ndjson-output) ---
@@ -1867,10 +1358,10 @@ test "formatCliError: jsonl messages" {
 }
 
 test "help texts mention --jsonl" {
-    try testing.expect(std.mem.indexOf(u8, general_help_text, "--jsonl") != null);
-    try testing.expect(std.mem.indexOf(u8, parse_help_text, "--jsonl") != null);
-    try testing.expect(std.mem.indexOf(u8, parse_dir_help_text, "--jsonl") != null);
-    try testing.expect(std.mem.indexOf(u8, query_help_text, "--jsonl") != null);
+    try testing.expect(std.mem.indexOf(u8, helpText(null), "--jsonl") != null);
+    try testing.expect(std.mem.indexOf(u8, helpText(.parse), "--jsonl") != null);
+    try testing.expect(std.mem.indexOf(u8, helpText(.parse_dir), "--jsonl") != null);
+    try testing.expect(std.mem.indexOf(u8, helpText(.query), "--jsonl") != null);
 }
 
 // Feature: ndjson-output, Property 7: jsonl plus names-only is a usage error
@@ -1951,7 +1442,7 @@ test "enclosing: missing positionals and reused rejections" {
 
 test "enclosing: help topic and message" {
     try testing.expect(parseSubcommand("enclosing") == .enclosing);
-    try testing.expectEqualStrings(enclosing_help_text, helpText(.enclosing));
+    try testing.expect(std.mem.startsWith(u8, helpText(.enclosing), "lasp enclosing - "));
     try testing.expectEqualStrings("enclosing command requires a line number", formatCliError(error.MissingLineNumber));
 }
 
@@ -2026,34 +1517,6 @@ test "scanFlags: a repeatable value flag appends every occurrence" {
     try testing.expectEqual(@as(usize, 2), out.params.items.len);
     try testing.expectEqualStrings("a=1", out.params.items[0]);
     try testing.expectEqualStrings("b=2", out.params.items[1]);
-}
-
-test "command_specs: help lists every documented flag spelling" {
-    specs: for (command_specs) |s| {
-        if (s.global) continue :specs;
-        flags: for (s.flags) |f| {
-            switch (f.kind) {
-                .reject, .version => continue :flags,
-                .flag => |slot| {
-                    var forbidden = false;
-                    for (s.forbids) |fb| {
-                        if (fb.slot == slot) forbidden = true;
-                    }
-                    if (forbidden) continue :flags;
-                },
-                .value => {},
-                .values => {},
-            }
-            spellings: for (f.spellings) |sp| {
-                var exempt = false;
-                for (s.help_exempt) |e| {
-                    if (std.mem.eql(u8, e, sp)) exempt = true;
-                }
-                if (exempt) continue :spellings;
-                try testing.expect(std.mem.indexOf(u8, s.help, sp) != null);
-            }
-        }
-    }
 }
 
 test "--field with an empty name is a usage error" {
@@ -2161,20 +1624,6 @@ test "alternatives and resemble conflict with line output" {
     try testing.expectError(error.ResembleWithLineOutput, parseArgs(&.{ "parse", "f", "--resemble", "--field", "name" }));
     try testing.expectError(error.AlternativesWithLineOutput, parseArgs(&.{ "parse-dir", "d", "--alternatives", "--format", "{file}" }));
     try testing.expectError(error.NamesOnlyOnParseDir, parseArgs(&.{ "parse-dir", "d", "--alternatives", "--names-only" }));
-}
-test "needs_grammar rows name a flag the command accepts" {
-    for (command_specs) |s| {
-        for (s.needs_grammar) |r| {
-            var found = false;
-            for (s.flags) |f| {
-                if (std.mem.eql(u8, longSpelling(f), r.flag)) {
-                    found = true;
-                    try testing.expect(f.kind == .flag or f.kind == .value);
-                }
-            }
-            try testing.expect(found);
-        }
-    }
 }
 test "ignoredWithoutGrammar names the flag, command and fix" {
     var buf: [256]u8 = undefined;

@@ -65,7 +65,7 @@ $L parse tests/fixtures/sample.erl --grammar-dir tests/fixtures/grammars_dir
 $L calibrate tests/fixtures/calibrate/corpus --grammar-dir tests/fixtures/calibrate/grammars
 ```
 
-Without `-g` or `--grammar-dir`, LASP loads the grammars in `.lasp/grammars` of the current directory. Source can come from stdin with `-` in place of the file. `lasp help` lists every command and flag.
+Without `-g` or `--grammar-dir`, LASP loads the grammars in `.lasp/grammars` of the current directory. Source can come from stdin with `-` in place of the file. `lasp help` lists every command, and `lasp <command> --help` lists that command's arguments and flags.
 
 ## A minimal grammar
 

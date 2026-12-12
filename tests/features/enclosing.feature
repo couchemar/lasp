@@ -191,7 +191,45 @@ Feature: enclosing lookup
   Scenario: enclosing help lists --names-only in the flags
     When I run "enclosing --help"
     Then the exit code is 0
-    And stdout contains "      --names-only       Print the first capture of each event, one per line\n"
+    And stdout contains "      --names-only         Print the first capture of each event, one per line\n"
+    And stderr is empty
+  Scenario: enclosing --help prints the rendered help
+    When I run "enclosing --help"
+    Then the exit code is 0
+    And stdout is:
+      """
+      lasp enclosing - find the innermost structural event covering a line
+
+      Usage:
+        lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
+
+      Arguments:
+        <file|->  Source file path, or '-' to read from standard input
+        <line>    1-based line number
+
+      Flags:
+        -g, --grammar <path>     Grammar TOML file; --grammar-dir or a matching default grammar can replace it
+            --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions
+        -n, --node <type>        Consider only events of this type (case-insensitive)
+            --all                Print every containing event, outermost first
+            --names-only         Print the first capture of each event, one per line
+            --jsonl              Emit NDJSON (one JSON value per line)
+            --field <name>       Print one field value per event (e.g. --field callee)
+            --format <template>  Print one line per event from a template (e.g. {line} {name})
+            --provenance         Emit the pattern index as "pattern": N in JSON
+
+      Global flags:
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
+
+      No containing event is an empty result with exit code 0.
+      """
+    And stderr is empty
+  Scenario: enclosing --help omits the rejected annotation flags
+    When I run "enclosing --help"
+    Then the exit code is 0
+    And stdout does not contain "--alternatives"
+    And stdout does not contain "--resemble"
     And stderr is empty
 
   Scenario: -h prints the enclosing help

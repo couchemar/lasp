@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The argument and flag tables of `AGENT_USAGE.md` (`parse`, `parse-dir`, `query`, `enclosing`, `calibrate`, `regions`) are generated from the command table between `<!-- generated:flags <command> -->` markers. `zig build docs` rewrites them, `zig build docs-check` fails (exit 1) when one differs, and a test in `zig build test` fails with the same message, naming the block and `zig build docs`.
 - `alloy6` (with Java) is in the dev shell, for the models under `tests/alloy/`. `zig build test` and `nix build` do not need it.
 - Alloy 6 models under `tests/alloy/` (`intervals`, `engine_cursor`, `grammar_schema`, `cli_flags`, `architecture`) for structural and relational rules: enclosing order, unclosed extents, region hints and candidates, the automaton cursor, grammar schema keys, CLI flag specs and module layering. Assertions have `// Source:` lines, Mutants that must be found and Witnesses.
 - Instance replay: `zig build test` decodes the checked-in Alloy solutions in `tests/alloy/instances/` and replays them against the real `enclosing`, `hints` and `buildCandidates` code (test-only code in `src/alloy_*`).
@@ -35,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lasp parse-dir --help` now documents `--alternatives` and `--resemble` (previously accepted but named nowhere in help or the reference); the parse-dir section of AGENT_USAGE.md documents both.
 
 ### Changed
+- **Breaking:** `--help` for every command, and the general help, is rendered from the command table (`command_specs`) instead of seven hand-written texts. The layout and wording changed: sections `Usage:`, `Arguments:`, `Flags:` and `Global flags:` (`-V, --version` and `-h, --help`, listed once per help), one aligned column per section, one shared description per flag (`--grammar-dir`, `--format` and `--field` no longer differ from command to command), value placeholders `<dir>`, `<template>` and `<file>`, and an automatic `(needs a grammar)` tag on flags that have no effect without a grammar. The general help lists only the global flags and points to `lasp <command> --help`. Every accepted flag is now listed: `parse --help` names `--alternatives` and `--names-only`, `parse-dir --help` and `query --help` name `-n, --node`.
 - **Breaking:** a flag that a command accepts but that has no effect in its context is now a usage error (one `error: ` line, exit 1, empty stdout) instead of being silently ignored. Newly rejected:
   - `parse-dir -g`/`--grammar` (with or without `--grammar-dir`): `-g/--grammar is not supported on parse-dir; use --grammar-dir`.
   - `parse --node` without a grammar and without `--tokens`: `--node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars` (with `--tokens` it still filters tokens).

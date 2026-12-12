@@ -80,6 +80,25 @@ When `"-"` is the target path, LASP reads all bytes from stdin until EOF and pro
 .bin/lasp parse <file> -g <grammar.toml>
 ```
 
+Arguments and flags of `parse` (generated from the command table; `zig build docs` rewrites this table):
+
+<!-- generated:flags parse -->
+| Argument / flag | Meaning |
+|---|---|
+| `<file\|->` | Source file path, or '-' to read from standard input |
+| `-g, --grammar <path>` | Grammar TOML file; without a grammar, raw tokens are printed |
+| `--grammar-dir <dir>` | Run every grammar in the directory, ignoring extensions |
+| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `--names-only` | Print the first capture of each event, one per line (needs a grammar) |
+| `--jsonl` | Emit NDJSON (one JSON value per line) |
+| `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
+| `--format <template>` | Print one line per event from a template (e.g. {line} {name}) (needs a grammar) |
+| `--alternatives` | Emit candidate alternatives for every event (needs a grammar) |
+| `--resemble` | Annotate alternatives with grammar-projected token resemblance (needs a grammar) |
+| `--provenance` | Emit the pattern index as "pattern": N in JSON (needs a grammar) |
+| `--tokens` | Print the grammar's token stream instead of events |
+<!-- /generated:flags -->
+
 When `-g` is omitted, grammars load from `.lasp/grammars` in the current
 directory (the default grammar source): every grammar whose
 `[language] extensions` suffix-match the target basename runs — one match
@@ -172,6 +191,22 @@ in `--grammar-dir`, emitting one JSON array of per-file results:
 ```bash
    bin/lasp parse-dir <dir> --grammar-dir <grammar-dir> [--jsonl]
 ```
+
+Arguments and flags of `parse-dir` (generated from the command table; `zig build docs` rewrites this table):
+
+<!-- generated:flags parse-dir -->
+| Argument / flag | Meaning |
+|---|---|
+| `<dir>` | Directory to parse |
+| `--grammar-dir <dir>` | Run every grammar in the directory, ignoring extensions |
+| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `--jsonl` | Emit NDJSON (one JSON value per line) |
+| `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
+| `--format <template>` | Print one line per event from a template (e.g. {line} {name}) (needs a grammar) |
+| `--alternatives` | Emit candidate alternatives for every event (needs a grammar) |
+| `--resemble` | Annotate alternatives with grammar-projected token resemblance (needs a grammar) |
+| `--provenance` | Emit the pattern index as "pattern": N in JSON (needs a grammar) |
+<!-- /generated:flags -->
 
 Behavior:
 - Recursively walks `<dir>`; every regular file is checked against every loaded
@@ -344,6 +379,10 @@ LASP provides built-in help for discoverability:
 .bin/lasp query --help  # Help for query subcommand
 ```
 
+Help is rendered from the command table (`command_specs` in `src/cli/command_table.zig`), so `lasp <command> --help` lists exactly the arguments and flags that command accepts, one description per flag, in the sections `Usage:`, `Arguments:`, `Flags:` and `Global flags:` (`-V`, `--version` and `-h`, `--help`, which every command accepts), followed by the command's notes. A flag that has no effect without a grammar ends with `(needs a grammar)`. The general help lists the usage lines, the global flags and a pointer to `lasp <command> --help`.
+
+The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written.
+
 Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. When no arguments are given (`.bin/lasp`), general help is printed to stderr and the exit code is 1 (see Exit Codes below).
 
 ## Structural Query (`lasp query`)
@@ -358,8 +397,25 @@ absent default dir keep the `requires --grammar/-g` error).
 ### Syntax
 
 ```
-lasp query '<selector>' <file> -g <grammar.toml> [--names-only] [--jsonl]
+lasp query '<selector>' <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
 ```
+
+Arguments and flags of `query` (generated from the command table; `zig build docs` rewrites this table):
+
+<!-- generated:flags query -->
+| Argument / flag | Meaning |
+|---|---|
+| `<selector>` | e.g. 'function', 'function[name="foo"]', '*[confidence>0.8]' |
+| `<file\|->` | Source file path, or '-' to read from standard input |
+| `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
+| `--grammar-dir <dir>` | Run every grammar in the directory, ignoring extensions |
+| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `--names-only` | Print the first capture of each event, one per line |
+| `--jsonl` | Emit NDJSON (one JSON value per line) |
+| `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
+| `--format <template>` | Print one line per event from a template (e.g. {line} {name}) (needs a grammar) |
+| `--provenance` | Emit the pattern index as "pattern": N in JSON (needs a grammar) |
+<!-- /generated:flags -->
 
 ### Selector syntax
 
@@ -454,14 +510,25 @@ lasp query 'function[name="parseArgs"]' src --grammar-dir examples/grammars
 lasp enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --node function
 ```
 
+Arguments and flags of `enclosing` (generated from the command table; `zig build docs` rewrites this table):
+
+<!-- generated:flags enclosing -->
 | Argument / flag | Meaning |
 |---|---|
-| `<file\|->` | Source file, or `-` for standard input |
-| `<line>` | 1-based line number (a positive decimal integer) |
-| `-g`, `--grammar <path>` | Grammar TOML file; omit to use a matching default grammar from `.lasp/grammars` |
-| `-n`, `--node <type>` | Consider only events of that type (case-insensitive), applied before ranking |
+| `<file\|->` | Source file path, or '-' to read from standard input |
+| `<line>` | 1-based line number |
+| `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
+| `--grammar-dir <dir>` | Run every grammar in the directory, ignoring extensions |
+| `-n, --node <type>` | Consider only events of this type (case-insensitive) |
 | `--all` | Print every containing event, outermost first |
-| `--names-only`, `--jsonl` | Output framing, as for `parse` |
+| `--names-only` | Print the first capture of each event, one per line |
+| `--jsonl` | Emit NDJSON (one JSON value per line) |
+| `--field <name>` | Print one field value per event (e.g. --field callee) |
+| `--format <template>` | Print one line per event from a template (e.g. {line} {name}) |
+| `--provenance` | Emit the pattern index as "pattern": N in JSON |
+<!-- /generated:flags -->
+
+`<line>` is a positive decimal integer. Without `-g` and `--grammar-dir`, a matching default grammar from `.lasp/grammars` is used. `--node` is applied before ranking. `--names-only`, `--jsonl`, `--field` and `--format` frame the output as for `parse`.
 
 An event's region is `[start, region_end)`. `region_end` is `@max(end, extent)` when the event's own pattern declares a `[[patterns.extent]]` table, and `end` otherwise. A grammar without an extent table therefore gives a region that covers only the matched header:
 
@@ -491,12 +558,17 @@ lasp calibrate tests/fixtures/calibrate/corpus --grammar-dir tests/fixtures/cali
 lasp calibrate corpus --grammar-dir grammars -o weights.toml
 ```
 
+Arguments and flags of `calibrate` (generated from the command table; `zig build docs` rewrites this table):
+
+<!-- generated:flags calibrate -->
 | Argument / flag | Meaning |
 |---|---|
-| `<corpus-dir>` | Directory of source files, walked as `parse-dir` walks it (sorted byte order) |
-| `--grammar-dir <dir>` | Required. The grammar set, in sorted filename order |
-| `-o`, `--output <path>` | Write the table to a file; stdout stays empty |
-| `-V`, `--version` | Print the version and exit |
+| `<corpus-dir>` | Directory of source files to label and measure |
+| `--grammar-dir <dir>` | Grammar directory (required); a grammar needs [language] name to be measured |
+| `-o, --output <path>` | Write the weights table to a file instead of stdout |
+<!-- /generated:flags -->
+
+The corpus directory is walked as `parse-dir` walks it (sorted byte order), the grammar set loads in sorted filename order, and with `-o` stdout stays empty.
 
 Errors, all exit 1: `error: calibrate command requires --grammar-dir`, `error: directory not found: <dir>`, `error: no labeled corpus files (check grammar extensions and [language] name)`, and a grammar that fails to load reports that grammar's error.
 
@@ -574,6 +646,19 @@ lasp regions tests/fixtures/regions/sources/neutral.txt --grammar-dir tests/fixt
 lasp regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir tests/fixtures/regions/grammars --jsonl --evidence
 cat tests/fixtures/regions/sources/unknown.txt | lasp regions - --grammar-dir tests/fixtures/regions/grammars --param window=7
 ```
+
+Arguments and flags of `regions` (generated from the command table; `zig build docs` rewrites this table):
+
+<!-- generated:flags regions -->
+| Argument / flag | Meaning |
+|---|---|
+| `<file\|->` | Source file path, or '-' to read from standard input |
+| `--grammar-dir <dir>` | Grammar directory (default: .lasp/grammars); every grammar runs |
+| `--weights <file>` | Specificity weights table (default: .lasp/weights.toml when present) |
+| `--param <name=value>` | Override a threshold; repeatable (window, min_cov, margin, ...) |
+| `--jsonl` | Emit NDJSON: one params record, then region records |
+| `--evidence` | With --jsonl, add one evidence record per non-blank line |
+<!-- /generated:flags -->
 
 ### Shipped grammars
 

@@ -73,18 +73,24 @@ Feature: help and usage output
         lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
 
       Arguments:
-        <file|->   Source file path, or '-' to read from standard input
+        <file|->  Source file path, or '-' to read from standard input
 
       Flags:
-        -g, --grammar <path>   Grammar TOML file; omit for raw token output
-            --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
-        -n, --node <type>      Emit only events of this type (case-insensitive)
-            --jsonl          Emit NDJSON (one JSON value per line)
-            --field <name>     Print one field value per event (e.g. --field callee)
-            --format <tpl>     Print one line per event from a template ({line} {name})
-            --resemble         Annotate alternatives with grammar-projected token resemblance
-            --provenance       Emit the pattern index as "pattern": N in JSON
-            --tokens           Print the grammar's token stream instead of events
+        -g, --grammar <path>     Grammar TOML file; without a grammar, raw tokens are printed
+            --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions
+        -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
+            --names-only         Print the first capture of each event, one per line (needs a grammar)
+            --jsonl              Emit NDJSON (one JSON value per line)
+            --field <name>       Print one field value per event (e.g. --field callee) (needs a grammar)
+            --format <template>  Print one line per event from a template (e.g. {line} {name}) (needs a grammar)
+            --alternatives       Emit candidate alternatives for every event (needs a grammar)
+            --resemble           Annotate alternatives with grammar-projected token resemblance (needs a grammar)
+            --provenance         Emit the pattern index as "pattern": N in JSON (needs a grammar)
+            --tokens             Print the grammar's token stream instead of events
+
+      Global flags:
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
       """
     And stderr is empty
   Scenario: help wins over version when --help comes first
@@ -105,15 +111,10 @@ Feature: help and usage output
         lasp help
 
       Flags:
-        -g, --grammar <path>   Grammar TOML file (structural parsing)
-            --grammar-dir <d>  Grammar directory: run every grammar in it (parse-dir, or one file)
-        -n, --node <type>      Emit only events of this type (case-insensitive)
-            --jsonl          Emit NDJSON (one JSON value per line)
-            --field <name>     Print one field value per event (e.g. --field callee)
-            --format <tpl>     Print one line per event from a template ({line} {name})
-            --resemble         Annotate alternatives with grammar-projected token resemblance
-        -V, --version          Print the version and exit
-        -h, --help             Print help and exit
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
+
+      Run 'lasp <command> --help' for the flags of each command.
 
       Stdin: use '-' as the file path to read source from standard input.
 
@@ -139,15 +140,10 @@ Feature: help and usage output
         lasp help
 
       Flags:
-        -g, --grammar <path>   Grammar TOML file (structural parsing)
-            --grammar-dir <d>  Grammar directory: run every grammar in it (parse-dir, or one file)
-        -n, --node <type>      Emit only events of this type (case-insensitive)
-            --jsonl          Emit NDJSON (one JSON value per line)
-            --field <name>     Print one field value per event (e.g. --field callee)
-            --format <tpl>     Print one line per event from a template ({line} {name})
-            --resemble         Annotate alternatives with grammar-projected token resemblance
-        -V, --version          Print the version and exit
-        -h, --help             Print help and exit
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
+
+      Run 'lasp <command> --help' for the flags of each command.
 
       Stdin: use '-' as the file path to read source from standard input.
 
@@ -169,18 +165,24 @@ Feature: help and usage output
         lasp parse <file|-> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--names-only] [--jsonl] [--field <name>] [--format <template>]
 
       Arguments:
-        <file|->   Source file path, or '-' to read from standard input
+        <file|->  Source file path, or '-' to read from standard input
 
       Flags:
-        -g, --grammar <path>   Grammar TOML file; omit for raw token output
-            --grammar-dir <d>  Run every grammar in the directory, ignoring extensions
-        -n, --node <type>      Emit only events of this type (case-insensitive)
-            --jsonl          Emit NDJSON (one JSON value per line)
-            --field <name>     Print one field value per event (e.g. --field callee)
-            --format <tpl>     Print one line per event from a template ({line} {name})
-            --resemble         Annotate alternatives with grammar-projected token resemblance
-            --provenance       Emit the pattern index as "pattern": N in JSON
-            --tokens           Print the grammar's token stream instead of events
+        -g, --grammar <path>     Grammar TOML file; without a grammar, raw tokens are printed
+            --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions
+        -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
+            --names-only         Print the first capture of each event, one per line (needs a grammar)
+            --jsonl              Emit NDJSON (one JSON value per line)
+            --field <name>       Print one field value per event (e.g. --field callee) (needs a grammar)
+            --format <template>  Print one line per event from a template (e.g. {line} {name}) (needs a grammar)
+            --alternatives       Emit candidate alternatives for every event (needs a grammar)
+            --resemble           Annotate alternatives with grammar-projected token resemblance (needs a grammar)
+            --provenance         Emit the pattern index as "pattern": N in JSON (needs a grammar)
+            --tokens             Print the grammar's token stream instead of events
+
+      Global flags:
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
       """
     And stderr is empty
   Scenario: no arguments prints one error prefix and the help text on stderr
@@ -202,15 +204,10 @@ Feature: help and usage output
         lasp help
 
       Flags:
-        -g, --grammar <path>   Grammar TOML file (structural parsing)
-            --grammar-dir <d>  Grammar directory: run every grammar in it (parse-dir, or one file)
-        -n, --node <type>      Emit only events of this type (case-insensitive)
-            --jsonl          Emit NDJSON (one JSON value per line)
-            --field <name>     Print one field value per event (e.g. --field callee)
-            --format <tpl>     Print one line per event from a template ({line} {name})
-            --resemble         Annotate alternatives with grammar-projected token resemblance
-        -V, --version          Print the version and exit
-        -h, --help             Print help and exit
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
+
+      Run 'lasp <command> --help' for the flags of each command.
 
       Stdin: use '-' as the file path to read source from standard input.
 
@@ -285,5 +282,74 @@ Feature: help and usage output
     When I run "parse --help"
     Then the exit code is 0
     And stdout contains "--field <name>"
-    And stdout contains "--format <tpl>"
+    And stdout contains "--format <template>"
+    And stderr is empty
+  Scenario: parse --help lists --alternatives and --names-only
+    When I run "parse --help"
+    Then the exit code is 0
+    And stdout contains "      --alternatives       Emit candidate alternatives for every event (needs a grammar)\n"
+    And stdout contains "      --names-only         Print the first capture of each event, one per line (needs a grammar)\n"
+    And stderr is empty
+  Scenario: parse-dir --help lists -n, --node
+    When I run "parse-dir --help"
+    Then the exit code is 0
+    And stdout contains "  -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)\n"
+    And stderr is empty
+  Scenario: query --help lists -n, --node
+    When I run "query --help"
+    Then the exit code is 0
+    And stdout contains "  -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)\n"
+    And stderr is empty
+  Scenario: parse-dir --help lists neither --names-only, --tokens nor -g
+    When I run "parse-dir --help"
+    Then the exit code is 0
+    And stdout does not contain "--names-only"
+    And stdout does not contain "--tokens"
+    And stdout does not contain "--grammar <path>"
+    And stderr is empty
+  Scenario: query --help lists neither --alternatives nor --resemble
+    When I run "query --help"
+    Then the exit code is 0
+    And stdout does not contain "--alternatives"
+    And stdout does not contain "--resemble"
+    And stderr is empty
+  Scenario: every command help ends its flags with the global flags
+    When I run "query --help"
+    Then the exit code is 0
+    And stdout contains "Global flags:\n  -V, --version  Print the version and exit\n  -h, --help     Print help and exit\n"
+    And stderr is empty
+  Scenario: query --help pins the flag rows
+    When I run "query --help"
+    Then the exit code is 0
+    And stdout contains "Flags:\n  -g, --grammar <path>     Grammar TOML file; --grammar-dir or a matching default grammar can replace it\n      --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions\n"
+    And stdout contains "      --names-only         Print the first capture of each event, one per line\n"
+    And stdout contains "      --provenance         Emit the pattern index as \"pattern\": N in JSON (needs a grammar)\n"
+    And stderr is empty
+  Scenario: parse-dir --help prints the rendered help
+    When I run "parse-dir --help"
+    Then the exit code is 0
+    And stdout is:
+      """
+      lasp parse-dir - parse all files in a directory
+
+      Usage:
+        lasp parse-dir <dir> [--grammar-dir <dir>] [--jsonl] [--field <name>] [--format <template>]
+
+      Arguments:
+        <dir>  Directory to parse
+
+      Flags:
+            --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions
+        -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
+            --jsonl              Emit NDJSON (one JSON value per line)
+            --field <name>       Print one field value per event (e.g. --field callee) (needs a grammar)
+            --format <template>  Print one line per event from a template (e.g. {line} {name}) (needs a grammar)
+            --alternatives       Emit candidate alternatives for every event (needs a grammar)
+            --resemble           Annotate alternatives with grammar-projected token resemblance (needs a grammar)
+            --provenance         Emit the pattern index as "pattern": N in JSON (needs a grammar)
+
+      Global flags:
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
+      """
     And stderr is empty

@@ -1,9 +1,9 @@
 // Alloy 6 model of LASP's CLI flag tables: which flags each command accepts,
 // the conflicts, forbidden slots and rejected flags that turn a flag set into
-// a usage error, the order in which those checks run, and which accepted flags
-// the command's help text leaves out.
+// a usage error, the order in which those checks run, and which flags a
+// command's help renders.
 //
-// The tables (FlagSpecs, Conflict, ForbidSpec, RejectFlag, HelpDoc, HelpExempt)
+// The tables (FlagSpecs, Conflict, ForbidSpec, RejectFlag)
 // are constant relations written out row by row, so the solver gets them as
 // fixed values and only searches over invocations (`Inv`).
 //
@@ -14,9 +14,10 @@
 //    conflicts, conflicts before forbids) is stated once as `docBefore`. The
 //    implemented mapping from check kind to phase is `implPhase`; a Mutant
 //    replaces it with a wrong mapping and the same property must fail.
-//  - Help coverage. Help lists every accepted flag except the forbidden ones
-//    and the ones on the exempt list. The exempt list is the visible set of
-//    known help gaps.
+//  - Help rendering. Help and the generated flag tables of the reference are
+//    rendered from the flag rows: every accepted flag the command does not
+//    forbid is rendered, no rejected or forbidden flag is. There is no
+//    hand-written help list to drift from the rows.
 //  - No ignored flags. Every invocation runs in one context (`Ctx`: JSON
 //    output, line output, token output, each with or without a grammar). A flag
 //    a command accepts in a context must change the output there (`EffectCtx`);
@@ -165,25 +166,6 @@ fun ForbidSpec: Command -> Slot -> Err {
 fun RejectFlag: Command -> Flag -> Err {
   (CQuery + CEnclosing)->(FAlternatives->AlternativesOnQuery + FResemble->ResembleOnQuery) +
   CParseDir->(FGrammar->GrammarOnParseDir)
-}
-// Command -> Flag: the flags each command's help text names (usage line and flag list).
-fun HelpDoc: Command -> Flag {
-  CParse->(FGrammar + FGrammarDir + FNode + FNamesOnly + FJsonl + FField + FFormat + FResemble + FProvenance + FTokens) +
-  CParseDir->(FGrammarDir + FAlternatives + FResemble + FJsonl + FField + FFormat + FProvenance) +
-  CQuery->(FGrammar + FGrammarDir + FNamesOnly + FJsonl + FField + FFormat + FProvenance) +
-  CEnclosing->(FGrammar + FGrammarDir + FNode + FAll + FNamesOnly + FJsonl + FField + FFormat + FProvenance) +
-  CCalibrate->(FGrammarDir + FOutput) +
-  CRegions->(FGrammarDir + FWeights + FParam + FJsonl + FEvidence)
-}
-// Command -> Flag: accepted flags a command's help deliberately leaves out (help_exempt).
-fun HelpExempt: Command -> Flag {
-  CParse->FAlternatives +
-  CParseDir->FNode +
-  CQuery->FNode
-}
-// The exempt flags that the full reference (AGENT_USAGE.md) documents for that command.
-fun ReferenceDocOfExempt: Command -> Flag {
-  CParse->FAlternatives + CParseDir->FNode + CQuery->FNode
 }
 // Command -> Flag -> Ctx: a flag a command refuses in a context after the target is read and
 // the grammars are loaded (the context is only known then).
@@ -353,49 +335,49 @@ assert RejectedFlagsAreParseOnlyAnnotations {
     (c in CQuery + CEnclosing + CParseDir and c.FlagSpecs[f] = KReject and some (CParse.FlagSpecs[f] - KReject))
   all c: Command, f: Flag | c.FlagSpecs[f] = KReject implies some c.RejectFlag[f]
 }
-// ---- help coverage ----
+// ---- help rendering ----
 fun acceptedFlags: Command -> Flag {
   { c: Command, f: Flag | some (c.FlagSpecs[f] - KReject) }
 }
 fun forbiddenFlags: Command -> Flag {
   { c: Command, f: Flag | some (f.setsSlot & c.ForbidSpec.Err) }
 }
-// The rule: help names every accepted flag except forbidden and exempt ones.
-fun helpRule[ex: Command -> Flag]: Command -> Flag {
-  acceptedFlags - forbiddenFlags - ex
+// The flags a command's help and generated flag table render: the visibility rule.
+// `showReject` also renders reject rows; `applyForbid` drops flags whose slot the command forbids;
+// `kinds` are the row kinds rendered.
+fun rendered[showReject: Bool, applyForbid: Bool, kinds: set Kind]: Command -> Flag {
+  { c: Command, f: Flag |
+      some (c.FlagSpecs[f] & (kinds + ((showReject = True) => KReject else none))) and
+      ((applyForbid = True) => no (f.setsSlot & c.ForbidSpec.Err) else some Flag)
+  }
 }
-// Accepted, non-forbidden flags that help does not name.
-fun helpGap: Command -> Flag {
-  acceptedFlags - forbiddenFlags - HelpDoc
+// The rule as implemented: value and boolean rows, forbidden flags dropped, reject rows hidden.
+fun renderedRule: Command -> Flag {
+  rendered[False, True, KValue + KBool]
 }
-// Accepted flags named neither in help nor in the full reference.
-fun neverDocumented: Command -> Flag {
-  helpGap - ReferenceDocOfExempt
+// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (help lists every Visible_Row of a command: `parse --help` lists `--alternatives` and `--names-only`, `parse-dir --help` and `query --help` list `-n, --node`); .kiro/steering/TODO.md "Help gaps kept as `help_exempt`"
+assert HelpNamesEveryAcceptedFlag {
+  (acceptedFlags - forbiddenFlags) in renderedRule
 }
-// Source: .kiro/steering/architecture-cli.md (every spelling of every documented flag occurs in the command's help; rejected, forbidden and exempt ones are skipped)
-assert HelpDocMatchesRule {
-  HelpDoc = helpRule[HelpExempt]
+// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (`parse-dir --help` does not list `-g/--grammar`, `--names-only` or `--tokens`; `query --help` and `enclosing --help` do not list `--alternatives` or `--resemble`); tests/features/help-version.feature "parse-dir --help documents --alternatives and --resemble, not -g"
+assert HelpNamesNoRejectedOrForbiddenFlag {
+  no (renderedRule & forbiddenFlags)
+  no { c: Command, f: Flag | c.FlagSpecs[f] = KReject and f in c.renderedRule }
 }
-// Mutant: an exempt entry is dropped without adding the flag to help.
-// Source: .kiro/steering/TODO.md "Per-command help omits accepted flags (from table-driven-flags, D8-B)"
-assert MutantExemptEntryDroppedWithoutHelp {
-  HelpDoc = helpRule[HelpExempt - (CParseDir->FNode)]
+// Mutant: the renderer also shows reject rows.
+// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (reject rows are not Visible_Rows)
+assert MutantRenderShowsRejectRows {
+  no { c: Command, f: Flag | c.FlagSpecs[f] = KReject and (c->f) in rendered[True, True, KValue + KBool] }
 }
-// Every exempt entry names a flag the command accepts, so no entry is stale.
-// Source: .kiro/steering/architecture-cli.md (each `help_exempt` entry is a visible, known help gap)
-assert ExemptEntriesAreAcceptedFlags {
-  HelpExempt in (acceptedFlags - forbiddenFlags)
+// Mutant: the renderer ignores forbids.
+// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (`parse-dir --help` does not list `--names-only` or `--tokens`)
+assert MutantRenderIgnoresForbids {
+  no (rendered[False, False, KValue + KBool] & forbiddenFlags)
 }
-// Mutant: a stale entry names a flag the command rejects.
-// Source: .kiro/steering/architecture-cli.md (each `help_exempt` entry is a visible, known help gap)
-assert MutantExemptEntryForRejectedFlag {
-  (HelpExempt + (CQuery->FAlternatives)) in (acceptedFlags - forbiddenFlags)
-}
-// Every exempt flag is really absent from help, so the exempt list is exactly the gap.
-// Source: .kiro/steering/TODO.md "Per-command help omits accepted flags (from table-driven-flags, D8-B)"
-assert ExemptEntriesAreRealHelpGaps {
-  no (HelpDoc & HelpExempt)
-  helpGap = HelpExempt
+// Mutant: the renderer drops boolean rows.
+// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (`parse --help` lists `--alternatives` and `--names-only`)
+assert MutantRenderDropsBoolRows {
+  (acceptedFlags - forbiddenFlags) in rendered[False, True, KValue]
 }
 // ---- witnesses ----
 // Source: tests/features/cli-errors.feature "parse-dir with jsonl and names-only reports the mutual-exclusion error"
@@ -422,22 +404,16 @@ pred witnessParseDirNamesOnlyBogusReportsUnrecognized {
     reportedChecks[i, implPhase] = ChkUnrecognized
   }
 }
-// Source: .kiro/steering/TODO.md "Per-command help omits accepted flags (from table-driven-flags, D8-B)" (`parse` accepts `--alternatives` and its help names it nowhere)
-pred witnessParseAlternativesNotInHelp {
-  (CParse -> FAlternatives) in helpGap
+// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (`parse-dir --help` hides `-g/--grammar`, `--names-only` and `--tokens`, while `parse --help` lists `-g/--grammar`, `--names-only` and `--tokens`)
+pred witnessParseDirHidesGrammarAndNamesOnly {
+  (CParseDir->FGrammar) not in renderedRule
+  (CParseDir->FNamesOnly) not in renderedRule
+  (CParseDir->FTokens) not in renderedRule
+  (CParse->(FGrammar + FNamesOnly + FTokens)) in renderedRule
 }
-// Source: .kiro/steering/TODO.md "Per-command help omits accepted flags (from table-driven-flags, D8-B)" (`parse-dir` accepts `-n` through the shared flag table, absent from help; `--alternatives` and `--resemble` are documented since the parse-dir help gap was closed)
-pred witnessParseDirNodeNotInHelp {
-  (CParseDir -> FNode) in helpGap
-}
-// Source: .kiro/steering/TODO.md "Per-command help omits accepted flags (from table-driven-flags, D8-B)" (`query` accepts `-n` for directory mode, absent from help)
-pred witnessQueryNodeNotInHelp {
-  (CQuery -> FNode) in helpGap
-}
-// Every flag `parse-dir` accepts is named in its help or in the reference: `--alternatives` and `--resemble` are documented, and the one remaining help gap (`-n`) is documented in the reference.
-// Source: tests/features/help-version.feature "parse-dir --help documents --alternatives and --resemble, not -g"
-assert ParseDirFlagsAllDocumented {
-  no f: Flag | CParseDir->f in neverDocumented
+// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (the three former help gaps: `parse --alternatives`, `-n/--node` on `parse-dir` and `query`, are listed)
+pred witnessEveryAcceptedFlagRendered {
+  (CParse->FAlternatives + CParseDir->FNode + CQuery->FNode) in renderedRule
 }
 // ---- no flag is accepted without an effect ----
 // No flag is accepted without an effect in any command context: where a flag changes nothing, a
@@ -509,14 +485,12 @@ check ErrorsBelongToOneCheckKind for 1 Inv
 check ForbidsAndConflictsAreReachable for 1 Inv
 check MutantForbidSlotNotAccepted for 1 Inv
 check RejectedFlagsAreParseOnlyAnnotations for 1 Inv
-check HelpDocMatchesRule for 1 Inv
-check MutantExemptEntryDroppedWithoutHelp for 1 Inv
-check ExemptEntriesAreAcceptedFlags for 1 Inv
-check MutantExemptEntryForRejectedFlag for 1 Inv
-check ExemptEntriesAreRealHelpGaps for 1 Inv
+check HelpNamesEveryAcceptedFlag for 1 Inv
+check HelpNamesNoRejectedOrForbiddenFlag for 1 Inv
+check MutantRenderShowsRejectRows for 1 Inv
+check MutantRenderIgnoresForbids for 1 Inv
+check MutantRenderDropsBoolRows for 1 Inv
 run witnessParseDirNamesOnlyJsonlReportsConflict for 1 Inv
 run witnessParseDirNamesOnlyBogusReportsUnrecognized for 1 Inv
-run witnessParseAlternativesNotInHelp for 1 Inv
-run witnessParseDirNodeNotInHelp for 1 Inv
-run witnessQueryNodeNotInHelp for 1 Inv
-check ParseDirFlagsAllDocumented for 1 Inv
+run witnessParseDirHidesGrammarAndNamesOnly for 1 Inv
+run witnessEveryAcceptedFlagRendered for 1 Inv

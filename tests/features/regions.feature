@@ -211,15 +211,18 @@ Feature: regions discovery
         lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]
 
       Arguments:
-        <file|->   Source file path, or '-' to read from standard input
+        <file|->  Source file path, or '-' to read from standard input
 
       Flags:
-            --grammar-dir <d>  Grammar directory (default: .lasp/grammars); every grammar runs
-            --weights <path>   Specificity weights table (default: .lasp/weights.toml when present)
-            --param <name=v>   Override a threshold; repeatable (window, min_cov, margin, ...)
-            --jsonl            Emit NDJSON: one params record, then region records
-            --evidence         With --jsonl, add one evidence record per non-blank line
-        -V, --version          Print the version and exit
+            --grammar-dir <dir>   Grammar directory (default: .lasp/grammars); every grammar runs
+            --weights <file>      Specificity weights table (default: .lasp/weights.toml when present)
+            --param <name=value>  Override a threshold; repeatable (window, min_cov, margin, ...)
+            --jsonl               Emit NDJSON: one params record, then region records
+            --evidence            With --jsonl, add one evidence record per non-blank line
+
+      Global flags:
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
       """
     And stderr is empty
 

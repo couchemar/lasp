@@ -11,7 +11,7 @@ Alloy tools inside `nix develop`.
 | `engine_cursor.als` | automaton prefix trie, `position = "start"` prefix rejection, mismatch/EOF rewind, `BlockStack` soundness |
 | `intervals.als` | `enclosing` ordering, unclosed extents, `not_within` stack feasibility, `regions/hints` & `buildCandidates` |
 | `grammar_schema.als` | `reserved_event_keys`, `[tokens]` shadowing, `embed`/`extent` schema rules |
-| `cli_flags.als` | `command_specs` flags, `ForbidSpec` vs `FlagKind.reject`, `help_exempt` |
+| `cli_flags.als` | `command_specs` flags, `ForbidSpec` vs `FlagKind.reject`, the help visibility rule |
 | `architecture.als` | module layering policy (checked against live `@import` facts via `tools/alloy_arch_check.sh`) |
 | `instances/<model>/` | checked-in JSON solutions of `intervals.als` commands, replayed against the real code by `zig build test` (`src/alloy_replay_test.zig`) |
 

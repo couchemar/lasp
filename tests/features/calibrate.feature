@@ -173,10 +173,14 @@ Feature: calibrate weights table
         lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
 
       Arguments:
-        <corpus-dir>   Directory of source files to label and measure
+        <corpus-dir>  Directory of source files to label and measure
 
       Flags:
-            --grammar-dir <dir>   Grammar directory (required); a grammar needs [language] name to be measured
-        -o, --output <path>       Write the weights table to a file instead of stdout
+            --grammar-dir <dir>  Grammar directory (required); a grammar needs [language] name to be measured
+        -o, --output <path>      Write the weights table to a file instead of stdout
+
+      Global flags:
+        -V, --version  Print the version and exit
+        -h, --help     Print help and exit
       """
     And stderr is empty

@@ -139,6 +139,51 @@ pub fn build(b: *std.Build) void {
     // Minish PBT dependency
     const minish_dep = b.dependency("minish", .{});
     const minish_module = minish_dep.module("minish");
+    // The command table and its renderers are named modules so that the `lasp`
+    // executable, the tests and the `tools/gen_usage_docs.zig` generator share
+    // one compilation of each file (a file may belong to one module only).
+    const command_table_module = b.createModule(.{
+        .root_source_file = b.path("src/cli/command_table.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const help_render_module = b.createModule(.{
+        .root_source_file = b.path("src/cli/help_render.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    help_render_module.addImport("command_table", command_table_module);
+    exe.root_module.addImport("command_table", command_table_module);
+    exe.root_module.addImport("help_render", help_render_module);
+    // The generated blocks of AGENT_USAGE.md: the marker parser and the drift
+    // check, shared by the drift test and the generator.
+    const usage_docs_module = b.createModule(.{
+        .root_source_file = b.path("src/cli/usage_docs.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    usage_docs_module.addImport("command_table", command_table_module);
+    usage_docs_module.addImport("help_render", help_render_module);
+    const docs_generator = b.addExecutable(.{
+        .name = "gen_usage_docs",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/gen_usage_docs.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    docs_generator.root_module.addImport("usage_docs", usage_docs_module);
+    const docs_run = b.addRunArtifact(docs_generator);
+    docs_run.setCwd(b.path("."));
+    docs_run.has_side_effects = true;
+    const docs_step = b.step("docs", "Rewrite the generated flag tables of AGENT_USAGE.md from the command table");
+    docs_step.dependOn(&docs_run.step);
+    const docs_check_run = b.addRunArtifact(docs_generator);
+    docs_check_run.addArg("--check");
+    docs_check_run.setCwd(b.path("."));
+    docs_check_run.has_side_effects = true;
+    const docs_check_step = b.step("docs-check", "Fail when a generated block of AGENT_USAGE.md differs from the command table");
+    docs_check_step.dependOn(&docs_check_run.step);
 
     // Test step — runs all inline tests across the project.
     const test_module = b.createModule(.{
@@ -149,6 +194,9 @@ pub fn build(b: *std.Build) void {
     });
     test_module.addImport("minish", minish_module);
     test_module.addImport("toml", toml_module);
+    test_module.addImport("command_table", command_table_module);
+    test_module.addImport("help_render", help_render_module);
+    test_module.addImport("usage_docs", usage_docs_module);
     test_module.addOptions("build_options", version_options);
     const main_tests = b.addTest(.{
         .root_module = test_module,
@@ -177,6 +225,9 @@ pub fn build(b: *std.Build) void {
     });
     features_module.addImport("minish", minish_module);
     features_module.addImport("toml", toml_module);
+    features_module.addImport("command_table", command_table_module);
+    features_module.addImport("help_render", help_render_module);
+    features_module.addImport("usage_docs", usage_docs_module);
     features_module.addOptions("build_options", features_options);
     const features_tests = b.addTest(.{
         .root_module = features_module,
