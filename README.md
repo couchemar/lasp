@@ -16,6 +16,27 @@ describes a function in many languages: `def add(a, b):` in Python, `fn add(a, b
 
 ## Build and install
 
+With Nix (from this repo, or straight from GitHub):
+
+```bash
+nix run github:couchemar/lasp -- --version   # run without installing
+nix profile install github:couchemar/lasp    # install into your profile
+nix build                                    # ReleaseSafe build at ./result/bin/lasp
+```
+
+Or download a prebuilt binary from the [latest GitHub release](https://github.com/couchemar/lasp/releases/latest):
+
+```bash
+# asset per platform: x86_64-linux, aarch64-linux, aarch64-darwin
+curl -LO https://github.com/couchemar/lasp/releases/latest/download/lasp-x86_64-linux.tar.gz
+tar xzf lasp-x86_64-linux.tar.gz
+./lasp --version
+# optionally verify against the release SHA256SUMS before trusting it, then:
+install -m755 lasp /usr/local/bin/lasp
+```
+
+From source (needs Zig 0.16.0):
+
 ```bash
 nix develop          # dev shell with Zig 0.16
 zig build            # binary at zig-out/bin/lasp
