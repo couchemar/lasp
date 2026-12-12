@@ -27,7 +27,7 @@ nix build                                    # ReleaseSafe build at ./result/bin
 Or download a prebuilt binary from the [latest GitHub release](https://github.com/couchemar/lasp/releases/latest):
 
 ```bash
-# asset per platform: x86_64-linux, aarch64-linux, aarch64-darwin
+# asset per platform: x86_64-linux, aarch64-linux, aarch64-darwin, x86_64-darwin
 curl -LO https://github.com/couchemar/lasp/releases/latest/download/lasp-x86_64-linux.tar.gz
 tar xzf lasp-x86_64-linux.tar.gz
 ./lasp --version

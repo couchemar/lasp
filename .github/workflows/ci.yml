@@ -9,33 +9,29 @@ permissions:
 jobs:
   release-build:
     if: startsWith(github.ref, 'refs/tags/v')
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            target: x86_64-linux
-          - runner: ubuntu-24.04-arm
-            target: aarch64-linux
-          - runner: macos-14
-            target: aarch64-darwin
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: DeterminateSystems/nix-installer-action@v3
-      - uses: DeterminateSystems/magic-nix-cache-action@v2
-      - run: nix build .#released
-      - name: Package asset
+      - name: Install Zig 0.16.0
         run: |
-          mkdir -p dist
-          cp result/bin/lasp dist/lasp
-          tar -czf "lasp-${{ matrix.target }}.tar.gz" -C dist lasp
+          curl -L https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz -o zig.tar.xz
+          tar -xJf zig.tar.xz
+          echo "$PWD/zig-x86_64-linux-0.16.0" >> "$GITHUB_PATH"
+      - name: Cross-build release assets
+        run: |
+          set -euo pipefail
+          for spec in x86_64-linux-gnu:x86_64-linux aarch64-linux-gnu:aarch64-linux aarch64-macos:aarch64-darwin x86_64-macos:x86_64-darwin; do
+            zt="${spec%%:*}"; asset="${spec##*:}"
+            rm -rf dist
+            zig build -Doptimize=ReleaseSafe -Dtarget="$zt" --prefix dist
+            tar -czf "lasp-${asset}.tar.gz" -C dist lasp
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: lasp-${{ matrix.target }}
-          path: lasp-${{ matrix.target }}.tar.gz
+          name: lasp-assets
+          path: "*.tar.gz"
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
