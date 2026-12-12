@@ -75,6 +75,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Report | Command | Look for |
 |---|---|---|
 | Hot paths and duplicates | `./tools/hot_paths.sh $L` | new entries under `Duplicate bodies`; new `Widest functions` |
+| Reachability | `./tools/reachable.sh $L` | unreachable names, above all ones mentioned only by unreachable code |
 | Near-duplicates | `./tools/near_dups.sh $L` | similar-looking pairs in the files the change touched (mergeable helper families) |
 | Function sizes | `./tools/function_sizes.sh $L` | functions the change pushed into the top of either list |
 | Arity | `./tools/arity_report.sh $L` | new functions with many parameters (default threshold 4) |
@@ -94,7 +95,13 @@ The report scripts are name-based. `dead_code.sh`, `hot_paths.sh`, `function_siz
 ```bash
 ./tools/dead_code.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Section 1 `Unreferenced functions` lists production functions nothing mentions; exit 1 means section 1 is non-empty (outside the script's `ALLOWLIST`, initially `main`). Section 2 `Test-only functions` lists production functions mentioned only inside test blocks (informational). Exit 2 is a usage or tool failure (missing or failing binary). It uses `tests/fixtures/grammars/zig_test_blocks.toml` to find test blocks. The report is name-based, so it cannot see same-name collisions, write-only locals, test-only fields, transitively dead types, discarded parameters, or duplicate shapes.
+Section 1 `Unreferenced functions` lists production functions nothing mentions; exit 1 means section 1 is non-empty (outside the script's `ALLOWLIST`, initially `main`). Section 2 `Test-only functions` lists production functions mentioned only in tests (test blocks or test files; informational). Exit 2 is a usage or tool failure (missing or failing binary). It uses `tests/fixtures/grammars/zig_test_blocks.toml` to find test blocks. The report is name-based, so it cannot see same-name collisions, write-only locals, test-only fields, transitively dead types, discarded parameters, or duplicate shapes.
+
+**Reachability report (LASP on its own `src/**/*.zig`):**
+```bash
+./tools/reachable.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Lists production functions unreachable from `main` and from any mention in tests, over a name-based reference graph (an identifier token inside a function body is an edge; test files via `tools/test_files.inc` and test blocks via the test-block grammar supply the test roots). It catches chains only a dead function mentions, which the dead-code report cannot see. Attribution uses nearest preceding definition starts, not grammar extents (a return-type `struct {...}` brace can end an extent early). Exit 0 on a report, 2 on a usage or tool failure.
 
 **Hot-path report (LASP on its own `src/**/*.zig`):**
 ```bash
