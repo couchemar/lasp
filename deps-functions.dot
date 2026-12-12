@@ -572,7 +572,6 @@ digraph lasp_deps {
   "grammarTokens" -> "tokenize";
   "grammarTokens" -> "tokenizeWithVocab";
   "hasAcceptedFlag" -> "eql";
-  "hasAnyFlag" -> "eql";
   "hasRequiredMatch" -> "requiredMatchCount";
   "helpScan" -> "isHelpFlag";
   "helpText" -> "commandHelp";

@@ -439,10 +439,7 @@ fn hasFlag(args: []const []const u8, name: []const u8) bool {
 
 /// True when any argument equals `a` or `b`.
 fn hasAnyFlag(args: []const []const u8, a: []const u8, b: []const u8) bool {
-    for (args) |arg| {
-        if (std.mem.eql(u8, arg, a) or std.mem.eql(u8, arg, b)) return true;
-    }
-    return false;
+    return hasFlag(args, a) or hasFlag(args, b);
 }
 
 /// Returns true if any argument in `args` is the `--jsonl` flag.
