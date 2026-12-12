@@ -76,6 +76,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 |---|---|---|
 | Hot paths and duplicates | `./tools/hot_paths.sh $L` | new entries under `Duplicate bodies`; new `Widest functions` |
 | Reachability | `./tools/reachable.sh $L` | unreachable names, above all ones mentioned only by unreachable code |
+| Dead grammar patterns | `./tools/dead_patterns.sh $L` | zero-fire patterns in shipped grammars (check the corpus really lacks the construct) |
 | Near-duplicates | `./tools/near_dups.sh $L` | similar-looking pairs in the files the change touched (mergeable helper families) |
 | Function sizes | `./tools/function_sizes.sh $L` | functions the change pushed into the top of either list |
 | Arity | `./tools/arity_report.sh $L` | new functions with many parameters (default threshold 4) |
@@ -102,6 +103,12 @@ Section 1 `Unreferenced functions` lists production functions nothing mentions; 
 ./tools/reachable.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Lists production functions unreachable from `main` and from any mention in tests, over a name-based reference graph (an identifier token inside a function body is an edge; test files via `tools/test_files.inc` and test blocks via the test-block grammar supply the test roots). It catches chains only a dead function mentions, which the dead-code report cannot see. Attribution uses nearest preceding definition starts, not grammar extents (a return-type `struct {...}` brace can end an extent early). Exit 0 on a report, 2 on a usage or tool failure.
+
+**Dead-patterns report (shipped grammars on `src/**` + `tests/fixtures/**`):**
+```bash
+./tools/dead_patterns.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Per grammar in `examples/grammars`, counts primary events per `[[patterns]]` entry (the `--provenance` pattern index, partials included) over the corpus and lists zero-fire patterns. A grammar with declared `[language] extensions` runs only on matching files; one without runs on the whole corpus. Zero means dead on this corpus, not necessarily dead — check the corpus really lacks the construct before deleting (a literal the tokenizer never emits shows up here too). Exit 0 on a report, 2 on a usage or tool failure.
 
 **Hot-path report (LASP on its own `src/**/*.zig`):**
 ```bash
