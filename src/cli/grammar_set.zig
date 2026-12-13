@@ -116,16 +116,3 @@ pub fn resolveDefaultGrammars(io: std.Io, allocator: std.mem.Allocator, target_p
     }
     return try matches.toOwnedSlice(allocator);
 }
-
-test "grammarMatches: no extensions never match, otherwise any suffix" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const pattern = "[[patterns]]\ntype = \"call\"\nsequence = [\"$callee:IDENTIFIER\", \"(\"]\n";
-    const none = try grammar_loader.parseGrammar(pattern, a);
-    try std.testing.expect(!grammarMatches(none, "foo.erl"));
-    const some = try grammar_loader.parseGrammar("[language]\nextensions = [\".erl\", \"cxx\"]\n" ++ pattern, a);
-    try std.testing.expect(grammarMatches(some, "foo.erl"));
-    try std.testing.expect(grammarMatches(some, "file.cxx"));
-    try std.testing.expect(!grammarMatches(some, "foo.py"));
-}

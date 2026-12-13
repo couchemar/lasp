@@ -377,4 +377,8 @@ test {
     _ = @import("cli/usage_docs_test.zig");
     _ = @import("cli/args_test.zig");
     _ = @import("grammar/compiler_test.zig");
+    _ = @import("query/filter_test.zig");
+    _ = @import("cli/pipeline_test.zig");
+    _ = @import("cli/diagnostics_test.zig");
+    _ = @import("parser/events_test.zig");
 }
