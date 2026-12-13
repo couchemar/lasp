@@ -166,12 +166,6 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
     `score = coverage × 0`. Needs a scoring change (or keeping the host grammar out of embedded
     interiors) before the unquoted label can ship.
   - **Heredoc lines classify as `prose` with the shipped grammars.** `lasp regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir examples/grammars` gives prose for lines 8-15 (the Python heredoc) and 16-22, although the region-aggregated python candidate reaches coverage 1.0 / score 2.32 and the shipped bash heredoc embed labels the span `python3` (the raw command word, so the `class_hint` equality with language `python` never fires). Per-line Python evidence is thin (short lines, few pattern hits), so the prose role wins per line. With the fixture grammars (`tests/fixtures/regions/grammars`, no prose grammar) the same file is bash/python/bash. README half closed (README item closed): the README example now names the fixture grammars and says the shipped set gives mostly `prose` (the example output was re-run and matches). Root cause: prose wins per line inside the heredoc with `examples/grammars`. The shipped-grammar behavior stays open as a grammar/scoring item. Fix candidates: label normalization (`python3` to `python`), keeping the prose role out of labeled embeds, or stronger shipped python/bash per-line evidence; measure on the region bench, not by the README example.
-  - **`buffer.c` shift (closed with a finding).** Its bench result moved 72/20/4/4 to 76/16/0/8.
-    Reproduced with one binary and the grammar directories extracted read-only from git at
-    e4372e2 and 831c1c8. Swapping only `html.toml` between them flips line 1 (explained(html) to
-    unknown) and line 23 (ambiguous(c,html) to explained(c)); swapping `bash.toml` or
-    `markdown.toml` does not. The shift follows the HTML grammar change, not the engine or
-    scoring. No second binary was compared.
   - **Sequences cannot stop at a line end (DSL gap).** Newline tokens are invisible to pattern
     matching, so `$cmd:word word` matches across lines and a bash "command word plus argument"
     pattern swallows the next line's first word. Bash command lines therefore need punctuation
@@ -187,14 +181,10 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
     under "Overlapping starts after a failed match"): (a) the rewind must also run at EOF, not only
     on a mismatch; (b) a high-water-mark `BlockStack` is unsound (`witnessHwmCorruptsBlockStack`),
     so keep the block stack synced with the match origin.
+    Minimal reproducer (checked 2026-12-13): `short = ["a"]` with `position = "start"`, `long = ["a","b"]`; input `x a b` emits nothing, `a b` gives `long`, and without `short` the `x a b` input gives `long` at offset 2.
   - **Mode-conflict message for `terminator_capture`.** `terminator` together with
     `terminator_capture` reports the generic extent mode-conflict error, which names open/close but
     not `terminator_capture`; give that case its own message (a CLI message change, needs a scenario).
-- **Language detection by grammar competition**: run several grammars on one file
-  and rank them. Prototype outside the core engine. Because scores sit at 1.00, the ranking would
-  have to use coverage (events, matched tokens per file), not mean confidence. The same idea could
-  detect mixed-language files (for example HTML with embedded JS) by running grammars on chunks
-  and seeing which grammar dominates each region.
 Order: the overlapping-starts fix, then the breakdown
 output, then the study with breakdown data, then any change to the `confidence` value.
 
@@ -222,9 +212,8 @@ calibration waits for the actionability study above; do not change the score bef
 the 2026-11-27 overlapping-starts and confidence investigation).
 **Problem**: On a mismatch the engine resets to the root and retries only the failing token, so a
 match that starts inside the aborted span is lost. Minimal reproducer: keywords `a b c x`,
-patterns `abc = ["a","b","c"]` and `bx = ["b","x"]`; input `a b x` emits nothing (expected `bx`).
-It can also pick the wrong winner: `long = a a b c`, `short = a b` on `a a a b c` emits `short`
-at offset 4 instead of `long` at offset 2. Shipped grammars are hit only by invalid input
+patterns `abc = ["a","b","c"]` and `bx = ["b","x"]`; input `a b x` emits only a partial `abc` (matched 2 of 3), no `bx` (expected `bx`).
+It can also pick the wrong winner: `long = a a b c`, `short = a b` on `a a a b c` emits a partial `long` (matched 2 of 4) plus a full `short` at offset 4, never the full `long` at offset 2. Shipped grammars are hit only by invalid input
 (`pub fn Foo = struct` in Zig, `a:b:c(1)` in Erlang); a per-line differential check over all
 `src/**/*.zig` and the Erlang fixtures found zero misses. It matters most for agent-authored
 grammars with shared interior tokens or optional tails, because nothing signals the miss.
@@ -349,23 +338,13 @@ matching, and the example Erlang grammar.
 
 ## Follow-ups from main-test-split (unspecced)
 
-- **Other modules still mix tests and production code**: `main.zig`, `loader.zig`, `engine.zig`, `tokenizer.zig`, `json.zig`, `evaluator.zig`, `enclosing.zig`, `output.zig`, `resemblance.zig`, `query/parser.zig` and `toml_access.zig` are split into `*_test.zig` siblings. Still holding inline `test` blocks (checked 2026-12-10): `src/cli/args.zig` (92), `src/grammar/compiler.zig` (36), `src/query/filter.zig` (12), `src/cli/pipeline.zig` (7), `src/cli/diagnostics.zig` (3), `src/parser/events.zig` (2), `src/cli/grammar_set.zig` (1). Splitting them the way `main.zig` was split is open.
+- **Other modules still mix tests and production code**: `loader.zig`, `engine.zig`, `tokenizer.zig`, `json.zig`, `evaluator.zig`, `enclosing.zig`, `output.zig`, `resemblance.zig`, `query/parser.zig` and `toml_access.zig` are split into `*_test.zig` siblings. Still holding inline `test` blocks (checked 2026-12-13): `src/cli/args.zig` (110), `src/grammar/compiler.zig` (36), `src/query/filter.zig` (12), `src/cli/pipeline.zig` (7), `src/cli/diagnostics.zig` (3), `src/parser/events.zig` (2), `src/cli/grammar_set.zig` (1), `src/main.zig` (3: one real test plus the two `test {}` aggregators that pull in every `*_test.zig`). Splitting them the way main was split is open; direct unit tests for `grammar_set`, `diagnostics` and `pipeline` (1/3/7 blocks, no `*_test.zig` siblings yet) are part of this split.
 - **`parse-dir --names-only` with a real format**: the combination is now rejected (`NamesOnlyOnParseDir`). A per-file names listing needs a defined output format (for example `file:name` lines); not specced.
-- **Help-text drift (closed 2026-12-11)**: help is rendered from `command_specs` (`src/cli/help_render.zig`), so it cannot disagree with the table; the argument and flag tables of `AGENT_USAGE.md` are generated from the same rows and a drift test in `zig build test` guards them.
-- **Help gaps kept as `help_exempt` (closed 2026-12-11)**: `help_exempt` is gone; every accepted, non-forbidden flag is rendered by construction (`parse --help` lists `--alternatives`, `parse-dir --help` and `query --help` list `-n, --node`), and `tests/alloy/cli_flags.als` states the visibility rule instead of the exempt list.
-- **Direct unit tests for `grammar_set`, `diagnostics` and `pipeline`** (optional): these modules are covered only through `src/main_test.zig` integration tests.
-- **`scale_check.sh`**: `tools/scale_check.sh <old> <new>` times `parse --jsonl` at 20k, 40k and 80k lines and prints the ratio per doubling. It is a human check, not a gate; the `ScanStats` counter tests are the gate.
-- **Report scripts count test helpers as production (closed)**: `dead_code.sh`, `hot_paths.sh`, `function_sizes.sh` and `arity_report.sh` now exclude test files through the shared list in `tools/test_files.inc` (`*_test.zig`, `*_test_helpers.zig`, `test_support.zig`, `feature.zig`), on top of the test-block grammar. `dead_code.sh` Section 2 dropped from ~140 test-helper entries to the genuine production test-only functions.
-- **Duplicate argv scans in `args.zig` (closed)**: the named scans (`hasLineRenderFlag`, `hasVersionFlag`) are gone, inlined as `hasAnyFlag(args, "--version", "-V")` / `hasAnyFlag(args, "--field", "--format")` at their sites; `hasAnyFlag` delegates to `hasFlag`, which delegates to the one loop in `matchesAny`; `hasJsonl` delegates to `hasFlag`. No duplicate bodies remain in `hot_paths.sh` for this file.
-- **`dead_code.sh` blind spot for test aliases (closed by the shared test-file list)**: `src/main_test.zig` is a test file, so its file-level aliases (`const NAME = support.NAME;`) count as test mentions, not production references, and `test_support.zig` definitions are no longer production candidates at all.
-- **`callers.sh` / `dep_graph.sh --functions` attribution ends at early extents (closed)**: both now attribute a call to the nearest preceding definition start (as `tools/reachable.py` does) instead of the grammar-region innermost function, so calls after a return-type `struct {...}` brace (e.g. in `candidateStats`, `src/regions/evidence.zig`) are no longer lost. `deps-functions.dot`/`.svg` regenerated.
 
 ## Follow-ups from quint-oracle (unspecced; each needs its own spec)
 Rule: model complex logic first (`AGENTS.md`); each item starts with the Quint model.
 - **Model-first design of the deferred D8 HTML scoring change (first candidate).** The HTML patterns' Effective_Weights fall below `tau_d`, so diversity `k = 0` and `score = coverage × 0` (see "HTML `type` labels" above). Write the scoring change (for example counting sub-`tau_d` classes with a reduced weight, or keeping the host grammar out of embedded interiors) as a Quint Reference_Function with Properties, plus a Witness showing which lines change from `unknown` to `explained`; implement in Zig only after the model passes and the replay accepts the code.
 - **Region layer and hints-off equality.** Per-line evidence, windows, per-line Outcomes, blank-line filling, segmented smoothing and Region building as Reference_Functions; properties: partition, adjacent regions differ or meet at a boundary, no window across a boundary, the label rule, label independence, and "boundary hints off and class hint off equals discovery with no hints". Open question: how the model reaches the real code (build `evidence.Aggregated`, pass `Hints` from the trace, or extract `discoverFromAggregated` first).
-- **Class-hint law (closed).** `check_classHintNoEvidence`, `check_classHintOnlyLabeledGains` and `check_classHintFactor` in `tests/quint/classify.qnt` (registered in `tools/quint_check.sh`, one violated Mutant row each): the hint never changes the eligible set, only the labeled candidate gains, and its hinted score is exactly the unhinted score times `1 + class_hint`. Replay kill counts of the `outcome.zig` factor mutation are in the quint-oracle implementation notes.
-- **Test-helper merge (closed).** The byte-string sort comparator (`json_test_helpers.sortBytes`) and the `invalid` reporter (`json_test_helpers.Invalid(err)`) are shared by the Alloy and ITF decoders and `quint_replay_test.zig`; `hot_paths.sh` no longer lists those pairs.
 - **`windowBounds` replay.** Moves computed by a model `windowRange(line, window, n, boundaries)` over random `n`, `window` and boundaries, so the real caller's moves and `window.windowBounds` are replayed.
 - **Non-exact numerics.** The exclusion filter with a tolerance and the scaled `1000 * log2(1 + k)` table for `k` 0..8 with non-dyadic parameters such as the default `0.15`, as a second trace family beside the exact one.
 - **More single-input laws.** `check_smoothFloor` (after smoothing, in each segment every run except the first is at least `hysteresis` long) and `check_noExplainWithoutEvidence` (an `Explained` or winner candidate is observable with credit above 0).
@@ -374,7 +353,7 @@ Rule: model complex logic first (`AGENTS.md`); each item starts with the Quint m
 
 ## Follow-ups from loader-typed-accessors (unspecced)
 
-- **Non-finite numbers still load**: `prior = nan` and non-finite `[weights]` values are not a type error and still load. Rejecting non-finite numbers in `optNumber` (`src/grammar/toml_access.zig`) is a one-line change, but it alters behavior for grammars that load today, so it needs approval.
+- **Non-finite numbers still load**: `prior = nan` and non-finite `[weights]` values (`nan`, `inf`, `-inf`) are not a type error and still load; `prior = inf` is already rejected (greater than 0.0 and at most 2.0). Rejecting non-finite numbers in `optNumber` (`src/grammar/toml_access.zig`) is a one-line change, but it alters behavior for grammars that load today, so it needs approval.
 
 ## Ergonomics Backlog (unspecced)
 
@@ -489,11 +468,8 @@ in an agent/sidecar layer that consumes LASP's `--alternatives` output, not in t
 
 ## Open question from dogfooding
 
-- **Macro-invocation false positives** (`?MACRO(...)`): confirm whether a depth-1 `not`
-  constraint on `?` fully suppresses these now that operator tokens are matchable; if not,
-  track as a tokenizer follow-up.
+- **Macro-invocation false positives** (`?MACRO(...)`): sample checked 2026-12-13 — `f(X) -> ?MACRO(X), g(X).` with `erlang.toml` emits only `module_attr` and `function f`, no `call` for `?MACRO(...)` (depth-1 `not` constraints at `erlang.toml` lines 30-38). One sample only; pin with a scenario before closing.
 
 ## Build / packaging
 
-- **Verify `nix build` with the Nix sandbox enabled.** `toml` v0.1.16 pulls a transitive `thread_pool` v0.2.11 that upstream pins via `git+https://gitlab.com/devnw/zig/thread-pool.git?ref=v0.2.11#...`, not an immutable archive. `nix build` succeeds with the sandbox off (host default), but it is unverified whether it works with `nix build --option sandbox true`, where network fetches during the build fail. If it fails: vendor or prefetch the Zig deps into the flake (for example a fixed-output derivation for the Zig global cache), or override the pin to an archive URL.
 - **Zig 0.17 migration (unspecced).** 0.17.1 is current; migrating would unlock `minish` v0.5.0. Known breaking changes: removed `**`, `@typeInfo` field arrays, `errdefer` capture, lowercase build modes, `DebugAllocator` renamed to `SafeAllocator`. Until then `flake.nix` stays pinned to `pkgs.zig_0_16`.

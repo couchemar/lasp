@@ -355,7 +355,7 @@ fun rendered[showReject: Bool, applyForbid: Bool, kinds: set Kind]: Command -> F
 fun renderedRule: Command -> Flag {
   rendered[False, True, KValue + KBool]
 }
-// Source: generated-help spec requirements Requirement 3 (help lists every Visible_Row of a command: `parse --help` lists `--alternatives` and `--names-only`, `parse-dir --help` and `query --help` list `-n, --node`); docs/backlog.md "Help gaps kept as `help_exempt`"
+// Source: generated-help spec requirements Requirement 3 (help lists every Visible_Row of a command: `parse --help` lists `--alternatives` and `--names-only`, `parse-dir --help` and `query --help` list `-n, --node`)
 assert HelpNamesEveryAcceptedFlag {
   (acceptedFlags - forbiddenFlags) in renderedRule
 }
