@@ -62,6 +62,11 @@ Feature: help and usage output
     And stdout contains "--alternatives"
     And stdout contains "--resemble"
     And stderr is empty
+  Scenario: an unrecognized command with --help is a usage error
+    When I run "explain --help"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: unrecognized command\n"
   Scenario: help wins over missing file and grammar
     When I run "parse nonexistent.zig -g nope.toml --help"
     Then the exit code is 0

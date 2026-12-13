@@ -383,7 +383,7 @@ Help is rendered from the command table (`command_specs` in `src/cli/command_tab
 
 The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written.
 
-Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. When no arguments are given (`.bin/lasp`), general help is printed to stderr and the exit code is 1 (see Exit Codes below).
+Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. The one exception is the first token: it must be a command, `--help`/`-h` or `--version`/`-V`. An unknown word with a help flag (`.bin/lasp explain --help`) is `error: unrecognized command`, and a leading flag that is not one of those (`.bin/lasp -g x --help`, `.bin/lasp -g x parse`) is `error: expected a command before -g`, naming the flag. Both exit 1. When no arguments are given (`.bin/lasp`), general help is printed to stderr and the exit code is 1 (see Exit Codes below).
 
 ## Structural Query (`lasp query`)
 

@@ -179,6 +179,16 @@ Feature: CLI usage errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: unrecognized command\n"
+  Scenario: a leading flag before the command names the flag
+    When I run "-g x parse"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: expected a command before -g\n"
+  Scenario: a leading flag with help names the flag
+    When I run "-g x --help"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: expected a command before -g\n"
   Scenario: jsonl with help is one error line
     When I run "--jsonl --help"
     Then the exit code is 1

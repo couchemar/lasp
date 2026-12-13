@@ -10,8 +10,9 @@
 // Two ideas are modeled:
 //  - Error precedence. Each usage error comes from one kind of check (Chk*).
 //    Every check kind runs in one phase (P*), and the phases are totally ordered.
-//    The documented order (help before everything, the flag scan before
-//    conflicts, conflicts before forbids) is stated once as `docBefore`. The
+//    The documented order (an unknown first token before help, help before every
+//    other check, the flag scan before conflicts, conflicts before forbids) is
+//    stated once as `docBefore`. The
 //    implemented mapping from check kind to phase is `implPhase`; a Mutant
 //    replaces it with a wrong mapping and the same property must fail.
 //  - Help rendering. Help and the generated flag tables of the reference are
@@ -58,16 +59,20 @@ enum Err {
 // CxRaw / CxRawTokens: no grammar applies (no `-g`/`--grammar-dir` and no default match).
 enum Ctx { CxJson, CxNames, CxField, CxFormat, CxTokens, CxRaw, CxRawTokens }
 // PContext: checks that need the loaded target and grammars, so they run after every argument check.
-enum Phase { PHelp, PPositional, PScan, PConflict, PForbid, PContext }
-enum CheckKind { ChkHelp, ChkPositional, ChkUnrecognized, ChkReject, ChkConflict, ChkForbid, ChkContext }
+// PCommand: the first token must be a command, a help flag or a version flag (an unknown
+// token or a leading non-command flag is the error); it runs before help.
+enum Phase { PCommand, PHelp, PPositional, PScan, PConflict, PForbid, PContext }
+enum CheckKind { ChkCommand, ChkHelp, ChkPositional, ChkUnrecognized, ChkReject, ChkConflict, ChkForbid, ChkContext }
 abstract sig Bool {}
 one sig True, False extends Bool {}
 // One command-line invocation, reduced to the facts the checks read: the
 // command, the known flags given, and whether an unknown flag, a help flag or
-// a missing positional is present.
+// a missing positional is present. `badCommand` means the first token is neither a
+// command nor a help or version flag (a plain unknown word or a leading non-command flag).
 sig Inv {
   cmd: one Command,
   given: set Flag,
+  badCommand: one Bool,
   bogus: one Bool,
   help: one Bool,
   missingPos: one Bool,
@@ -228,6 +233,7 @@ fun enabled[i: Inv]: set Slot {
 // The check kinds that find a usage error in this invocation.
 fun firing[i: Inv]: set CheckKind {
   { k: CheckKind |
+      (k = ChkCommand and i.badCommand = True) or
       (k = ChkHelp and i.help = True) or
       (k = ChkPositional and i.missingPos = True) or
       (k = ChkUnrecognized and i.bogus = True) or
@@ -243,13 +249,14 @@ fun reportedChecks[i: Inv, ph: CheckKind -> Phase]: set CheckKind {
 }
 // The phase in which each check kind runs.
 fun implPhase: CheckKind -> Phase {
-  ChkHelp->PHelp + ChkPositional->PPositional + ChkUnrecognized->PScan + ChkReject->PScan +
+  ChkCommand->PCommand + ChkHelp->PHelp + ChkPositional->PPositional + ChkUnrecognized->PScan + ChkReject->PScan +
   ChkConflict->PConflict + ChkForbid->PForbid + ChkContext->PContext
 }
-// The documented order: help before every other check; the flag scan (unrecognized
-// and rejected flags, which tie) before conflicts; conflicts before forbids.
+// The documented order: the command-token check first; help before every other check;
+// the flag scan (unrecognized and rejected flags, which tie) before conflicts; conflicts
+// before forbids.
 fun docBefore: CheckKind -> CheckKind {
-  ChkHelp->(CheckKind - ChkHelp) + (ChkUnrecognized + ChkReject)->(ChkConflict + ChkForbid) +
+  ChkCommand->(CheckKind - ChkCommand) + ChkHelp->(CheckKind - ChkCommand - ChkHelp) + (ChkUnrecognized + ChkReject)->(ChkConflict + ChkForbid) +
   ChkConflict->ChkForbid + (ChkUnrecognized + ChkReject + ChkConflict + ChkForbid)->ChkContext
 }
 // When two checks fire and one is documented to run first, the later one is never reported.
@@ -262,7 +269,7 @@ pred errorIsDeterministic[ph: CheckKind -> Phase] {
   all i: Inv |
     lone reportedChecks[i, ph] or reportedChecks[i, ph] = ChkUnrecognized + ChkReject
 }
-// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (reject fires during the scan; forbids run after the scan and after conflicts); AGENT_USAGE.md "Help" (help takes precedence over other flags)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (reject fires during the scan; forbids run after the scan and after conflicts); AGENT_USAGE.md "Help" (help takes precedence over other flags); user decision 2026-12-13 (`lasp <unknown> --help` is a usage error: the command-token check runs before help); tests/features/help-version.feature "an unrecognized command with --help is a usage error"
 assert DocumentedErrorPrecedence {
   precedenceFollowsDocs[implPhase]
 }
@@ -284,6 +291,11 @@ assert MutantRejectCheckedAfterConflicts {
 // Source: tests/features/help-version.feature "help wins over missing file and grammar"
 assert MutantHelpAfterPositionals {
   precedenceFollowsDocs[implPhase ++ (ChkHelp->PScan)]
+}
+// Mutant: help runs before the command-token check, so `explain --help` prints help.
+// Source: user decision 2026-12-13 (`lasp <unknown> --help` is a usage error, not help); tests/features/help-version.feature "an unrecognized command with --help is a usage error"
+assert MutantHelpBeforeCommandCheck {
+  precedenceFollowsDocs[implPhase ++ (ChkCommand->PPositional)]
 }
 // Mutant: forbids and conflicts share one phase (the two merged).
 // Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (merging changes error precedence)
@@ -380,12 +392,21 @@ assert MutantRenderDropsBoolRows {
   (acceptedFlags - forbiddenFlags) in rendered[False, True, KValue]
 }
 // ---- witnesses ----
+// Source: user decision 2026-12-13 (`lasp <unknown> --help` is a usage error); tests/features/help-version.feature "an unrecognized command with --help is a usage error"
+pred witnessUnknownCommandWithHelpReportsCommand {
+  some i: Inv | {
+    i.help = True
+    i.badCommand = True
+    reportedChecks[i, implPhase] = ChkCommand
+  }
+}
 // Source: tests/features/cli-errors.feature "parse-dir with jsonl and names-only reports the mutual-exclusion error"
 pred witnessParseDirNamesOnlyJsonlReportsConflict {
   some i: Inv | {
     i.cmd = CParseDir
     i.given = FNamesOnly + FJsonl
     i.help = False
+    i.badCommand = False
     i.missingPos = False
     i.bogus = False
     ChkForbid in firing[i]
@@ -398,6 +419,7 @@ pred witnessParseDirNamesOnlyBogusReportsUnrecognized {
     i.cmd = CParseDir
     i.given = FNamesOnly
     i.help = False
+    i.badCommand = False
     i.missingPos = False
     i.bogus = True
     ChkForbid in firing[i]
@@ -448,6 +470,7 @@ pred witnessParseNamesOnlyWithoutGrammarReportsContext {
     i.cmd = CParse
     i.given = FNamesOnly
     i.help = False
+    i.badCommand = False
     i.missingPos = False
     i.bogus = False
     i.hasGrammar = False
@@ -460,6 +483,7 @@ pred witnessParseDirGrammarFileReportsRejectBeforeForbid {
     i.cmd = CParseDir
     i.given = FGrammar + FNamesOnly
     i.help = False
+    i.badCommand = False
     i.missingPos = False
     i.bogus = False
     ChkForbid in firing[i]
@@ -478,6 +502,8 @@ check ErrorPhasesAreDisjoint for 3 Inv
 check MutantForbidsBeforeConflicts for 3 Inv
 check MutantRejectCheckedAfterConflicts for 3 Inv
 check MutantHelpAfterPositionals for 3 Inv
+check MutantHelpBeforeCommandCheck for 3 Inv
+run witnessUnknownCommandWithHelpReportsCommand for 1 Inv
 check MutantConflictsAndForbidsMerged for 3 Inv
 check MutantForbidsCheckedDuringScan for 3 Inv
 check MutantRejectAndForbidMerged for 3 Inv

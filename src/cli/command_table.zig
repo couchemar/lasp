@@ -18,6 +18,7 @@ pub const Command = enum {
 pub const CliError = error{
     NoCommand,
     UnrecognizedCommand,
+    FlagBeforeCommand,
     UnrecognizedFlag,
     MissingFilePath,
     MissingDirectoryPath,

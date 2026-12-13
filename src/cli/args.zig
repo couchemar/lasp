@@ -92,6 +92,8 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.GrammarAndGrammarDir => "-g/--grammar and --grammar-dir are mutually exclusive",
         error.NoCommand => general_help,
         error.UnrecognizedCommand => "unrecognized command",
+        // Body before the flag name; `formatCliErrorDetail` appends `ErrorDetail.flag`.
+        error.FlagBeforeCommand => "expected a command before",
         error.UnrecognizedFlag => "unrecognized flag",
         error.MissingFilePath => "command requires a file path",
         error.MissingDirectoryPath => "parse-dir command requires a directory path",
@@ -133,6 +135,8 @@ pub fn formatCliError(err: CliError) []const u8 {
 pub fn formatCliErrorDetail(err: CliError, detail: ErrorDetail, buf: []u8) []const u8 {
     if (err == error.MissingFlagValue)
         return std.fmt.bufPrint(buf, "{s} {s}", .{ detail.flag, formatCliError(err) }) catch formatCliError(err);
+    if (err == error.FlagBeforeCommand)
+        return std.fmt.bufPrint(buf, "{s} {s}", .{ formatCliError(err), detail.flag }) catch formatCliError(err);
     if (err != error.InvalidTemplate) return formatCliError(err);
     const body = if (detail.empty)
         std.fmt.bufPrint(buf, "invalid --format template: empty placeholder at byte {d}", .{detail.offset}) catch
@@ -273,6 +277,24 @@ fn findSpec(name: []const u8) ?CommandSpec {
     return null;
 }
 
+/// True when `arg` may stand first: a command name or alias, or a global flag
+/// spelling (`--help`, `-h`, `--version`, `-V`) from the command table.
+fn isCommandToken(arg: []const u8) bool {
+    if (findSpec(arg) != null) return true;
+    for (table.general.global_flags) |g| {
+        if (matchesAny(g.spellings, arg)) return true;
+    }
+    return false;
+}
+/// The error for a first token that is not a command: a leading flag is named
+/// in `detail.flag`, anything else is an unrecognized command.
+fn unknownCommand(arg: []const u8, detail: *ErrorDetail) CliError {
+    if (arg.len > 1 and arg[0] == '-') {
+        detail.flag = arg;
+        return error.FlagBeforeCommand;
+    }
+    return error.UnrecognizedCommand;
+}
 const longSpelling = table.longSpelling;
 
 /// True when `arg` is any flag spelling of this command.
@@ -361,6 +383,7 @@ pub fn parseArgsAlloc(
     if (helpScan(args)) {
         if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
         if (hasAnyFlag(args, "--field", "--format")) return error.FieldOrFormatOnNonOutputCommand;
+        if (!isCommandToken(args[0])) return unknownCommand(args[0], detail);
         return ParsedArgs{
             .command = .help,
             .target_path = "",
@@ -368,7 +391,7 @@ pub fn parseArgsAlloc(
         };
     }
 
-    const spec = findSpec(args[0]) orelse return error.UnrecognizedCommand;
+    const spec = findSpec(args[0]) orelse return unknownCommand(args[0], detail);
     if (spec.global) {
         if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
         if (hasAnyFlag(args, "--field", "--format")) return error.FieldOrFormatOnNonOutputCommand;

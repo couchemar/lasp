@@ -651,8 +651,13 @@ test "property: help flag short-circuits to the help command" {
             }
 
             const args = args_buf[0..args_len];
-            const result = try parseArgs(args);
-            try testing.expectEqual(result.command, .help);
+            if (help_pos == 0) {
+                const result = try parseArgs(args);
+                try testing.expectEqual(result.command, .help);
+            } else {
+                // An unknown command token is rejected even with --help.
+                try testing.expectError(error.UnrecognizedCommand, parseArgs(args));
+            }
         }
     }.prop, .{ .num_runs = 100 });
 }

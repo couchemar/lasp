@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Changed
+- **Breaking:** `lasp <unknown> --help` (for example `lasp explain --help`) is now `error: unrecognized command` with exit 1, and a leading flag that is not a command or a help/version flag (`lasp -g x --help`) is now an error instead of printing general help. The first token must be a command, `--help`/`-h` or `--version`/`-V`.
+- A leading flag before the command is reported as `error: expected a command before <flag>` (for example `lasp -g x parse`), instead of `error: unrecognized command`. `--jsonl`, `--field` and `--format` with help keep their own errors.
 - A grammar that combines `terminator_capture` with `terminator` or `open`/`close` now fails with its own load error naming `terminator_capture`.
 - Project docs (architecture, grammar DSL, testing, Zig conventions, project overview, backlog) are published under `docs/`; `// Source:` citations in the Alloy and Quint models point there.
 
