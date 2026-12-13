@@ -1,0 +1,499 @@
+# LASP Improvement Roadmap
+
+This is the forward-looking backlog: only open/unspecced work lives here. Completed
+work is recorded in `CHANGELOG.md`; implemented grammar/DSL capabilities and their
+authoring semantics are documented in `grammar-dsl.md` and `AGENT_USAGE.md`; `README.md` holds only the short overview and must be kept accurate by every change (`AGENTS.md` Conventions).
+The polyglot series (through polyglot-example-grammars) is implemented; its open follow-ups are listed below.
+
+**Guiding principle:** LASP is language-agnostic — the binary hardcodes no language,
+separator, sigil, or type name. Anything language-specific lives in grammar files and
+docs, never in the engine. Every implementation cycle ends by baking the stable binary
+(`zig build && cp zig-out/bin/lasp .bin/lasp`).
+
+## Next up: token-vocabulary extensions (unspecced)
+
+Clean follow-ons to configurable-token-kinds, shaped as additive `Recognizer` arms so each
+is a new union variant plus a parse branch, not a rework:
+
+- **Sigil-prefix recognizer** — a fixed prefix then a char-class run, for assembly
+  registers (`%eax`, `$1`), Erlang char literals (`$c`), Elixir module attributes (`@attr`).
+  Also wanted as a capture modifier symmetric to the `[[patterns.capture]]` `suffix` key — a
+  `prefix` key on that table — to capture `?MODULE`/`?MACRO` call sites that grammars
+  currently exclude (dogfooding report 2026-10-23).
+- **Numeric-base recognizer** — base prefixes (`0x`, `2#`, `16#`) and underscore digit
+  separators as first-class number recognition.
+- **Reusable `[tokens]` presets** — ship profiles (C-family, Erlang, Forth, asm) as example
+  grammars; ties into the `--lang` idea below.
+
+## Open Issues (not yet specced)
+
+These surfaced in dogfooding evaluations and remain unaddressed. Problem statements are
+self-contained; no spec exists for any of them yet.
+
+### Exit code for a query/parse with no matches
+**Type**: CLI behavior question (raised while documenting exit codes).
+**Problem**: A `query` or `parse` with no matches exits 0, like any empty success. `grep` exits 1, so scripts cannot use the exit code to detect "no matches" and must test the output. `AGENT_USAGE.md` (Exit Codes) now documents the current behavior.
+**Options**: (a) keep 0 and document (current); (b) exit 1 on no matches like `grep`; (c) an opt-in flag such as `--exit-status`/`-e` like `jq`, default unchanged.
+**Notes**: Any change is a CLI behavior change, so it needs a failing-first Scenario per the scenario workflow rule. Option (b) would change existing scenarios (every scenario with an empty result and exit code 0); option (c) leaves them untouched.
+**Follow-up**: the EPIPE exit-0 row stays a Zig test, because the step vocabulary cannot close a pipe; every other Error Cases row is now pinned in `tests/features/cli-errors.feature`. The vocabulary-limits item lists the EPIPE row.
+
+### Confidence: actionability study (do before any scoring change)
+**Type**: investigation (user notes and an external review, 2026-11-27).
+**Problem**: Coding agents almost never use `confidence`. On LASP's own sources with
+`examples/grammars/zig.toml`, every emitted event scores 1.00 (engine.zig, loader.zig, main.zig
+checked 2026-11-27), so on a well-written grammar the score carries no information. Scores below
+1.0 come only from relaxed keywords, absent optional elements, or `prior`. The score is the share
+of the grammar's evidence weights a match satisfied; it is not a calibrated probability, and the
+docs do not say so plainly.
+**Sketch**: Look at real agent traces where LASP returned results below 1.0. Did the agent see,
+mention, or filter on the score? Did it read the source anyway? Were low scores less accurate?
+Run the same task with confidence shown and hidden, and compare tool calls and final correctness.
+Corpus measured 2026-11-27: 12,825 events on the example grammars, 2 below 1.0 (both
+`module_attr` 0.64 in erlang.toml, a fixed relaxed-keyword effect, identical on every match).
+Every sub-1.0 value seen is a grammar-quality signal, not a fact about the source, so traces
+should use grammars with optionals or undeclared keywords (agent-authored ones), and the counts
+should be repeated on consumer projects' `.lasp/grammars`. Only then decide whether
+confidence stays central to the output contract or becomes a secondary diagnostic ("cheap
+structural discovery with explicit evidence"). Gates the next two items and any scoring work in
+"Learned Resemblance / Experience".
+
+### Confidence: signal roadmap (user recommendations, 2026-11-27; triaged)
+Proposed: turn the score into a multi-signal plausibility score. Triage of each signal:
+- **Score breakdown output** (opt-in, e.g. `--explain` or inside `--alternatives`: `evidence`,
+  `prior`, `relaxed`/`absent_optional` counts, `extent_closed`, runner-up margin). Does not change
+  `confidence`; byte-identical when off; tells an agent "fix the grammar" vs "inspect the code".
+  Do first: it is also the instrument the actionability study needs. Overlaps `lasp explain`.
+- **Extent closed vs ran to EOF.** Shipped: an unclosed extent reports `"unclosed": true` (JSON, queryable, `--field`). Folding it into
+  the score still waits for the study.
+- **Ambiguity margin** (winner minus best competitor). O(1), competitors are already buffered.
+  Expose in `--alternatives`/breakdown; a penalty on the winner waits for the study.
+- **Token-gap noise**: little value as specified. A match consumes consecutive non-skip tokens
+  (absent optionals consume nothing), so `end_index - start_index + 1 - matched` is 0 by
+  construction except skip tokens and span captures. Needs a real definition of noise first
+  (for example tokens skipped inside a balanced region) or drop it.
+- **Boundary/column plausibility**: only as a grammar input (a soft weight next to `position`),
+  never an engine default; "line start is more plausible" is a language assumption.
+- **Corpus/file frequency**: rejected for the core path. It makes one file's events depend on
+  other files, breaking "parse-dir events byte-identical to single-file parse" and the default
+  determinism contract. Belongs to the opt-in experience store (Learned Resemblance 3b).
+- **Success criterion**: not "scores spread across [0.3, 1.0)". A clean match on correct code
+  should stay 1.00. The test is predictive value: on a labeled set (true and false matches,
+  truncated fragments, agent-authored grammars), lower scores must mean more errors. Spread
+  without that is noise.
+- **Grammar diagnostics, separate from event scores** (user notes, 2026-11-28). Whether a pattern
+  literal is declared in `[keywords]` is a fact about the grammar, known at load time; today it
+  lowers every matching event by the same fixed amount (`module_attr` always 0.64). Report it once
+  at load (a warning on stderr, or a `lasp check <grammar>` command), together with the
+  undeclared-keyword lint and a missing `[comments]` hint, instead of per-event fields. Whether
+  relaxed matches should then keep their lower score is a scoring change and waits for the study.
+  **Follow-up from feature-contract** (found while writing `tests/features/gherkin.toml`; none of
+  these is implemented, the Gherkin grammar does not rely on them): **H1**, reject a `[tokens]`
+  kind named like a built-in kind (`identifier`, `keyword`, `number`, `string`, `operator`,
+  `symbol`, `delimiter`) with a named grammar error, because `vocabKindRef` resolves built-in names
+  first and a capture of such a kind silently never matches. **H2**, an opt-in strict mode for a
+  custom `[tokens]` vocabulary that reports bytes no recognizer claims instead of skipping them
+  (`:` vanished until a `punct` kind declared it; the `-` of `-1` is skipped). The
+  **undeclared-keyword lint** above, planned together with `lasp check <grammar>`. Open items of
+  the contract itself: `Scenario Outline`/`Examples:`, tags and `Background:` are rejected, not
+  supported.
+- **Feature-contract vocabulary limits** (found while migrating tests in feature-contract; the
+  vocabulary is closed, so each needs a spec change to the Gherkin grammar, the runner and
+  `AGENT_USAGE.md`). A double quote in argv, an empty argv, exact stderr, `does not contain`, a
+  working directory and a version-aware stdout are done (spec: feature-vocabulary-v2). What
+  remains, each with the Zig tests in `src/main_test.zig` it would let migrate:
+  - A closed stdout pipe (EPIPE): the four `broken pipe: ...` tests.
+  - A `[REPO]` placeholder for the checkout's absolute path: `parse-dir: walks tree, parses
+    matching files, skips unmatched (P1)` passes the sandbox's absolute path as the target.
+  - A space inside one argument (argv is split on spaces and tabs with no quoting).
+  - The 38 `crash:` rows and the 13-grammar loop (`charset I3: example and valid fixture
+    grammars still load`) stay Zig by decision: generated or looped input does not read as
+    scenarios.
+- **Absent optional elements are allowed by definition.** The grammar says `?`, yet an absent
+  optional lowers the score (0.78 for `fn add` with `(?`). Decide in the study whether `?` means
+  "valid either way" (no penalty) or "partial code" (penalty); the breakdown should show it either
+  way.
+- **Field name.** `confidence` suggests a probability. Renaming to e.g. `evidence_score` is cheap
+  (pre-release) but breaks every `[confidence>N]` query and consumer script; decide with the study
+  result, not before. The docs already state the real meaning.
+- **Grammar-configurable drop threshold** (e.g. `[weights] min_confidence`, default 0.3). The 0.3
+  cutoff is hardcoded in `bufferCandidate`; making it a grammar input fits the language-agnostic
+  rule. Small; changes output only for grammars that set it. Do the undeclared-keyword lint first,
+  since that is the usual reason a match falls under 0.3 silently.
+- **Polyglot discovery (direction, 2026-12-05; supersedes the bullet below)**: LASP's role shifts from
+  "parse a file with a chosen grammar" to "discover which grammars explain which parts of a file".
+  Three separate stages, the engine unchanged: (1) grammar execution, every grammar independently,
+  events keep grammar identity; (2) region discovery from changes in the distribution of structural
+  evidence over sliding windows (smoothing, hysteresis, uncertain transition zones), not from
+  picking a winner; (3) interpretation: contextual labels (fence info, `<script type>`, heredoc
+  command) are optional priors that can resolve ambiguity, never override absent evidence; outcomes
+  are explained / ambiguous (min coverage + margin) / unknown (raw label kept as metadata;
+  resemblance is orientation, not structure). Signals: coverage as the union of covered
+  non-whitespace bytes (byte ranges, since each grammar tokenizes independently), then structural
+  diversity and consistency as later independent signals. Grammar identity is mandatory; an
+  optional language association (today `[language] name` doubles as grammar identity, to be
+  split) lets complementary grammars aggregate by union into a language hypothesis; unassociated
+  grammars stay independent candidates. Prototype first with deliberately ambiguous fixtures
+  (JS/TS, C/Java, HTML + JS/JSON/custom `<script>`, Markdown fences, `tools/*.sh` bash + Python
+  heredocs) before fixing any JSON schema.
+  Principle (after prototype 1): the unit of execution is a grammar, the unit of classification
+  is a language, the unit of discovery is a region; never conflate them. Region and classification
+  are independent outputs. Absence of events is not evidence of absence: a grammar whose
+  tokenization swallowed part of a region is unobservable there, not losing. Context splits into
+  boundary hints and classification hints, evaluated separately; a hint never explains a region
+  without evidence. Prototype 1 findings (raw coverage fails; anchored coverage + diversity
+  reaches 51% per line; grammar-count bias; cross-grammar string swallowing; prose) are in the
+  2026-12-05 investigation; prototype 2 (same day) settled the evidence model: union-of-bytes
+  coverage, diversity over pattern-equivalence classes, measured specificity with shape-category
+  fallback, unobservable as a state, separate boundary/class hints, prose outside the competition.
+  **Specced as a series (implementation order):** language-association, grammar-set-selection,
+  unclosed-extents, pattern-provenance, grammar-token-output, pattern-specificity,
+  region-discovery, region-hints, polyglot-example-grammars. pattern-specificity is implemented
+  (`lasp calibrate`, `src/evidence/`) and region-discovery is implemented (`lasp regions`,
+  `src/regions/`); their open items are: specificity between related languages (JS/TS, C/Java)
+  without penalizing shared vocabulary, Python's regression under specificity (generic
+  `call`/`assignment` patterns get low weight), and the region model's prose-beside-code,
+  bash-command-line and class-free boundary detector limits. region-hints is implemented
+  (`[[patterns.embed]]`, `terminator_capture`, boundary and class hints); polyglot-example-grammars
+  is implemented (the example grammar set under `examples/grammars/`, the benchmark on it),
+  baked. Still open after the series: the items
+  just named plus threshold calibration, and these follow-ups:
+  - **HTML `type` labels and markup coverage (deferred, spec D8).** The shipped `html.toml` keeps
+    `type="..."` values as one quoted string token, so script/style embeds carry no label, and
+    `page.html` is 27.5% correct (47.5% unknown). An attempt with literal-punctuation patterns and
+    a quote-free `attr` kind made the label unquoted and removed the unknowns, but `page.html`
+    correct stayed 27.5%, wrong rose 0 to 20% and purity fell 96.2 to 91.8%, so it was reverted.
+    Root cause: the HTML patterns' Effective_Weights are below `tau_d`, so diversity `k = 0` and
+    `score = coverage × 0`. Needs a scoring change (or keeping the host grammar out of embedded
+    interiors) before the unquoted label can ship.
+  - **Heredoc lines classify as `prose` with the shipped grammars.** `lasp regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir examples/grammars` gives prose for lines 8-15 (the Python heredoc) and 16-22, although the region-aggregated python candidate reaches coverage 1.0 / score 2.32 and the shipped bash heredoc embed labels the span `python3` (the raw command word, so the `class_hint` equality with language `python` never fires). Per-line Python evidence is thin (short lines, few pattern hits), so the prose role wins per line. With the fixture grammars (`tests/fixtures/regions/grammars`, no prose grammar) the same file is bash/python/bash. README half closed (README item closed): the README example now names the fixture grammars and says the shipped set gives mostly `prose` (the example output was re-run and matches). Root cause: prose wins per line inside the heredoc with `examples/grammars`. The shipped-grammar behavior stays open as a grammar/scoring item. Fix candidates: label normalization (`python3` to `python`), keeping the prose role out of labeled embeds, or stronger shipped python/bash per-line evidence; measure on the region bench, not by the README example.
+  - **`buffer.c` shift (closed with a finding).** Its bench result moved 72/20/4/4 to 76/16/0/8.
+    Reproduced with one binary and the grammar directories extracted read-only from git at
+    e4372e2 and 831c1c8. Swapping only `html.toml` between them flips line 1 (explained(html) to
+    unknown) and line 23 (ambiguous(c,html) to explained(c)); swapping `bash.toml` or
+    `markdown.toml` does not. The shift follows the HTML grammar change, not the engine or
+    scoring. No second binary was compared.
+  - **Sequences cannot stop at a line end (DSL gap).** Newline tokens are invisible to pattern
+    matching, so `$cmd:word word` matches across lines and a bash "command word plus argument"
+    pattern swallows the next line's first word. Bash command lines therefore need punctuation
+    arguments (`$`, `-x`, `--`), and the prose detector needs six words in a row. A grammar-level
+    way to anchor a sequence to one line (a `newline` element or a same-line flag) would lift both.
+  - **A `position` rejection at a shared prefix ends the longer match (engine behavior).** When a
+    pattern with `position = "start"` reaches its terminal mid-line on the path of a longer
+    pattern without a position, the rejection resets the automaton and the longer match is lost
+    (found with bash `$cmd:word dash` versus `exec python3 - <<'PY'`). Either keep matching after a
+    rejected terminal (verified in `tests/alloy/engine_cursor.als`: continue whenever outgoing
+    trie transitions exist, resetting only on dead-end or mismatch), or document the rule in the
+    authoring guide; needs a scenario first. Two further Alloy findings apply to the fix (details
+    under "Overlapping starts after a failed match"): (a) the rewind must also run at EOF, not only
+    on a mismatch; (b) a high-water-mark `BlockStack` is unsound (`witnessHwmCorruptsBlockStack`),
+    so keep the block stack synced with the match origin.
+  - **Mode-conflict message for `terminator_capture`.** `terminator` together with
+    `terminator_capture` reports the generic extent mode-conflict error, which names open/close but
+    not `terminator_capture`; give that case its own message (a CLI message change, needs a scenario).
+- **Language detection by grammar competition**: run several grammars on one file
+  and rank them. Prototype outside the core engine. Because scores sit at 1.00, the ranking would
+  have to use coverage (events, matched tokens per file), not mean confidence. The same idea could
+  detect mixed-language files (for example HTML with embedded JS) by running grammars on chunks
+  and seeing which grammar dominates each region.
+Order: the overlapping-starts fix, then the breakdown
+output, then the study with breakdown data, then any change to the `confidence` value.
+
+### Confidence: score semantics and noise input (deferred)
+**Problem**: `confidence` is additive evidence normalized by the pattern's maximum score, then
+multiplied by `prior` and clamped; thresholds such as 0.8 are heuristics, not calibrated across
+grammars. `computeConfidence` accepts a noise input the engine never supplies. Scoring is local to
+the pattern's tokens: no block or parent context, no neighboring tokens, no repository frequency.
+**Sketch**: First fix the docs (cheap, independent of the study). `README.md`,
+`AGENT_USAGE.md` and `templates/AGENTS.lasp-consumer.md` call the score "how certain the parser
+is", "statistically likely", and advise LLM escalation below 0.8; none says it is a weighted
+evidence ratio (matched weights / pattern max, × `prior`) or uncalibrated. Their band tables are
+also wrong: one relaxed keyword gives 0.43-0.64 in practice (`module_attr` 0.64 in erlang.toml;
+0.43-0.56 on zig.toml without keywords), not the documented 0.7-0.9. Wiring the noise input, context-aware scoring, or
+calibration waits for the actionability study above; do not change the score before it reports.
+
+### Partial events: selection and noise follow-ups (unspecced)
+**Type**: follow-ups to partial-parsing-events (decision D1).
+**Problem**: The noise rule is fixed in the engine: at least two matched required elements and one matched literal word. A grammar cannot change it.
+**Sketch**: (a) a grammar key to switch partials off or to set the minimum matched count; (b) pattern-level control (a per-pattern `partial = false`, or a per-pattern minimum); (c) a score or ranking use of `matched/total` in place of the plain confidence. Each changes behavior for existing grammars only when set. Do (a)/(b) before (c), and fold (c) into the confidence actionability study.
+
+### Overlapping starts after a failed match (confirmed)
+**Status**: the optional-skip swallow is fixed (the triggering token is retried from the root). Partials do not fix the main defect: `a b x` with `abc = a b c`, `bx = b x` still loses `bx`; the engine only reports the aborted `abc` prefix, and only when it satisfies the partial rule.
+**Type**: false negative, silent (external review 2026-11-27; confirmed by
+the 2026-11-27 overlapping-starts and confidence investigation).
+**Problem**: On a mismatch the engine resets to the root and retries only the failing token, so a
+match that starts inside the aborted span is lost. Minimal reproducer: keywords `a b c x`,
+patterns `abc = ["a","b","c"]` and `bx = ["b","x"]`; input `a b x` emits nothing (expected `bx`).
+It can also pick the wrong winner: `long = a a b c`, `short = a b` on `a a a b c` emits `short`
+at offset 4 instead of `long` at offset 2. Shipped grammars are hit only by invalid input
+(`pub fn Foo = struct` in Zig, `a:b:c(1)` in Erlang); a per-line differential check over all
+`src/**/*.zig` and the Erlang fixtures found zero misses. It matters most for agent-authored
+grammars with shared interior tokens or optional tails, because nothing signals the miss.
+**Sketch**: Recommended: on a failed attempt that began at token `s`, resume at
+`max(s+1, committed_end_index+1)`. Identical output when the aborted span has length 1; O(N·L)
+with L = longest pattern (a grammar constant), O(L) memory. Needs the lookback rebuilt (walk back
+at most max constraint depth) and an origin-synced `block_stack` (Alloy 6 model
+`tests/alloy/engine_cursor.als` disproved a naive high-water-mark `block_stack`, which corrupts
+`block_start` when `{` or `}` sits inside an aborted/matched span ahead of `s` — keep `block_stack`
+synced with `origin` instead, and also apply the same rewind when reaching EOF mid-match so
+speculative longer prefixes do not drop trailing matches). Two Alloy findings: (a) the rewind is
+required at EOF as well as on a mismatch (`MutantNoEofRewindDropsTailMatch` finds the dropped tail
+match; `witnessEofRewindNeeded` shows an example); (b) a naive high-water-mark `block_stack` is
+unsound (`witnessHwmCorruptsBlockStack`, `MutantHwmBlockStackSound`), while an origin-synced one
+preserves `block_start` (`OriginSyncedBlockStackSound` finds no counterexample).
+It weakens the architecture invariant "each token visited at most once" to "at most L times", so
+update `architecture.md` Key Invariants with it. Rejected: Aho-Corasick failure links
+(matchers are not disjoint bytes, optionals make the trie an NFA); bounded parallel threads only
+if overlapping matches become a wanted feature (they break the one-start-per-region model).
+It builds on `MatchOrigin.token_index` (exact for every match start) and `ScanStats` (a struct
+that can gain a field); extend the counter to count rewound visits to assert the O(N·L) bound.
+**Follow-up (alloy-models task 7, user decision 2026-12-10):** the engine spec that implements this
+fix must add the `tests/alloy/engine_cursor.als` replay: pin its witnesses and counterexamples in
+`tools/alloy_instances.sh` and replay them against `engine.zig` in `src/alloy_replay_test.zig`.
+The alloy-models spec replays only `intervals.als`, because `engine_cursor.als` describes the fixed
+engine (prefix-continue, EOF rewind, origin-synced `BlockStack`) that the current engine lacks.
+Output may change only on inputs that missed a match; the existing scenarios and tests pass
+unchanged.
+Priority: moderate to low.
+
+### `enclosing` and unclosed events (D6)
+**Problem**: an unclosed event's `enclosing` chain can name regions that never closed, so a consumer
+walking outward may loop or attribute to a region that ran to EOF.
+**Sketch**: stop the chain at the first unclosed extent (or mark the link), decided with the study.
+
+### Side findings (2026-11-27 investigation)
+- A pattern made only of keyword literals with no `[keywords]` section emits nothing: each
+  relaxed match scores 0.1, so `["a","b","c"]` on `a b c` is 0.3/1.5 = 0.2, under the 0.3 floor.
+  Silent; a grammar-lint warning ("literal not declared as a keyword") would surface it.
+
+### Multi-clause function detection
+**Problem**: Functions with multiple clauses (e.g. Erlang clauses separated by `;`)
+appear as separate events rather than one logical function.
+**Sketch**: Detect clause-boundary separators and group same-name events; emit a
+`"clauses": N` field. Must stay author-configurable, not hardcoded to any language.
+**Reconfirmed** (dogfooding report 2026-10-23): each clause is a separate event; merging adjacent
+same-name events (or grouping by name+arity) was the specific ask.
+**Reconfirmed again** (dogfooding reports 2026-10-27, Erlang and Python): Erlang multi-clause
+functions and `--names-only` listings both needed `sort -u`/dedupe; the ask is a flag or pattern
+option to merge consecutive same-type+same-name events into one, keeping the first `line` and
+last extent.
+
+### `indent` extent mode + body-text predicate
+**Type**: missing-feature (dogfooding report 2026-10-27, Python).
+**Problem**: `[[patterns.extent]]` supports only `balanced` (open/close) and `terminator` modes.
+An indentation-delimited body (Python `def`) ends at the first non-blank line whose column is
+<= the construct's column — neither mode can express it. Slicing `start`→next-event-`start` is
+wrong for nested functions and leaks trailing module-level code.
+**Sketch**: Add an `indent` extent mode (end = first line at column <= the match's column). This
+is the third extent mode deliberately deferred from the region-extent spec; it fits as a new
+`ExtentMode` union arm + a `computeExtent` branch (the loader/serializer/query seams are already
+extent-aware). Separately, the report also wants a body-text predicate in queries
+(`function[body~="deadline"]`) — that depends on extent giving a body span AND on substring
+selectors (see Ergonomics), so track it with those.
+
+### Extent end-line (not just byte offset)
+**Type**: missing-feature (dogfooding report 2026-10-27, Erlang — terminator extent validated
+working, including correctly skipping `.` inside `1.5` and `"a.b"`).
+**Problem**: `[[patterns.extent]]` emits a byte offset, but editors and file readers work in
+lines, so "read lines N..M" needs a second lookup to convert the offset.
+**Sketch**: Optionally also emit the extent's end line (e.g. a companion `<field>_line`, or a
+grammar toggle). Small follow-on to region-extent; the end token is already known at emit time,
+so its line is in hand. Pairs naturally with numeric-`line` query conditions (see Ergonomics).
+
+### UTF-8 code-point ranges in char-set specs
+**Type**: missing-feature (follow-up to charset-escape-and-nonascii-ranges; originally
+dogfooding report 2026-11-18, a `.qmd` grammar).
+**Problem**: Char-set specs are byte-based. `\-` and `\\` escapes now exist and a range with a
+non-ASCII endpoint (`Ѐ-ӿ`) is rejected at load time, but a grammar still cannot say "any
+Cyrillic letter": non-ASCII bytes are accepted only as single byte-level literals, which
+over-accepts (each UTF-8 byte of a listed character is a member on its own).
+**Sketch**: Decode UTF-8 in the spec so ranges are code-point ranges. This needs the tokenizer's
+256-entry `CharClass` bitset to learn multi-byte matching (for example a sorted code-point range
+list consulted when a lead byte >= 0x80 is seen), so it is larger than the escape fix.
+`SpecItems` (loader.zig) is the plug-in point: `SetItem` would gain code-point literals and
+ranges while `atom()` stays the only reader of `\`.
+
+### Containment constraint: "not inside another construct's extent"
+**Type**: missing-feature (dogfooding report 2026-11-18).
+**Problem**: A `heading` pattern (`$level:hashes $name:ident`, `position = "start"`) also matches
+R comments at column 0 inside code chunks. The chunk's extent (`chunk_end`) is known, but no
+constraint can drop events that start inside another pattern's extent. Workaround: post-filter
+with jq against the chunk's `[start, chunk_end]`.
+**Sketch**: A constraint such as `type = "not_within"` naming another pattern type or its extent
+field. The engine can keep a small stack of the extents it has already computed (each event's
+extent is known when it is buffered, before later matches are evaluated), so the check is O(1)
+per candidate and stays forward-only. Related to Phase 2 parent/child hierarchy and the
+"context-aware matching" idea under Future / Advanced; a query-level `within` selector is the
+alternative. Warrants its own spec because it adds cross-pattern state to the engine.
+**Reconfirmed** (dogfooding report 2026-11-26): excluding union reads inside Zig `test` blocks needed a python filter on the test block's `body_end`.
+
+### Language-specific / custom pattern types
+**Problem**: Some constructs have distinct structure that generic
+keyword+identifier+delimiter patterns don't capture cleanly.
+**Sketch**: Let a grammar define a custom pattern type with special matching rules
+(e.g. a declaration-attribute form). Note: operator-token matching already lets authors
+anchor leading-sigil constructs like `-module` directly, which covers part of the original
+motivation — reassess scope before speccing.
+
+### Language preset / first-class Erlang authoring guide
+**Problem**: No built-in awareness of a language's token categories (atoms vs variables,
+module attributes, binary syntax `<<>>`, quoted atoms). Authors rebuild this each time.
+**Sketch**: Either a reusable grammar/preset shipped as an example, or a focused
+"authoring a grammar for language X" guide. Prefer docs + example grammars over baking
+language knowledge into the binary. Partially soft-addressed by `[comments]`, operator
+matching, and the example Erlang grammar.
+
+## Follow-ups from dead-code-removal (unspecced)
+
+- **Zig example grammar lacks `[tokens]`**: `examples/grammars/zig.toml` declares no `[tokens]` section, so Zig multiline string lines (`\\...`) tokenize as identifiers and operators. LASP-based analysis (such as the dead-code report) then sees false mentions, for example words inside help text, that hide dead code. Not fixed by that spec.
+- **Move round-trip test support out of production modules** (optional): `loader.formatGrammar` and `query/filter.format` exist for round-trip tests, and the dead-code report lists both as test-only functions.
+
+## Follow-ups from main-test-split (unspecced)
+
+- **Other modules still mix tests and production code**: `main.zig`, `loader.zig`, `engine.zig`, `tokenizer.zig`, `json.zig`, `evaluator.zig`, `enclosing.zig`, `output.zig`, `resemblance.zig`, `query/parser.zig` and `toml_access.zig` are split into `*_test.zig` siblings. Still holding inline `test` blocks (checked 2026-12-10): `src/cli/args.zig` (92), `src/grammar/compiler.zig` (36), `src/query/filter.zig` (12), `src/cli/pipeline.zig` (7), `src/cli/diagnostics.zig` (3), `src/parser/events.zig` (2), `src/cli/grammar_set.zig` (1). Splitting them the way `main.zig` was split is open.
+- **`parse-dir --names-only` with a real format**: the combination is now rejected (`NamesOnlyOnParseDir`). A per-file names listing needs a defined output format (for example `file:name` lines); not specced.
+- **Help-text drift (closed 2026-12-11)**: help is rendered from `command_specs` (`src/cli/help_render.zig`), so it cannot disagree with the table; the argument and flag tables of `AGENT_USAGE.md` are generated from the same rows and a drift test in `zig build test` guards them.
+- **Help gaps kept as `help_exempt` (closed 2026-12-11)**: `help_exempt` is gone; every accepted, non-forbidden flag is rendered by construction (`parse --help` lists `--alternatives`, `parse-dir --help` and `query --help` list `-n, --node`), and `tests/alloy/cli_flags.als` states the visibility rule instead of the exempt list.
+- **Direct unit tests for `grammar_set`, `diagnostics` and `pipeline`** (optional): these modules are covered only through `src/main_test.zig` integration tests.
+- **`scale_check.sh`**: `tools/scale_check.sh <old> <new>` times `parse --jsonl` at 20k, 40k and 80k lines and prints the ratio per doubling. It is a human check, not a gate; the `ScanStats` counter tests are the gate.
+- **Report scripts count test helpers as production (closed)**: `dead_code.sh`, `hot_paths.sh`, `function_sizes.sh` and `arity_report.sh` now exclude test files through the shared list in `tools/test_files.inc` (`*_test.zig`, `*_test_helpers.zig`, `test_support.zig`, `feature.zig`), on top of the test-block grammar. `dead_code.sh` Section 2 dropped from ~140 test-helper entries to the genuine production test-only functions.
+- **Duplicate argv scans in `args.zig` (closed)**: the named scans (`hasLineRenderFlag`, `hasVersionFlag`) are gone, inlined as `hasAnyFlag(args, "--version", "-V")` / `hasAnyFlag(args, "--field", "--format")` at their sites; `hasAnyFlag` delegates to `hasFlag`, which delegates to the one loop in `matchesAny`; `hasJsonl` delegates to `hasFlag`. No duplicate bodies remain in `hot_paths.sh` for this file.
+- **`dead_code.sh` blind spot for test aliases (closed by the shared test-file list)**: `src/main_test.zig` is a test file, so its file-level aliases (`const NAME = support.NAME;`) count as test mentions, not production references, and `test_support.zig` definitions are no longer production candidates at all.
+- **`callers.sh` / `dep_graph.sh --functions` attribution ends at early extents (closed)**: both now attribute a call to the nearest preceding definition start (as `tools/reachable.py` does) instead of the grammar-region innermost function, so calls after a return-type `struct {...}` brace (e.g. in `candidateStats`, `src/regions/evidence.zig`) are no longer lost. `deps-functions.dot`/`.svg` regenerated.
+
+## Follow-ups from quint-oracle (unspecced; each needs its own spec)
+Rule: model complex logic first (`AGENTS.md`); each item starts with the Quint model.
+- **Model-first design of the deferred D8 HTML scoring change (first candidate).** The HTML patterns' Effective_Weights fall below `tau_d`, so diversity `k = 0` and `score = coverage × 0` (see "HTML `type` labels" above). Write the scoring change (for example counting sub-`tau_d` classes with a reduced weight, or keeping the host grammar out of embedded interiors) as a Quint Reference_Function with Properties, plus a Witness showing which lines change from `unknown` to `explained`; implement in Zig only after the model passes and the replay accepts the code.
+- **Region layer and hints-off equality.** Per-line evidence, windows, per-line Outcomes, blank-line filling, segmented smoothing and Region building as Reference_Functions; properties: partition, adjacent regions differ or meet at a boundary, no window across a boundary, the label rule, label independence, and "boundary hints off and class hint off equals discovery with no hints". Open question: how the model reaches the real code (build `evidence.Aggregated`, pass `Hints` from the trace, or extract `discoverFromAggregated` first).
+- **Class-hint law (closed).** `check_classHintNoEvidence`, `check_classHintOnlyLabeledGains` and `check_classHintFactor` in `tests/quint/classify.qnt` (registered in `tools/quint_check.sh`, one violated Mutant row each): the hint never changes the eligible set, only the labeled candidate gains, and its hinted score is exactly the unhinted score times `1 + class_hint`. Replay kill counts of the `outcome.zig` factor mutation are in the quint-oracle implementation notes.
+- **Test-helper merge (closed).** The byte-string sort comparator (`json_test_helpers.sortBytes`) and the `invalid` reporter (`json_test_helpers.Invalid(err)`) are shared by the Alloy and ITF decoders and `quint_replay_test.zig`; `hot_paths.sh` no longer lists those pairs.
+- **`windowBounds` replay.** Moves computed by a model `windowRange(line, window, n, boundaries)` over random `n`, `window` and boundaries, so the real caller's moves and `window.windowBounds` are replayed.
+- **Non-exact numerics.** The exclusion filter with a tolerance and the scaled `1000 * log2(1 + k)` table for `k` 0..8 with non-dyadic parameters such as the default `0.15`, as a second trace family beside the exact one.
+- **More single-input laws.** `check_smoothFloor` (after smoothing, in each segment every run except the first is at least `hysteresis` long) and `check_noExplainWithoutEvidence` (an `Explained` or winner candidate is observable with credit above 0).
+- **Abstract grammar in the model.** Per grammar, the token kinds covered per line with the weight and class rules, so a Witness can answer "which grammar change makes this line unknown". Needs a model of weights and classes and a way to export a real grammar into the model.
+- **An agent writes a Zig function from the model.** For pure functions (`classify`, `smoothSegmented`), accepted by replay on the generated traces plus the Properties. Checking is bounded, so passing is evidence, not proof.
+
+## Follow-ups from loader-typed-accessors (unspecced)
+
+- **Non-finite numbers still load**: `prior = nan` and non-finite `[weights]` values are not a type error and still load. Rejecting non-finite numbers in `optNumber` (`src/grammar/toml_access.zig`) is a one-line change, but it alters behavior for grammars that load today, so it needs approval.
+
+## Ergonomics Backlog (unspecced)
+
+Access-pattern and output ergonomics — the parsing engine is solid, these make it nicer to use.
+
+- **`lasp explain`** — per-element confidence breakdown for one pattern/file: which
+  elements matched, which were relaxed/optional/absent, and the final score. A grammar-author
+  and agent debugging aid.
+- **`--compact` output** — strip whitespace from JSON for scripting.
+- **`--range START:END`** — parse only a byte range; enables nested parsing, editor
+  integration, and region-focused agent workflows.
+- **`--lang NAME`** — built-in grammar selection by language name, so common languages
+  don't need an explicit `-g` path. Depends on shipping reusable example grammars.
+  **Partially addressed by default grammar search** (`.lasp/grammars`; see
+  CHANGELOG) — project-local grammars now need no `-g`; still no built-in shipping
+  grammars.
+- **Parent-child query selectors** (`function > call`) — deferred from the structural-query
+  work; needs structural hierarchy (see Phase 2).
+- **Grammar authoring note: remote-call `callee`** — (dogfooding report 2026-11-13) the shipped
+  `erlang.toml` remote-call pattern captures `callee` (module) and `name` (function) separately,
+  so `call[callee="mod:fun"]` never matches; query `call[callee="mod"][name="fun"]`, or add a
+  `[[patterns.capture]]` with `separator = ":"` to join them. Document in the Erlang authoring
+  guide.
+- **Regex selector operator** — the literal substring operators `~=`, `^=`, `$=` exist; a full
+  regex match operator remains open and was deliberately
+  deferred: Zig's std has no regex engine, so it needs a vendored/hand-rolled matcher or a
+  limited glob subset — weigh against LASP's cheap, dependency-free, deterministic ethos before
+  speccing. (dogfooding report 2026-10-27)
+- **`lasp enclosing` follow-ups**: (D4-B) declare `[[patterns.extent]]` in `examples/grammars/zig.toml`
+  and `erlang.toml`, which changes every scenario and doc that checks their output; and rename
+  `AlternativesOnQuery`/`ResembleOnQuery` to command-neutral names, since `enclosing` reuses them.
+  (dogfooding report 2026-10-27)
+
+## Phase 2: Structural Navigation
+
+1. Parent/child relationships and structural hierarchy (parent references, paths like
+   `Module > Function(foo) > Call(bar)`).
+2. Region-based parsing (`--range`, above).
+3. Nested parsing support.
+
+## Phase 3: Intelligence
+
+1. Grammar suggestions and framework presets.
+2. Repository indexing.
+3. Confidence analytics.
+
+## Learned Resemblance / Experience (roadmap idea, not yet specced)
+
+The probabilistic capstone: let LASP lean on accumulated experience, like a programmer who
+learns Pascal by grammar, then picks up C faster because it *resembles* Pascal. First parse
+by grammar alone; later, parse by grammar + prior experience. Example: a grammar's `NUMBER`
+recognizer doesn't match `0x01`, but its character-feature profile lands near the `number`
+cluster, so it surfaces as a low-confidence `number` candidate.
+
+Composes with the existing probabilistic track as one more multiplicative confidence
+factor: `final = clamp(evidence × prior × resemblance, 0, 1)`, alongside relaxed-matching
+and `--alternatives`.
+
+Applies to **any construct** — both tokens (is `0x01` number-like?) and whole constructs
+(does this block look function-like?).
+
+Non-negotiable guardrails (keep LASP's identity intact):
+1. **Opt-in; default stays deterministic.** Core `parse -g grammar` with no experience store
+   is byte-identical to today. Experience participates only under an explicit flag / store
+   path. The determinism contract becomes "same input + same grammar + same store →
+   identical output."
+2. **Experience is inspectable, portable, user-owned data** (readable feature profiles /
+   counts), NOT opaque baked-in weights. The binary still ships empty-headed; all knowledge
+   lives in grammars + the user's store. Nothing is shipped with LASP.
+3. **Advisory, never authoritative.** Resemblance may only nudge confidence or surface an
+   `--alternatives` candidate — never emit structure the grammar did not license. Grammar
+   stays the source of truth; "no false positives" is preserved.
+4. **Cheap, deterministic lookup** — feature-vector / n-gram-profile nearest-category,
+   O(1)-ish per construct. No neural runtime, no dependency, O(N) preserved.
+
+Sequenced as two specs, AFTER configurable-token-kinds (so "resembles kind X" is
+well-defined against grammar-declared kinds):
+- **3a — resemblance scoring (stateless):** implemented as `--resemble`. Open refinements: relaxed
+  modes for `literal_set` (edit-distance) and `delimited_span` (opened-not-closed) kinds,
+  construct-level resemblance via partial pattern match, and optionally suppressing
+  self-resemblance (not surfacing a resemblance candidate when it equals the kind the
+  grammar already matched).
+- **3b — experience store (stateful, opt-in):** NOT YET SPECCED. Persist category profiles
+  across parses; feed them as the reference set under an explicit store flag; define the
+  store format (inspectable, portable, user-owned data keyed by kind name), the update
+  rule, cross-grammar transfer on shared-name axes, and the amended determinism contract
+  ("same input + grammar + store → identical output"). The "learn as we use it"
+  transfer-learning layer (the Pascal→C analogy). Build only after 3a proves the mechanism
+  and we judge the store earns its complexity.
+
+Full learned embeddings baked into the core binary are explicitly out of scope — they would
+embed language knowledge in the binary and threaten determinism. If ever wanted, that belongs
+in an agent/sidecar layer that consumes LASP's `--alternatives` output, not in the parser.
+
+## Future / Advanced (no near-term plan)
+
+- Pattern composition and inheritance.
+- Context-aware pattern matching (e.g. "only in a function body").
+- Cross-file reference resolution.
+- Build a benchmark for false-positive reduction.
+- **Grammar DSL extensions** (moved from the grammar-dsl reference):
+  - Repeating tokens: `IDENTIFIER+` (for dotted paths like `module.submodule.function`; a
+    `[[patterns.capture]]` `separator` covers the captured-path case today).
+  - Named block references in patterns.
+  - Multiple captures in one pattern (`$object:IDENTIFIER "." $method:IDENTIFIER "("`) already
+    work (see the remote-call pattern in `examples/grammars/erlang.toml`); no work left.
+
+## Delayed (intentionally)
+
+- **Parallel repo parsing** — premature before the query layer matures.
+- **MCP integration** — CLI-first is sufficient; agents spawn processes.
+
+## Open question from dogfooding
+
+- **Macro-invocation false positives** (`?MACRO(...)`): confirm whether a depth-1 `not`
+  constraint on `?` fully suppresses these now that operator tokens are matchable; if not,
+  track as a tokenizer follow-up.
+
+## Build / packaging
+
+- **Verify `nix build` with the Nix sandbox enabled.** `toml` v0.1.16 pulls a transitive `thread_pool` v0.2.11 that upstream pins via `git+https://gitlab.com/devnw/zig/thread-pool.git?ref=v0.2.11#...`, not an immutable archive. `nix build` succeeds with the sandbox off (host default), but it is unverified whether it works with `nix build --option sandbox true`, where network fetches during the build fail. If it fails: vendor or prefetch the Zig deps into the flake (for example a fixed-output derivation for the Zig global cache), or override the pin to an archive URL.
+- **Zig 0.17 migration (unspecced).** 0.17.1 is current; migrating would unlock `minish` v0.5.0. Known breaking changes: removed `**`, `@typeInfo` field arrays, `errdefer` capture, lowercase build modes, `DebugAllocator` renamed to `SafeAllocator`. Until then `flake.nix` stays pinned to `pkgs.zig_0_16`.

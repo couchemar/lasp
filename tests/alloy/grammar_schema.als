@@ -9,7 +9,7 @@
 // property; it must produce a counterexample.
 //
 // Source-line rule: every assert and run pred carries a `// Source:` comment citing
-// grammar-dsl.md, TODO.md, or a spec clause, never a code path or line number.
+// docs/grammar-dsl.md, docs/backlog.md, or a spec clause, never a code path or line number.
 
 module lasp/grammar_schema
 
@@ -159,94 +159,94 @@ pred embedLabelNamesCapture {
   all p: Grammar.patterns | p.embed.labelCap in capsOf[p]
 }
 
-// Source: .kiro/steering/grammar-dsl.md "Reserved names" (a capture or count/extent field named like a serializer key is rejected) and .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+// Source: docs/grammar-dsl.md "Reserved names" (a capture or count/extent field named like a serializer key is rejected) and alloy-models spec requirements Requirement 4, criterion 1 (key-uniqueness)
 assert OutputKeysUniqueAndUnreserved {
   loaderAccepts[Check] implies outputKeysSound
 }
 
 // Mutant: the reserved-name check is disabled.
-// Source: .kiro/steering/grammar-dsl.md "Reserved names"
+// Source: docs/grammar-dsl.md "Reserved names"
 assert MutantNoReservedCheck {
   loaderAccepts[Check - ReservedKeys] implies outputKeysSound
 }
 
 // Mutant: an extent field may reuse a capture or count name.
-// Source: .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+// Source: alloy-models spec requirements Requirement 4, criterion 1 (key-uniqueness)
 assert MutantNoExtentFieldCheck {
   loaderAccepts[Check - ExtentVsFields] implies outputKeysSound
 }
 
 // Mutant: a capture may reuse a count field name.
-// Source: .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+// Source: alloy-models spec requirements Requirement 4, criterion 1 (key-uniqueness)
 assert MutantNoCaptureCountCheck {
   loaderAccepts[Check - CaptureVsCount] implies outputKeysSound
 }
 
 // Mutant: two captures may share a name.
-// Source: .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+// Source: alloy-models spec requirements Requirement 4, criterion 1 (key-uniqueness)
 assert MutantNoDupCaptureCheck {
   loaderAccepts[Check - DupCaptureNames] implies outputKeysSound
 }
 
 // Mutant: two count fields may share a name.
-// Source: .kiro/specs/alloy-models/requirements.md Requirement 4, criterion 1 (key-uniqueness)
+// Source: alloy-models spec requirements Requirement 4, criterion 1 (key-uniqueness)
 assert MutantNoDupCountCheck {
   loaderAccepts[Check - DupCountFields] implies outputKeysSound
 }
 
-// Source: .kiro/specs/region-hints/requirements.md decision D1 and Requirement 1, criterion 2 (an embed pattern must declare an extent)
+// Source: region-hints spec requirements decision D1 and Requirement 1, criterion 2 (an embed pattern must declare an extent)
 assert EmbedHasInteriorEnd {
   loaderAccepts[Check] implies embedHasInteriorEnd
 }
 
 // Mutant: an embed without an extent is accepted.
-// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 2
+// Source: region-hints spec requirements Requirement 1, criterion 2
 assert MutantNoEmbedNeedsExtent {
   loaderAccepts[Check - EmbedNeedsExtent] implies embedHasInteriorEnd
 }
 
 // Mutant: an extent with no close, terminator or captured terminator is accepted.
-// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 2
+// Source: region-hints spec requirements Requirement 1, criterion 2
 assert MutantNoExtentModeMissingCheck {
   loaderAccepts[Check - ExtentModeMissing] implies embedHasInteriorEnd
 }
 
-// Source: .kiro/specs/region-hints/requirements.md decision D2 (terminator_capture is exclusive with terminator) and .kiro/steering/grammar-dsl.md "Extent tables"
+// Source: region-hints spec requirements decision D2 (terminator_capture is exclusive with terminator) and docs/grammar-dsl.md "Extent tables"
 assert ExtentHasExactlyOneMode {
   loaderAccepts[Check] implies extentHasOneMode
 }
 
 // Mutant: terminator and terminator_capture may be combined.
-// Source: .kiro/specs/region-hints/requirements.md decision D2
+// Source: region-hints spec requirements decision D2
 assert MutantNoExtentModeConflictCheck {
   loaderAccepts[Check - ExtentModeConflict] implies extentHasOneMode
 }
 
-// Source: .kiro/specs/region-hints/requirements.md Requirement 2, criterion 1 (a terminator_capture name that is not a capture is rejected)
+// Source: region-hints spec requirements Requirement 2, criterion 1 (a terminator_capture name that is not a capture is rejected)
 assert TerminatorCaptureNamesPatternCapture {
   loaderAccepts[Check] implies termCaptureNamesCapture
 }
 
 // Mutant: terminator_capture may name something that is not a capture of the pattern.
-// Source: .kiro/specs/region-hints/requirements.md Requirement 2, criterion 1
+// Source: region-hints spec requirements Requirement 2, criterion 1
 assert MutantNoTermCaptureCheck {
   loaderAccepts[Check - TermCaptureIsCapture] implies termCaptureNamesCapture
 }
 
-// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 3 (an embed label must name a capture of the pattern)
+// Source: region-hints spec requirements Requirement 1, criterion 3 (an embed label must name a capture of the pattern)
 assert EmbedLabelNamesPatternCapture {
   loaderAccepts[Check] implies embedLabelNamesCapture
 }
 
 // Mutant: an embed label may name something that is not a capture of the pattern.
-// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 3
+// Source: region-hints spec requirements Requirement 1, criterion 3
 assert MutantNoEmbedLabelCheck {
   loaderAccepts[Check - EmbedLabelCapture] implies embedLabelNamesCapture
 }
 
 // Witness (H1): the loader accepts a custom `[tokens]` kind named like a built-in kind,
 // yet a pattern element naming that kind never resolves to the custom kind.
-// Source: .kiro/steering/TODO.md "Confidence: signal roadmap" entry "Follow-up from feature-contract" (H1)
+// Source: docs/backlog.md "Confidence: signal roadmap" entry "Follow-up from feature-contract" (H1)
 pred witnessShadowedBuiltinTokenKind {
   loaderAccepts[Check]
   some vk: Grammar.vocab, p: Grammar.patterns, e: p.elems | {
@@ -276,7 +276,7 @@ pred droppedBelowFloor[p: Pattern] {
   mul[patternScore[p], 10] < mul[patternWeight[p], 3]
 }
 
-// Source: .kiro/steering/TODO.md "Side findings (2026-11-27 investigation)" (a pattern of keyword literals with no `[keywords]` section emits nothing)
+// Source: docs/backlog.md "Side findings (2026-11-27 investigation)" (a pattern of keyword literals with no `[keywords]` section emits nothing)
 pred witnessUndeclaredKeywordsDrop {
   loaderAccepts[Check]
   some p: Grammar.patterns | {

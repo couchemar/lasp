@@ -8,6 +8,8 @@ LASP is a language-agnostic structural parser CLI ("jq for code structure"). It 
 
 **Dogfood rule: use LASP while developing LASP.** The fastest way to understand, verify, and improve this codebase is through its own CLI.
 
+Project documentation lives in `docs/`: [architecture.md](docs/architecture.md) (pipeline, module map, invariants; [engine](docs/architecture-engine.md) and [CLI](docs/architecture-cli.md) detail), [grammar-dsl.md](docs/grammar-dsl.md), [testing.md](docs/testing.md), [zig-conventions.md](docs/zig-conventions.md), [project-overview.md](docs/project-overview.md) and the open work in [backlog.md](docs/backlog.md).
+
 ## Build & Test
 
 ```bash
@@ -186,7 +188,7 @@ echo 'fn add(a: i32, b: i32) i32 { return a + b; }' | $L parse - -g examples/gra
 $L parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml | head    # JSON events stream
 ```
 
-**When adding grammar-DSL features** (captures, constraints, weights): extend `examples/grammars/*.toml` if applicable, then prove the feature with a real `parse`/`query` invocation, not just unit tests.
+**When adding grammar-DSL features** (captures, constraints, weights): extend `examples/grammars/*.toml` if applicable (reference: [docs/grammar-dsl.md](docs/grammar-dsl.md)), then prove the feature with a real `parse`/`query` invocation, not just unit tests.
 
 **Output contract:** the `.feature` scenarios plus the unit and property tests define the output format. A behavior change is shown by a new or updated scenario, never by diffing the output of two binaries. If you notice quirks, unexpected output or missing token kinds, note them and propose an improvement; [AGENT_FEEDBACK.md](AGENT_FEEDBACK.md) describes how to record dogfooding feedback.
 
@@ -236,7 +238,8 @@ LASP is pre-release. Do not keep compatibility with earlier formats or APIs: rem
 - The last step of every implementation cycle is baking the stable binary (`zig build && cp zig-out/bin/lasp .bin/lasp`), and it runs only after the user confirms the fresh-cache suite.
 
 - Full CLI reference and the executable contract's step vocabulary: [AGENT_USAGE.md](AGENT_USAGE.md). Overview, quick start, a minimal grammar, example output, confidence and partial code, architecture in brief, directory layout: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md).
-- Keep `README.md` accurate in the same change that makes it wrong. A change to commands, flags, output fields or format, grammar keys, confidence or partial-event rules, the directory layout, or the graph-regeneration steps updates the README section it touches. Every command and output shown in the README must run and match the current binary; check the README examples before finishing such a change. The README stays short: detailed rules belong in AGENT_USAGE.md, internals in the code, plans in the backlog.
+- Keep `README.md` accurate in the same change that makes it wrong. A change to commands, flags, output fields or format, grammar keys, confidence or partial-event rules, the directory layout, or the graph-regeneration steps updates the README section it touches. Every command and output shown in the README must run and match the current binary; check the README examples before finishing such a change. The README stays short: detailed rules belong in AGENT_USAGE.md, internals in the code and `docs/`, plans in [docs/backlog.md](docs/backlog.md).
+- Project docs: tracked files may reference `docs/`, but never `.kiro/`, `.agents/` or `feedbacks/` (private, separately versioned or untracked). Keep `docs/` accurate in the same change that makes it wrong, and cite `docs/<name>.md` (not a private path) in `// Source:` lines of the models.
 - Keep the module import graph acyclic: `./tools/import_cycles.sh zig-out/bin/lasp` must exit 0. A test-only helper module (`*_test_helpers.zig`) must NEVER be imported by the production module it serves — move that module's tests into a sibling `*_test.zig` (registered from `main.zig`'s test block) instead, so the dependency stays one-way.
 - Version releases: bump `version` in `build.zig.zon` + add a `CHANGELOG.md` section ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format, [semver](https://semver.org/spec/v2.0.0.html)).
 - Dependencies are pinned to immutable commit archives in `build.zig.zon`; when updating one, find the commit whose tree hashes to the target package hash (`git archive <sha> | tar -x -C dir && zig fetch dir`) and re-verify with a clean `ZIG_GLOBAL_CACHE_DIR`.

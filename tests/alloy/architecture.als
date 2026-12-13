@@ -13,7 +13,7 @@
 //      `bad*` edge set of every rule in one Report instance; an empty set passes the rule.
 //
 // Scope of the rules: each rule names the layer by directory. A layer rule applies to every
-// module in the directory, test modules included. Test modules are the files the steering docs
+// module in the directory, test modules included. Test modules are the files the docs in docs/
 // call test-only: `*_test.zig`, `*_test_helpers.zig`, `test_support.zig`, `feature.zig`.
 // Not modeled: imports of non-module targets (`std`, `build_options`), test blocks versus
 // production code inside one file (the extractor sees every `@import`), re-exports.

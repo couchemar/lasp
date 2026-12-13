@@ -10,7 +10,7 @@
 # runs alloy6 once, and prints one PASS/FAIL line per layering invariant. A FAIL line names
 # each offending edge as `importer -> imported`.
 #
-# Layers, by path relative to SRC_DIR (the steering docs name them by directory):
+# Layers, by path relative to SRC_DIR (docs/architecture.md names them by directory):
 #   evidence/, regions/, output/, cli/, grammar/ (grammar/types.zig, grammar/loader.zig),
 #   query/types.zig, test modules (*_test.zig, *_test_helpers.zig, test_support.zig,
 #   feature.zig) and the test root main.zig (the one allowed importer of test modules).

@@ -118,7 +118,7 @@ module witnesses {
   // the line still be unknown? Only min_cov up to 5/8 and no label are drawn
   // into the condition, so the cause is the candidate's score (expected
   // example: observable, k = 0, so score 0 and not eligible).
-  // Source: region-discovery R4.2; TODO.md "HTML type labels and markup coverage"
+  // Source: region-discovery R4.2; docs/backlog.md "HTML type labels and markup coverage"
   val witness_fiveEighthsUnknown =
     not (
       expected == Unknown

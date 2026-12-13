@@ -32,7 +32,7 @@ Commands (reports, not gates; `zig build test` is the gate and never needs Alloy
 
 ## Property-source rule
 
-Every `assert` and every `run`-invoked `pred` has a `// Source:` comment within the three lines above it naming a requirement clause, a steering doc section, a `TODO.md` entry, or a recorded user decision — never a source line (`src/...` or `*.zig:<digits>`). `tools/alloy_check.sh` rejects missing or code-citing `// Source:` lines.
+Every `assert` and every `run`-invoked `pred` has a `// Source:` comment within the three lines above it naming a requirement clause, a `docs/` section, a `docs/backlog.md` entry, or a recorded user decision — never a source line (`src/...` or `*.zig:<digits>`). `tools/alloy_check.sh` rejects missing or code-citing `// Source:` lines.
 
 ## Finding protocol
 

@@ -5,7 +5,7 @@
 //           and Candidate / equivalence-class construction.
 //
 // Source-line rule: every assert and run pred carries a `// Source:` comment citing
-// a requirement, steering doc, or TODO entry, never a code path or line number.
+// a requirement, docs/ section, or backlog entry, never a code path or line number.
 //
 // Mutant rule: a Mutant swaps one modeled rule (a relation or a rule argument) for a
 // wrong one and re-asserts the SAME property. It must produce a counterexample.
@@ -97,42 +97,42 @@ pred distinctRegionsOrdered[r: Event -> Event] {
     (a.start != b.start or regLen[a] != regLen[b]) implies not incomparable[r, a, b]
 }
 
-// Source: .kiro/specs/alloy-models/requirements.md Requirement 3, criterion 1 (strict-weak-order properties)
+// Source: alloy-models spec requirements Requirement 3, criterion 1 (strict-weak-order properties)
 assert EnclosingInnerThanStrictWeakOrder {
   strictWeakOrder[innerReal]
 }
 
 // Mutant: a non-strict comparison makes every event inner than itself.
-// Source: .kiro/specs/alloy-models/requirements.md Requirement 3, criterion 1
+// Source: alloy-models spec requirements Requirement 3, criterion 1
 assert MutantInnerThanNonStrictBreaksOrder {
   strictWeakOrder[innerNonStrict]
 }
 
-// Source: .kiro/specs/alloy-models/design.md section "intervals.als" Part 1 (strictly shorter wins)
+// Source: alloy-models spec design section "intervals.als" Part 1 (strictly shorter wins)
 assert EnclosingProperContainmentIsInner {
   properContainmentIsInner[innerReal]
 }
 
 // Mutant: longer region wins.
-// Source: .kiro/specs/alloy-models/design.md section "intervals.als" Part 1 (strictly shorter wins)
+// Source: alloy-models spec design section "intervals.als" Part 1 (strictly shorter wins)
 assert MutantInnerThanLongerWinsBreaksContainment {
   properContainmentIsInner[innerLongerWins]
 }
 
-// Source: .kiro/specs/alloy-models/design.md section "intervals.als" Part 1 (tiebroken by larger start)
+// Source: alloy-models spec design section "intervals.als" Part 1 (tiebroken by larger start)
 assert EnclosingTiebreakOrdersDistinctRegions {
   distinctRegionsOrdered[innerReal]
 }
 
 // Mutant: no tiebreak on equal length.
-// Source: .kiro/specs/alloy-models/design.md section "intervals.als" Part 1 (tiebroken by larger start)
+// Source: alloy-models spec design section "intervals.als" Part 1 (tiebroken by larger start)
 assert MutantInnerThanNoTiebreakLeavesTies {
   distinctRegionsOrdered[innerNoTiebreak]
 }
 
 // Witness (D6): a closed event `c` contains line `l`, an unclosed event `u` starts inside
 // `c`, crosses out of it and runs to EOF, and `u` is still the innermost event at `l`.
-// Source: .kiro/steering/TODO.md "`enclosing` and unclosed events (D6)"
+// Source: docs/backlog.md "`enclosing` and unclosed events (D6)"
 pred witnessUnclosedMasksClosed {
   some c, u: Event, l: Idx | {
     c.unclosed = False
@@ -198,14 +198,14 @@ pred stackAgrees {
 }
 
 // Crossing and unclosed extents are allowed events here (no restriction on `Event`).
-// Source: .kiro/steering/TODO.md "Containment constraint: not inside another construct's extent"
+// Source: docs/backlog.md "Containment constraint: not inside another construct's extent"
 assert ForwardStackHandlesCrossingAndUnclosed {
   (stackPushes[ExtentStack.pre, ExtentStack.post] and lazyPop[ExtentStack.pre, ExtentStack.post] and distinctStarts)
   implies stackAgrees
 }
 
 // Mutant: popping only one expired entry leaves a stale extent that reports containment.
-// Source: .kiro/steering/TODO.md "Containment constraint: not inside another construct's extent"
+// Source: docs/backlog.md "Containment constraint: not inside another construct's extent"
 assert MutantSinglePopStackReportsStaleExtent {
   (stackPushes[ExtentStack.pre, ExtentStack.post] and singlePop[ExtentStack.pre, ExtentStack.post] and distinctStarts)
   implies stackAgrees
@@ -213,7 +213,7 @@ assert MutantSinglePopStackReportsStaleExtent {
 
 // Witness: one instance with a crossing pair and an unclosed extent where the stack
 // answers every line correctly.
-// Source: .kiro/steering/TODO.md "Containment constraint: not inside another construct's extent"
+// Source: docs/backlog.md "Containment constraint: not inside another construct's extent"
 pred witnessStackCorrectWithCrossingAndUnclosed {
   stackPushes[ExtentStack.pre, ExtentStack.post]
   lazyPop[ExtentStack.pre, ExtentStack.post]
@@ -280,18 +280,18 @@ pred buildCandidates[elig: set Grammar, key: Grammar -> (Language + Grammar)] {
   all g, h: elig | g.key = h.key implies (all c: Candidate | g in c.members iff h in c.members)
 }
 
-// Source: .kiro/specs/region-discovery/requirements.md Requirement 3, criterion 2 (prose grammar is never a Candidate)
+// Source: region-discovery spec requirements Requirement 3, criterion 2 (prose grammar is never a Candidate)
 assert NoProseGrammarInCandidate {
   buildCandidates[nonProse, keyByLanguage] implies no (Candidate.members & proseGrammars)
 }
 
 // Mutant: every grammar is eligible, prose included.
-// Source: .kiro/specs/region-discovery/requirements.md Requirement 3, criterion 2
+// Source: region-discovery spec requirements Requirement 3, criterion 2
 assert MutantProseGrammarEligibleForCandidate {
   buildCandidates[Grammar, keyByLanguage] implies no (Candidate.members & proseGrammars)
 }
 
-// Source: .kiro/specs/region-discovery/requirements.md decision D3 (a Language is shared by grammars; an unassociated grammar is its own candidate)
+// Source: region-discovery spec requirements decision D3 (a Language is shared by grammars; an unassociated grammar is its own candidate)
 assert LanguageSharedAndUnassociatedSingleton {
   buildCandidates[nonProse, keyByLanguage] implies {
     all g, h: nonProse | (some g.lang and g.lang = h.lang) implies (some c: Candidate | g + h in c.members)
@@ -300,7 +300,7 @@ assert LanguageSharedAndUnassociatedSingleton {
 }
 
 // Mutant: candidates ignore the Language association.
-// Source: .kiro/specs/region-discovery/requirements.md decision D3
+// Source: region-discovery spec requirements decision D3
 assert MutantCandidatesIgnoreLanguage {
   buildCandidates[nonProse, keyByIdentity] implies {
     all g, h: nonProse | (some g.lang and g.lang = h.lang) implies (some c: Candidate | g + h in c.members)
@@ -338,13 +338,13 @@ pred classesPartitionByShape {
     (some ec: EquivClass | ec.owner = c and p + q in ec.cmembers)
 }
 
-// Source: .kiro/specs/region-discovery/requirements.md decision D4 and Requirement 4, criterion 4 (each class counts once)
+// Source: region-discovery spec requirements decision D4 and Requirement 4, criterion 4 (each class counts once)
 assert AssignClassesPartitionsPatternsByShape {
   (buildCandidates[nonProse, keyByLanguage] and assignClasses[sameShape]) implies classesPartitionByShape
 }
 
 // Mutant: equivalence limited to one grammar, so identical patterns of two grammars split.
-// Source: .kiro/specs/region-discovery/requirements.md decision D4
+// Source: region-discovery spec requirements decision D4
 assert MutantAssignClassesSplitsAcrossGrammars {
   (buildCandidates[nonProse, keyByLanguage] and assignClasses[sameShapeSameGrammar]) implies classesPartitionByShape
 }
@@ -418,20 +418,20 @@ pred distinctSpanOrders {
   all disj s1, s2: SpanHint | s1.spOrder != s2.spOrder
 }
 
-// Source: .kiro/specs/alloy-models/requirements.md Requirement 3, criterion 3 (innermost span: strictly shorter wins, earlier wins ties)
+// Source: alloy-models spec requirements Requirement 3, criterion 3 (innermost span: strictly shorter wins, earlier wins ties)
 assert InnermostSpanUniqueWinner {
   distinctSpanOrders implies
     (all l: Idx | (some s: SpanHint | spanCovers[s, l]) implies one innermostAt[l, beatsReal])
 }
 
 // Mutant: no tie-break, so equal-length covering spans have no winner.
-// Source: .kiro/specs/alloy-models/requirements.md Requirement 3, criterion 3
+// Source: alloy-models spec requirements Requirement 3, criterion 3
 assert MutantInnermostNoTiebreakHasNoWinner {
   distinctSpanOrders implies
     (all l: Idx | (some s: SpanHint | spanCovers[s, l]) implies one innermostAt[l, beatsNoTiebreak])
 }
 
-// Source: .kiro/specs/region-hints/requirements.md decision D7 (for class hints the innermost span wins) and Requirement 4, criterion 5
+// Source: region-hints spec requirements decision D7 (for class hints the innermost span wins) and Requirement 4, criterion 5
 assert InnermostSpanNeverOuterOfNested {
   distinctSpanOrders implies
     (all l: Idx, inner, outer: SpanHint |
@@ -439,7 +439,7 @@ assert InnermostSpanNeverOuterOfNested {
 }
 
 // Mutant: longer span wins.
-// Source: .kiro/specs/region-hints/requirements.md decision D7 and Requirement 4, criterion 5
+// Source: region-hints spec requirements decision D7 and Requirement 4, criterion 5
 assert MutantInnermostLongerWinsPicksOuter {
   distinctSpanOrders implies
     (all l: Idx, inner, outer: SpanHint |
@@ -500,32 +500,32 @@ pred labelProvenance {
     })
 }
 
-// Source: .kiro/specs/region-hints/requirements.md Requirement 5, criterion 1 (labels only inside the innermost span of the first line) and Requirement 3, criterion 5
+// Source: region-hints spec requirements Requirement 5, criterion 1 (labels only inside the innermost span of the first line) and Requirement 3, criterion 5
 assert RegionLabelInclusion {
   hintTopology[beatsReal, True, True, True] implies labelProvenance
 }
 
 // Mutant: the label ignores `boundary_hints`.
-// Source: .kiro/specs/region-hints/requirements.md Requirement 3, criterion 5 (no labels while boundary_hints is 0)
+// Source: region-hints spec requirements Requirement 3, criterion 5 (no labels while boundary_hints is 0)
 assert MutantLabelIgnoresBoundaryHintsFlag {
   hintTopology[beatsReal, False, True, True] implies labelProvenance
 }
 
 // Mutant: the label comes from the outermost span of the first line.
-// Source: .kiro/specs/region-hints/requirements.md Requirement 5, criterion 1 (innermost span of the first line)
+// Source: region-hints spec requirements Requirement 5, criterion 1 (innermost span of the first line)
 assert MutantLabelFromOutermostSpan {
   hintTopology[beatsLongerWins, True, True, True] implies labelProvenance
 }
 
 // Mutant: spans are built from unclosed host events too.
-// Source: .kiro/specs/region-hints/requirements.md Requirement 1, criterion 6 (an unclosed extent has no Interior)
+// Source: region-hints spec requirements Requirement 1, criterion 6 (an unclosed extent has no Interior)
 assert MutantLabelFromUnclosedHost {
   hintTopology[beatsReal, True, True, False] implies labelProvenance
 }
 
 // The Region end check (`r.end_line <= sp.end`) is implied by the boundary rule: the
 // label rule without it still never labels a Region that spills out of the span.
-// Source: .kiro/specs/region-hints/requirements.md Requirement 3, criterion 2 (Regions split at the edges of every span)
+// Source: region-hints spec requirements Requirement 3, criterion 2 (Regions split at the edges of every span)
 assert RegionEndCheckImpliedByBoundaries {
   hintTopology[beatsReal, True, False, True] implies
     (all r: Region | some r.rLabel implies
@@ -534,7 +534,7 @@ assert RegionEndCheckImpliedByBoundaries {
 
 // Witness: nested spans with different labels; the Region at the inner span's first
 // line takes the inner label.
-// Source: .kiro/specs/region-hints/requirements.md decision D7 and Requirement 5, criterion 1
+// Source: region-hints spec requirements decision D7 and Requirement 5, criterion 1
 pred witnessNestedSpansSelectInner {
   hintTopology[beatsReal, True, True, True]
   HintConfig.boundaryHints = True

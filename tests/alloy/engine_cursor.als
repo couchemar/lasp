@@ -2,7 +2,7 @@
 // rejection, rewind on failed match (including EOF rewind), and block-stack
 // tracking across rewinds.
 //
-// Purpose: test open engine designs in .kiro/steering/TODO.md before editing
+// Purpose: test open engine designs in docs/backlog.md before editing
 // the engine:
 //   1. Position rejection at a shared prefix ("position = start" terminal mid-line).
 //   2. Overlapping starts after a failed match OR partial match hitting EOF
@@ -10,8 +10,8 @@
 //   3. Block-stack soundness across rewinds (TODO's high-water mark vs.
 //      origin-synced stack).
 //
-// Source-line rule: every assert and run has a `// Source:` comment citing a TODO
-// entry, steering rule, or testing property, never a Zig line number.
+// Source-line rule: every assert and run has a `// Source:` comment citing a backlog
+// entry, docs rule, or testing property, never a Zig line number.
 
 module lasp/engine_cursor
 
@@ -287,7 +287,7 @@ pred finished {
 
 // --- Assertions & Witnesses ---
 
-// Source: TODO.md "A `position` rejection at a shared prefix ends the longer match"
+// Source: docs/backlog.md "A `position` rejection at a shared prefix ends the longer match"
 // and "Overlapping starts after a failed match" (requiring EOF rewind as well).
 assert CompletenessWithAllFixes {
   (Config.usePrefixContinue = True and Config.useRewind = True and Config.useEofRewind = True) implies
@@ -298,26 +298,26 @@ assert CompletenessWithAllFixes {
   )
 }
 
-// Source: TODO.md "Overlapping starts after a failed match" (termination with both mismatch & EOF rewind)
+// Source: docs/backlog.md "Overlapping starts after a failed match" (termination with both mismatch & EOF rewind)
 assert AlwaysTerminates {
   (Config.useRewind = True and Config.useEofRewind = True) implies eventually finished
 }
 
-// Mutant 0: TODO.md's proposed high-water-mark BlockStack is unsound across rewinds
-// Source: TODO.md "needs ... a block-stack high-water mark so blocks are not pushed twice"
+// Mutant 0: docs/backlog.md's proposed high-water-mark BlockStack is unsound across rewinds
+// Source: docs/backlog.md "needs ... a block-stack high-water mark so blocks are not pushed twice"
 assert MutantHwmBlockStackSound {
   (Config.useRewind = True and Config.useHighWaterBlock = True) implies
   always (all s: Engine.emittedStarts | Engine.emittedBlock[s] = s.trueFrameBefore.openPos)
 }
 
-// Source: TODO.md "block-stack high-water mark" alternative (origin-synced stack)
+// Source: docs/backlog.md "block-stack high-water mark" alternative (origin-synced stack)
 assert OriginSyncedBlockStackSound {
   (Config.useRewind = True and Config.useHighWaterBlock = False) implies
   always (all s: Engine.emittedStarts | Engine.emittedBlock[s] = s.trueFrameBefore.openPos)
 }
 
 // Mutant 1: no EOF rewind even with mismatch rewind enabled
-// Source: TODO.md "Overlapping starts after a failed match"
+// Source: docs/backlog.md "Overlapping starts after a failed match"
 assert MutantNoEofRewindDropsTailMatch {
   (Config.usePrefixContinue = True and Config.useRewind = True and Config.useEofRewind = False) implies
   always (finished implies
@@ -328,7 +328,7 @@ assert MutantNoEofRewindDropsTailMatch {
 }
 
 // Mutant 2: current abort-on-rejected-prefix bug
-// Source: TODO.md "A `position` rejection at a shared prefix ends the longer match"
+// Source: docs/backlog.md "A `position` rejection at a shared prefix ends the longer match"
 assert MutantCurrentPrefixRejectDropsLonger {
   (Config.usePrefixContinue = False and Config.useRewind = True and Config.useEofRewind = True) implies
   always (finished implies
@@ -339,7 +339,7 @@ assert MutantCurrentPrefixRejectDropsLonger {
 }
 
 // Mutant 3: current no-rewind bug
-// Source: TODO.md "Overlapping starts after a failed match"
+// Source: docs/backlog.md "Overlapping starts after a failed match"
 assert MutantCurrentNoRewindDropsOverlap {
   (Config.usePrefixContinue = True and Config.useRewind = False and Config.useEofRewind = False) implies
   always (finished implies
@@ -350,7 +350,7 @@ assert MutantCurrentNoRewindDropsOverlap {
 }
 
 // Witness: concrete trace where HWM block stack records the wrong enclosing block.
-// Source: TODO.md "Overlapping starts after a failed match"
+// Source: docs/backlog.md "Overlapping starts after a failed match"
 pred witnessHwmCorruptsBlockStack {
   Config.usePrefixContinue = True
   Config.useRewind = True
@@ -360,7 +360,7 @@ pred witnessHwmCorruptsBlockStack {
 }
 
 // Witness: show a concrete trace where mismatch rewind without EOF rewind drops a tail match.
-// Source: TODO.md "Overlapping starts after a failed match"
+// Source: docs/backlog.md "Overlapping starts after a failed match"
 pred witnessEofRewindNeeded {
   Config.usePrefixContinue = True
   Config.useRewind = True

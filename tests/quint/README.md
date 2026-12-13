@@ -75,7 +75,7 @@ that does not start with `witness_` or is not in the model, missing `quint` or
 ## Property-source rule
 
 Every `check_` value and every Witness has a `// Source:` line that names a
-requirement clause, a TODO entry or a recorded user decision, never a source
+requirement clause, a docs/backlog.md entry or a recorded user decision, never a source
 line of the code (`src/...` or `*.zig:NN`). A Property is derived from the
 intent. A Reference_Function (the model's own rule) may follow the code's
 structure, because the Zig replay compares it with the code. A Property copied

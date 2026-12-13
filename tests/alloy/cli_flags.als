@@ -37,7 +37,7 @@
 // modeled: `CxRaw` for `query` stands for a directory target with no grammar.
 //
 // Source-line rule: every assert and run pred carries a `// Source:` comment
-// citing the steering docs, TODO.md, a spec clause or a feature scenario,
+// citing docs/, docs/backlog.md, a spec clause or a feature scenario,
 // never a code path or line number.
 module lasp/cli_flags
 open util/ordering[Phase] as phases
@@ -262,11 +262,11 @@ pred errorIsDeterministic[ph: CheckKind -> Phase] {
   all i: Inv |
     lone reportedChecks[i, ph] or reportedChecks[i, ph] = ChkUnrecognized + ChkReject
 }
-// Source: .kiro/steering/architecture-cli.md ForbidSpec and FlagKind.reject rule (reject fires during the scan; forbids run after the scan and after conflicts); AGENT_USAGE.md "Help" (help takes precedence over other flags)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (reject fires during the scan; forbids run after the scan and after conflicts); AGENT_USAGE.md "Help" (help takes precedence over other flags)
 assert DocumentedErrorPrecedence {
   precedenceFollowsDocs[implPhase]
 }
-// Source: .kiro/steering/architecture-cli.md ForbidSpec and FlagKind.reject rule (merging the two changes error precedence, so each check kind keeps its own phase)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (merging the two changes error precedence, so each check kind keeps its own phase)
 assert ErrorPhasesAreDisjoint {
   errorIsDeterministic[implPhase]
 }
@@ -276,7 +276,7 @@ assert MutantForbidsBeforeConflicts {
   precedenceFollowsDocs[implPhase ++ (ChkConflict->PForbid) ++ (ChkForbid->PConflict)]
 }
 // Mutant: a rejected flag is checked in the forbid phase, after conflicts.
-// Source: .kiro/steering/architecture-cli.md ForbidSpec and FlagKind.reject rule (reject fires during the scan)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (reject fires during the scan)
 assert MutantRejectCheckedAfterConflicts {
   precedenceFollowsDocs[implPhase ++ (ChkReject->PForbid)]
 }
@@ -286,26 +286,26 @@ assert MutantHelpAfterPositionals {
   precedenceFollowsDocs[implPhase ++ (ChkHelp->PScan)]
 }
 // Mutant: forbids and conflicts share one phase (the two merged).
-// Source: .kiro/steering/architecture-cli.md ForbidSpec and FlagKind.reject rule (merging changes error precedence)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (merging changes error precedence)
 assert MutantConflictsAndForbidsMerged {
   errorIsDeterministic[implPhase ++ (ChkForbid->PConflict)]
 }
 // Mutant: forbids become reject rows, checked during the scan (the merge the rule warns
 // about): `parse-dir d --names-only --bogus` then reports two errors at once.
-// Source: .kiro/steering/architecture-cli.md ForbidSpec and FlagKind.reject rule (`--names-only --bogus` must give UnrecognizedFlag)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (`--names-only --bogus` must give UnrecognizedFlag)
 assert MutantForbidsCheckedDuringScan {
   errorIsDeterministic[implPhase ++ (ChkForbid->PScan)]
 }
 // Mutant: rejected flags are checked with the forbids. Since `parse-dir` has both a reject row
 // (`-g`) and forbids (`--names-only`, `--tokens`), `parse-dir d -g x --names-only` then reports
 // two errors at once.
-// Source: .kiro/steering/architecture-cli.md ForbidSpec and FlagKind.reject rule (the two must stay separate)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (the two must stay separate)
 assert MutantRejectAndForbidMerged {
   errorIsDeterministic[implPhase ++ (ChkReject->PForbid)]
 }
 // ---- the tables ----
 // Each error belongs to exactly one kind of check, so the phase of an error is never ambiguous.
-// Source: .kiro/steering/architecture-cli.md ForbidSpec and FlagKind.reject rule (two kinds of "not allowed here" stay separate)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (two kinds of "not allowed here" stay separate)
 assert ErrorsBelongToOneCheckKind {
   no (Command.Conflict[Slot][Slot] & Command.ForbidSpec[Slot])
   no (Command.Conflict[Slot][Slot] & Command.RejectFlag[Flag])
@@ -329,7 +329,7 @@ assert MutantForbidSlotNotAccepted {
 }
 // Every reject row names a flag that `parse` accepts: the parse-only annotations on `query` and
 // `enclosing`, and the grammar file flag on `parse-dir`.
-// Source: .kiro/steering/architecture-cli.md Output section (`--alternatives` and `--resemble` are parse-only, rejected on `query`, reused by `enclosing`); user decision 2026-12-11 (`parse-dir -g` is an error, use --grammar-dir)
+// Source: docs/architecture-cli.md Output section (`--alternatives` and `--resemble` are parse-only, rejected on `query`, reused by `enclosing`); user decision 2026-12-11 (`parse-dir -g` is an error, use --grammar-dir)
 assert RejectedFlagsAreParseOnlyAnnotations {
   all c: Command, f: Flag | some c.RejectFlag[f] implies
     (c in CQuery + CEnclosing + CParseDir and c.FlagSpecs[f] = KReject and some (CParse.FlagSpecs[f] - KReject))
@@ -355,27 +355,27 @@ fun rendered[showReject: Bool, applyForbid: Bool, kinds: set Kind]: Command -> F
 fun renderedRule: Command -> Flag {
   rendered[False, True, KValue + KBool]
 }
-// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (help lists every Visible_Row of a command: `parse --help` lists `--alternatives` and `--names-only`, `parse-dir --help` and `query --help` list `-n, --node`); .kiro/steering/TODO.md "Help gaps kept as `help_exempt`"
+// Source: generated-help spec requirements Requirement 3 (help lists every Visible_Row of a command: `parse --help` lists `--alternatives` and `--names-only`, `parse-dir --help` and `query --help` list `-n, --node`); docs/backlog.md "Help gaps kept as `help_exempt`"
 assert HelpNamesEveryAcceptedFlag {
   (acceptedFlags - forbiddenFlags) in renderedRule
 }
-// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (`parse-dir --help` does not list `-g/--grammar`, `--names-only` or `--tokens`; `query --help` and `enclosing --help` do not list `--alternatives` or `--resemble`); tests/features/help-version.feature "parse-dir --help documents --alternatives and --resemble, not -g"
+// Source: generated-help spec requirements Requirement 3 (`parse-dir --help` does not list `-g/--grammar`, `--names-only` or `--tokens`; `query --help` and `enclosing --help` do not list `--alternatives` or `--resemble`); tests/features/help-version.feature "parse-dir --help documents --alternatives and --resemble, not -g"
 assert HelpNamesNoRejectedOrForbiddenFlag {
   no (renderedRule & forbiddenFlags)
   no { c: Command, f: Flag | c.FlagSpecs[f] = KReject and f in c.renderedRule }
 }
 // Mutant: the renderer also shows reject rows.
-// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (reject rows are not Visible_Rows)
+// Source: generated-help spec requirements Requirement 3 (reject rows are not Visible_Rows)
 assert MutantRenderShowsRejectRows {
   no { c: Command, f: Flag | c.FlagSpecs[f] = KReject and (c->f) in rendered[True, True, KValue + KBool] }
 }
 // Mutant: the renderer ignores forbids.
-// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (`parse-dir --help` does not list `--names-only` or `--tokens`)
+// Source: generated-help spec requirements Requirement 3 (`parse-dir --help` does not list `--names-only` or `--tokens`)
 assert MutantRenderIgnoresForbids {
   no (rendered[False, False, KValue + KBool] & forbiddenFlags)
 }
 // Mutant: the renderer drops boolean rows.
-// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (`parse --help` lists `--alternatives` and `--names-only`)
+// Source: generated-help spec requirements Requirement 3 (`parse --help` lists `--alternatives` and `--names-only`)
 assert MutantRenderDropsBoolRows {
   (acceptedFlags - forbiddenFlags) in rendered[False, True, KValue]
 }
@@ -392,7 +392,7 @@ pred witnessParseDirNamesOnlyJsonlReportsConflict {
     reportedChecks[i, implPhase] = ChkConflict
   }
 }
-// Source: .kiro/steering/architecture-cli.md ForbidSpec and FlagKind.reject rule (`--names-only --bogus` must give UnrecognizedFlag)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (`--names-only --bogus` must give UnrecognizedFlag)
 pred witnessParseDirNamesOnlyBogusReportsUnrecognized {
   some i: Inv | {
     i.cmd = CParseDir
@@ -404,21 +404,21 @@ pred witnessParseDirNamesOnlyBogusReportsUnrecognized {
     reportedChecks[i, implPhase] = ChkUnrecognized
   }
 }
-// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (`parse-dir --help` hides `-g/--grammar`, `--names-only` and `--tokens`, while `parse --help` lists `-g/--grammar`, `--names-only` and `--tokens`)
+// Source: generated-help spec requirements Requirement 3 (`parse-dir --help` hides `-g/--grammar`, `--names-only` and `--tokens`, while `parse --help` lists `-g/--grammar`, `--names-only` and `--tokens`)
 pred witnessParseDirHidesGrammarAndNamesOnly {
   (CParseDir->FGrammar) not in renderedRule
   (CParseDir->FNamesOnly) not in renderedRule
   (CParseDir->FTokens) not in renderedRule
   (CParse->(FGrammar + FNamesOnly + FTokens)) in renderedRule
 }
-// Source: .kiro/specs/generated-help/requirements.md Requirement 3 (the three former help gaps: `parse --alternatives`, `-n/--node` on `parse-dir` and `query`, are listed)
+// Source: generated-help spec requirements Requirement 3 (the three former help gaps: `parse --alternatives`, `-n/--node` on `parse-dir` and `query`, are listed)
 pred witnessEveryAcceptedFlagRendered {
   (CParse->FAlternatives + CParseDir->FNode + CQuery->FNode) in renderedRule
 }
 // ---- no flag is accepted without an effect ----
 // No flag is accepted without an effect in any command context: where a flag changes nothing, a
 // reject row, a forbid, a conflict or a context check refuses it with a usage error.
-// Source: user decision 2026-12-11 (ignored flags become descriptive usage errors, option b, general); .kiro/steering/TODO.md "Per-command help omits accepted flags (from table-driven-flags, D8-B)"
+// Source: user decision 2026-12-11 (ignored flags become descriptive usage errors, option b, general); docs/backlog.md "Per-command help omits accepted flags (from table-driven-flags, D8-B)"
 assert NoFlagAcceptedWithoutEffect {
   noIgnoredFlags[FlagSpecs, ContextReject, Conflict]
 }

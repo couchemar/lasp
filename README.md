@@ -204,11 +204,13 @@ tests/quint/traces/    checked-in ITF traces, one directory per model (traces/<m
 tests/alloy/           Alloy models of structural rules (*.als)
 tests/alloy/instances/ checked-in Alloy solutions, one directory per model (instances/<model>/)
 tools/                 reports that run LASP on its own code
+docs/                  architecture, grammar DSL, testing and Zig conventions, backlog
 ```
 
 ## More
 
 - [AGENT_USAGE.md](AGENT_USAGE.md): full CLI and grammar reference
 - [AGENTS.md](AGENTS.md): contributing and required checks
+- [docs/](docs/architecture.md): architecture, grammar DSL, testing, conventions and the backlog
 - [CHANGELOG.md](CHANGELOG.md): release history
 - [templates/AGENTS.lasp-consumer.md](templates/AGENTS.lasp-consumer.md): template for projects that use LASP
