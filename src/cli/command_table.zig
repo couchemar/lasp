@@ -174,7 +174,7 @@ const row_evidence: FlagSpec = .{
     .kind = .{ .flag = .evidence },
     .summary = "With --jsonl, add one evidence record per non-blank line",
 };
-const row_version: FlagSpec = .{ .spellings = &.{ "--version", "-V" }, .kind = .version };
+const row_version: FlagSpec = .{ .spellings = general.version_spellings, .kind = .version };
 
 /// Every distinct flag row, with the one shared description of its spellings.
 pub const shared_rows = [_]FlagSpec{
@@ -500,7 +500,7 @@ pub const command_specs = [_]CommandSpec{
     .{
         .command = .version,
         .name = "version",
-        .aliases = &.{ "--version", "-V" },
+        .aliases = general.version_spellings,
         .global = true,
         .usage = "lasp version",
     },
@@ -522,9 +522,13 @@ pub const GlobalFlag = struct {
 /// The texts only the general help prints.
 pub const general = struct {
     pub const title = "lasp - Language-Agnostic Structural Parser";
+    /// The only definition of the version and help spellings; every check
+    /// and help row reads them from here.
+    pub const version_spellings: []const []const u8 = &.{ "--version", "-V" };
+    pub const help_spellings: []const []const u8 = &.{ "--help", "-h" };
     pub const global_flags = [_]GlobalFlag{
-        .{ .spellings = &.{ "--version", "-V" }, .summary = "Print the version and exit" },
-        .{ .spellings = &.{ "--help", "-h" }, .summary = "Print help and exit" },
+        .{ .spellings = version_spellings, .summary = "Print the version and exit" },
+        .{ .spellings = help_spellings, .summary = "Print help and exit" },
     };
     pub const pointer = "Run 'lasp <command> --help' for the flags of each command.";
     pub const notes =

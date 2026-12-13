@@ -341,7 +341,6 @@ matching, and the example Erlang grammar.
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
 - **Silently empty directory query.** `lasp query 'call[callee="X"]' src --grammar-dir examples/grammars` prints `[]` and exits 0, because `examples/grammars/zig.toml` declares no `[language] extensions`, so no file is matched. The single-file query with `-g` finds the calls. Options: a stderr hint when no file in the target matches any grammar, `extensions = [".zig"]` in the shipped `zig.toml`, or both. A hint is a CLI change (scenario first).
-- **Remaining hardcoded version spellings in `args.zig`.** The `--jsonl` and `--field`/`--format` checks with help or version call `hasAnyFlag(args, "--version", "-V")`; the spellings live in `global_flags` in `src/cli/command_table.zig`, which the command-token check already reads. Behavior-preserving.
 - **Zero-fire patterns in `erlang.toml`.** `./tools/dead_patterns.sh` reports `module`, `export`, `spec`, `type` and `record` as never firing, although the corpus has Erlang files. Check whether the corpus lacks these attributes or the patterns are wrong (most other zero-fire patterns only mean the corpus lacks the construct).
 - **`regions` shows full coverage with score 0.** On `tests/fixtures/regions/sources/heredoc.sh` with `examples/grammars`, line 1 lists every candidate at coverage 1.00 and score 0.00 and is `prose`. It follows the diversity rule (`k = 0` gives score 0) but reads as a contradiction; the `--evidence` output could show `k` or say why the score is 0.
 

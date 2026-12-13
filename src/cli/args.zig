@@ -376,9 +376,9 @@ pub fn parseArgsAlloc(
     // Global prescan — help/version precedence and the
     // `--jsonl`/`--field`/`--format`-with-help/version rejections run before
     // command lookup.
-    if (hasJsonl(args) and (hasAnyFlag(args, "--version", "-V") or helpScan(args)))
+    if (hasJsonl(args) and (hasVersionFlag(args) or helpScan(args)))
         return error.JsonlOnNonOutputCommand;
-    if (hasAnyFlag(args, "--field", "--format") and (hasAnyFlag(args, "--version", "-V") or helpScan(args)))
+    if (hasAnyFlag(args, "--field", "--format") and (hasVersionFlag(args) or helpScan(args)))
         return error.FieldOrFormatOnNonOutputCommand;
     if (helpScan(args)) {
         if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
@@ -441,9 +441,10 @@ pub fn parseCommand(arg: []const u8) ?Command {
     return (findSpec(arg) orelse return null).command;
 }
 
-/// Returns true if `arg` is the `--help` or `-h` flag (exact string equality).
+/// Returns true if `arg` is a spelling of the help global flag (exact string
+/// equality against the command table's `help_spellings`).
 pub fn isHelpFlag(arg: []const u8) bool {
-    return std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h");
+    return matchesAny(table.general.help_spellings, arg);
 }
 
 /// Returns true if any argument in `args` is a Help_Flag.
@@ -468,6 +469,15 @@ fn hasAnyFlag(args: []const []const u8, a: []const u8, b: []const u8) bool {
 /// Returns true if any argument in `args` is the `--jsonl` flag.
 fn hasJsonl(args: []const []const u8) bool {
     return hasFlag(args, "--jsonl");
+}
+
+/// True when any argument is a spelling of the version global flag
+/// (read from the command table, not hardcoded here).
+fn hasVersionFlag(args: []const []const u8) bool {
+    for (args) |arg| {
+        if (matchesAny(table.general.version_spellings, arg)) return true;
+    }
+    return false;
 }
 
 /// Maps a token to a subcommand topic (only `parse`/`parse-dir`/`query`).
