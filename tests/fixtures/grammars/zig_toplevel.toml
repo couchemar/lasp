@@ -1,0 +1,32 @@
+# Top-level declaration grammar for tools/reachable.py.
+# Emits one event per column-0 `const`/`var` (optionally `pub`) and per column-0
+# `comptime {`; `start` is the declaration start. Code after such a start and
+# before the next function definition is file-level code (a root region).
+[language]
+name = "zig"
+extensions = [".zig"]
+
+[[patterns]]
+type = "toplevel_decl"
+sequence = ["const:IDENTIFIER", "$name:IDENTIFIER"]
+position = "start"
+
+[[patterns]]
+type = "toplevel_decl"
+sequence = ["var:IDENTIFIER", "$name:IDENTIFIER"]
+position = "start"
+
+[[patterns]]
+type = "toplevel_decl"
+sequence = ["pub:IDENTIFIER", "const:IDENTIFIER", "$name:IDENTIFIER"]
+position = "start"
+
+[[patterns]]
+type = "toplevel_decl"
+sequence = ["pub:IDENTIFIER", "var:IDENTIFIER", "$name:IDENTIFIER"]
+position = "start"
+
+[[patterns]]
+type = "toplevel_comptime"
+sequence = ["comptime:IDENTIFIER", "{"]
+position = "start"

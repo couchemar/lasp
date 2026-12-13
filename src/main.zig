@@ -375,4 +375,6 @@ test {
     _ = @import("cli/help_render_test.zig");
     _ = @import("cli/command_table_test.zig");
     _ = @import("cli/usage_docs_test.zig");
+    _ = @import("cli/args_test.zig");
+    _ = @import("grammar/compiler_test.zig");
 }
