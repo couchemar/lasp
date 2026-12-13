@@ -9,12 +9,22 @@ const Framing = output.Framing;
 const write = output.write;
 const forGrammars = output.forGrammars;
 const framingOf = output.framingOf;
+const shouldCleanExitOnWriteFailed = output.shouldCleanExitOnWriteFailed;
 const cli = @import("args.zig");
 const H = @import("output_test_helpers.zig");
 const test_caps_a = H.test_caps_a;
 const test_caps_b = H.test_caps_b;
 const testEvent = H.testEvent;
 const expectCell = H.expectCell;
+// Property 1 (classifier): the one decision the fix adds.
+// Broken pipe → clean exit; any other concrete cause or unknown (null) → fatal.
+test "broken pipe classifier: BrokenPipe cleans, others stay fatal" {
+    try std.testing.expect(shouldCleanExitOnWriteFailed(error.BrokenPipe));
+    try std.testing.expect(!shouldCleanExitOnWriteFailed(error.NoSpaceLeft));
+    try std.testing.expect(!shouldCleanExitOnWriteFailed(error.InputOutput));
+    try std.testing.expect(!shouldCleanExitOnWriteFailed(null));
+}
+
 test "output.write events: wrapped adds one newline, jsonl adds none" {
     const list = [_]events.StructuralEvent{ testEvent("a"), testEvent("b") };
     const p: Payload = .{ .events = .{ .list = &list, .opts = .{} } };

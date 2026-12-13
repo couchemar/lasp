@@ -57,28 +57,11 @@ pub fn main(init: std.process.Init) !void {
             // A broken pipe (downstream reader closed early) is a normal,
             // expected event in shell pipelines: exit quietly and successfully.
             // Any other write failure (or an unknown cause) stays fatal.
-            if (shouldCleanExitOnWriteFailed(stdout_writer.err)) return;
+            if (output.shouldCleanExitOnWriteFailed(stdout_writer.err)) return;
             fatalError("{s}", .{@errorName(err)});
         },
         else => return err,
     };
-}
-
-/// True only when a stdout write failure's concrete cause is a broken pipe
-/// (EPIPE). Unknown cause (null) or any other error → false, so those stay
-/// fatal. Broken-pipe write failures are a normal, expected shell-pipeline
-/// event and become a clean exit.
-fn shouldCleanExitOnWriteFailed(cause: ?std.Io.File.Writer.Error) bool {
-    return if (cause) |c| c == error.BrokenPipe else false;
-}
-
-// Property 1 (classifier): the one decision the fix adds.
-// Broken pipe → clean exit; any other concrete cause or unknown (null) → fatal.
-test "broken pipe classifier: BrokenPipe cleans, others stay fatal" {
-    try std.testing.expect(shouldCleanExitOnWriteFailed(error.BrokenPipe));
-    try std.testing.expect(!shouldCleanExitOnWriteFailed(error.NoSpaceLeft));
-    try std.testing.expect(!shouldCleanExitOnWriteFailed(error.InputOutput));
-    try std.testing.expect(!shouldCleanExitOnWriteFailed(null));
 }
 
 /// Everything after stdout setup: help/version early returns, source read,

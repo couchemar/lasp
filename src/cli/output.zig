@@ -80,3 +80,11 @@ pub fn write(stdout: *std.Io.Writer, payload: Payload, framing: Framing) !void {
 fn finishWrapped(stdout: *std.Io.Writer) !void {
     try stdout.writeAll("\n");
 }
+
+/// True only when a stdout write failure's concrete cause is a broken pipe
+/// (EPIPE). Unknown cause (null) or any other error → false, so those stay
+/// fatal. Broken-pipe write failures are a normal, expected shell-pipeline
+/// event and become a clean exit.
+pub fn shouldCleanExitOnWriteFailed(cause: ?std.Io.File.Writer.Error) bool {
+    return if (cause) |c| c == error.BrokenPipe else false;
+}
