@@ -149,6 +149,7 @@ pub const LineCandidate = struct {
     candidate: u32,
     coverage: f32,
     score: f32,
+    classes: u32,
     observable: bool,
 };
 

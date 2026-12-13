@@ -182,6 +182,23 @@ Feature: regions discovery
     Then the exit code is 0
     And stdout contains "\"kind\":\"evidence\""
 
+  Scenario: a region candidate with no class at or above tau_d carries the zero-score reason
+    When I run "regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir tests/fixtures/regions/grammars"
+    Then the exit code is 0
+    And stdout contains "{\"language\":\"javascript\",\"coverage\":0.17,\"score\":0.00,\"classes\":0,\"zero_score_reason\":\"no_class_at_or_above_tau_d\",\"grammars\":"
+    And stdout contains "{\"language\":\"bash\",\"coverage\":0.78,\"score\":1.81,\"classes\":4,\"grammars\":"
+    And stderr is empty
+  Scenario: no zero-score reason when every candidate has a class
+    When I run "regions tests/fixtures/regions/sources/neutral.txt --grammar-dir tests/fixtures/regions/grammars"
+    Then the exit code is 0
+    And stdout does not contain "zero_score_reason"
+    And stderr is empty
+  Scenario: evidence explains a zero score at full coverage
+    When I run "regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir examples/grammars --jsonl --evidence"
+    Then the exit code is 0
+    And stdout contains "\"zero_score_reason\":\"no_class_at_or_above_tau_d\""
+    And stdout contains "\"classes\":0"
+    And stderr is empty
   Scenario: --evidence without --jsonl is a usage error
     When I run "regions tests/fixtures/regions/sources/unknown.txt --evidence"
     Then the exit code is 1

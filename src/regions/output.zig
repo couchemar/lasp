@@ -10,6 +10,14 @@ fn writeFloat(w: *std.Io.Writer, v: f32) !void {
     try w.print("{d:.2}", .{v});
 }
 
+/// Why a candidate scores exactly 0 despite coverage: no pattern class at or
+/// above tau_d, so the diversity factor log2(1+k) is 0.
+fn writeZeroScoreReason(w: *std.Io.Writer, coverage: f32, classes: u32) !void {
+    if (classes == 0 and coverage > 0.0) {
+        try w.writeAll(",\"zero_score_reason\":\"no_class_at_or_above_tau_d\"");
+    }
+}
+
 fn writeParams(w: *std.Io.Writer, p: types.Params) !void {
     try w.print("{{\"window\":{d},\"min_cov\":", .{p.window});
     try writeFloat(w, p.min_cov);
@@ -81,7 +89,9 @@ fn writeCandidateDetail(w: *std.Io.Writer, rc: types.RegionCandidate, candidates
     try writeFloat(w, rc.coverage);
     try w.writeAll(",\"score\":");
     try writeFloat(w, rc.score);
-    try w.print(",\"classes\":{d},\"grammars\":[", .{rc.classes});
+    try w.print(",\"classes\":{d}", .{rc.classes});
+    try writeZeroScoreReason(w, rc.coverage, rc.classes);
+    try w.writeAll(",\"grammars\":[");
     for (rc.grammars, 0..) |g, i| {
         if (i > 0) try w.writeAll(",");
         try w.writeAll("{\"grammar\":");
@@ -185,6 +195,8 @@ pub fn writeJsonl(w: *std.Io.Writer, ctx: Context, with_evidence: bool) !void {
             try writeFloat(w, c.coverage);
             try w.writeAll(",\"score\":");
             try writeFloat(w, c.score);
+            try w.print(",\"classes\":{d}", .{c.classes});
+            try writeZeroScoreReason(w, c.coverage, c.classes);
             try w.print(",\"observable\":{s}}}", .{if (c.observable) "true" else "false"});
         }
         try w.writeAll("]}\n");

@@ -359,6 +359,7 @@ fn lineEvidence(allocator: std.mem.Allocator, agg: evidence.Aggregated, per_line
                 .candidate = @intCast(ci),
                 .coverage = per_line.coverage[ci][li],
                 .score = per_line.score[ci][li],
+                .classes = per_line.classes[ci][li],
                 .observable = per_line.observable[ci][li],
             };
         }
