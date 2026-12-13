@@ -2,6 +2,7 @@ const std = @import("std");
 const testing = std.testing;
 const json = @import("../output/json.zig");
 const loader = @import("loader.zig");
+const tokenizer = @import("../parser/tokenizer.zig");
 
 const Diagnostic = loader.Diagnostic;
 const EvidenceWeights = loader.EvidenceWeights;
@@ -4162,6 +4163,208 @@ test "formatGrammar: terminator_capture round-trips" {
     const t = back.patterns[0].extent.?.mode.terminator;
     try testing.expectEqualStrings("name", t.capture.?);
     try testing.expectEqual(@as(?u16, 0), t.at_column);
+}
+
+test "formatGrammar: control chars in strings render escaped and round-trip" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const g = try parseGrammar(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["$x:IDENTIFIER"]
+        \\
+        \\[[patterns.capture]]
+        \\field = "x"
+        \\separator = "\n\t\"\\"
+        \\
+    , a);
+    const text = try formatGrammar(g, a);
+    try testing.expect(std.mem.indexOf(u8, text, "separator = \"\\n\\t\\\"\\\\\"\n") != null);
+    const back = try parseGrammar(text, a);
+    try testing.expectEqualStrings(g.patterns[0].captures[0].separator.?, back.patterns[0].captures[0].separator.?);
+}
+
+/// parse -> format -> parse -> format: the text is a fixed point and both
+/// parses carry the same vocabulary. Returns the first parse's formatted text.
+fn expectFormatRoundTrip(source: []const u8, a: std.mem.Allocator) ![]const u8 {
+    const g1 = try parseGrammar(source, a);
+    const text1 = try formatGrammar(g1, a);
+    const g2 = try parseGrammar(text1, a);
+    const text2 = try formatGrammar(g2, a);
+    try testing.expectEqualStrings(text1, text2);
+    try testing.expectEqual(g1.patterns.len, g2.patterns.len);
+    for (g1.patterns, g2.patterns) |p1, p2| try testing.expectEqualStrings(p1.type_name, p2.type_name);
+    try testing.expectEqual(g1.tokens != null, g2.tokens != null);
+    if (g1.tokens) |v1| {
+        const v2 = g2.tokens.?;
+        try testing.expectEqual(v1.kinds.len, v2.kinds.len);
+        for (v1.kinds, v2.kinds) |k1, k2| {
+            try testing.expectEqualStrings(k1.name, k2.name);
+            switch (k1.recognizer) {
+                .char_class_run => |r| {
+                    try testing.expectEqualSlices(bool, &r.start.bits, &k2.recognizer.char_class_run.start.bits);
+                    try testing.expectEqualSlices(bool, &r.cont.bits, &k2.recognizer.char_class_run.cont.bits);
+                },
+                .delimited_span => |d| {
+                    try testing.expectEqualStrings(d.open, k2.recognizer.delimited_span.open);
+                    try testing.expectEqualStrings(d.close, k2.recognizer.delimited_span.close);
+                    try testing.expectEqual(d.escape, k2.recognizer.delimited_span.escape);
+                },
+                .literal_set => |l| {
+                    try testing.expectEqual(l.len, k2.recognizer.literal_set.len);
+                    for (l, k2.recognizer.literal_set) |x, y| try testing.expectEqualStrings(x, y);
+                },
+            }
+        }
+    }
+    return text1;
+}
+
+test "formatGrammar: char-set spec with literal backslash and dash round-trips" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try expectFormatRoundTrip(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["fn"]
+        \\
+        \\[tokens]
+        \\word = { char_class_run = { start = "a-z\\-", continue = "a-z0-9_\\-\\\\" } }
+        \\
+    , arena.allocator());
+}
+
+test "formatGrammar: literal dash between other items stays a literal" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try expectFormatRoundTrip(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["fn"]
+        \\
+        \\[tokens]
+        \\word = { char_class_run = { start = "!\\-a", continue = "!\\-a" } }
+        \\
+    , arena.allocator());
+}
+
+test "formatGrammar: newline and DEL in a char-set spec round-trip" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    _ = try expectFormatRoundTrip(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["fn"]
+        \\
+        \\[tokens]
+        \\word = { char_class_run = { start = "a\n\u007F", continue = "a\u007F-\u007F" } }
+        \\
+    , arena.allocator());
+}
+
+test "formatGrammar: a char class run crossing 0x80 renders as a loadable spec" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var cc = tokenizer.CharClass{};
+    for (0x7E..0x82) |b| cc.set(@intCast(b));
+    const g = Grammar{
+        .language = null,
+        .keyword_categories = &.{},
+        .keyword_table = &.{},
+        .patterns = &.{.{
+            .type_name = "t",
+            .sequence = &.{.{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } }},
+            .captures = &.{},
+        }},
+        .blocks = .{},
+        .tokens = .{ .kinds = &.{.{ .name = "w", .recognizer = .{ .char_class_run = .{ .start = cc, .cont = cc } } }} },
+    };
+    // Ranges are ASCII-only: the run splits at 0x80 and the high bytes are
+    // literals. (Bytes at or above 0x80 do not survive TOML as lone bytes, so
+    // only the rendered text is checked.)
+    const text = try formatGrammar(g, a);
+    try testing.expect(std.mem.indexOf(u8, text, "\"~-\\u007f\x80\x81\"") != null);
+    var ascii = tokenizer.CharClass{};
+    ascii.set(0x7E);
+    ascii.set(0x7F);
+    var g2 = g;
+    g2.tokens = .{ .kinds = &.{.{ .name = "w", .recognizer = .{ .char_class_run = .{ .start = ascii, .cont = ascii } } }} };
+    const back = try parseGrammar(try formatGrammar(g2, a), a);
+    try testing.expectEqualSlices(bool, &ascii.bits, &back.tokens.?.kinds[0].recognizer.char_class_run.cont.bits);
+}
+
+test "formatGrammar: DEL in a string renders escaped and round-trips" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const text = try expectFormatRoundTrip(
+        \\[[patterns]]
+        \\type = "t\u007Fx"
+        \\sequence = ["fn"]
+        \\
+    , arena.allocator());
+    try testing.expect(std.mem.indexOfScalar(u8, text, 0x7F) == null);
+}
+
+// Feature: formatGrammar escaping, Property 12: round-trip preservation of
+// char-set specs and strings. Source bytes cover `-`, `\`, `"`, control bytes
+// and DEL; the set also gets one range.
+test "property: formatGrammar round-trips char-set specs and strings" {
+    const tricky = "a-z\\\"\x00\x01\x08\x09\x0a\x1f\x7f!~ 0";
+    const str_gen = comptime gen.string(.{ .min_len = 1, .max_len = 8, .charset = .custom, .custom_chars = tricky });
+    const gen_in = comptime gen.tuple3(
+        []const u8,
+        []const u8,
+        struct { u8, u8 },
+        str_gen,
+        str_gen,
+        gen.tuple2(u8, u8, gen.intRange(u8, 0, 127), gen.intRange(u8, 0, 127)),
+    );
+    try minish.check(testing.allocator, gen_in, struct {
+        fn prop(input: struct { []const u8, []const u8, struct { u8, u8 } }) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const lits, const text, const range = input;
+            var cc = tokenizer.CharClass{};
+            cc.set('a');
+            for (lits) |b| cc.set(b);
+            if (range[0] <= range[1]) {
+                for (range[0]..@as(usize, range[1]) + 1) |b| cc.set(@intCast(b));
+            }
+            const members = try a.dupe([]const u8, &.{ text, lits });
+            const g = Grammar{
+                .language = null,
+                .keyword_categories = &.{},
+                .keyword_table = &.{},
+                .patterns = &.{.{
+                    .type_name = text,
+                    .sequence = &.{.{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "x", .position = 0 } } }},
+                    .captures = &.{.{ .field_name = "x", .position = 0, .separator = lits }},
+                }},
+                .blocks = .{},
+                .tokens = .{ .kinds = &.{
+                    .{ .name = "w", .recognizer = .{ .char_class_run = .{ .start = cc, .cont = cc } } },
+                    .{ .name = "d", .recognizer = .{ .delimited_span = .{ .open = text, .close = lits, .escape = lits[0] } } },
+                    .{ .name = "l", .recognizer = .{ .literal_set = members } },
+                } },
+            };
+            const text1 = try formatGrammar(g, a);
+            const back = try parseGrammar(text1, a);
+            try testing.expectEqualStrings(text1, try formatGrammar(back, a));
+            try testing.expectEqualStrings(text, back.patterns[0].type_name);
+            try testing.expectEqualStrings(lits, back.patterns[0].captures[0].separator.?);
+            const kinds = back.tokens.?.kinds;
+            try testing.expectEqualSlices(bool, &cc.bits, &kinds[0].recognizer.char_class_run.start.bits);
+            try testing.expectEqualSlices(bool, &cc.bits, &kinds[0].recognizer.char_class_run.cont.bits);
+            try testing.expectEqualStrings(text, kinds[1].recognizer.delimited_span.open);
+            try testing.expectEqualStrings(lits, kinds[1].recognizer.delimited_span.close);
+            try testing.expectEqual(@as(?u8, lits[0]), kinds[1].recognizer.delimited_span.escape);
+            try testing.expectEqualStrings(text, kinds[2].recognizer.literal_set[0]);
+            try testing.expectEqualStrings(lits, kinds[2].recognizer.literal_set[1]);
+        }
+    }.prop, .{ .num_runs = 200 });
 }
 
 test "parseGrammar: extent validation errors" {

@@ -1089,9 +1089,9 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\[tokens.identifier]
     \\char_class_run = { start = "A-Z_a-z", "continue" = "0-9A-Z_a-z" }
     \\[tokens.string]
-    \\delimited_span = { open = """, close = """, escape = "\u005C" }
+    \\delimited_span = { open = "\"", close = "\"", escape = "\\" }
     \\[tokens.quoted_atom]
-    \\delimited_span = { open = "'", close = "'", escape = "\u005C" }
+    \\delimited_span = { open = "'", close = "'", escape = "\\" }
     \\[tokens.number]
     \\char_class_run = { start = "0-9", "continue" = "0-9" }
     \\[tokens.operator]
@@ -1264,10 +1264,10 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\[tokens.brace]
     \\literal_set = ["{", "}"]
     \\[tokens.label]
-    \\char_class_run = { start = "A-Z_a-z", "continue" = "\u002D0-9A-Z_a-z" }
+    \\char_class_run = { start = "A-Z_a-z", "continue" = "\\-0-9A-Z_a-z" }
     \\
     },
-    .{ .path = "tests/fixtures/grammars/charset_escape_nonascii.toml", .rendered = "[language]\nname = \"text\"\n\n[[patterns]]\ntype = \"chunk\"\nsequence = [\"fence\", \"{\", \"label\", \"$label:label\", \"}\"]\n\n\n[comments]\nline = [\"//\", \"#\"]\nblock_open = \"/*\"\nblock_close = \"*/\"\n\n[tokens]\n[tokens.fence]\nliteral_set = [\"```\"]\n[tokens.brace]\nliteral_set = [\"{\", \"}\"]\n[tokens.label]\nchar_class_run = { start = \"A-Z_a-z\", \"continue\" = \"\\u002D0-9A-Z_a-z\x80\xd0\" }\n" },
+    .{ .path = "tests/fixtures/grammars/charset_escape_nonascii.toml", .rendered = "[language]\nname = \"text\"\n\n[[patterns]]\ntype = \"chunk\"\nsequence = [\"fence\", \"{\", \"label\", \"$label:label\", \"}\"]\n\n\n[comments]\nline = [\"//\", \"#\"]\nblock_open = \"/*\"\nblock_close = \"*/\"\n\n[tokens]\n[tokens.fence]\nliteral_set = [\"```\"]\n[tokens.brace]\nliteral_set = [\"{\", \"}\"]\n[tokens.label]\nchar_class_run = { start = \"A-Z_a-z\", \"continue\" = \"\\\\-0-9A-Z_a-z\x80\xd0\" }\n" },
     .{ .path = "tests/fixtures/grammars/colliding_function_call.toml", .rendered =
     \\[language]
     \\name = "erlang"
@@ -1366,7 +1366,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\[tokens.word]
     \\char_class_run = { start = "A-Z_a-z", "continue" = "A-Z_a-z" }
     \\[tokens.q]
-    \\delimited_span = { open = "'", close = "'", escape = "\u005C" }
+    \\delimited_span = { open = "'", close = "'", escape = "\\" }
     \\
     },
     .{ .path = "tests/fixtures/grammars/multiline_span_position.toml", .rendered =
@@ -1393,7 +1393,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\[tokens.word]
     \\char_class_run = { start = "A-Z_a-z", "continue" = "A-Z_a-z" }
     \\[tokens.q]
-    \\delimited_span = { open = "'", close = "'", escape = "\u005C" }
+    \\delimited_span = { open = "'", close = "'", escape = "\\" }
     \\[tokens.dot]
     \\literal_set = ["."]
     \\

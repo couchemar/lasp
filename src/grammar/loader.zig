@@ -180,17 +180,6 @@ fn isPunctuation(s: []const u8) bool {
     return false;
 }
 
-// Writes a string with TOML basic-string escaping (backslash and double quote).
-fn writeEscaped(w: anytype, s: []const u8) !void {
-    for (s) |c| {
-        switch (c) {
-            '\\' => try w.writeAll("\\\\"),
-            '"' => try w.writeAll("\\\""),
-            else => try w.writeByte(c),
-        }
-    }
-}
-
 /// One element of a char-set spec: a single byte or an inclusive byte range.
 const SetItem = union(enum) {
     literal: u8,
@@ -231,6 +220,54 @@ const SpecItems = struct {
         return .{ .literal = lo };
     }
 };
+
+/// Worst case of `writeCharSetSpec`: two bytes per member, five per two-member range.
+const max_spec_len = 640;
+
+/// The exact inverse of `SpecItems`: writes the spec text of `cc` with the
+/// spec's own escapes, so `compileCharSet` of the text gives `cc` back. `-` and
+/// `\` are always literal atoms (`\-`, `\\`); the only raw `-` is a range
+/// operator. Runs of two or more ASCII members are ranges; a run is split at
+/// 0x80 because ranges are ASCII-only, and bytes at or above 0x80 are literals.
+/// This is the only writer of spec text. It writes spec text, not a TOML string:
+/// callers pass it through `writeSpecString`.
+fn writeCharSetSpec(cc: tokenizer.CharClass, w: anytype) !void {
+    var b: usize = 0;
+    while (b < 256) {
+        if (!cc.contains(@intCast(b))) {
+            b += 1;
+            continue;
+        }
+        var run_end = b + 1;
+        while (run_end < 256 and cc.contains(@intCast(run_end))) run_end += 1;
+        if (b < 0x80 and run_end - b >= 2) {
+            const ascii_end = @min(run_end, 0x80);
+            try writeSpecAtom(@intCast(b), w);
+            if (ascii_end - b >= 2) {
+                try w.writeByte('-');
+                try writeSpecAtom(@intCast(ascii_end - 1), w);
+            }
+            b = ascii_end;
+        } else {
+            try writeSpecAtom(@intCast(b), w);
+            b += 1;
+        }
+    }
+}
+
+fn writeSpecAtom(c: u8, w: anytype) !void {
+    if (c == '-' or c == '\\') try w.writeByte('\\');
+    try w.writeByte(c);
+}
+
+/// Writes the char-set spec of `cc` as the body of a TOML basic string: the
+/// spec text from `writeCharSetSpec`, escaped once by `writeTomlEscaped`.
+fn writeSpecString(cc: tokenizer.CharClass, w: anytype) !void {
+    var buf: [max_spec_len]u8 = undefined;
+    var spec: std.Io.Writer = .fixed(&buf);
+    try writeCharSetSpec(cc, &spec);
+    try json_escape.writeTomlEscaped(w, spec.buffered());
+}
 
 /// Compiles a char-set spec ("a-zA-Z0-9_") into a CharClass bitset.
 pub fn compileCharSet(spec: []const u8) GrammarError!tokenizer.CharClass {
@@ -1022,7 +1059,7 @@ fn writeLanguageSection(w: anytype, grammar: Grammar) !void {
     try w.writeAll("[language]\n");
     if (grammar.language) |name| {
         try w.writeAll("name = \"");
-        try json_escape.writeJsonEscaped(w, name);
+        try json_escape.writeTomlEscaped(w, name);
         try w.writeAll("\"\n");
     }
     if (grammar.extensions.len > 0) {
@@ -1030,7 +1067,7 @@ fn writeLanguageSection(w: anytype, grammar: Grammar) !void {
         for (grammar.extensions, 0..) |ext, i| {
             if (i > 0) try w.writeAll(", ");
             try w.writeAll("\"");
-            try w.writeAll(ext);
+            try json_escape.writeTomlEscaped(w, ext);
             try w.writeAll("\"");
         }
         try w.writeAll("]\n");
@@ -1048,7 +1085,7 @@ fn writeKeywordsSection(w: anytype, grammar: Grammar) !void {
             for (cat.keywords, 0..) |kw, i| {
                 if (i > 0) try w.writeAll(", ");
                 try w.writeAll("\"");
-                try w.writeAll(kw);
+                try json_escape.writeTomlEscaped(w, kw);
                 try w.writeAll("\"");
             }
             try w.writeAll("]\n");
@@ -1063,7 +1100,7 @@ fn writePatternsSection(w: anytype, grammar: Grammar) !void {
 
 fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
     try w.writeAll("[[patterns]]\ntype = \"");
-    try w.writeAll(pattern.type_name);
+    try json_escape.writeTomlEscaped(w, pattern.type_name);
     try w.writeAll("\"\n");
     try writeSequence(w, grammar, pattern);
     if (pattern.position) |pos| {
@@ -1090,7 +1127,7 @@ fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
             // Capture: bare $field:KIND (the separator/suffix parameter form
             // was removed; modifiers emit as [[patterns.capture]] tables).
             try w.writeAll("$");
-            try w.writeAll(cap.field_name);
+            try json_escape.writeTomlEscaped(w, cap.field_name);
             try w.writeAll(":");
             if (m.kind == .one) {
                 switch (m.kind.one) {
@@ -1100,7 +1137,7 @@ fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
                     else => {},
                 }
             } else if (m.kind == .id) {
-                try w.writeAll(vocabKindName(grammar, m.kind.id));
+                try json_escape.writeTomlEscaped(w, vocabKindName(grammar, m.kind.id));
             }
         } else switch (m.kind) {
             .any => {},
@@ -1108,37 +1145,37 @@ fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
                 .identifier => switch (m.text) {
                     .any => try w.writeAll("identifier"),
                     .exact => |t| {
-                        try w.writeAll(t);
+                        try json_escape.writeTomlEscaped(w, t);
                         try w.writeAll(":IDENTIFIER");
                     },
                 },
                 .number => switch (m.text) {
                     .any => try w.writeAll("number"),
                     .exact => |t| {
-                        try w.writeAll(t);
+                        try json_escape.writeTomlEscaped(w, t);
                         try w.writeAll(":NUMBER");
                     },
                 },
                 .string => switch (m.text) {
                     .any => try w.writeAll("string"),
                     .exact => |t| {
-                        try w.writeAll(t);
+                        try json_escape.writeTomlEscaped(w, t);
                         try w.writeAll(":STRING");
                     },
                 },
                 .keyword => {
-                    if (m.text == .exact) try w.writeAll(m.text.exact);
+                    if (m.text == .exact) try json_escape.writeTomlEscaped(w, m.text.exact);
                 },
                 .operator, .symbol, .delimiter => {
-                    if (m.text == .exact) try w.writeAll(m.text.exact);
+                    if (m.text == .exact) try json_escape.writeTomlEscaped(w, m.text.exact);
                 },
                 else => {},
             },
             .punctuation => {
-                if (m.text == .exact) try w.writeAll(m.text.exact);
+                if (m.text == .exact) try json_escape.writeTomlEscaped(w, m.text.exact);
             },
             .id => |id| {
-                try w.writeAll(vocabKindName(grammar, id));
+                try json_escape.writeTomlEscaped(w, vocabKindName(grammar, id));
             },
         }
         if (elem.is_optional) try w.writeAll("?");
@@ -1158,14 +1195,14 @@ fn writeConstraints(w: anytype, pattern: Pattern) !void {
         try w.print("depth = {d}\n", .{constraint.depth});
         if (constraint.field) |field| {
             try w.writeAll("field = \"");
-            try w.writeAll(field);
+            try json_escape.writeTomlEscaped(w, field);
             try w.writeAll("\"\n");
         }
         try w.writeAll("values = [");
         for (constraint.values, 0..) |val, j| {
             if (j > 0) try w.writeAll(", ");
             try w.writeAll("\"");
-            try w.writeAll(val);
+            try json_escape.writeTomlEscaped(w, val);
             try w.writeAll("\"");
         }
         try w.writeAll("]\n");
@@ -1177,16 +1214,16 @@ fn writeCaptureTables(w: anytype, pattern: Pattern) !void {
         if (cap.separator == null and cap.suffix_set == null) continue :captures;
         try w.writeAll("\n[[patterns.capture]]\n");
         try w.writeAll("field = \"");
-        try w.writeAll(cap.field_name);
+        try json_escape.writeTomlEscaped(w, cap.field_name);
         try w.writeAll("\"\n");
         if (cap.separator) |sep| {
             try w.writeAll("separator = \"");
-            try writeEscaped(w, sep);
+            try json_escape.writeTomlEscaped(w, sep);
             try w.writeAll("\"\n");
         }
         if (cap.suffix_set) |suf| {
             try w.writeAll("suffix = \"");
-            try writeEscaped(w, suf);
+            try json_escape.writeTomlEscaped(w, suf);
             try w.writeAll("\"\n");
         }
     }
@@ -1196,16 +1233,16 @@ fn writeCountTables(w: anytype, pattern: Pattern) !void {
     for (pattern.count_specs) |spec| {
         try w.writeAll("\n[[patterns.count]]\n");
         try w.writeAll("field = \"");
-        try w.writeAll(spec.field);
+        try json_escape.writeTomlEscaped(w, spec.field);
         try w.writeAll("\"\n");
         try w.writeAll("open = \"");
-        try writeEscaped(w, spec.open);
+        try json_escape.writeTomlEscaped(w, spec.open);
         try w.writeAll("\"\n");
         try w.writeAll("close = \"");
-        try writeEscaped(w, spec.close);
+        try json_escape.writeTomlEscaped(w, spec.close);
         try w.writeAll("\"\n");
         try w.writeAll("separator = \"");
-        try writeEscaped(w, spec.separator);
+        try json_escape.writeTomlEscaped(w, spec.separator);
         try w.writeAll("\"\n");
     }
 }
@@ -1214,25 +1251,25 @@ fn writeExtentTable(w: anytype, pattern: Pattern) !void {
     if (pattern.extent) |ext| {
         try w.writeAll("\n[[patterns.extent]]\n");
         try w.writeAll("field = \"");
-        try w.writeAll(ext.field);
+        try json_escape.writeTomlEscaped(w, ext.field);
         try w.writeAll("\"\n");
         switch (ext.mode) {
             .balanced => |b| {
                 try w.writeAll("open = \"");
-                try writeEscaped(w, b.open);
+                try json_escape.writeTomlEscaped(w, b.open);
                 try w.writeAll("\"\n");
                 try w.writeAll("close = \"");
-                try writeEscaped(w, b.close);
+                try json_escape.writeTomlEscaped(w, b.close);
                 try w.writeAll("\"\n");
             },
             .terminator => |t| {
                 if (t.capture) |cap| {
                     try w.writeAll("terminator_capture = \"");
-                    try writeEscaped(w, cap);
+                    try json_escape.writeTomlEscaped(w, cap);
                     try w.writeAll("\"\n");
                 } else {
                     try w.writeAll("terminator = \"");
-                    try writeEscaped(w, t.terminator);
+                    try json_escape.writeTomlEscaped(w, t.terminator);
                     try w.writeAll("\"\n");
                 }
                 if (t.at_column) |c| {
@@ -1248,7 +1285,7 @@ fn writeEmbedTable(w: anytype, pattern: Pattern) !void {
     try w.writeAll("\n[[patterns.embed]]\n");
     if (embed.label) |label| {
         try w.writeAll("label = \"");
-        try writeEscaped(w, label);
+        try json_escape.writeTomlEscaped(w, label);
         try w.writeAll("\"\n");
     }
     if (embed.from == .end) try w.writeAll("from = \"end\"\n");
@@ -1259,12 +1296,12 @@ fn writeBlocksSection(w: anytype, grammar: Grammar) !void {
         try w.writeAll("[blocks]\n");
         if (grammar.blocks.open) |open| {
             try w.writeAll("open = \"");
-            try w.writeAll(open);
+            try json_escape.writeTomlEscaped(w, open);
             try w.writeAll("\"\n");
         }
         if (grammar.blocks.close) |close| {
             try w.writeAll("close = \"");
-            try w.writeAll(close);
+            try json_escape.writeTomlEscaped(w, close);
             try w.writeAll("\"\n");
         }
         if (grammar.blocks.indentation) {
@@ -1285,13 +1322,7 @@ fn writeCommentsSection(w: anytype, grammar: Grammar) !void {
                 if (i > 0) try w.writeAll(", ");
                 try w.writeAll("\"");
                 // Escape backslash and double-quote characters
-                for (prefix) |ch| {
-                    switch (ch) {
-                        '\\' => try w.writeAll("\\\\"),
-                        '"' => try w.writeAll("\\\""),
-                        else => try w.writeByte(ch),
-                    }
-                }
+                try json_escape.writeTomlEscaped(w, prefix);
                 try w.writeAll("\"");
             }
             try w.writeAll("]\n");
@@ -1300,24 +1331,12 @@ fn writeCommentsSection(w: anytype, grammar: Grammar) !void {
         // block delimiters
         if (grammar.comments.block_open) |open| {
             try w.writeAll("block_open = \"");
-            for (open) |ch| {
-                switch (ch) {
-                    '\\' => try w.writeAll("\\\\"),
-                    '"' => try w.writeAll("\\\""),
-                    else => try w.writeByte(ch),
-                }
-            }
+            try json_escape.writeTomlEscaped(w, open);
             try w.writeAll("\"\n");
         }
         if (grammar.comments.block_close) |close| {
             try w.writeAll("block_close = \"");
-            for (close) |ch| {
-                switch (ch) {
-                    '\\' => try w.writeAll("\\\\"),
-                    '"' => try w.writeAll("\\\""),
-                    else => try w.writeByte(ch),
-                }
-            }
+            try json_escape.writeTomlEscaped(w, close);
             try w.writeAll("\"\n");
         }
     }
@@ -1363,20 +1382,20 @@ fn writeTokensSection(w: anytype, grammar: Grammar) !void {
             switch (def.recognizer) {
                 .char_class_run => |r| {
                     try w.writeAll("char_class_run = { start = \"");
-                    try tokenizer.writeCharSetSpec(r.start, w);
+                    try writeSpecString(r.start, w);
                     try w.writeAll("\", \"continue\" = \"");
-                    try tokenizer.writeCharSetSpec(r.cont, w);
+                    try writeSpecString(r.cont, w);
                     try w.writeAll("\" }\n");
                 },
                 .delimited_span => |d| {
                     try w.writeAll("delimited_span = { open = \"");
-                    try w.writeAll(d.open);
+                    try json_escape.writeTomlEscaped(w, d.open);
                     try w.writeAll("\", close = \"");
-                    try w.writeAll(d.close);
+                    try json_escape.writeTomlEscaped(w, d.close);
                     try w.writeAll("\"");
                     if (d.escape) |esc| {
                         try w.writeAll(", escape = \"");
-                        try tokenizer.writeCharSpec(esc, w);
+                        try json_escape.writeTomlEscaped(w, &.{esc});
                         try w.writeAll("\"");
                     }
                     try w.writeAll(" }\n");
@@ -1386,13 +1405,7 @@ fn writeTokensSection(w: anytype, grammar: Grammar) !void {
                     for (lits, 0..) |lit, j| {
                         if (j > 0) try w.writeAll(", ");
                         try w.writeAll("\"");
-                        for (lit) |ch| {
-                            switch (ch) {
-                                '\\' => try w.writeAll("\\\\"),
-                                '"' => try w.writeAll("\\\""),
-                                else => try w.writeByte(ch),
-                            }
-                        }
+                        try json_escape.writeTomlEscaped(w, lit);
                         try w.writeAll("\"");
                     }
                     try w.writeAll("]\n");

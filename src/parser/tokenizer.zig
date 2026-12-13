@@ -54,36 +54,6 @@ pub const CharClass = struct {
     }
 };
 
-/// Serializes a CharClass back into a canonical char-set spec string
-/// (runs as `lo-hi`, singles literal, ambiguous bytes `\u`-escaped).
-pub fn writeCharSetSpec(cc: CharClass, w: anytype) !void {
-    var b: usize = 0;
-    while (b < 256) {
-        if (!cc.bits[b]) {
-            b += 1;
-            continue;
-        }
-        var run_end = b + 1;
-        while (run_end < 256 and cc.bits[run_end]) run_end += 1;
-        const len = run_end - b;
-        if (len == 1) {
-            try writeCharSpec(@intCast(b), w);
-        } else {
-            try writeCharSpec(@intCast(b), w);
-            try w.writeByte('-');
-            try writeCharSpec(@intCast(run_end - 1), w);
-        }
-        b = run_end;
-    }
-}
-
-pub fn writeCharSpec(c: u8, w: anytype) !void {
-    switch (c) {
-        '"', '\\', '-' => try w.print("\\u{X:0>4}", .{c}),
-        else => try w.writeByte(c),
-    }
-}
-
 pub const CharClassRun = struct {
     start: CharClass,
     cont: CharClass,

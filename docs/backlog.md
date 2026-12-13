@@ -348,7 +348,6 @@ matching, and the example Erlang grammar.
 
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
-- **`formatGrammar` renders `"` and `\` in `[tokens]` spans as invalid TOML.** `delimited_span = { open = "\"", ... escape = "\\" }` in `erlang.toml` renders as `open = """` and `escape = "\u005C"`; the characterization test in `main_test.zig` pins that text. Escape the strings the way `writeJsonString` does, then update the pinned rendering.
 
 ## Follow-ups from quint-oracle (unspecced; each needs its own spec)
 Rule: model complex logic first (`AGENTS.md`); each item starts with the Quint model.
