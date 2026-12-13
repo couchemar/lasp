@@ -38,12 +38,12 @@ digraph lasp_deps {
     "hasAcceptedFlag" [label="hasAcceptedFlag"];
     "hasAnyFlag" [label="hasAnyFlag"];
     "hasJsonl" [label="hasJsonl"];
+    "hasVersionFlag" [label="hasVersionFlag"];
     "helpScan" [label="helpScan"];
     "helpText" [label="helpText"];
     "ignoredWithoutGrammar" [label="ignoredWithoutGrammar"];
     "isCommandToken" [label="isCommandToken"];
     "isFlagSpelling" [label="isFlagSpelling"];
-    "isHelpFlag" [label="isHelpFlag"];
     "isNone" [label="isNone"];
     "isUselessOverride" [label="isUselessOverride"];
     "knownId" [label="knownId"];
@@ -566,7 +566,7 @@ digraph lasp_deps {
   "grammarTokens" -> "tokenizeWithVocab";
   "hasAcceptedFlag" -> "eql";
   "hasRequiredMatch" -> "requiredMatchCount";
-  "helpScan" -> "isHelpFlag";
+  "hasVersionFlag" -> "matchesAny";
   "ignoredWithoutGrammar" -> "eql";
   "ignoredWithoutGrammar" -> "flagUsed";
   "init" -> "count";
@@ -580,7 +580,6 @@ digraph lasp_deps {
   "isCommandToken" -> "findSpec";
   "isCommandToken" -> "matchesAny";
   "isFlagSpelling" -> "matchesAny";
-  "isHelpFlag" -> "eql";
   "isKeyword" -> "eql";
   "isReservedEventKey" -> "eql";
   "isStructural" -> "eql";
@@ -683,6 +682,7 @@ digraph lasp_deps {
   "parseArgsAlloc" -> "findSpec";
   "parseArgsAlloc" -> "hasAnyFlag";
   "parseArgsAlloc" -> "hasJsonl";
+  "parseArgsAlloc" -> "hasVersionFlag";
   "parseArgsAlloc" -> "helpScan";
   "parseArgsAlloc" -> "isCommandToken";
   "parseArgsAlloc" -> "parseSubcommand";

@@ -235,7 +235,7 @@ LASP is pre-release. Do not keep compatibility with earlier formats or APIs: rem
 ## Conventions
 
 - When a fix or feature lands, add an entry under `[Unreleased]` in `CHANGELOG.md` (Keep a Changelog format), referencing the issue number when there is one.
-- The last step of every implementation cycle is baking the stable binary (`zig build && cp zig-out/bin/lasp .bin/lasp`), and it runs only after the user confirms the fresh-cache suite.
+- The last step of every implementation cycle is baking the stable binary (`zig build && cp zig-out/bin/lasp .bin/lasp`), and it runs only after the user confirms the suite (`nix develop --command zig build test --summary all`; deleting `.zig-cache` first is not needed).
 
 - Full CLI reference and the executable contract's step vocabulary: [AGENT_USAGE.md](AGENT_USAGE.md). Overview, quick start, a minimal grammar, example output, confidence and partial code, architecture in brief, directory layout: [README.md](README.md). History: [CHANGELOG.md](CHANGELOG.md).
 - Keep `README.md` accurate in the same change that makes it wrong. A change to commands, flags, output fields or format, grammar keys, confidence or partial-event rules, the directory layout, or the graph-regeneration steps updates the README section it touches. Every command and output shown in the README must run and match the current binary; check the README examples before finishing such a change. The README stays short: detailed rules belong in AGENT_USAGE.md, internals in the code and `docs/`, plans in [docs/backlog.md](docs/backlog.md).
