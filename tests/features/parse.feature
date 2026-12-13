@@ -110,7 +110,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "module_attr", "start": 0, "end": 14, "line": 1, "confidence": 0.64, "col": 0, "name": "sample" }, { "type": "function", "start": 82, "end": 86, "line": 5, "confidence": 1.00, "col": 0, "name": "add" }, { "type": "function", "start": 107, "end": 113, "line": 8, "confidence": 1.00, "col": 0, "name": "hello" }, { "type": "call", "start": 122, "end": 132, "line": 9, "confidence": 1.00, "col": 4, "callee": "io", "name": "format" } ] }
+      { "events": [ { "type": "module", "start": 0, "end": 14, "line": 1, "confidence": 1.00, "col": 0, "name": "sample" }, { "type": "export", "start": 17, "end": 25, "line": 2, "confidence": 1.00, "col": 0 }, { "type": "spec", "start": 36, "end": 46, "line": 4, "confidence": 1.00, "col": 0, "name": "add" }, { "type": "function", "start": 82, "end": 86, "line": 5, "confidence": 1.00, "col": 0, "name": "add" }, { "type": "function", "start": 107, "end": 113, "line": 8, "confidence": 1.00, "col": 0, "name": "hello" }, { "type": "call", "start": 122, "end": 132, "line": 9, "confidence": 1.00, "col": 4, "callee": "io", "name": "format" } ] }
       """
     And stderr is empty
   Scenario: names-only with an extent field prints names not offsets

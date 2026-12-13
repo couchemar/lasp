@@ -22,6 +22,14 @@ is a new union variant plus a parse branch, not a rework:
   currently exclude (dogfooding report 2026-10-23).
 - **Numeric-base recognizer** — base prefixes (`0x`, `2#`, `16#`) and underscore digit
   separators as first-class number recognition.
+- **Number recognizer with an optional fraction** — a grammar with `[tokens]` replaces the
+  built-in profile, but no recognizer reproduces its number rule (digits, then `.` only when a
+  digit follows, then an optional exponent). `char_class_run` with `continue = "0-9"` splits
+  `1.5` into `1`, `.`, `5`; adding `.` to `continue` swallows a form-ending `.` (`X = 1.` in
+  Erlang). Seen in `examples/grammars/erlang.toml` since its attributes became `[tokens]`
+  keywords (2026-12-13): float literals tokenize as three tokens there, while the grammars
+  without `[tokens]` keep them whole. No shipped pattern depends on it yet; it affects
+  `--tokens` output and region evidence.
 - **Reusable `[tokens]` presets** — ship profiles (C-family, Erlang, Forth, asm) as example
   grammars; ties into the `--lang` idea below.
 
@@ -49,7 +57,8 @@ docs do not say so plainly.
 mention, or filter on the score? Did it read the source anyway? Were low scores less accurate?
 Run the same task with confidence shown and hidden, and compare tool calls and final correctness.
 Corpus measured 2026-11-27: 12,825 events on the example grammars, 2 below 1.0 (both
-`module_attr` 0.64 in erlang.toml, a fixed relaxed-keyword effect, identical on every match).
+`module_attr` 0.64 in erlang.toml, a fixed relaxed-keyword effect, identical on every match;
+that pattern is gone, so `erlang.toml` now emits 1.00 on `sample.erl`).
 Every sub-1.0 value seen is a grammar-quality signal, not a fact about the source, so traces
 should use grammars with optionals or undeclared keywords (agent-authored ones), and the counts
 should be repeated on consumer projects' `.lasp/grammars`. Only then decide whether
@@ -82,7 +91,7 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
   without that is noise.
 - **Grammar diagnostics, separate from event scores** (user notes, 2026-11-28). Whether a pattern
   literal is declared in `[keywords]` is a fact about the grammar, known at load time; today it
-  lowers every matching event by the same fixed amount (`module_attr` always 0.64). Report it once
+  lowers every matching event by the same fixed amount (`pub_function` 0.43 on a Zig grammar without keywords). Report it once
   at load (a warning on stderr, or a `lasp check <grammar>` command), together with the
   undeclared-keyword lint and a missing `[comments]` hint, instead of per-event fields. Whether
   relaxed matches should then keep their lower score is a scoring change and waits for the study.
@@ -194,7 +203,7 @@ the pattern's tokens: no block or parent context, no neighboring tokens, no repo
 `AGENT_USAGE.md` and `templates/AGENTS.lasp-consumer.md` call the score "how certain the parser
 is", "statistically likely", and advise LLM escalation below 0.8; none says it is a weighted
 evidence ratio (matched weights / pattern max, × `prior`) or uncalibrated. Their band tables are
-also wrong: one relaxed keyword gives 0.43-0.64 in practice (`module_attr` 0.64 in erlang.toml;
+also wrong: one relaxed keyword gives 0.43-0.64 in practice (measured before the 2026-12 `erlang.toml` rewrite: `module_attr` 0.64;
 0.43-0.56 on zig.toml without keywords), not the documented 0.7-0.9. Wiring the noise input, context-aware scoring, or
 calibration waits for the actionability study above; do not change the score before it reports.
 
@@ -339,8 +348,8 @@ matching, and the example Erlang grammar.
 
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
+- **`formatGrammar` renders `"` and `\` in `[tokens]` spans as invalid TOML.** `delimited_span = { open = "\"", ... escape = "\\" }` in `erlang.toml` renders as `open = """` and `escape = "\u005C"`; the characterization test in `main_test.zig` pins that text. Escape the strings the way `writeJsonString` does, then update the pinned rendering.
 - **Silently empty directory query.** `lasp query 'call[callee="X"]' src --grammar-dir examples/grammars` prints `[]` and exits 0, because `examples/grammars/zig.toml` declares no `[language] extensions`, so no file is matched. The single-file query with `-g` finds the calls. Options: a stderr hint when no file in the target matches any grammar, `extensions = [".zig"]` in the shipped `zig.toml`, or both. A hint is a CLI change (scenario first).
-- **Zero-fire patterns in `erlang.toml`.** `./tools/dead_patterns.sh` reports `module`, `export`, `spec`, `type` and `record` as never firing, although the corpus has Erlang files. Check whether the corpus lacks these attributes or the patterns are wrong (most other zero-fire patterns only mean the corpus lacks the construct).
 - **`regions` shows full coverage with score 0.** On `tests/fixtures/regions/sources/heredoc.sh` with `examples/grammars`, line 1 lists every candidate at coverage 1.00 and score 0.00 and is `prose`. It follows the diversity rule (`k = 0` gives score 0) but reads as a contradiction; the `--evidence` output could show `k` or say why the score is 0.
 
 ## Follow-ups from quint-oracle (unspecced; each needs its own spec)
@@ -470,7 +479,7 @@ in an agent/sidecar layer that consumes LASP's `--alternatives` output, not in t
 
 ## Open question from dogfooding
 
-- **Macro-invocation false positives** (`?MACRO(...)`): sample checked 2026-12-13 — `f(X) -> ?MACRO(X), g(X).` with `erlang.toml` emits only `module_attr` and `function f`, no `call` for `?MACRO(...)` (depth-1 `not` constraints at `erlang.toml` lines 30-38). One sample only; pin with a scenario before closing.
+- **Macro-invocation false positives** (`?MACRO(...)`): sample rechecked with the attribute-token grammar — `f(X) -> ?MACRO(X), g(X).` with `erlang.toml` emits only `function f`, no event for `?MACRO(...)` (`?` is a symbol token and `MACRO(` is not at line start). One sample only; pin with a scenario before closing.
 
 ## Build / packaging
 

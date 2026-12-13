@@ -1,57 +1,60 @@
 [language]
 name = "erlang"
-
 [keywords]
-declaration = ["-module", "-export", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref", "-export_type"]
+declaration = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"]
 control = ["case", "of", "end", "if", "when", "try", "catch", "after", "receive", "begin", "maybe", "else"]
 function = ["fun"]
-
+# An attribute is one token: the dash and its name together. The names
+# module, export, spec, type and record stay ordinary identifiers elsewhere,
+# so `type(X) -> X.` is a function and `erlang:module(x)` is a call.
+# A grammar with [tokens] defines its whole token language, so the rest
+# mirrors the built-in profile. Order is priority: the attribute literals come
+# before the bare "-" operator (the longest literal wins within a kind).
+# Known limits: `number` is digits only, so a float such as 1.5 is three
+# tokens (1 . 5); no recognizer keeps the fraction without also swallowing a
+# form-ending "." (see the backlog). The attribute literals are not anchored
+# to line start, so "-type" in the middle of an expression is one token too.
+[tokens]
+keyword = { literal_set = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"] }
+identifier = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
+string = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
+quoted_atom = { delimited_span = { open = "'", close = "'", escape = "\\" } }
+number = { char_class_run = { start = "0-9", continue = "0-9" } }
+operator = { literal_set = ["+", "-", "*", "/", "=", "<", ">", "!", "&", "|", "^", "~"] }
+delimiter = { literal_set = ["(", ")", "{", "}", "[", "]"] }
+symbol = { literal_set = [",", ";", ":", ".", "@", "?"] }
 [[patterns]]
 type = "module"
 sequence = ["-module", "(", "$name:IDENTIFIER"]
-
-
-[[patterns]]
-type = "module_attr"
-sequence = ["-", "module", "(", "$name:IDENTIFIER"]
 [[patterns]]
 type = "export"
 sequence = ["-export", "("]
-
 [[patterns]]
 type = "spec"
 sequence = ["-spec", "$name:IDENTIFIER", "("]
-
 [[patterns]]
 type = "function"
 sequence = ["$name:IDENTIFIER", "("]
 position = "start"
-
 [[patterns.constraints]]
 type = "not"
-depth = 4
+depth = 1
 values = ["-spec", "-type"]
-
 [[patterns.constraints]]
 type = "not"
 depth = 1
 values = ["fun", "="]
-
 [[patterns]]
 type = "call"
 sequence = ["$callee:IDENTIFIER", ":", "$name:IDENTIFIER", "("]
-
 [[patterns]]
 type = "type"
 sequence = ["-type", "$name:IDENTIFIER"]
-
 [[patterns]]
 type = "record"
 sequence = ["-record", "(", "$name:IDENTIFIER"]
-
 [blocks]
 open = "begin"
 close = "end"
-
 [comments]
 line = ["%"]

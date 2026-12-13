@@ -107,6 +107,14 @@ Feature: grammar features end to end
       { "events": [ { "type": "msg", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "s": "\"hello\"" }, { "type": "num", "start": 8, "end": 10, "line": 2, "confidence": 1.00, "col": 0, "n": "42" }, { "type": "msg", "start": 11, "end": 16, "line": 3, "confidence": 1.00, "col": 0, "s": "\"key\"" } ] }
       """
     And stderr is empty
+  Scenario: erlang grammar keeps attribute names as ordinary identifiers elsewhere
+    When I run "parse tests/fixtures/erlang_keyword_names.erl -g examples/grammars/erlang.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "module", "start": 0, "end": 9, "line": 1, "confidence": 1.00, "col": 0, "name": "m" }, { "type": "function", "start": 12, "end": 17, "line": 2, "confidence": 1.00, "col": 0, "name": "type" }, { "type": "function", "start": 26, "end": 31, "line": 3, "confidence": 1.00, "col": 0, "name": "spec" }, { "type": "function", "start": 40, "end": 42, "line": 4, "confidence": 1.00, "col": 0, "name": "f" }, { "type": "call", "start": 47, "end": 61, "line": 4, "confidence": 1.00, "col": 7, "callee": "erlang", "name": "module" } ] }
+      """
+    And stderr is empty
   Scenario: erlang tokens grammar detects a call
     When I run "parse tests/fixtures/sample.erl -g examples/grammars/erlang_tokens.toml --node call"
     Then the exit code is 0

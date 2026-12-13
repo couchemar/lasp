@@ -116,7 +116,7 @@ sequence = ["Config:IDENTIFIER", ".", "$method:IDENTIFIER", "("]
 | `line`               | Tokens until newline                       |
 
 ## Authoring rules (present tense)
-- Operator tokens match single characters only: the tokenizer emits one `operator` token per operator character, so a multi-character literal like `"->"` compiles but never matches. A quoted punctuation element matches `operator`, `symbol` and `delimiter` tokens by exact text, so sigil constructs anchor directly: `["-", "module", "("]` for Erlang `-module(...)`, `["&", "$callee:IDENTIFIER"]`, `["@", ...]`, `["?", ...]`.
+- Operator tokens match single characters only: the tokenizer emits one `operator` token per operator character, so a multi-character literal like `"->"` compiles but never matches. A quoted punctuation element matches `operator`, `symbol` and `delimiter` tokens by exact text, so sigil constructs anchor directly: `["&", "$callee:IDENTIFIER"]`, `["@", ...]`, `["?", ...]`.
 - In a `[tokens]` grammar, a pattern that captures a keyword-shaped token (`$name:word`) must come after the single-keyword patterns it would shadow.
 - Patterns with identical sequences coexist. The shared trie terminal keeps every colliding pattern's event in grammar order and each competes as a candidate. Route matches with `position` and `[[patterns.constraints]]`, for example `position = "start"` on `function` so column-0 `foo(` is a definition and indented `bar(` a `call`, or lower one with `prior`.
 - Captures are single-token unless a `[[patterns.capture]]` table is declared for the field (dotted paths such as `BeamApp.Processor.Manifest`, sigil suffixes such as `resolve_type!`).

@@ -1032,17 +1032,13 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\name = "erlang"
     \\
     \\[keywords]
-    \\declaration = ["-module", "-export", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref", "-export_type"]
+    \\declaration = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"]
     \\control = ["case", "of", "end", "if", "when", "try", "catch", "after", "receive", "begin", "maybe", "else"]
     \\function = ["fun"]
     \\
     \\[[patterns]]
     \\type = "module"
     \\sequence = ["-module", "(", "$name:IDENTIFIER"]
-    \\
-    \\[[patterns]]
-    \\type = "module_attr"
-    \\sequence = ["-", "module", "(", "$name:IDENTIFIER"]
     \\
     \\[[patterns]]
     \\type = "export"
@@ -1059,7 +1055,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\
     \\[[patterns.constraints]]
     \\type = "not"
-    \\depth = 4
+    \\depth = 1
     \\values = ["-spec", "-type"]
     \\
     \\[[patterns.constraints]]
@@ -1085,6 +1081,24 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\
     \\[comments]
     \\line = ["%"]
+    \\
+    \\[tokens]
+    \\[tokens.keyword]
+    \\literal_set = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"]
+    \\[tokens.identifier]
+    \\char_class_run = { start = "A-Z_a-z", "continue" = "0-9A-Z_a-z" }
+    \\[tokens.string]
+    \\delimited_span = { open = """, close = """, escape = "\u005C" }
+    \\[tokens.quoted_atom]
+    \\delimited_span = { open = "'", close = "'", escape = "\u005C" }
+    \\[tokens.number]
+    \\char_class_run = { start = "0-9", "continue" = "0-9" }
+    \\[tokens.operator]
+    \\literal_set = ["+", "-", "*", "/", "=", "<", ">", "!", "&", "|", "^", "~"]
+    \\[tokens.delimiter]
+    \\literal_set = ["(", ")", "{", "}", "[", "]"]
+    \\[tokens.symbol]
+    \\literal_set = [",", ";", ":", ".", "@", "?"]
     \\
     },
     .{ .path = "examples/grammars/erlang_tokens.toml", .rendered =

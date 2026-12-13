@@ -899,9 +899,9 @@ test "example grammar: erlang.toml parses without errors" {
             try testing.expectEqual(PositionConstraint.start, p.position.?);
             // Verify constraints replaced exclude/not_preceded_by
             try testing.expectEqual(@as(usize, 2), p.constraints.len);
-            // First constraint: depth=4 lookback (replaces exclude)
+            // First constraint: depth=1 preceding token (spec/type lines carry no function event)
             try testing.expectEqual(ConstraintType.not, p.constraints[0].type);
-            try testing.expectEqual(@as(u8, 4), p.constraints[0].depth);
+            try testing.expectEqual(@as(u8, 1), p.constraints[0].depth);
             try testing.expect(p.constraints[0].field == null);
             try testing.expectEqual(@as(usize, 2), p.constraints[0].values.len);
             try testing.expectEqualStrings("-spec", p.constraints[0].values[0]);

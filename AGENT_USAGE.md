@@ -1118,7 +1118,7 @@ The score reflects matched evidence, not a calibrated probability.
 |-------|---------------|
 | 1.0 | Every element matched with its expected token kind, no `prior` below 1.0 |
 | about 0.8 | One absent `?` optional element (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]`, a full event at EOF or before another token) |
-| about 0.4–0.7 | One relaxed keyword. The value depends on pattern length: 0.56 for a three-element `fn name (` pattern, 0.69 for a five-element one, 0.64 for `module_attr` in `erlang.toml`, 0.43 for `pub_function` in a Zig grammar without keywords |
+| about 0.4–0.7 | One relaxed keyword. The value depends on pattern length: 0.56 for a three-element `fn name (` pattern, 0.69 for a five-element one, 0.43 for `pub_function` in a Zig grammar without keywords |
 | lower | A partial prefix (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "("]`), more relaxed keywords or absent optionals, or a `prior` below 1.0 (`prior = 0.5` halves the score) |
 | < 0.3 | Filtered out (not emitted) |
 
