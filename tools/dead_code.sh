@@ -15,6 +15,9 @@
 # The analysis is name-based. Limits: it cannot see same-name collisions,
 # write-only locals, test-only fields, transitively dead types, discarded
 # parameters, or duplicate shapes.
+# Section 2 may also list functions used only by tools/*.zig generators
+# (outside the src/** scan), e.g. usage_docs check/formatDrift, which
+# tools/gen_usage_docs.zig (`zig build docs`) calls.
 set -u
 
 # --- All Zig-specific knowledge lives here ---------------------------------

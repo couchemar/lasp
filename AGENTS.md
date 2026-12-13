@@ -104,7 +104,7 @@ Section 1 `Unreferenced functions` lists production functions nothing mentions; 
 ```bash
 ./tools/reachable.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Lists production functions unreachable from `main` and from any mention in tests, over a name-based reference graph (an identifier token inside a function body is an edge; test files via `tools/test_files.inc` and test blocks via the test-block grammar supply the test roots). It catches chains only a dead function mentions, which the dead-code report cannot see. Attribution uses nearest preceding definition starts, not grammar extents (a return-type `struct {...}` brace can end an extent early). Exit 0 on a report, 2 on a usage or tool failure.
+Lists production functions unreachable from `main` and from any mention in tests, over a name-based reference graph (an identifier token inside a function body is an edge; test files via `tools/test_files.inc` and test blocks via the test-block grammar supply the test roots). It catches chains only a dead function mentions, which the dead-code report cannot see. Attribution uses the nearest preceding start among function definitions and top-level declarations (column-0 `const`/`var`, `comptime {`; `tests/fixtures/grammars/zig_toplevel.toml`), not grammar extents: after a function start a reference is an edge from that function, after a top-level declaration it is a file-level root. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Dead-patterns report (shipped grammars on `src/**` + `tests/fixtures/**`):**
 ```bash

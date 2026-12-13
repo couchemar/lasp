@@ -6,8 +6,13 @@ token naming a defined function B occurs inside A's body (references count,
 not only calls, so value uses are edges too). Roots are main and every
 defined name mentioned in tests (test blocks in production files and whole
 test files; the test-file list comes from tools/test_files.inc through the
-environment). A breadth-first walk from the roots marks the reachable set;
-every other production definition is reported.
+environment). Each identifier belongs to the nearest preceding start among
+function definitions and top-level declarations (column-0 const/var and
+comptime blocks, from the top-level grammar): after a function start it is an
+edge from that function, wherever the function's grammar extent ended; after
+a top-level declaration it is a file-level reference and a root. A
+breadth-first walk from the roots marks the reachable set; every other
+production definition is reported.
 
 Limits: same-name collisions are conflated (one graph node per name) and
 method-style references count under the method name.
@@ -22,6 +27,7 @@ from collections import defaultdict, deque
 
 ZIG_GRAMMAR = "examples/grammars/zig.toml"
 TEST_BLOCK_GRAMMAR = "tests/fixtures/grammars/zig_test_blocks.toml"
+TOPLEVEL_GRAMMAR = "tests/fixtures/grammars/zig_toplevel.toml"
 SCAN_GLOB = "src/**/*.zig"
 DEF_TYPES = {"function", "pub_function"}
 ROOTS = {"main"}
@@ -64,6 +70,7 @@ def main():
     edges = defaultdict(set)
     mentions_prod = defaultdict(int)
     mentions_test = defaultdict(int)
+    file_roots = set()
     for f in files:
         with open(f, "rb") as fh:
             src = fh.read()
@@ -87,15 +94,19 @@ def main():
                 if e.get("type") in DEF_TYPES and "name" in e and not in_test(e["start"]):
                     file_defs.append((e["start"], e["name"]))
                     defs[e["name"]].append((f, e["line"]))
+            for e in run(lasp, ["parse", f, "-g", TOPLEVEL_GRAMMAR, "--jsonl"]):
+                if not in_test(e["start"]):
+                    file_defs.append((e["start"], None))
         file_defs.sort()
         def_starts = [d[0] for d in file_defs]
 
-        def enclosing_name(pos):
-            # Nearest preceding definition start wins: definitions are
-            # sequential in a file, and a grammar extent can end early (a
-            # return-type struct brace), so body_end is not a safe region end.
+        def enclosing_def(pos):
+            # Nearest preceding start wins: a function start gives an edge
+            # source, a top-level declaration start (name None) a root region.
+            # Grammar extent ends are not used: a return-type struct brace
+            # can end an extent early.
             i = bisect_right(def_starts, pos) - 1
-            return file_defs[i][1] if i >= 0 else None
+            return file_defs[i] if i >= 0 else None
 
         for t in run(lasp, ["parse", f, "--jsonl"]):
             if t.get("type") != "identifier":
@@ -105,13 +116,16 @@ def main():
                 mentions_test[name] += 1
             else:
                 mentions_prod[name] += 1
-                caller = enclosing_name(t["start"])
-                if caller is not None and caller != name:
-                    edges[caller].add(name)
+                caller = enclosing_def(t["start"])
+                if caller is None or caller[1] is None:
+                    # File-level code (initializers, comptime blocks): root.
+                    file_roots.add(name)
+                elif caller[1] != name:
+                    edges[caller[1]].add(name)
 
     reachable = set()
     queue = deque()
-    for r in sorted((ROOTS | set(mentions_test)) & set(defs)):
+    for r in sorted((ROOTS | set(mentions_test) | file_roots) & set(defs)):
         if r not in reachable:
             reachable.add(r)
             queue.append(r)
@@ -126,7 +140,7 @@ def main():
     never = 0
     sites = 0
     print("LASP reachability report (binary: %s)" % lasp)
-    print("note: name-based; same-name collisions conflated; method-style references count under the method name; roots are main and every name mentioned in tests")
+    print("note: name-based; same-name collisions conflated; method-style references count under the method name; roots are main, names mentioned in tests, and names referenced from file-level code")
     print("== Unreachable from main and tests ==")
     for name in unreachable:
         prod_refs = mentions_prod[name] - len(defs[name])
