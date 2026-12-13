@@ -45,6 +45,12 @@ $L query '*[name="parseArgs"]' src/cli/args.zig -g examples/grammars/zig.toml --
 $L query 'call[callee="formatCliError"]' src/main.zig -g examples/grammars/zig.toml --names-only
 ```
 
+**Find call sites across a tree (directory mode applies `[language] extensions`; the shipped `zig.toml` declares `.zig`):**
+```bash
+$L query 'call[callee="hasAnyFlag"]' src --grammar-dir examples/grammars --jsonl
+```
+A grammar without extensions never matches in directory mode; when no file matches, stdout is `[]` and stderr carries one `hint:` line.
+
 **Refactor safety net — diff structure before/after:**
 ```bash
 $L parse src/foo.zig -g examples/grammars/zig.toml --node function --names-only > /tmp/before.txt

@@ -96,7 +96,7 @@ const row_grammar_dir: FlagSpec = .{
     .spellings = &.{"--grammar-dir"},
     .kind = .{ .value = .grammar_dir },
     .value_name = "<dir>",
-    .summary = "Run every grammar in the directory, ignoring extensions",
+    .summary = "Grammar directory: every grammar runs on a file; on a directory, only those matching by extension",
 };
 const row_node: FlagSpec = .{
     .spellings = &.{ "--node", "-n" },

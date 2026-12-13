@@ -1,5 +1,6 @@
 [language]
 name = "forth"
+extensions = [".fs", ".fth", ".4th", ".forth"]
 
 [tokens]
 # Literal-set kinds are declared BEFORE the word run so `:` and `;` win the

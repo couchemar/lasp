@@ -88,6 +88,26 @@ pub fn grammarMatches(grammar: grammar_loader.Grammar, basename: []const u8) boo
     return false;
 }
 
+/// The one decision behind the directory-mode hint: the set is non-empty, the
+/// target has at least one file, and no file matches any grammar. An empty
+/// target has nothing to be misconfigured, so it gets no hint.
+pub fn noFileMatches(set: []const LoadedGrammar, paths: []const []const u8) bool {
+    if (set.len == 0 or paths.len == 0) return false;
+    for (paths) |rel| {
+        const base = fileBasename(rel);
+        for (set) |lg| {
+            if (grammarMatches(lg.grammar, base)) return false;
+        }
+    }
+    return true;
+}
+/// True when at least one grammar of the set declares no extensions.
+pub fn anyLacksExtensions(set: []const LoadedGrammar) bool {
+    for (set) |lg| {
+        if (lg.grammar.extensions.len == 0) return true;
+    }
+    return false;
+}
 /// Grammars of the default dir (.lasp/grammars); an absent or not-a-directory
 /// default yields an empty slice.
 pub fn loadDefaultGrammars(io: std.Io, allocator: std.mem.Allocator) ![]LoadedGrammar {

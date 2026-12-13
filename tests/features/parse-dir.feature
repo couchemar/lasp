@@ -51,6 +51,28 @@ Feature: parse-dir results
       """
       []
       """
+    And stderr is "hint: no file under tests/fixtures/dir_txt_only matches the extensions of any grammar\n"
+  Scenario: a grammar without extensions never matches and the hint says so
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_noext_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      []
+      """
+    And stderr is "hint: no file under tests/fixtures/dir_sample matches the extensions of any grammar; grammars without [language] extensions never match in directory mode\n"
+  Scenario: --jsonl keeps stdout empty and still prints the hint
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_noext_dir --jsonl"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is "hint: no file under tests/fixtures/dir_sample matches the extensions of any grammar; grammars without [language] extensions never match in directory mode\n"
+  Scenario: no hint when some grammar matches a file even if another has no extensions
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_mixed_ext_dir --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "file": "a.erl", "grammar": "a_erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      { "file": "sub/c.erl", "grammar": "a_erlang.toml", "language": "erlang", "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      """
     And stderr is empty
   Scenario: two grammars for one extension give two entries per file
     When I run "parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_multi_dir"

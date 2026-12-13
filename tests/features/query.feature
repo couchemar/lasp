@@ -328,6 +328,22 @@ Feature: query results
       """
     And stderr is empty
 
+  Scenario: a directory query with no matching file prints the empty array and a hint
+    When I run "query function tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_noext_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      []
+      """
+    And stderr is "hint: no file under tests/fixtures/dir_sample matches the extensions of any grammar; grammars without [language] extensions never match in directory mode\n"
+  Scenario: a directory query that matches files but finds nothing has no hint
+    When I run "query nosuchtype tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir"
+    Then the exit code is 0
+    And stdout is:
+      """
+      []
+      """
+    And stderr is empty
   Scenario: --names-only is rejected for a directory target
     When I run "query function tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --names-only"
     Then the exit code is 1

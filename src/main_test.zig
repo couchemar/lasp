@@ -1030,6 +1030,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     .{ .path = "examples/grammars/erlang.toml", .rendered =
     \\[language]
     \\name = "erlang"
+    \\extensions = [".erl", ".hrl"]
     \\
     \\[keywords]
     \\declaration = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"]
@@ -1104,6 +1105,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     .{ .path = "examples/grammars/erlang_tokens.toml", .rendered =
     \\[language]
     \\name = "erlang"
+    \\extensions = [".erl", ".hrl"]
     \\
     \\[[patterns]]
     \\type = "call"
@@ -1139,6 +1141,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     .{ .path = "examples/grammars/forth_tokens.toml", .rendered =
     \\[language]
     \\name = "forth"
+    \\extensions = [".fs", ".fth", ".4th", ".forth"]
     \\
     \\[[patterns]]
     \\type = "definition"
@@ -1183,6 +1186,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     .{ .path = "examples/grammars/zig.toml", .rendered =
     \\[language]
     \\name = "zig"
+    \\extensions = [".zig"]
     \\
     \\[keywords]
     \\function = ["fn", "pub"]

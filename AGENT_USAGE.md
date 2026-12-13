@@ -87,7 +87,7 @@ Arguments and flags of `parse` (generated from the command table; `zig build doc
 |---|---|
 | `<file\|->` | Source file path, or '-' to read from standard input |
 | `-g, --grammar <path>` | Grammar TOML file; without a grammar, raw tokens are printed |
-| `--grammar-dir <dir>` | Run every grammar in the directory, ignoring extensions |
+| `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
 | `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
 | `--names-only` | Print the first capture of each event, one per line (needs a grammar) |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
@@ -198,7 +198,7 @@ Arguments and flags of `parse-dir` (generated from the command table; `zig build
 | Argument / flag | Meaning |
 |---|---|
 | `<dir>` | Directory to parse |
-| `--grammar-dir <dir>` | Run every grammar in the directory, ignoring extensions |
+| `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
 | `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
 | `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
@@ -215,6 +215,17 @@ Behavior:
   broader documented suffix).
 - A file is parsed once **per matching grammar** (multi-grammar-per-extension
   yields one entry per grammar), and unmatched files are skipped silently.
+- A grammar without `[language] extensions` never matches in directory mode.
+  When the set has at least one grammar and the directory has at least one
+  file but no file matches any grammar, stdout and the exit code are the same
+  as for any empty result (`[]` or no lines, exit 0) and stderr gets one line:
+  `hint: no file under <dir> matches the extensions of any grammar`, with
+  `; grammars without [language] extensions never match in directory mode`
+  appended when some grammar of the set declares none. The hint is not printed
+  when any file matches (even if another grammar has no extensions) or when
+  the directory has no files. The same rule covers directory `query`
+  (`enclosing` and `regions` take one file); `calibrate` keeps its own `no labeled corpus files`
+  error. `--jsonl` does not change it.
 - Entries are sorted by the relative `file` path in byte order (the order of
   `LC_ALL=C sort`), then by grammar filename for a file matched by several
   grammars. Wrapped JSON, `--jsonl` and `--node` keep that order. Byte order
@@ -408,7 +419,7 @@ Arguments and flags of `query` (generated from the command table; `zig build doc
 | `<selector>` | e.g. 'function', 'function[name="foo"]', '*[confidence>0.8]' |
 | `<file\|->` | Source file path, or '-' to read from standard input |
 | `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
-| `--grammar-dir <dir>` | Run every grammar in the directory, ignoring extensions |
+| `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
 | `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
 | `--names-only` | Print the first capture of each event, one per line |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
@@ -500,7 +511,7 @@ cat src/main.zig | .bin/lasp query 'function[name!="main"]' - -g examples/gramma
 lasp query 'function[name="parseArgs"]' src --grammar-dir examples/grammars
 ```
 
-`-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged: `-n`/`--node` there filters the events before the selector runs. For a directory target with no grammar at all, `--node` and `--provenance` give `error: <flag> has no effect on query without a grammar; pass --grammar-dir or add grammars to .lasp/grammars`.
+Only grammars whose `[language] extensions` match a file run on it; when no file matches any grammar, stdout stays `[]` and stderr gets the one-line `hint:` described under `parse-dir`. `-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged: `-n`/`--node` there filters the events before the selector runs. For a directory target with no grammar at all, `--node` and `--provenance` give `error: <flag> has no effect on query without a grammar; pass --grammar-dir or add grammars to .lasp/grammars`.
 
 ## `lasp enclosing`
 
@@ -518,7 +529,7 @@ Arguments and flags of `enclosing` (generated from the command table; `zig build
 | `<file\|->` | Source file path, or '-' to read from standard input |
 | `<line>` | 1-based line number |
 | `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
-| `--grammar-dir <dir>` | Run every grammar in the directory, ignoring extensions |
+| `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
 | `-n, --node <type>` | Consider only events of this type (case-insensitive) |
 | `--all` | Print every containing event, outermost first |
 | `--names-only` | Print the first capture of each event, one per line |
@@ -790,7 +801,10 @@ extensions = [".erl", ".escript"]
 ```
 
 Absent `[language]`, absent `extensions`, and `extensions = []` all mean the
-grammar matches no files in dir mode. Each entry must be a non-empty string;
+grammar matches no files in dir mode (the hint under `parse-dir` says so when
+nothing matches). The shipped `zig`, `erlang`, `erlang_tokens` and
+`forth_tokens` grammars declare their extensions; `prose` declares none by
+design. Each entry must be a non-empty string;
 anything else is a grammar error. Extensions are inert outside `parse-dir`
 (single-file `parse` and `query` ignore them entirely).
 

@@ -187,6 +187,17 @@ pub fn rejectFlagsWithoutGrammar(parsed: cli.ParsedArgs, grammar_count: usize) v
     if (cli.ignoredWithoutGrammar(parsed, &buf)) |msg| fatalError("{s}", .{msg});
 }
 
+/// The directory-mode hint: when `grammar_set.noFileMatches` holds, one stderr
+/// line naming the cause. Stdout and the exit code are untouched. The second
+/// clause appears only when some grammar declares no extensions.
+pub fn hintIfNoFileMatches(set: []const LoadedGrammar, paths: []const []const u8, target_path: []const u8) void {
+    if (!grammar_set.noFileMatches(set, paths)) return;
+    if (grammar_set.anyLacksExtensions(set)) {
+        diagnostics.reportHint("no file under {s} matches the extensions of any grammar; grammars without [language] extensions never match in directory mode", .{target_path});
+    } else {
+        diagnostics.reportHint("no file under {s} matches the extensions of any grammar", .{target_path});
+    }
+}
 /// Orders `paths` in byte order (`std.mem.lessThan`), the one place that
 /// decides the `parse-dir` file order.
 pub fn sortDirPaths(paths: [][]const u8) void {

@@ -254,6 +254,7 @@ fn runDir(
     defer root.close(io);
     const paths = try pipeline.collectDirFiles(io, allocator, root, parsed.target_path);
     pipeline.rejectFlagsWithoutGrammar(parsed, loaded.len);
+    pipeline.hintIfNoFileMatches(loaded, paths, parsed.target_path);
     var entries: std.ArrayList(json.DirResult) = .empty;
     for (paths) |rel| {
         const base = grammar_set.fileBasename(rel);

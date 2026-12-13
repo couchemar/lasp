@@ -82,7 +82,7 @@ Feature: help and usage output
 
       Flags:
         -g, --grammar <path>     Grammar TOML file; without a grammar, raw tokens are printed
-            --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions
+            --grammar-dir <dir>  Grammar directory: every grammar runs on a file; on a directory, only those matching by extension
         -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
             --names-only         Print the first capture of each event, one per line (needs a grammar)
             --jsonl              Emit NDJSON (one JSON value per line)
@@ -174,7 +174,7 @@ Feature: help and usage output
 
       Flags:
         -g, --grammar <path>     Grammar TOML file; without a grammar, raw tokens are printed
-            --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions
+            --grammar-dir <dir>  Grammar directory: every grammar runs on a file; on a directory, only those matching by extension
         -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
             --names-only         Print the first capture of each event, one per line (needs a grammar)
             --jsonl              Emit NDJSON (one JSON value per line)
@@ -326,7 +326,7 @@ Feature: help and usage output
   Scenario: query --help pins the flag rows
     When I run "query --help"
     Then the exit code is 0
-    And stdout contains "Flags:\n  -g, --grammar <path>     Grammar TOML file; --grammar-dir or a matching default grammar can replace it\n      --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions\n"
+    And stdout contains "Flags:\n  -g, --grammar <path>     Grammar TOML file; --grammar-dir or a matching default grammar can replace it\n      --grammar-dir <dir>  Grammar directory: every grammar runs on a file; on a directory, only those matching by extension\n"
     And stdout contains "      --names-only         Print the first capture of each event, one per line\n"
     And stdout contains "      --provenance         Emit the pattern index as \"pattern\": N in JSON (needs a grammar)\n"
     And stderr is empty
@@ -344,7 +344,7 @@ Feature: help and usage output
         <dir>  Directory to parse
 
       Flags:
-            --grammar-dir <dir>  Run every grammar in the directory, ignoring extensions
+            --grammar-dir <dir>  Grammar directory: every grammar runs on a file; on a directory, only those matching by extension
         -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
             --jsonl              Emit NDJSON (one JSON value per line)
             --field <name>       Print one field value per event (e.g. --field callee) (needs a grammar)

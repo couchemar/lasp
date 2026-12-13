@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Directory modes (`parse-dir` and directory `query`) print one stderr line, `hint: no file under <dir> matches the extensions of any grammar`, when the grammar set is non-empty, the directory has files and none matches any grammar; `; grammars without [language] extensions never match in directory mode` is appended when some grammar declares none. Stdout and the exit code are unchanged (`[]`, exit 0). The `hint: ` prefix has one place, `hintLineFormat` in `src/cli/diagnostics.zig`.
 ### Fixed
+- `--grammar-dir` help and the generated AGENT_USAGE.md flag tables said "ignoring extensions", which holds only for a file target; the description now says a directory target runs only the grammars whose extensions match.
+- `lasp query 'call[callee="X"]' src --grammar-dir examples/grammars` no longer prints `[]` silently: the shipped `zig.toml`, `erlang.toml`, `erlang_tokens.toml` and `forth_tokens.toml` now declare `[language] extensions` (`.zig`; `.erl`, `.hrl`; `.fs`, `.fth`, `.4th`, `.forth`), so they run in directory mode on their own files only. `prose.toml` still declares none.
 - `examples/grammars/erlang.toml` attribute patterns now match (`module`, `export`, `spec`, `type`, `record` fired zero times, and `module_attr` scored 0.64). A `[tokens]` vocabulary reads an attribute such as `-module` as one keyword token, so `module`, `type` and `spec` stay ordinary identifiers (`type(X) -> X.` is a function, `erlang:module(x)` a call). `module_attr` is removed.
 ### Changed
 - **Breaking:** `lasp <unknown> --help` (for example `lasp explain --help`) is now `error: unrecognized command` with exit 1, and a leading flag that is not a command or a help/version flag (`lasp -g x --help`) is now an error instead of printing general help. The first token must be a command, `--help`/`-h` or `--version`/`-V`.

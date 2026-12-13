@@ -1,5 +1,6 @@
 [language]
 name = "erlang"
+extensions = [".erl", ".hrl"]
 [keywords]
 declaration = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"]
 control = ["case", "of", "end", "if", "when", "try", "catch", "after", "receive", "begin", "maybe", "else"]

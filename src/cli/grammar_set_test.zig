@@ -41,3 +41,24 @@ test "grammarMatches: no extensions never match, otherwise any suffix" {
     try std.testing.expect(grammarMatches(some, "file.cxx"));
     try std.testing.expect(!grammarMatches(some, "foo.py"));
 }
+test "noFileMatches: hint only for a non-empty set and a non-empty target with zero matches" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const pattern = "[[patterns]]\ntype = \"call\"\nsequence = [\"$callee:IDENTIFIER\", \"(\"]\n";
+    const bare = try grammar_loader.parseGrammar(pattern, a);
+    const erl = try grammar_loader.parseGrammar("[language]\nextensions = [\".erl\"]\n" ++ pattern, a);
+    const set_bare = [_]grammar_set.LoadedGrammar{.{ .name = "bare.toml", .grammar = bare, .automaton = undefined, .hash = 0 }};
+    const set_mixed = [_]grammar_set.LoadedGrammar{
+        .{ .name = "bare.toml", .grammar = bare, .automaton = undefined, .hash = 0 },
+        .{ .name = "erl.toml", .grammar = erl, .automaton = undefined, .hash = 0 },
+    };
+    const files = [_][]const u8{ "a.zig", "sub/b.txt" };
+    const with_erl = [_][]const u8{ "a.zig", "sub/c.erl" };
+    try std.testing.expect(grammar_set.noFileMatches(&set_bare, &files));
+    try std.testing.expect(grammar_set.noFileMatches(&set_mixed, &files));
+    try std.testing.expect(!grammar_set.noFileMatches(&set_mixed, &with_erl));
+    try std.testing.expect(!grammar_set.noFileMatches(&set_mixed, &.{}));
+    try std.testing.expect(!grammar_set.noFileMatches(&.{}, &files));
+    try std.testing.expect(grammar_set.anyLacksExtensions(&set_mixed));
+}

@@ -349,7 +349,6 @@ matching, and the example Erlang grammar.
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
 - **`formatGrammar` renders `"` and `\` in `[tokens]` spans as invalid TOML.** `delimited_span = { open = "\"", ... escape = "\\" }` in `erlang.toml` renders as `open = """` and `escape = "\u005C"`; the characterization test in `main_test.zig` pins that text. Escape the strings the way `writeJsonString` does, then update the pinned rendering.
-- **Silently empty directory query.** `lasp query 'call[callee="X"]' src --grammar-dir examples/grammars` prints `[]` and exits 0, because `examples/grammars/zig.toml` declares no `[language] extensions`, so no file is matched. The single-file query with `-g` finds the calls. Options: a stderr hint when no file in the target matches any grammar, `extensions = [".zig"]` in the shipped `zig.toml`, or both. A hint is a CLI change (scenario first).
 - **`regions` shows full coverage with score 0.** On `tests/fixtures/regions/sources/heredoc.sh` with `examples/grammars`, line 1 lists every candidate at coverage 1.00 and score 0.00 and is `prose`. It follows the diversity rule (`k = 0` gives score 0) but reads as a contradiction; the `--evidence` output could show `k` or say why the score is 0.
 
 ## Follow-ups from quint-oracle (unspecced; each needs its own spec)

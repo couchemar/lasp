@@ -14,6 +14,20 @@ pub fn errorLineFormat(comptime fmt: []const u8) []const u8 {
     return error_prefix ++ fmt ++ "\n";
 }
 
+/// The one place the `hint: ` prefix is spliced in. A hint is advisory stderr
+/// text: it never changes stdout or the exit code.
+const hint_prefix = "hint: ";
+/// Comptime line format: prefix + `fmt` + newline. Rejects a `fmt` that already
+/// starts with `hint:`.
+pub fn hintLineFormat(comptime fmt: []const u8) []const u8 {
+    comptime if (std.mem.startsWith(u8, fmt, "hint:"))
+        @compileError("hint format must not start with \"hint:\": " ++ fmt);
+    return hint_prefix ++ fmt ++ "\n";
+}
+/// Prints one prefixed hint line to stderr and returns.
+pub fn reportHint(comptime fmt: []const u8, args: anytype) void {
+    std.debug.print(hintLineFormat(fmt), args);
+}
 /// Prints one prefixed error line to stderr and returns.
 pub fn reportError(comptime fmt: []const u8, args: anytype) void {
     std.debug.print(errorLineFormat(fmt), args);
