@@ -4147,7 +4147,8 @@ test "parseGrammar: [[patterns.extent]] terminator_capture names a capture" {
 
 test "parseGrammar: terminator_capture validation" {
     try expectGrammarError(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator_capture = \"nope\"\n", error.TerminatorCaptureNotCapture);
-    try expectGrammarError(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator = \".\"\nterminator_capture = \"name\"\n", error.ExtentModeConflict);
+    try expectGrammarError(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator = \".\"\nterminator_capture = \"name\"\n", error.TerminatorCaptureConflict);
+    try expectGrammarError(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nopen = \"{\"\nclose = \"}\"\nterminator_capture = \"name\"\n", error.TerminatorCaptureConflict);
 }
 
 test "formatGrammar: terminator_capture round-trips" {

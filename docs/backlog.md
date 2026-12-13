@@ -182,9 +182,6 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
     on a mismatch; (b) a high-water-mark `BlockStack` is unsound (`witnessHwmCorruptsBlockStack`),
     so keep the block stack synced with the match origin.
     Minimal reproducer (checked 2026-12-13): `short = ["a"]` with `position = "start"`, `long = ["a","b"]`; input `x a b` emits nothing, `a b` gives `long`, and without `short` the `x a b` input gives `long` at offset 2.
-  - **Mode-conflict message for `terminator_capture`.** `terminator` together with
-    `terminator_capture` reports the generic extent mode-conflict error, which names open/close but
-    not `terminator_capture`; give that case its own message (a CLI message change, needs a scenario).
 Order: the overlapping-starts fix, then the breakdown
 output, then the study with breakdown data, then any change to the `confidence` value.
 

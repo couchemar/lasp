@@ -104,6 +104,7 @@ pub fn grammarErrorMessage(err: GrammarError) []const u8 {
         error.EmbedLabelNotCapture => "invalid [[patterns.embed]] label: it must name a capture of the pattern",
         error.InvalidEmbedFrom => "invalid value for '[[patterns.embed]] from': expected \"next_line\" or \"end\"",
         error.TerminatorCaptureNotCapture => "invalid '[[patterns.extent]] terminator_capture': it must name a capture of the pattern",
+        error.TerminatorCaptureConflict => "[[patterns.extent]] cannot combine terminator_capture with terminator or open/close",
         error.ReservedCaptureName => "invalid capture name: reserved for an event field",
         error.ReservedFieldName => "invalid field name: reserved for an event field",
         error.OutOfMemory => "out of memory",

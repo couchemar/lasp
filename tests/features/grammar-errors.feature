@@ -124,7 +124,17 @@ Feature: Grammar load errors
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/terminator_both.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [[patterns.extent]] cannot combine terminator with open/close: tests/fixtures/grammars_err/terminator_both.toml\n"
+    And stderr is "error: [[patterns.extent]] cannot combine terminator_capture with terminator or open/close: tests/fixtures/grammars_err/terminator_both.toml\n"
+  Scenario: terminator_capture together with open/close is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/terminator_capture_balanced.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.extent]] cannot combine terminator_capture with terminator or open/close: tests/fixtures/grammars_err/terminator_capture_balanced.toml\n"
+  Scenario: terminator together with open/close is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/terminator_with_balanced.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.extent]] cannot combine terminator with open/close: tests/fixtures/grammars_err/terminator_with_balanced.toml\n"
   Scenario: a terminator_capture that names no capture is a load error
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/terminator_capture_not_capture.toml"
     Then the exit code is 1

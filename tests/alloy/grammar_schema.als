@@ -74,8 +74,8 @@ one sig Grammar {
 
 abstract sig Check {}
 one sig ReservedKeys, DupCaptureNames, DupCountFields, CaptureVsCount, ExtentVsFields,
-        EmbedNeedsExtent, EmbedLabelCapture, ExtentModeConflict, ExtentModeMissing,
-        TermCaptureIsCapture extends Check {}
+        EmbedNeedsExtent, EmbedLabelCapture, ExtentModeConflict, TerminatorCaptureConflict,
+        ExtentModeMissing, TermCaptureIsCapture extends Check {}
 
 fun capsOf[p: Pattern]: set Capture {
   p.elems.capture
@@ -124,9 +124,11 @@ pred loaderAccepts[en: set Check] {
     (all p: Grammar.patterns | p.embed.labelCap in capsOf[p])
   ExtentModeConflict in en implies
     (all p: Grammar.patterns, e: p.extent |
-      not (some e.closeDelim and some e.terminator) and
-      not (some e.closeDelim and some e.termCapture) and
-      not (some e.terminator and some e.termCapture))
+      not (some e.closeDelim and some e.terminator))
+  TerminatorCaptureConflict in en implies
+    (all p: Grammar.patterns, e: p.extent |
+      not (some e.termCapture and some e.terminator) and
+      not (some e.termCapture and some e.closeDelim))
   ExtentModeMissing in en implies
     (all p: Grammar.patterns, e: p.extent | some extentSources[e])
   TermCaptureIsCapture in en implies
@@ -211,15 +213,21 @@ assert MutantNoExtentModeMissingCheck {
   loaderAccepts[Check - ExtentModeMissing] implies embedHasInteriorEnd
 }
 
-// Source: region-hints spec requirements decision D2 (terminator_capture is exclusive with terminator) and docs/grammar-dsl.md "Extent tables"
+// Source: region-hints spec requirements decision D2 (an extent has exactly one mode: balanced open/close, terminator, or terminator_capture, which is exclusive with the other two) and the extent section of AGENT_USAGE.md and docs/grammar-dsl.md "Extent tables"
 assert ExtentHasExactlyOneMode {
   loaderAccepts[Check] implies extentHasOneMode
 }
 
-// Mutant: terminator and terminator_capture may be combined.
-// Source: region-hints spec requirements decision D2
+// Mutant: terminator may be combined with open/close.
+// Source: AGENT_USAGE.md extent section (terminator mode and balanced mode are separate modes) and region-hints spec requirements decision D2
 assert MutantNoExtentModeConflictCheck {
   loaderAccepts[Check - ExtentModeConflict] implies extentHasOneMode
+}
+
+// Mutant: terminator_capture may be combined with terminator or open/close.
+// Source: region-hints spec requirements decision D2 (terminator_capture is exclusive with terminator and open/close) and AGENT_USAGE.md extent section ("Exclusive with terminator")
+assert MutantNoTerminatorCaptureConflictCheck {
+  loaderAccepts[Check - TerminatorCaptureConflict] implies extentHasOneMode
 }
 
 // Source: region-hints spec requirements Requirement 2, criterion 1 (a terminator_capture name that is not a capture is rejected)
@@ -297,6 +305,7 @@ check MutantNoEmbedNeedsExtent for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 Exten
 check MutantNoExtentModeMissingCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check ExtentHasExactlyOneMode for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check MutantNoExtentModeConflictCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoTerminatorCaptureConflictCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check TerminatorCaptureNamesPatternCapture for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check MutantNoTermCaptureCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check EmbedLabelNamesPatternCapture for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind

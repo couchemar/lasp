@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Changed
+- A grammar that combines `terminator_capture` with `terminator` or `open`/`close` now fails with its own load error naming `terminator_capture`.
 - Project docs (architecture, grammar DSL, testing, Zig conventions, project overview, backlog) are published under `docs/`; `// Source:` citations in the Alloy and Quint models point there.
 
 ## [0.10.0] - 2026-12-12

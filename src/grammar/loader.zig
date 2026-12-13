@@ -325,8 +325,9 @@ fn parseExtentSpec(
     const has_at_column = et.has("at_column");
     const has_terminator_mode = has_terminator or has_terminator_capture;
 
-    if (has_terminator and has_terminator_capture) return error.ExtentModeConflict;
-    if (has_terminator_mode and (has_open or has_close)) return error.ExtentModeConflict;
+    if (has_terminator and has_terminator_capture) return error.TerminatorCaptureConflict;
+    if (has_terminator_capture and (has_open or has_close)) return error.TerminatorCaptureConflict;
+    if (has_terminator and (has_open or has_close)) return error.ExtentModeConflict;
     if (!has_open and !has_close and !has_terminator_mode) return error.ExtentNoMode;
     if (has_open != has_close and !has_terminator_mode) return error.ExtentIncompleteBalanced;
     if (has_at_column and !has_terminator_mode) return error.ExtentAtColumnWithoutTerminator;

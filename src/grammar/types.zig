@@ -71,6 +71,7 @@ pub const GrammarError = error{
     EmbedLabelNotCapture,
     InvalidEmbedFrom,
     TerminatorCaptureNotCapture,
+    TerminatorCaptureConflict,
     ReservedCaptureName,
     ReservedFieldName,
     WrongValueType,
