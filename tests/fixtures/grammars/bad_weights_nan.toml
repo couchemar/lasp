@@ -1,0 +1,6 @@
+[weights]
+keyword = nan
+
+[[patterns]]
+type = "t"
+sequence = ["identifier"]

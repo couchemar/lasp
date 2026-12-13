@@ -74,7 +74,7 @@ pub fn grammarErrorMessage(err: GrammarError) []const u8 {
         error.EmptyPatternSequence => "pattern has empty sequence",
         error.InvalidCaptureFormat => "invalid capture format, expected $name:IDENTIFIER",
         error.InvalidPositionValue => "invalid position value, expected 'start'",
-        error.InvalidWeightValue => "invalid weight value, weights must be non-negative",
+        error.InvalidWeightValue => "invalid weight value, weights must be finite and non-negative",
         error.InvalidPriorValue => "invalid prior value, prior must be greater than 0.0 and at most 2.0",
         error.InvalidKindName => "invalid kind name, expected IDENTIFIER, NUMBER, or STRING",
         error.InvalidConstraintType => "invalid constraint type",

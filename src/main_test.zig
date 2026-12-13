@@ -1608,7 +1608,7 @@ test "characterize: grammarErrorMessage bodies for guarded and non-type errors" 
         .{ .err = error.InvalidPriorValue, .msg = "invalid prior value, prior must be greater than 0.0 and at most 2.0" },
         .{ .err = error.InvalidCommentLineType, .msg = "[comments] line must be an array of strings" },
         .{ .err = error.InvalidCommentBlockType, .msg = "[comments] block_open/block_close must be strings" },
-        .{ .err = error.InvalidWeightValue, .msg = "invalid weight value, weights must be non-negative" },
+        .{ .err = error.InvalidWeightValue, .msg = "invalid weight value, weights must be finite and non-negative" },
         .{ .err = error.MissingPatterns, .msg = "grammar file missing required [[patterns]] section" },
         .{ .err = error.EmptyPatternSequence, .msg = "pattern has empty sequence" },
         .{ .err = error.DeprecatedField, .msg = "deprecated field (exclude/not_preceded_by), use [[patterns.constraints]] instead" },

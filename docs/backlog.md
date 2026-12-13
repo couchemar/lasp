@@ -363,7 +363,6 @@ Rule: model complex logic first (`AGENTS.md`); each item starts with the Quint m
 
 ## Follow-ups from loader-typed-accessors (unspecced)
 
-- **Non-finite numbers still load**: `prior = nan` and non-finite `[weights]` values (`nan`, `inf`, `-inf`) are not a type error and still load; `prior = inf` is already rejected (greater than 0.0 and at most 2.0). Rejecting non-finite numbers in `optNumber` (`src/grammar/toml_access.zig`) is a one-line change, but it alters behavior for grammars that load today, so it needs approval.
 
 ## Ergonomics Backlog (unspecced)
 

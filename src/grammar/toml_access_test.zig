@@ -64,6 +64,18 @@ test "toml_access: optNumber accepts float and integer only" {
     try testing.expectError(error.InvalidWeightValue, r.optNumber(root, .{ .name = "s", .invalid = error.InvalidWeightValue }));
 }
 
+test "toml_access: optNumber rejects non-finite floats" {
+    const doc = try testDoc("n = nan\np = inf\nm = -inf\nbig = 1e300\n");
+    defer doc.deinit();
+    var d: Diagnostic = .{};
+    const r = Reader{ .diag = &d };
+    const root = rootNode(doc);
+    try testing.expectError(error.InvalidWeightValue, r.optNumber(root, .{ .name = "n", .invalid = error.InvalidWeightValue }));
+    try testing.expectError(error.InvalidWeightValue, r.optNumber(root, .{ .name = "p", .invalid = error.InvalidWeightValue }));
+    try testing.expectError(error.InvalidWeightValue, r.optNumber(root, .{ .name = "m", .invalid = error.InvalidWeightValue }));
+    try testing.expectError(error.InvalidWeightValue, r.optNumber(root, .{ .name = "big", .invalid = error.InvalidWeightValue }));
+}
+
 test "toml_access: optBool and optTable and optArray tags" {
     const doc = try testDoc("b = true\nn = 1\nt = { a = 1 }\na = [1, 2]\n");
     defer doc.deinit();

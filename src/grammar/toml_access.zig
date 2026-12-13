@@ -177,11 +177,16 @@ pub const Reader = struct {
         };
     }
 
-    /// A float or an integer, as an f32.
+    /// A float or an integer, as an f32. Non-finite floats (nan, inf, -inf,
+    /// and finite f64 values too large for f32) fail like a wrong type.
     pub fn optNumber(r: Reader, t: Node, k: Key) GrammarError!?f32 {
         const v = lookup(t, k) orelse return null;
         return switch (v.*) {
-            .float => |f| @as(f32, @floatCast(f)),
+            .float => |f| blk: {
+                const cast = @as(f32, @floatCast(f));
+                if (!std.math.isFinite(cast)) return r.fail(k, .number, 0, 0);
+                break :blk cast;
+            },
             .integer => |i| @as(f32, @floatFromInt(i)),
             else => r.fail(k, .number, 0, 0),
         };
