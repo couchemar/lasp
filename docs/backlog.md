@@ -335,7 +335,7 @@ matching, and the example Erlang grammar.
 
 ## Follow-ups from main-test-split (unspecced)
 
-- **Other modules still mix tests and production code**: `args.zig`, `compiler.zig`, `filter.zig`, `pipeline.zig`, `diagnostics.zig`, `events.zig`, `grammar_set.zig`, `loader.zig`, `engine.zig`, `tokenizer.zig`, `json.zig`, `evaluator.zig`, `enclosing.zig`, `output.zig`, `resemblance.zig`, `query/parser.zig` and `toml_access.zig` are split into `*_test.zig` siblings. Still holding inline `test` blocks (checked 2026-12-13): only `src/main.zig` (3: one real test plus the two `test {}` aggregators that pull in every `*_test.zig`). Splitting them the way main was split is open; direct unit tests for `grammar_set`, `diagnostics` and `pipeline` (1/3/7 blocks, no `*_test.zig` siblings yet) are part of this split.
+- **Last inline test in `main.zig`**: every production module keeps its tests in a sibling `*_test.zig` (checked 2026-12-13). `src/main.zig` holds the two `test {}` aggregators that register every `*_test.zig` (they stay: `main.zig` is the test root) and one real test, "broken pipe classifier: BrokenPipe cleans, others stay fatal" (line 77), which could move to `src/main_test.zig`.
 - **`parse-dir --names-only` with a real format**: the combination is now rejected (`NamesOnlyOnParseDir`). A per-file names listing needs a defined output format (for example `file:name` lines); not specced.
 
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
