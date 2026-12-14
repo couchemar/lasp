@@ -1,0 +1,8 @@
+[language]
+name = "bad"
+extensions = [".zig"]
+[[patterns]]
+type = "t"
+sequence = ["number"]
+[tokens]
+number = { number_run = { start = "0-9", continue = "0-9", fraction = ".." } }

@@ -758,7 +758,29 @@ Feature: parse output framing
       """
       { "tokens": [ { "type": "keyword", "start": 9, "end": 12, "line": 2, "col": 0 } ] }
       """
+  Scenario: a float is one number token under the Erlang grammar
+    When I run "parse - -g examples/grammars/erlang.toml --tokens" with stdin:
+      """
+      1.5
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "number", "start": 0, "end": 3, "line": 1, "col": 0 }, { "type": "newline", "start": 3, "end": 4, "line": 1, "col": 3 } ] }
+      """
+    And stderr is empty
 
+  Scenario: a form-ending dot stays a separate token after a number under the Erlang grammar
+    When I run "parse - -g examples/grammars/erlang.toml --tokens" with stdin:
+      """
+      X = 1.
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "operator", "start": 2, "end": 3, "line": 1, "col": 2 }, { "type": "number", "start": 4, "end": 5, "line": 1, "col": 4 }, { "type": "symbol", "start": 5, "end": 6, "line": 1, "col": 5 }, { "type": "newline", "start": 6, "end": 7, "line": 1, "col": 6 } ] }
+      """
+    And stderr is empty
   Scenario: an apostrophe opens a string under a grammar without hash comments
     When I run "parse tests/fixtures/tok_hash_sample.txt -g tests/fixtures/grammars/tok_nohash.toml --tokens"
     Then the exit code is 0

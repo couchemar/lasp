@@ -3797,6 +3797,24 @@ test "parseGrammar: [tokens] validation errors" {
         \\a = { delimited_span = { open = "", close = "'" } }
     , error.InvalidRecognizer);
 
+    // number_run fraction must be exactly one byte.
+    try expectGrammarError(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["identifier"]
+        \\
+        \\[tokens]
+        \\a = { number_run = { start = "0-9", fraction = "" } }
+    , error.InvalidNumberFraction);
+    try expectGrammarError(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["identifier"]
+        \\
+        \\[tokens]
+        \\a = { number_run = { start = "0-9", fraction = ".." } }
+    , error.InvalidNumberFraction);
+
     // Empty literal set / member.
     try expectGrammarError(
         \\[[patterns]]
@@ -3857,6 +3875,17 @@ test "formatGrammar: [tokens] round-trips to an equivalent vocabulary" {
                     try testing.expectEqual(ra.start.bits[ch], rb.start.bits[ch]);
                     try testing.expectEqual(ra.cont.bits[ch], rb.cont.bits[ch]);
                 }
+            },
+            .number_run => |na| {
+                const nb = b.recognizer.number_run;
+                var ch: usize = 0;
+                while (true) {
+                    if (ch >= 256) break;
+                    try testing.expectEqual(na.start.bits[ch], nb.start.bits[ch]);
+                    try testing.expectEqual(na.cont.bits[ch], nb.cont.bits[ch]);
+                    ch += 1;
+                }
+                try testing.expectEqual(na.fraction, nb.fraction);
             },
             .delimited_span => |da| {
                 const db = b.recognizer.delimited_span;
@@ -4205,6 +4234,11 @@ fn expectFormatRoundTrip(source: []const u8, a: std.mem.Allocator) ![]const u8 {
                 .char_class_run => |r| {
                     try testing.expectEqualSlices(bool, &r.start.bits, &k2.recognizer.char_class_run.start.bits);
                     try testing.expectEqualSlices(bool, &r.cont.bits, &k2.recognizer.char_class_run.cont.bits);
+                },
+                .number_run => |r| {
+                    try testing.expectEqualSlices(bool, &r.start.bits, &k2.recognizer.number_run.start.bits);
+                    try testing.expectEqualSlices(bool, &r.cont.bits, &k2.recognizer.number_run.cont.bits);
+                    try testing.expectEqual(r.fraction, k2.recognizer.number_run.fraction);
                 },
                 .delimited_span => |d| {
                     try testing.expectEqualStrings(d.open, k2.recognizer.delimited_span.open);

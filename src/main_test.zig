@@ -1093,7 +1093,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\[tokens.quoted_atom]
     \\delimited_span = { open = "'", close = "'", escape = "\\" }
     \\[tokens.number]
-    \\char_class_run = { start = "0-9", "continue" = "0-9" }
+    \\number_run = { start = "0-9", "continue" = "0-9", "fraction" = "." }
     \\[tokens.operator]
     \\literal_set = ["+", "-", "*", "/", "=", "<", ">", "!", "&", "|", "^", "~"]
     \\[tokens.delimiter]
@@ -1597,9 +1597,10 @@ test "characterize: grammarErrorMessage bodies for guarded and non-type errors" 
     const diagnostics = @import("cli/diagnostics.zig");
     const cases = [_]struct { err: grammar_loader.GrammarError, msg: []const u8 }{
         .{ .err = error.InvalidExtensionsList, .msg = "[language] extensions must be an array of non-empty strings" },
-        .{ .err = error.InvalidTokenSection, .msg = "[tokens] entries must be tables with exactly one recognizer (char_class_run, delimited_span, or literal_set)" },
-        .{ .err = error.InvalidRecognizer, .msg = "[tokens] recognizer must be exactly one of char_class_run, delimited_span, or literal_set" },
+        .{ .err = error.InvalidTokenSection, .msg = "[tokens] entries must be tables with exactly one recognizer (char_class_run, number_run, delimited_span, or literal_set)" },
+        .{ .err = error.InvalidRecognizer, .msg = "[tokens] recognizer must be exactly one of char_class_run, number_run, delimited_span, or literal_set" },
         .{ .err = error.EmptyLiteralSet, .msg = "[tokens] literal_set must contain non-empty strings" },
+        .{ .err = error.InvalidNumberFraction, .msg = "invalid number_run fraction: expected exactly one byte" },
         .{ .err = error.InvalidCaptureTable, .msg = "[[patterns.capture]] must declare a non-empty field and at least one of separator/suffix (1-8 bytes)" },
         .{ .err = error.InvalidCountTable, .msg = "[[patterns.count]] must declare non-empty field, open, close, and separator strings (1-8 bytes)" },
         .{ .err = error.InvalidExtentField, .msg = "[[patterns.extent]] field must be 1-64 bytes" },

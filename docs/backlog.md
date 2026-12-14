@@ -22,14 +22,10 @@ is a new union variant plus a parse branch, not a rework:
   currently exclude (dogfooding report 2026-10-23).
 - **Numeric-base recognizer** — base prefixes (`0x`, `2#`, `16#`) and underscore digit
   separators as first-class number recognition.
-- **Number recognizer with an optional fraction** — a grammar with `[tokens]` replaces the
-  built-in profile, but no recognizer reproduces its number rule (digits, then `.` only when a
-  digit follows, then an optional exponent). `char_class_run` with `continue = "0-9"` splits
-  `1.5` into `1`, `.`, `5`; adding `.` to `continue` swallows a form-ending `.` (`X = 1.` in
-  Erlang). Seen in `examples/grammars/erlang.toml` since its attributes became `[tokens]`
-  keywords (2026-12-13): float literals tokenize as three tokens there, while the grammars
-  without `[tokens]` keep them whole. No shipped pattern depends on it yet; it affects
-  `--tokens` output and region evidence.
+- **Number recognizer exponent** — `number_run` covers the optional fraction (`1.5` is one
+  token); the built-in token profile also takes an optional exponent (`1e3`, `1.5e-2`), which
+  `number_run` does not. Add an `exponent` byte option with the same following-digit rule;
+  affects `--tokens` output and region evidence.
 - **Reusable `[tokens]` presets** — ship profiles (C-family, Erlang, Forth, asm) as example
   grammars; ties into the `--lang` idea below.
 

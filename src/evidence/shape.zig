@@ -69,6 +69,6 @@ fn spanKind(id: usize, vocab: ?tokenizer.KindVocabulary) bool {
     if (id >= v.kinds.len) return false;
     return switch (v.kinds[id].recognizer) {
         .delimited_span => true,
-        .char_class_run, .literal_set => false,
+        .char_class_run, .number_run, .literal_set => false,
     };
 }

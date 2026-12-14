@@ -65,6 +65,7 @@ Syntax is in `AGENT_USAGE.md`. Rules not repeated there:
 | Recognizer | TOML shape | Matches |
 |------------|-------------|---------|
 | `char_class_run` | `{ char_class_run = { start = "...", continue = "..." } }` | A greedy run: one `start` char, then any number of `continue` chars (defaults to `start`). Char-set specs support literals and inclusive ASCII ranges: `a-zA-Z0-9_` |
+| `number_run` | `{ number_run = { start = "0-9", continue = "0-9", fraction = "." } }` | Like `char_class_run`, then an optional one-byte `fraction` and a second run of `continue` chars. The fraction byte is taken only when a `continue` char follows it, so `1.5` is one token and a form-ending `1.` is `1` + `.`. One fraction at most, no exponent (`3.14e2` is `3.14` + `e2`). `fraction` must be exactly one byte (`InvalidNumberFraction`) |
 | `delimited_span` | `{ delimited_span = { open = "'", close = "'", escape = "\\" } }` | A span from `open` to `close`; optional single-char `escape` skips the next byte; an unclosed span extends to EOF |
 | `literal_set` | `{ literal_set = ["->", "=>"] }` | Longest matching literal; each member non-empty |
 
@@ -85,11 +86,12 @@ Declaration order is matching priority: at each position the first kind whose re
 - Validation errors: duplicate kind name (TOML itself rejects duplicate keys), empty kind name, zero or multiple recognizers, empty char-class start set, invalid char set, empty span open/close, empty literal set or member.
 - `[keywords]` stays a keyword overlay: identifier-run kinds whose text is in the keyword table emit keyword-kind tokens, and relaxed-keyword matching still applies.
 - Built-in kind names (`identifier`, `keyword`, `number`, `string`, `operator`, `symbol`, `delimiter`) keep their default semantics. Unknown names with a `char_class_run`/`delimited_span` recognizer behave like identifiers; `literal_set` kinds behave like symbols, so punctuation literals keep working.
-- Not implemented: sigil-prefix and numeric-base recognizers (additive `Recognizer` arms; see `backlog.md`).
+- Every `number_run` kind is a `number` token whatever its name, so `"number"` and `$n:NUMBER` match it. Other custom kinds behave like identifiers or symbols as above.
+- Not implemented: sigil-prefix and numeric-base recognizers, and a `number_run` exponent (additive `Recognizer` arms or options; see `backlog.md`).
 - A grammar with `[tokens]` fully defines its token language; without it the built-in C-family profile applies.
 
 ## Resemblance (`--resemble`)
-Behavior and output are in `AGENT_USAGE.md`. Scoring: membership = 0.5 × first-char start-set membership + 0.5 × fraction of remaining bytes in the continue set; the floor is 0.5; ties go to the earlier-declared kind. Only `char_class_run` kinds contribute an axis.
+Behavior and output are in `AGENT_USAGE.md`. Scoring: membership = 0.5 × first-char start-set membership + 0.5 × fraction of remaining bytes in the continue set; the floor is 0.5; ties go to the earlier-declared kind. Only `char_class_run` kinds contribute an axis; `number_run` is excluded on purpose (its shape is not a plain start/continue run, so the membership score would misrepresent it).
 
 ## Identifier Captures and Exact Matching
 - `$name:IDENTIFIER` captures one identifier into field `name`.

@@ -552,6 +552,25 @@ fn parseTokensSection(r: Reader, root: Node, allocator: std.mem.Allocator) Gramm
             });
             rec_count += 1;
         }
+        if (try r.optTable(t, .{ .name = "number_run", .invalid = error.InvalidRecognizer })) |nr| {
+            const start_spec = try r.reqString(nr, .{ .name = "start", .invalid = error.InvalidRecognizer }, error.InvalidRecognizer);
+            if (start_spec.len == 0) return error.InvalidCharSet;
+            const start = try compileCharSet(start_spec);
+            const cont = if (try r.optString(nr, .{ .name = "continue", .invalid = error.InvalidRecognizer })) |csp|
+                try compileCharSet(csp)
+            else
+                start;
+            var fraction: ?u8 = null;
+            if (try r.optString(nr, .{ .name = "fraction", .invalid = error.InvalidRecognizer })) |fr| {
+                if (fr.len != 1) return error.InvalidNumberFraction;
+                fraction = fr[0];
+            }
+            try defs.append(allocator, .{
+                .name = name,
+                .recognizer = .{ .number_run = .{ .start = start, .cont = cont, .fraction = fraction } },
+            });
+            rec_count += 1;
+        }
         if (try r.optTable(t, .{ .name = "delimited_span", .invalid = error.InvalidRecognizer })) |ds| {
             const open = try r.reqString(ds, .{ .name = "open", .invalid = error.InvalidRecognizer }, error.InvalidRecognizer);
             const close = try r.reqString(ds, .{ .name = "close", .invalid = error.InvalidRecognizer }, error.InvalidRecognizer);
@@ -1385,6 +1404,17 @@ fn writeTokensSection(w: anytype, grammar: Grammar) !void {
                     try writeSpecString(r.start, w);
                     try w.writeAll("\", \"continue\" = \"");
                     try writeSpecString(r.cont, w);
+                    try w.writeAll("\" }\n");
+                },
+                .number_run => |r| {
+                    try w.writeAll("number_run = { start = \"");
+                    try writeSpecString(r.start, w);
+                    try w.writeAll("\", \"continue\" = \"");
+                    try writeSpecString(r.cont, w);
+                    if (r.fraction) |f| {
+                        try w.writeAll("\", \"fraction\" = \"");
+                        try json_escape.writeTomlEscaped(w, &.{f});
+                    }
                     try w.writeAll("\" }\n");
                 },
                 .delimited_span => |d| {

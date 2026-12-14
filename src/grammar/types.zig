@@ -43,6 +43,7 @@ pub const GrammarError = error{
     DuplicateKindName,
     EmptyKindName,
     InvalidRecognizer,
+    InvalidNumberFraction,
     InvalidCharSet,
     EmptyLiteralSet,
     DeprecatedField,

@@ -11,16 +11,14 @@ function = ["fun"]
 # A grammar with [tokens] defines its whole token language, so the rest
 # mirrors the built-in profile. Order is priority: the attribute literals come
 # before the bare "-" operator (the longest literal wins within a kind).
-# Known limits: `number` is digits only, so a float such as 1.5 is three
-# tokens (1 . 5); no recognizer keeps the fraction without also swallowing a
-# form-ending "." (see the backlog). The attribute literals are not anchored
-# to line start, so "-type" in the middle of an expression is one token too.
+# Known limits: the attribute literals are not anchored to line start, so
+# "-type" in the middle of an expression is one token too.
 [tokens]
 keyword = { literal_set = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"] }
 identifier = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
 string = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
 quoted_atom = { delimited_span = { open = "'", close = "'", escape = "\\" } }
-number = { char_class_run = { start = "0-9", continue = "0-9" } }
+number = { number_run = { start = "0-9", continue = "0-9", fraction = "." } }
 operator = { literal_set = ["+", "-", "*", "/", "=", "<", ">", "!", "&", "|", "^", "~"] }
 delimiter = { literal_set = ["(", ")", "{", "}", "[", "]"] }
 symbol = { literal_set = [",", ";", ":", ".", "@", "?"] }

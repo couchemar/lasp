@@ -65,8 +65,19 @@ pub const DelimitedSpan = struct {
     escape: ?u8,
 };
 
+/// A numeric run with an optional fraction: digits, then optionally one
+/// fraction separator byte followed by more digits (`1.5`). The fraction is
+/// taken only when a digit follows it, so a form-ending separator (`1.`)
+/// stays a separate token.
+pub const NumberRun = struct {
+    start: CharClass,
+    cont: CharClass,
+    fraction: ?u8,
+};
+
 pub const Recognizer = union(enum) {
     char_class_run: CharClassRun,
+    number_run: NumberRun,
     delimited_span: DelimitedSpan,
     literal_set: []const []const u8,
 };
@@ -399,6 +410,26 @@ fn tryRecognizer(rec: Recognizer, source: []const u8, at: usize) ?usize {
             while (end < source.len and r.cont.contains(source[end])) : (end += 1) {}
             return end;
         },
+        .number_run => |r| {
+            if (at >= source.len or !r.start.contains(source[at])) return null;
+            var end = at + 1;
+            while (true) {
+                if (end >= source.len) break;
+                if (!r.cont.contains(source[end])) break;
+                end += 1;
+            }
+            if (r.fraction) |f| {
+                if (source.len > end + 1 and source[end] == f and r.cont.contains(source[end + 1])) {
+                    end += 1;
+                    while (true) {
+                        if (end >= source.len) break;
+                        if (!r.cont.contains(source[end])) break;
+                        end += 1;
+                    }
+                }
+            }
+            return end;
+        },
         .delimited_span => |d| {
             if (!std.mem.startsWith(u8, source[at..], d.open)) return null;
             var pos = at + d.open.len;
@@ -442,6 +473,7 @@ fn kindTokenKind(name: []const u8, rec: Recognizer) TokenKind {
     // matchers against literal-set tokens) keep working.
     return switch (rec) {
         .char_class_run, .delimited_span => .identifier,
+        .number_run => .number,
         .literal_set => .symbol,
     };
 }
