@@ -65,14 +65,17 @@ pub const DelimitedSpan = struct {
     escape: ?u8,
 };
 
-/// A numeric run with an optional fraction: digits, then optionally one
-/// fraction separator byte followed by more digits (`1.5`). The fraction is
-/// taken only when a digit follows it, so a form-ending separator (`1.`)
-/// stays a separate token.
+/// A numeric run with an optional fraction and exponent: digits, then
+/// optionally one fraction separator byte followed by more digits (`1.5`),
+/// then optionally one exponent marker byte (any byte of the `exponent` set),
+/// an optional `+`/`-` sign, and more digits (`1.5e-2`, `1.0E3`). Each part is
+/// taken only when a digit follows it, so a form-ending separator (`1.`) or a
+/// bare exponent marker (`1e`) stays a separate token.
 pub const NumberRun = struct {
     start: CharClass,
     cont: CharClass,
     fraction: ?u8,
+    exponent: ?CharClass,
 };
 
 pub const Recognizer = union(enum) {
@@ -425,6 +428,21 @@ fn tryRecognizer(rec: Recognizer, source: []const u8, at: usize) ?usize {
                         if (end >= source.len) break;
                         if (!r.cont.contains(source[end])) break;
                         end += 1;
+                    }
+                }
+            }
+            if (r.exponent) |e| {
+                var p = end;
+                if (source.len > p and e.contains(source[p])) {
+                    p += 1;
+                    if (source.len > p and (source[p] == '+' or source[p] == '-')) p += 1;
+                    if (source.len > p and r.cont.contains(source[p])) {
+                        end = p;
+                        while (true) {
+                            if (end >= source.len) break;
+                            if (!r.cont.contains(source[end])) break;
+                            end += 1;
+                        }
                     }
                 }
             }

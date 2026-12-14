@@ -3815,6 +3815,31 @@ test "parseGrammar: [tokens] validation errors" {
         \\a = { number_run = { start = "0-9", fraction = ".." } }
     , error.InvalidNumberFraction);
 
+    // number_run exponent is a char-set spec: empty and malformed specs fail like `start`.
+    try expectGrammarError(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["identifier"]
+        \\
+        \\[tokens]
+        \\a = { number_run = { start = "0-9", exponent = "" } }
+    , error.InvalidCharSet);
+    try expectGrammarError(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["identifier"]
+        \\
+        \\[tokens]
+        \\a = { number_run = { start = "0-9", exponent = "z-a" } }
+    , error.InvalidCharSet);
+    try expectGrammarError(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["identifier"]
+        \\
+        \\[tokens]
+        \\a = { number_run = { start = "0-9", exponent = "\\x" } }
+    , error.InvalidCharSet);
     // Empty literal set / member.
     try expectGrammarError(
         \\[[patterns]]
@@ -3886,6 +3911,8 @@ test "formatGrammar: [tokens] round-trips to an equivalent vocabulary" {
                     ch += 1;
                 }
                 try testing.expectEqual(na.fraction, nb.fraction);
+                try testing.expectEqual(na.exponent != null, nb.exponent != null);
+                if (na.exponent) |e| try testing.expectEqualSlices(bool, &e.bits, &nb.exponent.?.bits);
             },
             .delimited_span => |da| {
                 const db = b.recognizer.delimited_span;
@@ -4239,6 +4266,8 @@ fn expectFormatRoundTrip(source: []const u8, a: std.mem.Allocator) ![]const u8 {
                     try testing.expectEqualSlices(bool, &r.start.bits, &k2.recognizer.number_run.start.bits);
                     try testing.expectEqualSlices(bool, &r.cont.bits, &k2.recognizer.number_run.cont.bits);
                     try testing.expectEqual(r.fraction, k2.recognizer.number_run.fraction);
+                    try testing.expectEqual(r.exponent != null, k2.recognizer.number_run.exponent != null);
+                    if (r.exponent) |e| try testing.expectEqualSlices(bool, &e.bits, &k2.recognizer.number_run.exponent.?.bits);
                 },
                 .delimited_span => |d| {
                     try testing.expectEqualStrings(d.open, k2.recognizer.delimited_span.open);
@@ -4382,6 +4411,7 @@ test "property: formatGrammar round-trips char-set specs and strings" {
                     .{ .name = "w", .recognizer = .{ .char_class_run = .{ .start = cc, .cont = cc } } },
                     .{ .name = "d", .recognizer = .{ .delimited_span = .{ .open = text, .close = lits, .escape = lits[0] } } },
                     .{ .name = "l", .recognizer = .{ .literal_set = members } },
+                    .{ .name = "n", .recognizer = .{ .number_run = .{ .start = cc, .cont = cc, .fraction = lits[0], .exponent = cc } } },
                 } },
             };
             const text1 = try formatGrammar(g, a);
@@ -4397,6 +4427,9 @@ test "property: formatGrammar round-trips char-set specs and strings" {
             try testing.expectEqual(@as(?u8, lits[0]), kinds[1].recognizer.delimited_span.escape);
             try testing.expectEqualStrings(text, kinds[2].recognizer.literal_set[0]);
             try testing.expectEqualStrings(lits, kinds[2].recognizer.literal_set[1]);
+            const num = kinds[3].recognizer.number_run;
+            try testing.expectEqualSlices(bool, &cc.bits, &num.exponent.?.bits);
+            try testing.expectEqual(@as(?u8, lits[0]), num.fraction);
         }
     }.prop, .{ .num_runs = 200 });
 }

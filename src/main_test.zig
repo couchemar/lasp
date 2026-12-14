@@ -1093,7 +1093,7 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\[tokens.quoted_atom]
     \\delimited_span = { open = "'", close = "'", escape = "\\" }
     \\[tokens.number]
-    \\number_run = { start = "0-9", "continue" = "0-9", "fraction" = "." }
+    \\number_run = { start = "0-9", "continue" = "0-9", "fraction" = ".", "exponent" = "Ee" }
     \\[tokens.operator]
     \\literal_set = ["+", "-", "*", "/", "=", "<", ">", "!", "&", "|", "^", "~"]
     \\[tokens.delimiter]

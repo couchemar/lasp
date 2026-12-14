@@ -22,10 +22,6 @@ is a new union variant plus a parse branch, not a rework:
   currently exclude (dogfooding report 2026-10-23).
 - **Numeric-base recognizer** — base prefixes (`0x`, `2#`, `16#`) and underscore digit
   separators as first-class number recognition.
-- **Number recognizer exponent** — `number_run` covers the optional fraction (`1.5` is one
-  token); the built-in token profile also takes an optional exponent (`1e3`, `1.5e-2`), which
-  `number_run` does not. Add an `exponent` byte option with the same following-digit rule;
-  affects `--tokens` output and region evidence.
 - **Reusable `[tokens]` presets** — ship profiles (C-family, Erlang, Forth, asm) as example
   grammars; ties into the `--lang` idea below.
 

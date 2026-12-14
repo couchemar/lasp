@@ -781,6 +781,41 @@ Feature: parse output framing
       { "tokens": [ { "type": "identifier", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "operator", "start": 2, "end": 3, "line": 1, "col": 2 }, { "type": "number", "start": 4, "end": 5, "line": 1, "col": 4 }, { "type": "symbol", "start": 5, "end": 6, "line": 1, "col": 5 }, { "type": "newline", "start": 6, "end": 7, "line": 1, "col": 6 } ] }
       """
     And stderr is empty
+
+  Scenario: a float with an exponent is one number token under the Erlang grammar
+    When I run "parse - -g examples/grammars/erlang.toml --tokens" with stdin:
+      """
+      1.5e-2
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "number", "start": 0, "end": 6, "line": 1, "col": 0 }, { "type": "newline", "start": 6, "end": 7, "line": 1, "col": 6 } ] }
+      """
+    And stderr is empty
+
+  Scenario: an uppercase exponent marker in the exponent set is one number token
+    When I run "parse - -g examples/grammars/erlang.toml --tokens" with stdin:
+      """
+      1.0E3
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "number", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "newline", "start": 5, "end": 6, "line": 1, "col": 5 } ] }
+      """
+    And stderr is empty
+  Scenario: an exponent marker without digits stays a separate token
+    When I run "parse - -g examples/grammars/erlang.toml --tokens" with stdin:
+      """
+      1e
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "number", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "identifier", "start": 1, "end": 2, "line": 1, "col": 1 }, { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2 } ] }
+      """
+    And stderr is empty
   Scenario: an apostrophe opens a string under a grammar without hash comments
     When I run "parse tests/fixtures/tok_hash_sample.txt -g tests/fixtures/grammars/tok_nohash.toml --tokens"
     Then the exit code is 0

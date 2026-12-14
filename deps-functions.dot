@@ -182,13 +182,13 @@ digraph lasp_deps {
     "writeConstraints" [label="writeConstraints"];
     "writeCountTables" [label="writeCountTables"];
     "writeEmbedTable" [label="writeEmbedTable"];
-    "writeEscaped" [label="writeEscaped"];
     "writeExtentTable" [label="writeExtentTable"];
     "writeKeywordsSection" [label="writeKeywordsSection"];
     "writeLanguageSection" [label="writeLanguageSection"];
     "writePattern" [label="writePattern"];
     "writePatternsSection" [label="writePatternsSection"];
     "writeSequence" [label="writeSequence"];
+    "writeSpecString" [label="writeSpecString"];
     "writeTokensSection" [label="writeTokensSection"];
     "writeWeightsSection" [label="writeWeightsSection"];
   }
@@ -216,6 +216,7 @@ digraph lasp_deps {
     "writeStringField" [label="writeStringField"];
     "writeTokenArray" [label="writeTokenArray"];
     "writeTokenObject" [label="writeTokenObject"];
+    "writeTomlEscaped" [label="writeTomlEscaped"];
   }
   subgraph "cluster_parser" {
     label="parser";
@@ -337,6 +338,7 @@ digraph lasp_deps {
     "writeRegionBody" [label="writeRegionBody"];
     "writeStringArray" [label="writeStringArray"];
     "writeWrapped" [label="writeWrapped"];
+    "writeZeroScoreReason" [label="writeZeroScoreReason"];
   }
   subgraph "cluster_root" {
     label="root";
@@ -993,24 +995,27 @@ digraph lasp_deps {
   "writeAlternatives" -> "writeJsonString";
   "writeBlockFields" -> "writeAll";
   "writeBlocksSection" -> "writeAll";
+  "writeBlocksSection" -> "writeTomlEscaped";
   "writeCandidateDetail" -> "writeAll";
   "writeCandidateDetail" -> "writeFloat";
   "writeCandidateDetail" -> "writeJsonString";
   "writeCandidateDetail" -> "writeLabelField";
+  "writeCandidateDetail" -> "writeZeroScoreReason";
   "writeCaptureFields" -> "writeStringField";
   "writeCaptureTables" -> "writeAll";
-  "writeCaptureTables" -> "writeEscaped";
+  "writeCaptureTables" -> "writeTomlEscaped";
   "writeCommentsSection" -> "writeAll";
+  "writeCommentsSection" -> "writeTomlEscaped";
   "writeConstraints" -> "writeAll";
+  "writeConstraints" -> "writeTomlEscaped";
   "writeCountTables" -> "writeAll";
-  "writeCountTables" -> "writeEscaped";
+  "writeCountTables" -> "writeTomlEscaped";
   "writeEmbedTable" -> "writeAll";
-  "writeEmbedTable" -> "writeEscaped";
+  "writeEmbedTable" -> "writeTomlEscaped";
   "writeEntry" -> "writeAll";
   "writeEntry" -> "writeTomlString";
   "writeEnvelopeFields" -> "writeField";
   "writeEnvelopeFields" -> "writeStringField";
-  "writeEscaped" -> "writeAll";
   "writeEventArray" -> "writeAll";
   "writeEventArray" -> "writeEventObject";
   "writeEventHeader" -> "writeAll";
@@ -1024,7 +1029,7 @@ digraph lasp_deps {
   "writeEventObject" -> "writeJsonString";
   "writeEventObject" -> "writePartialFields";
   "writeExtentTable" -> "writeAll";
-  "writeExtentTable" -> "writeEscaped";
+  "writeExtentTable" -> "writeTomlEscaped";
   "writeField" -> "writeAll";
   "writeField" -> "writeJsonString";
   "writeHeaderFields" -> "writeAll";
@@ -1040,11 +1045,13 @@ digraph lasp_deps {
   "writeJsonl" -> "writeLabelField";
   "writeJsonl" -> "writeOutcome";
   "writeJsonl" -> "writeRegionBody";
+  "writeJsonl" -> "writeZeroScoreReason";
   "writeKeywordsSection" -> "writeAll";
+  "writeKeywordsSection" -> "writeTomlEscaped";
   "writeLabelField" -> "writeAll";
   "writeLabelField" -> "writeJsonString";
   "writeLanguageSection" -> "writeAll";
-  "writeLanguageSection" -> "writeJsonEscaped";
+  "writeLanguageSection" -> "writeTomlEscaped";
   "writeMeta" -> "writeAll";
   "writeMeta" -> "writeTomlKey";
   "writeMeta" -> "writeTomlString";
@@ -1061,12 +1068,15 @@ digraph lasp_deps {
   "writePattern" -> "writeEmbedTable";
   "writePattern" -> "writeExtentTable";
   "writePattern" -> "writeSequence";
+  "writePattern" -> "writeTomlEscaped";
   "writePatternsSection" -> "writePattern";
   "writeRegionBody" -> "writeAll";
   "writeRegionBody" -> "writeCandidateDetail";
   "writeRegionBody" -> "writeJsonString";
   "writeRegionBody" -> "writeOutcome";
   "writeSequence" -> "writeAll";
+  "writeSequence" -> "writeTomlEscaped";
+  "writeSpecString" -> "writeTomlEscaped";
   "writeStringArray" -> "writeAll";
   "writeStringArray" -> "writeJsonString";
   "writeStringField" -> "writeAll";
@@ -1082,6 +1092,10 @@ digraph lasp_deps {
   "writeTokenObject" -> "writeEnvelopeFields";
   "writeTokenObject" -> "writeJsonString";
   "writeTokensSection" -> "writeAll";
+  "writeTokensSection" -> "writeSpecString";
+  "writeTokensSection" -> "writeTomlEscaped";
+  "writeTomlEscaped" -> "writeAll";
+  "writeTomlEscaped" -> "writeJsonEscaped";
   "writeTomlKey" -> "writeAll";
   "writeTomlKey" -> "writeTomlString";
   "writeTomlString" -> "writeAll";
@@ -1089,4 +1103,5 @@ digraph lasp_deps {
   "writeWrapped" -> "writeAll";
   "writeWrapped" -> "writeHeaderFields";
   "writeWrapped" -> "writeRegionBody";
+  "writeZeroScoreReason" -> "writeAll";
 }

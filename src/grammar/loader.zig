@@ -565,9 +565,14 @@ fn parseTokensSection(r: Reader, root: Node, allocator: std.mem.Allocator) Gramm
                 if (fr.len != 1) return error.InvalidNumberFraction;
                 fraction = fr[0];
             }
+            var exponent: ?tokenizer.CharClass = null;
+            if (try r.optString(nr, .{ .name = "exponent", .invalid = error.InvalidRecognizer })) |ex| {
+                if (ex.len == 0) return error.InvalidCharSet;
+                exponent = try compileCharSet(ex);
+            }
             try defs.append(allocator, .{
                 .name = name,
-                .recognizer = .{ .number_run = .{ .start = start, .cont = cont, .fraction = fraction } },
+                .recognizer = .{ .number_run = .{ .start = start, .cont = cont, .fraction = fraction, .exponent = exponent } },
             });
             rec_count += 1;
         }
@@ -1414,6 +1419,10 @@ fn writeTokensSection(w: anytype, grammar: Grammar) !void {
                     if (r.fraction) |f| {
                         try w.writeAll("\", \"fraction\" = \"");
                         try json_escape.writeTomlEscaped(w, &.{f});
+                    }
+                    if (r.exponent) |e| {
+                        try w.writeAll("\", \"exponent\" = \"");
+                        try writeSpecString(e, w);
                     }
                     try w.writeAll("\" }\n");
                 },

@@ -140,6 +140,11 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid number_run fraction: expected exactly one byte: tests/fixtures/grammars_err/number_run_bad_fraction.toml\n"
+  Scenario: a number_run exponent set that is empty is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/number_run_empty_exponent.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/number_run_empty_exponent.toml\n"
   Scenario: a terminator_capture that names no capture is a load error
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/terminator_capture_not_capture.toml"
     Then the exit code is 1

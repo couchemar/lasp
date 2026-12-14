@@ -18,7 +18,7 @@ keyword = { literal_set = ["-module", "-export", "-export_type", "-spec", "-type
 identifier = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
 string = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
 quoted_atom = { delimited_span = { open = "'", close = "'", escape = "\\" } }
-number = { number_run = { start = "0-9", continue = "0-9", fraction = "." } }
+number = { number_run = { start = "0-9", continue = "0-9", fraction = ".", exponent = "eE" } }
 operator = { literal_set = ["+", "-", "*", "/", "=", "<", ">", "!", "&", "|", "^", "~"] }
 delimiter = { literal_set = ["(", ")", "{", "}", "[", "]"] }
 symbol = { literal_set = [",", ";", ":", ".", "@", "?"] }
