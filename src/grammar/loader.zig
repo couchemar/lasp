@@ -5,6 +5,8 @@ const types = @import("types.zig");
 const Node = toml_access.Node;
 const Reader = toml_access.Reader;
 pub const Diagnostic = toml_access.Diagnostic;
+const token_parts = @import("token_parts.zig");
+const token_vocab = @import("token_vocab.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
 const TokenKind = tokenizer.TokenKind;
 const Token = tokenizer.Token;
@@ -27,7 +29,12 @@ pub const Grammar = struct {
     blocks: BlockConfig,
     weights: EvidenceWeights = .{},
     comments: CommentConfig = .{},
-    tokens: ?tokenizer.KindVocabulary = null,
+    /// The resolved token vocabulary every grammar tokenizes with (the
+    /// `c_family` Preset when `[tokens]` is absent).
+    tokens: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} },
+    /// The declared `[tokens]` section beside the resolved vocabulary
+    /// (read by `formatGrammar`); empty when the grammar declares none.
+    tokens_declared: token_vocab.Declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{}, .frags = &.{} },
     /// File extensions this grammar applies to in `parse-dir` mode. Empty
     /// means the grammar matches no files (absent `[language]` / absent
     /// `extensions` / `extensions = []` all yield the empty slice).
@@ -180,111 +187,6 @@ fn isPunctuation(s: []const u8) bool {
     return false;
 }
 
-/// One element of a char-set spec: a single byte or an inclusive byte range.
-const SetItem = union(enum) {
-    literal: u8,
-    range: struct { lo: u8, hi: u8 },
-};
-
-/// Allocation-free iterator over the items of a char-set spec. The single
-/// place a spec is scanned; `compileCharSet` is a fold over it.
-const SpecItems = struct {
-    spec: []const u8,
-    pos: usize = 0,
-
-    /// Resolves one atom: a raw byte, or `\-` / `\\`. The only place that reads `\`.
-    fn atom(self: *SpecItems) GrammarError!u8 {
-        const c = self.spec[self.pos];
-        if (c != '\\') {
-            self.pos += 1;
-            return c;
-        }
-        if (self.pos + 1 >= self.spec.len) return error.InvalidCharSet;
-        const e = self.spec[self.pos + 1];
-        if (e != '-' and e != '\\') return error.InvalidCharSet;
-        self.pos += 2;
-        return e;
-    }
-
-    fn next(self: *SpecItems) GrammarError!?SetItem {
-        if (self.pos >= self.spec.len) return null;
-        const lo = try self.atom();
-        // Range operator: an unescaped '-' with at least one more byte after it.
-        if (self.pos + 1 < self.spec.len and self.spec[self.pos] == '-') {
-            self.pos += 1;
-            const hi = try self.atom();
-            if (lo >= 0x80 or hi >= 0x80) return error.InvalidCharSet;
-            if (lo > hi) return error.InvalidCharSet;
-            return .{ .range = .{ .lo = lo, .hi = hi } };
-        }
-        return .{ .literal = lo };
-    }
-};
-
-/// Worst case of `writeCharSetSpec`: two bytes per member, five per two-member range.
-const max_spec_len = 640;
-
-/// The exact inverse of `SpecItems`: writes the spec text of `cc` with the
-/// spec's own escapes, so `compileCharSet` of the text gives `cc` back. `-` and
-/// `\` are always literal atoms (`\-`, `\\`); the only raw `-` is a range
-/// operator. Runs of two or more ASCII members are ranges; a run is split at
-/// 0x80 because ranges are ASCII-only, and bytes at or above 0x80 are literals.
-/// This is the only writer of spec text. It writes spec text, not a TOML string:
-/// callers pass it through `writeSpecString`.
-fn writeCharSetSpec(cc: tokenizer.CharClass, w: anytype) !void {
-    var b: usize = 0;
-    while (b < 256) {
-        if (!cc.contains(@intCast(b))) {
-            b += 1;
-            continue;
-        }
-        var run_end = b + 1;
-        while (run_end < 256 and cc.contains(@intCast(run_end))) run_end += 1;
-        if (b < 0x80 and run_end - b >= 2) {
-            const ascii_end = @min(run_end, 0x80);
-            try writeSpecAtom(@intCast(b), w);
-            if (ascii_end - b >= 2) {
-                try w.writeByte('-');
-                try writeSpecAtom(@intCast(ascii_end - 1), w);
-            }
-            b = ascii_end;
-        } else {
-            try writeSpecAtom(@intCast(b), w);
-            b += 1;
-        }
-    }
-}
-
-fn writeSpecAtom(c: u8, w: anytype) !void {
-    if (c == '-' or c == '\\') try w.writeByte('\\');
-    try w.writeByte(c);
-}
-
-/// Writes the char-set spec of `cc` as the body of a TOML basic string: the
-/// spec text from `writeCharSetSpec`, escaped once by `writeTomlEscaped`.
-fn writeSpecString(cc: tokenizer.CharClass, w: anytype) !void {
-    var buf: [max_spec_len]u8 = undefined;
-    var spec: std.Io.Writer = .fixed(&buf);
-    try writeCharSetSpec(cc, &spec);
-    try json_escape.writeTomlEscaped(w, spec.buffered());
-}
-
-/// Compiles a char-set spec ("a-zA-Z0-9_") into a CharClass bitset.
-pub fn compileCharSet(spec: []const u8) GrammarError!tokenizer.CharClass {
-    var cc = tokenizer.CharClass{};
-    var it = SpecItems{ .spec = spec };
-    while (try it.next()) |item| {
-        switch (item) {
-            .literal => |b| cc.set(b),
-            .range => |r| {
-                var ch: u16 = r.lo;
-                while (ch <= r.hi) : (ch += 1) cc.set(@intCast(ch));
-            },
-        }
-    }
-    return cc;
-}
-
 /// Resolves a kind name against the fixed default Kind_Table. Unknown name → null.
 /// The single resolution point a later grammar-defined-token-kinds feature swaps.
 fn resolveKind(name: []const u8) ?KindRef {
@@ -295,32 +197,26 @@ fn resolveKind(name: []const u8) ?KindRef {
 }
 
 /// Resolves a kind name against the default table first, then the grammar's
-/// declared [tokens] vocabulary. Unknown name → null.
-fn vocabKindRef(name: []const u8, vocab: ?tokenizer.KindVocabulary) ?KindRef {
+/// resolved [tokens] vocabulary. Unknown name → null.
+fn vocabKindRef(name: []const u8, vocab: *const token_vocab.Vocabulary) ?KindRef {
     if (resolveKind(name)) |r| return r;
-    if (vocab) |v| {
-        for (v.kinds, 0..) |def, id| {
-            if (std.mem.eql(u8, def.name, name)) return .{ .id = id };
-        }
+    for (vocab.kinds, 0..) |def, id| {
+        if (std.mem.eql(u8, def.name, name)) return .{ .id = id };
     }
     return null;
 }
 
 /// Maps a vocabulary kind index back to its declared name for serialization.
 fn vocabKindName(grammar: Grammar, id: usize) []const u8 {
-    if (grammar.tokens) |v| {
-        if (id < v.kinds.len) return v.kinds[id].name;
-    }
+    if (grammar.tokens.kinds.len > id) return grammar.tokens.kinds[id].name;
     return "identifier";
 }
 
-/// The output name of a token's type (decision D6): the declared `[tokens]`
+/// The output name of a token's type: the resolved `[tokens]`
 /// kind name for a vocabulary content token, the built-in name for structural
-/// tokens and for the keyword overlay. Grammars without `[tokens]` keep the
-/// built-in names. This is the one place the rule is written; the output layer
-/// receives the resolved names.
+/// tokens and for the keyword overlay. This is the one place the rule is
+/// written; the output layer receives the resolved names.
 pub fn tokenTypeName(grammar: Grammar, tok: Token) []const u8 {
-    if (grammar.tokens == null) return tokenizer.tokenKindName(tok.kind);
     return switch (tok.kind) {
         .comment, .newline, .indent, .keyword => tokenizer.tokenKindName(tok.kind),
         else => vocabKindName(grammar, tok.kind_id),
@@ -330,7 +226,7 @@ pub fn tokenTypeName(grammar: Grammar, tok: Token) []const u8 {
 /// Parses the tail of a $field:KIND sequence element: only bare "KIND" is
 /// accepted (single-token capture); any `(` is rejected. Separator/suffix
 /// behavior comes from `[[patterns.capture]]` tables, not from the tail.
-fn parseCaptureTail(tail: []const u8, vocab: ?tokenizer.KindVocabulary) GrammarError!KindRef {
+fn parseCaptureTail(tail: []const u8, vocab: *const token_vocab.Vocabulary) GrammarError!KindRef {
     if (std.mem.indexOfScalar(u8, tail, '(') != null) return error.ParenthesizedCaptureParam;
     return vocabKindRef(tail, vocab) orelse error.InvalidKindName;
 }
@@ -458,7 +354,7 @@ const SequenceElementResult = struct {
 
 /// Parses a single pattern sequence string into a SequenceElement.
 /// Handles trailing `?` suffix for optional elements.
-pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.mem.Allocator, vocab: ?tokenizer.KindVocabulary) GrammarError!SequenceElementResult {
+pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.mem.Allocator, vocab: *const token_vocab.Vocabulary) GrammarError!SequenceElementResult {
     // Check for trailing `?` suffix (optional element)
     var s = raw;
     var optional = false;
@@ -492,8 +388,8 @@ pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.me
         return .{ .element = .{ .matcher = .{ .kind = .{ .one = .string } }, .is_optional = optional }, .capture = null };
     }
     // Grammar vocabulary kind wildcards: bare kind name matches any token of that kind.
-    if (vocab) |v| {
-        for (v.kinds, 0..) |def, id| {
+    {
+        for (vocab.kinds, 0..) |def, id| {
             if (std.mem.eql(u8, s, def.name)) {
                 return .{ .element = .{ .matcher = .{ .kind = .{ .id = id } }, .is_optional = optional }, .capture = null };
             }
@@ -519,99 +415,22 @@ pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.me
     return .{ .element = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = try allocator.dupe(u8, s) } }, .is_optional = optional }, .capture = null };
 }
 
-/// Parses the optional [tokens] section into a KindVocabulary. Returns null when
-/// the section is absent. Each kind declaration must contain exactly one of
-/// char_class_run, delimited_span, or literal_set.
-fn parseTokensSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!?tokenizer.KindVocabulary {
-    const tokens_key: toml_access.Key = .{ .name = "tokens", .path = "tokens" };
-    const tokens_table = (try r.optTable(root, tokens_key)) orelse return null;
-    var defs: std.ArrayList(tokenizer.KindDefinition) = .empty;
-    var names: std.ArrayList([]const u8) = .empty;
-    var it = try r.tableEntries(tokens_table, tokens_key);
-    while (it.next()) |entry| {
-        const name = try allocator.dupe(u8, entry.key);
-        if (name.len == 0) return error.EmptyKindName;
-        for (names.items) |existing| {
-            if (std.mem.eql(u8, existing, name)) return error.DuplicateKindName;
-        }
-        try names.append(allocator, name);
+const TokensLoad = struct { vocab: token_vocab.Vocabulary, declared: token_vocab.Declared };
 
-        const t = try r.tableOf(entry.value, .{ .name = name, .invalid = error.InvalidTokenSection });
-        var rec_count: usize = 0;
-        if (try r.optTable(t, .{ .name = "char_class_run", .invalid = error.InvalidRecognizer })) |ccr| {
-            const start_spec = try r.reqString(ccr, .{ .name = "start", .invalid = error.InvalidRecognizer }, error.InvalidRecognizer);
-            if (start_spec.len == 0) return error.InvalidCharSet;
-            const start = try compileCharSet(start_spec);
-            const cont = if (try r.optString(ccr, .{ .name = "continue", .invalid = error.InvalidRecognizer })) |csp|
-                try compileCharSet(csp)
-            else
-                start;
-            try defs.append(allocator, .{
-                .name = name,
-                .recognizer = .{ .char_class_run = .{ .start = start, .cont = cont } },
-            });
-            rec_count += 1;
-        }
-        if (try r.optTable(t, .{ .name = "number_run", .invalid = error.InvalidRecognizer })) |nr| {
-            const start_spec = try r.reqString(nr, .{ .name = "start", .invalid = error.InvalidRecognizer }, error.InvalidRecognizer);
-            if (start_spec.len == 0) return error.InvalidCharSet;
-            const start = try compileCharSet(start_spec);
-            const cont = if (try r.optString(nr, .{ .name = "continue", .invalid = error.InvalidRecognizer })) |csp|
-                try compileCharSet(csp)
-            else
-                start;
-            var fraction: ?u8 = null;
-            if (try r.optString(nr, .{ .name = "fraction", .invalid = error.InvalidRecognizer })) |fr| {
-                if (fr.len != 1) return error.InvalidNumberFraction;
-                fraction = fr[0];
-            }
-            var exponent: ?tokenizer.CharClass = null;
-            if (try r.optString(nr, .{ .name = "exponent", .invalid = error.InvalidRecognizer })) |ex| {
-                if (ex.len == 0) return error.InvalidCharSet;
-                exponent = try compileCharSet(ex);
-            }
-            try defs.append(allocator, .{
-                .name = name,
-                .recognizer = .{ .number_run = .{ .start = start, .cont = cont, .fraction = fraction, .exponent = exponent } },
-            });
-            rec_count += 1;
-        }
-        if (try r.optTable(t, .{ .name = "delimited_span", .invalid = error.InvalidRecognizer })) |ds| {
-            const open = try r.reqString(ds, .{ .name = "open", .invalid = error.InvalidRecognizer }, error.InvalidRecognizer);
-            const close = try r.reqString(ds, .{ .name = "close", .invalid = error.InvalidRecognizer }, error.InvalidRecognizer);
-            if (open.len == 0 or close.len == 0) return error.InvalidRecognizer;
-            var escape: ?u8 = null;
-            if (try r.optString(ds, .{ .name = "escape", .invalid = error.InvalidRecognizer })) |esc| {
-                if (esc.len != 1) return error.InvalidRecognizer;
-                escape = esc[0];
-            }
-            try defs.append(allocator, .{
-                .name = name,
-                .recognizer = .{ .delimited_span = .{
-                    .open = try allocator.dupe(u8, open),
-                    .close = try allocator.dupe(u8, close),
-                    .escape = escape,
-                } },
-            });
-            rec_count += 1;
-        }
-        if (try r.optArray(t, .{ .name = "literal_set", .invalid = error.InvalidRecognizer })) |ls| {
-            if (ls.len() == 0) return error.EmptyLiteralSet;
-            var lits: std.ArrayList([]const u8) = .empty;
-            for (0..ls.len()) |i| {
-                const lit = try r.stringOf(ls.at(i), .{ .name = "literal_set", .invalid = error.InvalidRecognizer });
-                if (lit.len == 0) return error.EmptyLiteralSet;
-                try lits.append(allocator, try allocator.dupe(u8, lit));
-            }
-            try defs.append(allocator, .{
-                .name = name,
-                .recognizer = .{ .literal_set = try lits.toOwnedSlice(allocator) },
-            });
-            rec_count += 1;
-        }
-        if (rec_count != 1) return error.InvalidRecognizer;
-    }
-    return .{ .kinds = try defs.toOwnedSlice(allocator) };
+/// The grammar's resolved token vocabulary plus its declared section: the
+/// `c_family` Preset when `[tokens]` is absent, otherwise the declared
+/// section resolved over its `extends` base (no base when `extends` is
+/// absent).
+fn loadTokens(r: Reader, root: Node, allocator: std.mem.Allocator, keyword_table: []const []const u8, diag: *Diagnostic) GrammarError!TokensLoad {
+    const empty_declared: token_vocab.Declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{}, .frags = &.{} };
+    const tokens_node = (try r.optTable(root, .{ .name = "tokens", .path = "tokens" })) orelse {
+        return .{ .vocab = try token_vocab.loadPreset(allocator, "c_family", diag), .declared = empty_declared };
+    };
+    const declared = try token_vocab.parseTokensSection(r, tokens_node, allocator, diag);
+    var preset: ?token_vocab.Vocabulary = null;
+    if (declared.preset_name) |name| preset = try token_vocab.loadPreset(allocator, name, diag);
+    const vocab = try token_vocab.resolveVocabulary(allocator, if (preset) |*p| p else null, declared, keyword_table, diag);
+    return .{ .vocab = vocab, .declared = declared };
 }
 
 /// Parses a TOML grammar file from bytes into a Grammar struct.
@@ -633,8 +452,8 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
 
     const language = try parseLanguageSection(r, root, allocator);
     const keywords = try parseKeywordsSection(r, root, allocator);
-    const tokens_vocab = try parseTokensSection(r, root, allocator);
-    const patterns = try parsePatternsSection(r, root, allocator, tokens_vocab);
+    const tokens_loaded = try loadTokens(r, root, allocator, keywords.keywords, diag);
+    const patterns = try parsePatternsSection(r, root, allocator, &tokens_loaded.vocab);
     const blocks = try parseBlocksSection(r, root, allocator);
     const comments = try parseCommentsSection(r, root, allocator);
 
@@ -646,7 +465,8 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
         .blocks = blocks,
         .weights = try parseWeightsSection(r, root),
         .comments = comments,
-        .tokens = tokens_vocab,
+        .tokens = tokens_loaded.vocab,
+        .tokens_declared = tokens_loaded.declared,
         .extensions = language.extensions,
         .prose_role = language.prose_role,
     };
@@ -735,7 +555,7 @@ fn parsePatternsSection(
     r: Reader,
     root: Node,
     allocator: std.mem.Allocator,
-    tokens_vocab: ?tokenizer.KindVocabulary,
+    tokens_vocab: *const token_vocab.Vocabulary,
 ) GrammarError![]const Pattern {
     const patterns_list = try r.reqTableArray(root, .{ .name = "patterns", .path = "patterns" }, error.MissingPatterns);
     var patterns: std.ArrayList(Pattern) = .empty;
@@ -750,7 +570,7 @@ fn parsePattern(
     r: Reader,
     pattern_table: Node,
     allocator: std.mem.Allocator,
-    tokens_vocab: ?tokenizer.KindVocabulary,
+    tokens_vocab: *const token_vocab.Vocabulary,
 ) GrammarError!Pattern {
     const type_name = if (try r.optString(pattern_table, .{ .name = "type", .path = "patterns[].type" })) |t|
         try allocator.dupe(u8, t)
@@ -1395,61 +1215,60 @@ fn writeWeightsSection(w: anytype, grammar: Grammar) !void {
     }
 }
 
+/// Writes a TOML key: bare when it is non-empty and made of `A-Za-z0-9_-`,
+/// otherwise a quoted, escaped string (kind and fragment names may hold
+/// spaces and dots).
+fn writeTomlKey(w: anytype, name: []const u8) !void {
+    var bare = name.len > 0;
+    for (name) |c| {
+        if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') bare = false;
+    }
+    if (bare) return w.writeAll(name);
+    try w.writeAll("\"");
+    try json_escape.writeTomlEscaped(w, name);
+    try w.writeAll("\"");
+}
 fn writeTokensSection(w: anytype, grammar: Grammar) !void {
-    // serialize the grammar-declared vocabulary when present
-    if (grammar.tokens) |vocab| {
-        try w.writeAll("\n[tokens]\n");
-        for (vocab.kinds) |def| {
-            try w.writeAll("[tokens.");
-            try w.writeAll(def.name);
-            try w.writeAll("]\n");
-            switch (def.recognizer) {
-                .char_class_run => |r| {
-                    try w.writeAll("char_class_run = { start = \"");
-                    try writeSpecString(r.start, w);
-                    try w.writeAll("\", \"continue\" = \"");
-                    try writeSpecString(r.cont, w);
-                    try w.writeAll("\" }\n");
-                },
-                .number_run => |r| {
-                    try w.writeAll("number_run = { start = \"");
-                    try writeSpecString(r.start, w);
-                    try w.writeAll("\", \"continue\" = \"");
-                    try writeSpecString(r.cont, w);
-                    if (r.fraction) |f| {
-                        try w.writeAll("\", \"fraction\" = \"");
-                        try json_escape.writeTomlEscaped(w, &.{f});
-                    }
-                    if (r.exponent) |e| {
-                        try w.writeAll("\", \"exponent\" = \"");
-                        try writeSpecString(e, w);
-                    }
-                    try w.writeAll("\" }\n");
-                },
-                .delimited_span => |d| {
-                    try w.writeAll("delimited_span = { open = \"");
-                    try json_escape.writeTomlEscaped(w, d.open);
-                    try w.writeAll("\", close = \"");
-                    try json_escape.writeTomlEscaped(w, d.close);
-                    try w.writeAll("\"");
-                    if (d.escape) |esc| {
-                        try w.writeAll(", escape = \"");
-                        try json_escape.writeTomlEscaped(w, &.{esc});
-                        try w.writeAll("\"");
-                    }
-                    try w.writeAll(" }\n");
-                },
-                .literal_set => |lits| {
-                    try w.writeAll("literal_set = [");
-                    for (lits, 0..) |lit, j| {
-                        if (j > 0) try w.writeAll(", ");
-                        try w.writeAll("\"");
-                        try json_escape.writeTomlEscaped(w, lit);
-                        try w.writeAll("\"");
-                    }
-                    try w.writeAll("]\n");
-                },
-            }
+    const d = grammar.tokens_declared;
+    const has = d.preset_name != null or d.removes.len != 0 or d.kinds.len != 0 or d.frags.len != 0;
+    if (!has) return;
+    try w.writeAll("\n[tokens]\n");
+    if (d.preset_name) |name| {
+        try w.writeAll("extends = \"");
+        try json_escape.writeTomlEscaped(w, name);
+        try w.writeAll("\"\n");
+    }
+    if (d.removes.len != 0) {
+        try w.writeAll("remove = [");
+        for (d.removes, 0..) |name, i| {
+            if (i > 0) try w.writeAll(", ");
+            try w.writeAll("\"");
+            try json_escape.writeTomlEscaped(w, name);
+            try w.writeAll("\"");
+        }
+        try w.writeAll("]\n");
+    }
+    for (d.kinds) |dk| {
+        try writeTomlKey(w, dk.name);
+        try w.writeAll(" = ");
+        if (dk.class) |cls| {
+            try w.writeAll("{ match = [");
+            try token_parts.printPart(w, dk.part);
+            try w.writeAll("], class = \"");
+            try w.writeAll(@tagName(cls));
+            try w.writeAll("\" }\n");
+        } else {
+            try token_parts.printPart(w, dk.part);
+            try w.writeAll("\n");
+        }
+    }
+    if (d.frags.len != 0) {
+        try w.writeAll("\n[tokens.fragments]\n");
+        for (d.frags) |f| {
+            try writeTomlKey(w, f.name);
+            try w.writeAll(" = ");
+            try token_parts.printPart(w, f.part);
+            try w.writeAll("\n");
         }
     }
 }

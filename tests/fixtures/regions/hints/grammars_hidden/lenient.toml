@@ -4,8 +4,8 @@ extensions = [".len"]
 [comments]
 line = []
 [tokens]
-word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-mark = { literal_set = ["(", ":"] }
+word =  { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+mark =  { choice = [{ text = "(" }, { text = ":" }] }
 [[patterns]]
 type = "def"
 sequence = ["def", "$name:word", "("]

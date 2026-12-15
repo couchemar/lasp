@@ -9,12 +9,12 @@ line = ["%"]
 # Declaration order is matching priority. Custom kinds (variable, atom,
 # quoted_atom) are referenced by name in patterns below.
 [tokens]
-variable = { char_class_run = { start = "A-Z_", continue = "A-Za-z0-9_" } }
-atom = { char_class_run = { start = "a-z", continue = "a-z0-9_" } }
-quoted_atom = { delimited_span = { open = "'", close = "'" } }
-integer = { char_class_run = { start = "0-9", continue = "0-9" } }
-symbol = { literal_set = ["(", ")", ",", ".", ";", "|", "[", "]"] }
-op = { literal_set = ["+", "-", "*", "/", "=", "<", ">"] }
+variable = [{ one_of = "A-Z_" }, { zero_or_more = "A-Za-z0-9_" }]
+atom = [{ one_of = "a-z" }, { zero_or_more = "a-z0-9_" }]
+quoted_atom = ["'", { until = "'" }]
+integer = { one_or_more = "0-9" }
+symbol = { choice = ["(", ")", ",", ".", ";", "|", "[", "]"] }
+op = { choice = ["+", "-", "*", "/", "=", "<", ">"] }
 
 [[patterns]]
 type = "call"

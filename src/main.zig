@@ -15,6 +15,7 @@ pub const query_parser = @import("query/parser.zig");
 pub const resemblance = @import("parser/resemblance.zig");
 const std = @import("std");
 pub const tokenizer = @import("parser/tokenizer.zig");
+const tv = @import("grammar/token_vocab.zig");
 const reportError = diagnostics.reportError;
 const fatalError = diagnostics.fatalError;
 pub const grammar_set = @import("cli/grammar_set.zig");
@@ -175,13 +176,14 @@ fn runEvents(cfg: EventConfig) !void {
     const resemble = parsed.flags.resemble;
     const select = cfg.select;
     const inputs = try pipeline.loadInputs(io, allocator, parsed, policy);
+    const preset = pipeline.loadPresetVocab(allocator);
     const framing = output.framingOf(parsed);
     // Names-only with several grammars is rejected after the first payload is
     // built, so a bad selector is still reported first (error precedence).
     if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
         pipeline.rejectFlagsWithoutGrammar(parsed, inputs.grammars.len);
         // No grammar applies: default-profile token output.
-        const tokens = try tokenizer.tokenize(inputs.source, null, .{}, allocator);
+        const tokens = try tv.tokenize(inputs.source, &preset, null, .{}, allocator, null);
         if (!parsed.flags.tokens) return output.write(stdout, .{ .tokens = .{ .list = tokens, .names = null } }, framing);
         // --tokens: the same --node filter as under a grammar, on built-in names.
         const names = try allocator.alloc([]const u8, tokens.len);
@@ -344,7 +346,11 @@ test {
     _ = @import("cli/line_render_test.zig");
     _ = @import("cli/enclosing_test.zig");
     _ = @import("grammar/toml_access_test.zig");
+    _ = @import("grammar/token_parts_test.zig");
+    _ = @import("grammar/token_vocab_test.zig");
     _ = @import("parser/tokenizer_test.zig");
+    _ = @import("parser/tokenizer_equivalence_test.zig");
+    _ = @import("parser/recognizer_test.zig");
     _ = @import("query/evaluator_test.zig");
     _ = @import("parser/resemblance_test.zig");
     _ = @import("query/parser_test.zig");

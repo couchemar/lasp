@@ -758,6 +758,180 @@ Feature: parse output framing
       """
       { "tokens": [ { "type": "keyword", "start": 9, "end": 12, "line": 2, "col": 0 } ] }
       """
+  Scenario: a bare string wildcard matches a class string span kind
+    When I run "parse - -g tests/fixtures/grammars/span_string.toml" with stdin:
+      """
+      "x"
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "quoted", "start": 0, "end": 3, "line": 1, "confidence": 1.00, "col": 0 } ] }
+      """
+    And stderr is empty
+  Scenario: an attribute listed once in [keywords] is one keyword token
+    When I run "parse - -g tests/fixtures/grammars/kw_implicit.toml --tokens" with stdin:
+      """
+      -module x
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "keyword", "start": 0, "end": 7, "line": 1, "col": 0 }, { "type": "identifier", "start": 8, "end": 9, "line": 1, "col": 8 }, { "type": "newline", "start": 9, "end": 10, "line": 1, "col": 9 } ] }
+      """
+    And stderr is empty
+  Scenario: an unlisted attribute splits into operator and identifier
+    When I run "parse - -g tests/fixtures/grammars/kw_implicit.toml --tokens" with stdin:
+      """
+      -foo x
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "operator", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "identifier", "start": 1, "end": 4, "line": 1, "col": 1 }, { "type": "identifier", "start": 5, "end": 6, "line": 1, "col": 5 }, { "type": "newline", "start": 6, "end": 7, "line": 1, "col": 6 } ] }
+      """
+    And stderr is empty
+  Scenario: the attribute name without dash stays an identifier
+    When I run "parse - -g tests/fixtures/grammars/kw_implicit.toml --tokens" with stdin:
+      """
+      module
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 6, "line": 1, "col": 0 }, { "type": "newline", "start": 6, "end": 7, "line": 1, "col": 6 } ] }
+      """
+    And stderr is empty
+  Scenario: longest match across kinds: :foo is one word in Forth
+    When I run "parse - -g examples/grammars/forth_tokens.toml --tokens" with stdin:
+      """
+      :foo
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "word", "start": 0, "end": 4, "line": 1, "col": 0 }, { "type": "newline", "start": 4, "end": 5, "line": 1, "col": 4 } ] }
+      """
+    And stderr is empty
+  Scenario: longest match across kinds: ;; is one word in Forth
+    When I run "parse - -g examples/grammars/forth_tokens.toml --tokens" with stdin:
+      """
+      ;;
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "word", "start": 0, "end": 2, "line": 1, "col": 0 }, { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2 } ] }
+      """
+    And stderr is empty
+  Scenario: tied lengths keep the earlier kind in Forth
+    When I run "parse - -g examples/grammars/forth_tokens.toml --tokens" with stdin:
+      """
+      : foo ;
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "defn_start", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "word", "start": 2, "end": 5, "line": 1, "col": 2 }, { "type": "defn_end", "start": 6, "end": 7, "line": 1, "col": 6 }, { "type": "newline", "start": 7, "end": 8, "line": 1, "col": 7 } ] }
+      """
+    And stderr is empty
+  Scenario: longest match across kinds: </script beats < in HTML
+    When I run "parse - -g examples/grammars/html.toml --tokens" with stdin:
+      """
+      </script>
+      """
+    Then the exit code is 0
+    And stdout contains "\"type\": \"close_script\", \"start\": 0, \"end\": 8"
+    And stderr is empty
+  Scenario: longest match across kinds: <<- beats << in Bash
+    When I run "parse - -g examples/grammars/bash.toml --tokens" with stdin:
+      """
+      <<-
+      """
+    Then the exit code is 0
+    And stdout contains "\"type\": \"here_mark\", \"start\": 0, \"end\": 3"
+    And stderr is empty
+  Scenario: longest match across kinds: triple quote beats double quote in Gherkin
+    When I run "parse tests/fixtures/triple_quote_sample.txt -g tests/features/gherkin.toml --tokens"
+    Then the exit code is 0
+    And stdout contains "\"type\": \"docstring\", \"start\": 0, \"end\": 7"
+    And stderr is empty
+  Scenario: hex number is one token under the hard-cases grammar
+    When I run "parse - -g tests/fixtures/grammars/hard_cases.toml --tokens" with stdin:
+      """
+      0x1F
+      """
+    Then the exit code is 0
+    And stdout contains "\"type\": \"hex_number\", \"start\": 0, \"end\": 4"
+    And stderr is empty
+  Scenario: based number is one token under the hard-cases grammar
+    When I run "parse - -g tests/fixtures/grammars/hard_cases.toml --tokens" with stdin:
+      """
+      16#ff
+      """
+    Then the exit code is 0
+    And stdout contains "\"type\": \"based_number\", \"start\": 0, \"end\": 5"
+    And stderr is empty
+  Scenario: char literal is one token under the hard-cases grammar
+    When I run "parse - -g tests/fixtures/grammars/hard_cases.toml --tokens" with stdin:
+      """
+      $c
+      """
+    Then the exit code is 0
+    And stdout contains "\"type\": \"char_literal\", \"start\": 0, \"end\": 2"
+    And stderr is empty
+  Scenario: escaped char literal is one token under the hard-cases grammar
+    When I run "parse - -g tests/fixtures/grammars/hard_cases.toml --tokens" with stdin:
+      """
+      $\n
+      """
+    Then the exit code is 0
+    And stdout contains "\"type\": \"char_literal\", \"start\": 0, \"end\": 3"
+    And stderr is empty
+  Scenario: attribute is one token under the hard-cases grammar
+    When I run "parse - -g tests/fixtures/grammars/hard_cases.toml --tokens" with stdin:
+      """
+      @foo
+      """
+    Then the exit code is 0
+    And stdout contains "\"type\": \"attribute\", \"start\": 0, \"end\": 4"
+    And stderr is empty
+  Scenario: multi-character operators are one token under the hard-cases grammar
+    When I run "parse - -g tests/fixtures/grammars/hard_cases.toml --tokens" with stdin:
+      """
+      -> <<-
+      """
+    Then the exit code is 0
+    And stdout contains "\"type\": \"operator\", \"start\": 0, \"end\": 2"
+    And stdout contains "\"type\": \"operator\", \"start\": 3, \"end\": 6"
+    And stderr is empty
+  Scenario: digit separator override reaches the inherited number
+    When I run "parse - -g tests/fixtures/grammars/hard_cases.toml --tokens" with stdin:
+      """
+      1_000.5
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "number", "start": 0, "end": 7, "line": 1, "col": 0 }, { "type": "newline", "start": 7, "end": 8, "line": 1, "col": 7 } ] }
+      """
+    And stderr is empty
+  Scenario: an unclosed string with trailing escape runs to EOF
+    When I run "parse tests/fixtures/unclosed_string_sample.txt -g tests/fixtures/grammars/hard_cases.toml --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "string", "start": 0, "end": 3, "line": 1, "col": 0 } ] }
+      """
+    And stderr is empty
+  Scenario: a multi-line docstring is one token
+    When I run "parse tests/fixtures/triple_quote_multiline_sample.txt -g tests/features/gherkin.toml --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "docstring", "start": 0, "end": 9, "line": 1, "col": 0 }, { "type": "newline", "start": 9, "end": 10, "line": 3, "col": 3 } ] }
+      """
+    And stderr is empty
   Scenario: a float is one number token under the Erlang grammar
     When I run "parse - -g examples/grammars/erlang.toml --tokens" with stdin:
       """
@@ -816,6 +990,121 @@ Feature: parse output framing
       { "tokens": [ { "type": "number", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "identifier", "start": 1, "end": 2, "line": 1, "col": 1 }, { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2 } ] }
       """
     And stderr is empty
+
+  Scenario: tokens of the bash grammar cover every kind
+    When I run "parse - -g examples/grammars/bash.toml --tokens" with stdin:
+      """
+      x="a \"b" [ (y) - <<-E <<E 'q' $v k=v
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "word", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "eq", "start": 1, "end": 2, "line": 1, "col": 1 }, { "type": "dq", "start": 2, "end": 9, "line": 1, "col": 2 }, { "type": "lbracket", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "lparen", "start": 12, "end": 13, "line": 1, "col": 12 }, { "type": "word", "start": 13, "end": 14, "line": 1, "col": 13 }, { "type": "rparen", "start": 14, "end": 15, "line": 1, "col": 14 }, { "type": "dash", "start": 16, "end": 17, "line": 1, "col": 16 }, { "type": "here_mark", "start": 18, "end": 21, "line": 1, "col": 18 }, { "type": "word", "start": 21, "end": 22, "line": 1, "col": 21 }, { "type": "here_mark", "start": 23, "end": 25, "line": 1, "col": 23 }, { "type": "word", "start": 25, "end": 26, "line": 1, "col": 25 }, { "type": "quote", "start": 27, "end": 28, "line": 1, "col": 27 }, { "type": "word", "start": 28, "end": 29, "line": 1, "col": 28 }, { "type": "quote", "start": 29, "end": 30, "line": 1, "col": 29 }, { "type": "dollar", "start": 31, "end": 32, "line": 1, "col": 31 }, { "type": "word", "start": 32, "end": 33, "line": 1, "col": 32 }, { "type": "word", "start": 34, "end": 35, "line": 1, "col": 34 }, { "type": "eq", "start": 35, "end": 36, "line": 1, "col": 35 }, { "type": "word", "start": 36, "end": 37, "line": 1, "col": 36 }, { "type": "newline", "start": 37, "end": 38, "line": 1, "col": 37 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the erlang grammar cover every kind
+    When I run "parse - -g examples/grammars/erlang.toml --tokens" with stdin:
+      """
+      -module(s). "str" 'at' X=1.5e-2+f(2).
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "keyword", "start": 0, "end": 7, "line": 1, "col": 0 }, { "type": "delimiter", "start": 7, "end": 8, "line": 1, "col": 7 }, { "type": "identifier", "start": 8, "end": 9, "line": 1, "col": 8 }, { "type": "delimiter", "start": 9, "end": 10, "line": 1, "col": 9 }, { "type": "symbol", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "string", "start": 12, "end": 17, "line": 1, "col": 12 }, { "type": "quoted_atom", "start": 18, "end": 22, "line": 1, "col": 18 }, { "type": "identifier", "start": 23, "end": 24, "line": 1, "col": 23 }, { "type": "operator", "start": 24, "end": 25, "line": 1, "col": 24 }, { "type": "number", "start": 25, "end": 31, "line": 1, "col": 25 }, { "type": "operator", "start": 31, "end": 32, "line": 1, "col": 31 }, { "type": "identifier", "start": 32, "end": 33, "line": 1, "col": 32 }, { "type": "delimiter", "start": 33, "end": 34, "line": 1, "col": 33 }, { "type": "number", "start": 34, "end": 35, "line": 1, "col": 34 }, { "type": "delimiter", "start": 35, "end": 36, "line": 1, "col": 35 }, { "type": "symbol", "start": 36, "end": 37, "line": 1, "col": 36 }, { "type": "newline", "start": 37, "end": 38, "line": 1, "col": 37 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the erlang_tokens grammar cover every kind
+    When I run "parse - -g examples/grammars/erlang_tokens.toml --tokens" with stdin:
+      """
+      Foo atom 'q' 42 + (x).
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "variable", "start": 0, "end": 3, "line": 1, "col": 0 }, { "type": "atom", "start": 4, "end": 8, "line": 1, "col": 4 }, { "type": "quoted_atom", "start": 9, "end": 12, "line": 1, "col": 9 }, { "type": "integer", "start": 13, "end": 15, "line": 1, "col": 13 }, { "type": "op", "start": 16, "end": 17, "line": 1, "col": 16 }, { "type": "symbol", "start": 18, "end": 19, "line": 1, "col": 18 }, { "type": "atom", "start": 19, "end": 20, "line": 1, "col": 19 }, { "type": "symbol", "start": 20, "end": 21, "line": 1, "col": 20 }, { "type": "symbol", "start": 21, "end": 22, "line": 1, "col": 21 }, { "type": "newline", "start": 22, "end": 23, "line": 1, "col": 22 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the forth_tokens grammar pin definition edges
+    When I run "parse - -g examples/grammars/forth_tokens.toml --tokens" with stdin:
+      """
+      : sq dup * ; ;; :foo
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "defn_start", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "word", "start": 2, "end": 4, "line": 1, "col": 2 }, { "type": "word", "start": 5, "end": 8, "line": 1, "col": 5 }, { "type": "word", "start": 9, "end": 10, "line": 1, "col": 9 }, { "type": "defn_end", "start": 11, "end": 12, "line": 1, "col": 11 }, { "type": "word", "start": 13, "end": 15, "line": 1, "col": 13 }, { "type": "word", "start": 16, "end": 20, "line": 1, "col": 16 }, { "type": "newline", "start": 20, "end": 21, "line": 1, "col": 20 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the html grammar cover every kind
+    When I run "parse - -g examples/grammars/html.toml --tokens" with stdin:
+      """
+      </script> <a href="x"> </style> a/b !
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "close_script", "start": 0, "end": 8, "line": 1, "col": 0 }, { "type": "gt", "start": 8, "end": 9, "line": 1, "col": 8 }, { "type": "lt", "start": 10, "end": 11, "line": 1, "col": 10 }, { "type": "ident", "start": 11, "end": 12, "line": 1, "col": 11 }, { "type": "ident", "start": 13, "end": 17, "line": 1, "col": 13 }, { "type": "eq", "start": 17, "end": 18, "line": 1, "col": 17 }, { "type": "str", "start": 18, "end": 21, "line": 1, "col": 18 }, { "type": "gt", "start": 21, "end": 22, "line": 1, "col": 21 }, { "type": "close_style", "start": 23, "end": 30, "line": 1, "col": 23 }, { "type": "gt", "start": 30, "end": 31, "line": 1, "col": 30 }, { "type": "ident", "start": 32, "end": 33, "line": 1, "col": 32 }, { "type": "slash", "start": 33, "end": 34, "line": 1, "col": 33 }, { "type": "ident", "start": 34, "end": 35, "line": 1, "col": 34 }, { "type": "bang", "start": 36, "end": 37, "line": 1, "col": 36 }, { "type": "newline", "start": 37, "end": 38, "line": 1, "col": 37 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the markdown grammar cover every kind
+    When I run "parse - -g examples/grammars/markdown.toml --tokens" with stdin:
+      """
+      ```zig # Title - item
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "fence_mark", "start": 0, "end": 3, "line": 1, "col": 0 }, { "type": "lang", "start": 3, "end": 6, "line": 1, "col": 3 }, { "type": "hash", "start": 7, "end": 8, "line": 1, "col": 7 }, { "type": "word", "start": 9, "end": 14, "line": 1, "col": 9 }, { "type": "dash", "start": 15, "end": 16, "line": 1, "col": 15 }, { "type": "lang", "start": 17, "end": 21, "line": 1, "col": 17 }, { "type": "newline", "start": 21, "end": 22, "line": 1, "col": 21 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the markdown_tasks grammar cover every kind
+    When I run "parse - -g examples/grammars/markdown_tasks.toml --tokens" with stdin:
+      """
+      - [x] done
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "mark", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "mark", "start": 2, "end": 3, "line": 1, "col": 2 }, { "type": "word", "start": 3, "end": 4, "line": 1, "col": 3 }, { "type": "mark", "start": 4, "end": 5, "line": 1, "col": 4 }, { "type": "word", "start": 6, "end": 10, "line": 1, "col": 6 }, { "type": "newline", "start": 10, "end": 11, "line": 1, "col": 10 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the prose grammar cover every kind
+    When I run "parse - -g examples/grammars/prose.toml --tokens" with stdin:
+      """
+      "hi" `code 42 word.
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "dq", "start": 0, "end": 4, "line": 1, "col": 0 }, { "type": "fence", "start": 5, "end": 10, "line": 1, "col": 5 }, { "type": "num", "start": 11, "end": 13, "line": 1, "col": 11 }, { "type": "word", "start": 14, "end": 18, "line": 1, "col": 14 }, { "type": "punct", "start": 18, "end": 19, "line": 1, "col": 18 }, { "type": "newline", "start": 19, "end": 20, "line": 1, "col": 19 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the gherkin grammar cover every kind
+    When I run "parse tests/fixtures/tok_gherkin_sample.txt -g tests/features/gherkin.toml --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "docstring", "start": 0, "end": 9, "line": 1, "col": 0 }, { "type": "dq", "start": 10, "end": 13, "line": 1, "col": 10 }, { "type": "keyword", "start": 14, "end": 19, "line": 1, "col": 14 }, { "type": "ident", "start": 20, "end": 21, "line": 1, "col": 20 }, { "type": "num", "start": 22, "end": 24, "line": 1, "col": 22 }, { "type": "punct", "start": 24, "end": 25, "line": 1, "col": 24 }, { "type": "newline", "start": 25, "end": 26, "line": 1, "col": 25 } ] }
+      """
+    And stderr is empty
+
+  Scenario: tokens of the built-in profile cover every rule
+    When I run "parse tests/fixtures/tok_builtin_sample.txt --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0 }, { "type": "identifier", "start": 3, "end": 6, "line": 1, "col": 3 }, { "type": "delimiter", "start": 6, "end": 7, "line": 1, "col": 6 }, { "type": "delimiter", "start": 7, "end": 8, "line": 1, "col": 7 }, { "type": "delimiter", "start": 9, "end": 10, "line": 1, "col": 9 }, { "type": "identifier", "start": 11, "end": 17, "line": 1, "col": 11 }, { "type": "string", "start": 18, "end": 24, "line": 1, "col": 18 }, { "type": "symbol", "start": 24, "end": 25, "line": 1, "col": 24 }, { "type": "delimiter", "start": 26, "end": 27, "line": 1, "col": 26 }, { "type": "operator", "start": 28, "end": 29, "line": 1, "col": 28 }, { "type": "symbol", "start": 30, "end": 31, "line": 1, "col": 30 }, { "type": "newline", "start": 31, "end": 32, "line": 1, "col": 31 }, { "type": "number", "start": 32, "end": 34, "line": 2, "col": 0 }, { "type": "number", "start": 35, "end": 38, "line": 2, "col": 3 }, { "type": "identifier", "start": 38, "end": 40, "line": 2, "col": 6 }, { "type": "number", "start": 41, "end": 42, "line": 2, "col": 9 }, { "type": "identifier", "start": 42, "end": 45, "line": 2, "col": 10 }, { "type": "newline", "start": 45, "end": 46, "line": 2, "col": 13 }, { "type": "newline", "start": 52, "end": 53, "line": 3, "col": 6 }, { "type": "comment", "start": 53, "end": 62, "line": 4, "col": 0 }, { "type": "newline", "start": 62, "end": 63, "line": 4, "col": 9 }, { "type": "string", "start": 63, "end": 73, "line": 5, "col": 0 } ] }
+      """
+    And stderr is empty
+
   Scenario: an apostrophe opens a string under a grammar without hash comments
     When I run "parse tests/fixtures/tok_hash_sample.txt -g tests/fixtures/grammars/tok_nohash.toml --tokens"
     Then the exit code is 0

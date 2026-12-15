@@ -4,6 +4,7 @@ const loader = @import("../grammar/loader.zig");
 const resemblance = @import("resemblance.zig");
 const scan_index = @import("scan_index.zig");
 const std = @import("std");
+const token_vocab = @import("../grammar/token_vocab.zig");
 const tokenizer = @import("tokenizer.zig");
 
 const Token = tokenizer.Token;
@@ -97,13 +98,22 @@ fn shouldSkip(kind: TokenKind) bool {
     };
 }
 
-/// True when any pattern sequence references the string kind. In that case string
-/// tokens participate in matching (so `$field:STRING` / `string` can match);
-/// otherwise they are skipped exactly as before, preserving byte-identity.
-fn grammarUsesString(patterns: []const loader.Pattern) bool {
+/// True when any pattern sequence references the string kind: a bare
+/// `string`/`STRING` matcher, or a vocabulary kind reference whose Class is
+/// string. In that case string tokens participate in matching; otherwise
+/// they are skipped exactly as before, preserving byte-identity.
+fn grammarUsesString(patterns: []const loader.Pattern, vocab: ?*const token_vocab.Vocabulary) bool {
     for (patterns) |p| {
         for (p.sequence) |elem| {
-            if (elem.matcher.kind == .one and elem.matcher.kind.one == .string) return true;
+            switch (elem.matcher.kind) {
+                .one => |k| if (k == .string) return true,
+                .id => |id| {
+                    if (vocab) |v| {
+                        if (v.kinds.len > id and v.kinds[id].class == .string) return true;
+                    }
+                },
+                else => {},
+            }
         }
     }
     return false;
@@ -438,7 +448,7 @@ pub fn spanScan(
 fn appendResemblanceCandidates(
     comptime count: bool,
     env: BufferEnv,
-    vocab: tokenizer.KindVocabulary,
+    vocab: *const token_vocab.Vocabulary,
     candidates: *std.ArrayList(CandidateEvent),
 ) !void {
     const tokens = env.tokens;
@@ -493,7 +503,7 @@ pub const ParseConfig = struct {
     tokens: []const Token,
     source: []const u8,
     patterns: []const loader.Pattern,
-    vocab: ?tokenizer.KindVocabulary,
+    vocab: ?*const token_vocab.Vocabulary,
     blocks: loader.BlockConfig,
     weights: loader.EvidenceWeights,
     resemble: bool,
@@ -517,7 +527,7 @@ pub const ParseState = struct {
     tokens: []const Token,
     source: []const u8,
     patterns: []const loader.Pattern,
-    vocab: ?tokenizer.KindVocabulary,
+    vocab: ?*const token_vocab.Vocabulary,
     blocks: loader.BlockConfig,
     weights: loader.EvidenceWeights,
     resemble: bool,
@@ -899,7 +909,7 @@ pub fn parseImpl(
     };
 
     var i: usize = 0;
-    const include_strings = grammarUsesString(st.patterns);
+    const include_strings = grammarUsesString(st.patterns, st.vocab);
     while (i < st.tokens.len) : (i += 1) {
         const token = st.tokens[i];
         const text = st.source[token.start..token.end];

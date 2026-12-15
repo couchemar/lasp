@@ -151,7 +151,7 @@ fn buildCalibration(allocator: std.mem.Allocator, grammar_dir: []const u8, set: 
                 .grammar_hash = hash_hex,
                 .pattern = @intCast(i),
                 .type_name = pattern.type_name,
-                .category = shape.shapeCategory(pattern, lg.grammar.tokens),
+                .category = shape.shapeCategory(pattern, &lg.grammar.tokens),
                 .n_fire_own = c.own,
                 .n_fire_other = c.other,
                 .lines_other = lines_other,

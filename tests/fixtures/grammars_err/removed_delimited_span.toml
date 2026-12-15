@@ -1,0 +1,8 @@
+[language]
+name = "bad"
+extensions = [".zig"]
+[[patterns]]
+type = "t"
+sequence = ["str"]
+[tokens]
+str = { delimited_span = { open = "\"", close = "\"" } }

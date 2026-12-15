@@ -1,0 +1,13 @@
+[language]
+name = "ext"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["identifier"]
+
+[tokens]
+extends = "c_family"
+
+[tokens.fragments]
+digits = [{ one_of = "0-9" }, { zero_or_more = "0-9_" }]

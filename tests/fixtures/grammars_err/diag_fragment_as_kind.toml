@@ -1,0 +1,13 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["$x:run"]
+
+[tokens]
+k = { one_of = "a" }
+
+[tokens.fragments]
+run = { one_or_more = "a-z" }

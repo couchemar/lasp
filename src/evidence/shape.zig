@@ -1,5 +1,5 @@
 const loader = @import("../grammar/loader.zig");
-const tokenizer = @import("../parser/tokenizer.zig");
+const token_vocab = @import("../grammar/token_vocab.zig");
 
 /// Corpus-free class of how distinctive a compiled pattern's shape is (decision D4).
 pub const ShapeCategory = enum { word, opseq, @"struct", sigil, generic };
@@ -7,7 +7,7 @@ pub const ShapeCategory = enum { word, opseq, @"struct", sigil, generic };
 /// Derives the category from the pattern's sequence elements and the grammar's
 /// token vocabulary, checked in the order word, opseq, struct, sigil, generic.
 /// This is the only place a Shape_Category is computed.
-pub fn shapeCategory(pattern: loader.Pattern, vocab: ?tokenizer.KindVocabulary) ShapeCategory {
+pub fn shapeCategory(pattern: loader.Pattern, vocab: *const token_vocab.Vocabulary) ShapeCategory {
     const seq = pattern.sequence;
     for (seq) |el| {
         if (loader.isLiteralWord(el)) return .word;
@@ -56,7 +56,7 @@ fn isIdentifierCapture(el: loader.SequenceElement) bool {
 }
 
 /// A built-in string or number kind, or a vocabulary kind recognized as a delimited span.
-fn isStructKind(el: loader.SequenceElement, vocab: ?tokenizer.KindVocabulary) bool {
+fn isStructKind(el: loader.SequenceElement, vocab: *const token_vocab.Vocabulary) bool {
     return switch (el.matcher.kind) {
         .one => |k| k == .string or k == .number,
         .id => |id| spanKind(id, vocab),
@@ -64,11 +64,7 @@ fn isStructKind(el: loader.SequenceElement, vocab: ?tokenizer.KindVocabulary) bo
     };
 }
 
-fn spanKind(id: usize, vocab: ?tokenizer.KindVocabulary) bool {
-    const v = vocab orelse return false;
-    if (id >= v.kinds.len) return false;
-    return switch (v.kinds[id].recognizer) {
-        .delimited_span => true,
-        .char_class_run, .number_run, .literal_set => false,
-    };
+fn spanKind(id: usize, vocab: *const token_vocab.Vocabulary) bool {
+    if (vocab.kinds.len > id) return vocab.kinds[id].class == .string;
+    return false;
 }

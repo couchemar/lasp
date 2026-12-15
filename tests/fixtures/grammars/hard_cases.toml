@@ -1,0 +1,18 @@
+[language]
+name = "hard"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["identifier"]
+
+[tokens]
+extends = "c_family"
+hex_number = { class = "number", match = ["0", { one_of = "xX" }, { one_or_more = "0-9a-fA-F_" }] }
+based_number = { class = "number", match = [{ fragment = "digits" }, "#", { one_or_more = "0-9a-zA-Z" }] }
+char_literal = { class = "number", match = ["$", { choice = [["\\", { one_of = " -~" }], { one_of = " -~" }] }] }
+attribute = { match = ["@", { fragment = "ident" }] }
+operator = { choice = ["->", "<-", "<<-", "=>", { one_of = '+\-*/=<>!&|^%~' }] }
+
+[tokens.fragments]
+digits = [{ one_of = "0-9" }, { zero_or_more = "0-9_" }]

@@ -1,0 +1,26 @@
+# The c_family Preset: the built-in C-family token profile as data.
+# Kinds are disjoint on the first byte, so declaration order and
+# longest match tokenize identically.
+[comments]
+line = ["//", "#"]
+block_open = "/*"
+block_close = "*/"
+
+[tokens]
+string     = { choice = [ { fragment = "dq_span" }, { fragment = "sq_span" } ] }
+number     = { match = [
+  { fragment = "digits" },
+  { optional = [ ".", { optional = { fragment = "digits" } } ] },
+] }
+identifier = { fragment = "ident" }
+operator   = { one_of = '+\-*/=<>!&|^%~' }
+delimiter  = { one_of = "(){}[]" }
+symbol     = { one_of = ",;:.@?" }
+
+[tokens.fragments]
+digits      = { one_or_more = "0-9" }
+ident_first = { one_of = "a-zA-Z_" }
+ident_rest  = { zero_or_more = "a-zA-Z0-9_" }
+ident       = [ { fragment = "ident_first" }, { fragment = "ident_rest" } ]
+dq_span     = [ "\"", { until = { close = "\"", escape = "\\" } } ]
+sq_span     = [ "'",  { until = { close = "'",  escape = "\\" } } ]

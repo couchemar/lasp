@@ -1,0 +1,13 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["identifier"]
+
+[tokens]
+extends = "c_family"
+
+[tokens.fragments]
+digits = { fragment = "digits" }

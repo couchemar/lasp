@@ -3,4 +3,4 @@ type = "t"
 sequence = ["ident"]
 
 [tokens]
-ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_Ѐ-ӿ-" } }
+ident =  { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_Ѐ-ӿ-" }] }

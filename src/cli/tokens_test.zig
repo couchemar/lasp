@@ -12,7 +12,7 @@ const Token = tokenizer.Token;
 
 const toml_head = "[language]\nname = \"{s}\"\nextensions = [\".t\"]\n[keywords]\nkw = [\"def\"]\n[[patterns]]\ntype = \"decl\"\nsequence = [\"def\", \"$name:IDENTIFIER\"]\n";
 const toml_comments = "[comments]\nline = [\"#\"]\n";
-const toml_vocab = "[tokens]\nIdent = { char_class_run = { start = \"a-zA-Z_\", continue = \"a-zA-Z0-9_\" } }\npunct = { literal_set = [\"(\", \")\", \"#\"] }\nquoted = { delimited_span = { open = \"'\", close = \"'\" } }\n";
+const toml_vocab = "[tokens]\nIdent = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }\npunct = { choice = [{ text = \"(\" }, { text = \")\" }, { text = \"#\" }] }\nquoted = { match = [{ text = \"'\" }, { until = \"'\" }] }\n";
 
 fn grammarToml(allocator: std.mem.Allocator, language: []const u8, has_vocab: bool, has_comments: bool) ![]u8 {
     const head = try std.fmt.allocPrint(allocator, toml_head, .{language});
@@ -119,7 +119,7 @@ test "property: every printed type is the declared kind name of the token's kind
             var out: std.Io.Writer.Allocating = .init(alloc);
             try json.serializeTokensNdjson(toks, names, &out.writer);
             var lines = std.mem.splitScalar(u8, out.written(), '\n');
-            const kinds = g.tokens.?.kinds;
+            const kinds = g.tokens.kinds;
             for (toks) |tok| {
                 const line = lines.next() orelse return error.TooFewLines;
                 const printed = (try std.json.parseFromSliceLeaky(std.json.Value, alloc, line, .{})).object.get("type").?.string;
@@ -218,10 +218,11 @@ test "tokenTypeName: built-in names, keyword overlay, vocabulary id 0" {
     punct.kind = .symbol;
     punct.kind_id = 1;
     try testing.expectEqualStrings("punct", grammar_loader.tokenTypeName(vocab, punct));
-    // A grammar without [tokens] keeps the built-in names whatever kind_id says.
+    // A grammar without [tokens] resolves the Preset vocabulary: kind_id
+    // names the Preset kind at that index (string=0, number=1).
     punct.kind_id = 1;
-    try testing.expectEqualStrings("symbol", grammar_loader.tokenTypeName(plain, punct));
-    try testing.expectEqualStrings("identifier", grammar_loader.tokenTypeName(plain, base));
+    try testing.expectEqualStrings("number", grammar_loader.tokenTypeName(plain, punct));
+    try testing.expectEqualStrings("string", grammar_loader.tokenTypeName(plain, base));
 }
 
 test "selectTokens: case-insensitive filter keeps tokens and names in step" {

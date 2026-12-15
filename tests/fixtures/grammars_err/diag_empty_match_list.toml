@@ -1,0 +1,10 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["k"]
+
+[tokens]
+k = { match = [] }

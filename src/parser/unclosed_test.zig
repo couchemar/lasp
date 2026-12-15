@@ -4,10 +4,23 @@ const compiler = @import("../grammar/compiler.zig");
 const engine = @import("engine.zig");
 const events_mod = @import("events.zig");
 const json = @import("../output/json.zig");
+
 const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
 const scan_ref = @import("scan_reference_test_helpers.zig");
 const tokenizer = @import("tokenizer.zig");
+
+fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: tokenizer.CommentConfig) ![]tokenizer.Token {
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const aa = arena.allocator();
+    var diag: ta.Diagnostic = .{};
+    const preset = try tv.loadPreset(aa, "c_family", &diag);
+    const toks = try tv.tokenize(source, &preset, kt, comments, aa, null);
+    return a.dupe(tokenizer.Token, toks);
+}
+const ta = @import("../grammar/toml_access.zig");
+const tv = @import("../grammar/token_vocab.zig");
 const gen = minish.gen;
 
 const StructuralEvent = events_mod.StructuralEvent;
@@ -24,14 +37,14 @@ const Run = struct {
 fn run(alloc: std.mem.Allocator, grammar_source: []const u8, src: []const u8, alternatives: bool) !Run {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
+    const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
     var stats: ScanStats = .{};
     const cfg: engine.ParseConfig = .{
         .automaton = automaton,
         .tokens = tokens,
         .source = src,
         .patterns = grammar.patterns,
-        .vocab = grammar.tokens,
+        .vocab = &grammar.tokens,
         .blocks = grammar.blocks,
         .weights = grammar.weights,
         .resemble = false,

@@ -8,20 +8,24 @@ function = ["fun"]
 # An attribute is one token: the dash and its name together. The names
 # module, export, spec, type and record stay ordinary identifiers elsewhere,
 # so `type(X) -> X.` is a function and `erlang:module(x)` is a call.
-# A grammar with [tokens] defines its whole token language, so the rest
-# mirrors the built-in profile. Order is priority: the attribute literals come
-# before the bare "-" operator (the longest literal wins within a kind).
+# The [keywords] declaration list alone makes each attribute one
+# keyword token (implicit keyword kind; the longest match beats the
+# bare "-" operator).
 # Known limits: the attribute literals are not anchored to line start, so
 # "-type" in the middle of an expression is one token too.
+# The token language extends the c_family Preset; only the kinds that
+# differ are written here, with the Preset's fragments: `number` takes
+# an exponent and requires a digit after the fraction dot (no bare
+# "1."), `string` is the double-quoted span only, and `quoted_atom`
+# is the Preset's single-quoted span under its Erlang name. `identifier`
+# repeats the Preset's shape on purpose: only declared kinds take part
+# in `--resemble`, so declaring it keeps identifier resemblance.
 [tokens]
-keyword = { literal_set = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"] }
-identifier = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-string = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
-quoted_atom = { delimited_span = { open = "'", close = "'", escape = "\\" } }
-number = { number_run = { start = "0-9", continue = "0-9", fraction = ".", exponent = "eE" } }
-operator = { literal_set = ["+", "-", "*", "/", "=", "<", ">", "!", "&", "|", "^", "~"] }
-delimiter = { literal_set = ["(", ")", "{", "}", "[", "]"] }
-symbol = { literal_set = [",", ";", ":", ".", "@", "?"] }
+extends = "c_family"
+string = { fragment = "dq_span" }
+quoted_atom = { fragment = "sq_span" }
+identifier = { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+number = { match = [{ fragment = "digits" }, { optional = [".", { fragment = "digits" }] }, { optional = [{ one_of = "eE" }, { optional = { one_of = "+-" } }, { fragment = "digits" }] }] }
 [[patterns]]
 type = "module"
 sequence = ["-module", "(", "$name:IDENTIFIER"]

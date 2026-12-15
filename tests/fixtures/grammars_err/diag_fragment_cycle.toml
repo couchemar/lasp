@@ -1,0 +1,14 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["k"]
+
+[tokens]
+k = { fragment = "a" }
+
+[tokens.fragments]
+a = { fragment = "b" }
+b = { fragment = "a" }

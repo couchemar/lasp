@@ -64,8 +64,8 @@ $L parse src/cli/args.zig -g $G --node pub_function --names-only
 $L query '*[name="parseArgs"]' src/cli/args.zig -g $G --names-only
 $L query 'call[callee="formatCliErrorDetail"]' src/main.zig -g $G --names-only
 
-# Which construct covers line 640?
-$L enclosing src/cli/args.zig 640 -g $G
+# Which construct covers line 200?
+$L enclosing src/cli/args.zig 200 -g $G
 
 # One field per event, or a template line per event
 $L query 'pub_function' src/cli/args.zig -g $G --field name
@@ -115,7 +115,7 @@ open = "{"
 close = "}"
 ```
 
-`$name:IDENTIFIER` captures the identifier into the event field `name`. `[keywords]` declares the words that start a construct. The `extent` table adds an integer field, `body_end`, holding the byte offset of the matching `}`. [AGENT_USAGE.md](AGENT_USAGE.md#writing-a-grammar) documents the rest of the grammar format: `[tokens]`, `[comments]`, count and extent tables, `prior`, same-type unions, constraints, and reserved field names.
+`$name:IDENTIFIER` captures the identifier into the event field `name`. `[keywords]` declares the words that start a construct. The `extent` table adds an integer field, `body_end`, holding the byte offset of the matching `}`. [AGENT_USAGE.md](AGENT_USAGE.md#writing-a-grammar) documents the rest of the grammar format: `[tokens]` (kinds built from parts and fragments, `extends` the `c_family` Preset, longest match across kinds), `[comments]`, count and extent tables, `prior`, same-type unions, constraints, and reserved field names.
 
 ## Example output
 

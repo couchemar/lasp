@@ -10,20 +10,16 @@ separator, sigil, or type name. Anything language-specific lives in grammar file
 docs, never in the engine. Every implementation cycle ends by baking the stable binary
 (`zig build && cp zig-out/bin/lasp .bin/lasp`).
 
-## Next up: token-vocabulary extensions (unspecced)
+## Token vocabulary follow-ups (unspecced)
 
-Clean follow-ons to configurable-token-kinds, shaped as additive `Recognizer` arms so each
-is a new union variant plus a parse branch, not a rework:
+Closed by the token-vocabulary work (see `CHANGELOG.md`): the sigil-prefix and numeric-base recognizers and reusable `[tokens]` presets are all expressible as grammar text now - kinds are part trees (`text`, `one_of`, runs, `optional`, `choice`, `until`, `fragment`), matching is longest-match across kinds, and the `c_family` Preset ships as data with `extends`/`remove`. Remaining follow-ons:
 
-- **Sigil-prefix recognizer** — a fixed prefix then a char-class run, for assembly
-  registers (`%eax`, `$1`), Erlang char literals (`$c`), Elixir module attributes (`@attr`).
-  Also wanted as a capture modifier symmetric to the `[[patterns.capture]]` `suffix` key — a
-  `prefix` key on that table — to capture `?MODULE`/`?MACRO` call sites that grammars
-  currently exclude (dogfooding report 2026-10-23).
-- **Numeric-base recognizer** — base prefixes (`0x`, `2#`, `16#`) and underscore digit
-  separators as first-class number recognition.
-- **Reusable `[tokens]` presets** — ship profiles (C-family, Erlang, Forth, asm) as example
-  grammars; ties into the `--lang` idea below.
+- **Sigil `prefix` capture key** - a `prefix` key on `[[patterns.capture]]`, symmetric to `suffix`, to capture `?MODULE`/`?MACRO` call sites that grammars currently exclude (dogfooding report 2026-10-23).
+- **Negated-set or any-byte part** - a part matching any byte except a set (for example `$` followed by a non-ASCII byte); char sets are positive-only today.
+- **Parameterized fragments** - fragments taking arguments, if a grammar needs them; references are bare names today.
+- **Removing a fragment** - `remove` names kinds only; dropping or shadowing an inherited fragment needs a name-based mechanism.
+- **Static lookahead check** - reject at load time a kind whose failing attempt can scan unboundedly (`UnboundedLookahead`); until then the documented worst case is quadratic for a run-then-literal kind shape (the shipped grammars are held linear by a counter test).
+- **Preset-from-file and a CLI to print a Preset** - presets beyond the embedded `c_family`, and a command that prints one (the printed text is also in `grammar-dsl.md`).
 
 ## Open Issues (not yet specced)
 
@@ -88,10 +84,7 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
   undeclared-keyword lint and a missing `[comments]` hint, instead of per-event fields. Whether
   relaxed matches should then keep their lower score is a scoring change and waits for the study.
   **Follow-up from feature-contract** (found while writing `tests/features/gherkin.toml`; none of
-  these is implemented, the Gherkin grammar does not rely on them): **H1**, reject a `[tokens]`
-  kind named like a built-in kind (`identifier`, `keyword`, `number`, `string`, `operator`,
-  `symbol`, `delimiter`) with a named grammar error, because `vocabKindRef` resolves built-in names
-  first and a capture of such a kind silently never matches. **H2**, an opt-in strict mode for a
+  these is implemented, the Gherkin grammar does not rely on them): **H2**, an opt-in strict mode for a
   custom `[tokens]` vocabulary that reports bytes no recognizer claims instead of skipping them
   (`:` vanished until a `punct` kind declared it; the `-` of `-1` is skipped). The
   **undeclared-keyword lint** above, planned together with `lasp check <grammar>`. Open items of
@@ -327,7 +320,8 @@ module attributes, binary syntax `<<>>`, quoted atoms). Authors rebuild this eac
 **Sketch**: Either a reusable grammar/preset shipped as an example, or a focused
 "authoring a grammar for language X" guide. Prefer docs + example grammars over baking
 language knowledge into the binary. Partially soft-addressed by `[comments]`, operator
-matching, and the example Erlang grammar.
+matching, the example Erlang grammar, and the token-vocabulary Preset/`extends`
+mechanism (the reusable-profile half); a per-language authoring guide remains open.
 
 ## Follow-ups from dead-code-removal (unspecced)
 
@@ -431,7 +425,7 @@ Non-negotiable guardrails (keep LASP's identity intact):
 Sequenced as two specs, AFTER configurable-token-kinds (so "resembles kind X" is
 well-defined against grammar-declared kinds):
 - **3a — resemblance scoring (stateless):** implemented as `--resemble`. Open refinements: relaxed
-  modes for `literal_set` (edit-distance) and `delimited_span` (opened-not-closed) kinds,
+  modes for literal kinds (edit-distance) and span kinds (opened-not-closed),
   construct-level resemblance via partial pattern match, and optionally suppressing
   self-resemblance (not surfacing a resemblance candidate when it equals the kind the
   grammar already matched).

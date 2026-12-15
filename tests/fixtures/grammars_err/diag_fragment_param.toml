@@ -1,0 +1,14 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["k"]
+
+[tokens]
+k = { fragment = "a" }
+
+[tokens.fragments]
+a = { match = [{ fragment = "b", optional = [{ one_of = "x" }] }] }
+b = { one_of = "b" }

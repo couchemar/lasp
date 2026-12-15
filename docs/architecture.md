@@ -22,8 +22,9 @@ src/
  ├─ test_support.zig          # shared test fixtures (Sandbox, runLasp*, ...)
  ├─ cli/        args, command_table, help_render, usage_docs, diagnostics, source, grammar_set, pipeline, output, enclosing, calibrate
  ├─ evidence/   shape, specificity, calibration, weights_table (imports no src/cli/)
- ├─ grammar/    loader, types (shared dependency-free types), toml_access, compiler
- ├─ parser/     tokenizer, engine, events, resemblance
+ ├─ grammar/    loader, types (shared dependency-free types), toml_access, compiler, token_parts,
+ │              token_vocab, presets/ (the embedded c_family Preset)
+ ├─ parser/     tokenizer, recognizer (kind matcher), engine, events, resemblance, scan_index
  ├─ query/      types, filter, parser, evaluator
  ├─ regions/    types, evidence, window, outcome, output (pure discovery model)
  └─ output/     json
@@ -35,7 +36,7 @@ tests/quint/         Quint models of the region rules (regions_common, classify,
 tests/quint/traces/  checked-in ITF JSON, one directory per model (traces/<model>/),
                      replayed by src/regions/quint_replay_test.zig
 tests/alloy/         Alloy models of structural rules (intervals, engine_cursor, grammar_schema,
-                     cli_flags, architecture; *.als) + README.md
+                     cli_flags, architecture, token_vocab; *.als) + README.md
 tests/alloy/instances/ checked-in Alloy JSON solutions (instances/<model>/), replayed by
                      src/alloy_replay_test.zig (decoder: src/alloy_decode_test_helpers.zig)
 tools/       dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,

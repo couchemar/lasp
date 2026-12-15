@@ -9,6 +9,18 @@ const source_reader = @import("cli/source.zig");
 const std = @import("std");
 const support = @import("test_support.zig");
 const tokenizer = @import("parser/tokenizer.zig");
+
+fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: grammar_loader.CommentConfig) ![]tokenizer.Token {
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const aa = arena.allocator();
+    var diag: ta.Diagnostic = .{};
+    const preset = try tv.loadPreset(aa, "c_family", &diag);
+    const toks = try tv.tokenize(source, &preset, kt, comments, aa, null);
+    return a.dupe(tokenizer.Token, toks);
+}
+const ta = @import("grammar/toml_access.zig");
+const tv = @import("grammar/token_vocab.zig");
 const Sandbox = support.Sandbox;
 const runLasp = support.runLasp;
 const writeFixtureFile = support.writeFixtureFile;
@@ -694,7 +706,7 @@ fn tokenizeWithGrammarFile(
 ) ![]tokenizer.Token {
     const grammar_source = try source_reader.readSourceFile(std.testing.io, arena, grammar_path);
     const grammar = try grammar_loader.parseGrammar(grammar_source, arena);
-    return try tokenizer.tokenize(source, grammar.keyword_table, grammar.comments, arena);
+    return try presetTokens(arena, source, grammar.keyword_table, grammar.comments);
 }
 
 test "integration: Erlang % lines produce comment tokens with erlang.toml" {
@@ -1084,22 +1096,11 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\line = ["%"]
     \\
     \\[tokens]
-    \\[tokens.keyword]
-    \\literal_set = ["-module", "-export", "-export_type", "-spec", "-type", "-record", "-behaviour", "-include", "-include_lib", "-define", "-ignore_xref"]
-    \\[tokens.identifier]
-    \\char_class_run = { start = "A-Z_a-z", "continue" = "0-9A-Z_a-z" }
-    \\[tokens.string]
-    \\delimited_span = { open = "\"", close = "\"", escape = "\\" }
-    \\[tokens.quoted_atom]
-    \\delimited_span = { open = "'", close = "'", escape = "\\" }
-    \\[tokens.number]
-    \\number_run = { start = "0-9", "continue" = "0-9", "fraction" = ".", "exponent" = "Ee" }
-    \\[tokens.operator]
-    \\literal_set = ["+", "-", "*", "/", "=", "<", ">", "!", "&", "|", "^", "~"]
-    \\[tokens.delimiter]
-    \\literal_set = ["(", ")", "{", "}", "[", "]"]
-    \\[tokens.symbol]
-    \\literal_set = [",", ";", ":", ".", "@", "?"]
+    \\extends = "c_family"
+    \\string = { fragment = "dq_span" }
+    \\quoted_atom = { fragment = "sq_span" }
+    \\identifier = [{ one_of = "A-Z_a-z" }, { zero_or_more = "0-9A-Z_a-z" }]
+    \\number = [{ fragment = "digits" }, { optional = [".", { fragment = "digits" }] }, { optional = [{ one_of = "Ee" }, { optional = { one_of = "+\\-" } }, { fragment = "digits" }] }]
     \\
     },
     .{ .path = "examples/grammars/erlang_tokens.toml", .rendered =
@@ -1124,18 +1125,12 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\line = ["%"]
     \\
     \\[tokens]
-    \\[tokens.variable]
-    \\char_class_run = { start = "A-Z_", "continue" = "0-9A-Z_a-z" }
-    \\[tokens.atom]
-    \\char_class_run = { start = "a-z", "continue" = "0-9_a-z" }
-    \\[tokens.quoted_atom]
-    \\delimited_span = { open = "'", close = "'" }
-    \\[tokens.integer]
-    \\char_class_run = { start = "0-9", "continue" = "0-9" }
-    \\[tokens.symbol]
-    \\literal_set = ["(", ")", ",", ".", ";", "|", "[", "]"]
-    \\[tokens.op]
-    \\literal_set = ["+", "-", "*", "/", "=", "<", ">"]
+    \\variable = [{ one_of = "A-Z_" }, { zero_or_more = "0-9A-Z_a-z" }]
+    \\atom = [{ one_of = "a-z" }, { zero_or_more = "0-9_a-z" }]
+    \\quoted_atom = ["'", { until = "'" }]
+    \\integer = { one_or_more = "0-9" }
+    \\symbol = { choice = ["(", ")", ",", ".", ";", "|", "[", "]"] }
+    \\op = { choice = ["+", "-", "*", "/", "=", "<", ">"] }
     \\
     },
     .{ .path = "examples/grammars/forth_tokens.toml", .rendered =
@@ -1154,12 +1149,9 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\block_close = "*/"
     \\
     \\[tokens]
-    \\[tokens.defn_start]
-    \\literal_set = [":"]
-    \\[tokens.defn_end]
-    \\literal_set = [";"]
-    \\[tokens.word]
-    \\char_class_run = { start = "!-~", "continue" = "!-~" }
+    \\defn_start = ":"
+    \\defn_end = ";"
+    \\word = { one_or_more = "!-~" }
     \\
     },
     .{ .path = "examples/grammars/markdown_tasks.toml", .rendered =
@@ -1177,10 +1169,8 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\
     \\
     \\[tokens]
-    \\[tokens.word]
-    \\char_class_run = { start = "0-9A-Z_a-z", "continue" = "0-9A-Z_a-z" }
-    \\[tokens.mark]
-    \\literal_set = ["-", "[", "]"]
+    \\word = { one_or_more = "0-9A-Z_a-z" }
+    \\mark = { choice = ["-", "[", "]"] }
     \\
     },
     .{ .path = "examples/grammars/zig.toml", .rendered =
@@ -1259,15 +1249,33 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\block_close = "*/"
     \\
     \\[tokens]
-    \\[tokens.fence]
-    \\literal_set = ["```"]
-    \\[tokens.brace]
-    \\literal_set = ["{", "}"]
-    \\[tokens.label]
-    \\char_class_run = { start = "A-Z_a-z", "continue" = "\\-0-9A-Z_a-z" }
+    \\fence = "```"
+    \\brace = { choice = ["{", "}"] }
+    \\label = [{ one_of = "A-Z_a-z" }, { zero_or_more = "\\-0-9A-Z_a-z" }]
     \\
     },
-    .{ .path = "tests/fixtures/grammars/charset_escape_nonascii.toml", .rendered = "[language]\nname = \"text\"\n\n[[patterns]]\ntype = \"chunk\"\nsequence = [\"fence\", \"{\", \"label\", \"$label:label\", \"}\"]\n\n\n[comments]\nline = [\"//\", \"#\"]\nblock_open = \"/*\"\nblock_close = \"*/\"\n\n[tokens]\n[tokens.fence]\nliteral_set = [\"```\"]\n[tokens.brace]\nliteral_set = [\"{\", \"}\"]\n[tokens.label]\nchar_class_run = { start = \"A-Z_a-z\", \"continue\" = \"\\\\-0-9A-Z_a-z\x80\xd0\" }\n" },
+    .{ .path = "tests/fixtures/grammars/charset_escape_nonascii.toml", .rendered =
+    \\[language]
+    \\name = "text"
+    \\
+    \\[[patterns]]
+    \\type = "chunk"
+    \\sequence = ["fence", "{", "label", "$label:label", "}"]
+    \\
+    \\
+    \\[comments]
+    \\line = ["//", "#"]
+    \\block_open = "/*"
+    \\block_close = "*/"
+    \\
+    \\[tokens]
+    \\fence = "```"
+    \\brace = { choice = ["{", "}"] }
+    \\label = [{ one_of = "A-Z_a-z" }, { zero_or_more = "\\-0-9A-Z_a-z
+    ++ "\x80\xd0" ++
+        \\" }]
+        \\
+    },
     .{ .path = "tests/fixtures/grammars/colliding_function_call.toml", .rendered =
     \\[language]
     \\name = "erlang"
@@ -1363,10 +1371,8 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\block_close = "*/"
     \\
     \\[tokens]
-    \\[tokens.word]
-    \\char_class_run = { start = "A-Z_a-z", "continue" = "A-Z_a-z" }
-    \\[tokens.q]
-    \\delimited_span = { open = "'", close = "'", escape = "\\" }
+    \\word = [{ one_of = "A-Z_a-z" }, { zero_or_more = "A-Z_a-z" }]
+    \\q = { match = [["'", { until = { close = "'", escape = "\\" } }]], class = "string" }
     \\
     },
     .{ .path = "tests/fixtures/grammars/multiline_span_position.toml", .rendered =
@@ -1390,12 +1396,9 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\block_close = "*/"
     \\
     \\[tokens]
-    \\[tokens.word]
-    \\char_class_run = { start = "A-Z_a-z", "continue" = "A-Z_a-z" }
-    \\[tokens.q]
-    \\delimited_span = { open = "'", close = "'", escape = "\\" }
-    \\[tokens.dot]
-    \\literal_set = ["."]
+    \\word = [{ one_of = "A-Z_a-z" }, { zero_or_more = "A-Z_a-z" }]
+    \\q = { match = [["'", { until = { close = "'", escape = "\\" } }]], class = "string" }
+    \\dot = "."
     \\
     },
     .{ .path = "tests/fixtures/grammars/number.toml", .rendered =
@@ -1430,10 +1433,8 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\block_close = "*/"
     \\
     \\[tokens]
-    \\[tokens.hexlit]
-    \\literal_set = ["0x01", "0b10"]
-    \\[tokens.number]
-    \\char_class_run = { start = "0-9", "continue" = "0-9" }
+    \\hexlit = { choice = ["0x01", "0b10"] }
+    \\number = [{ one_of = "0-9" }, { zero_or_more = "0-9" }]
     \\
     },
     .{ .path = "tests/fixtures/grammars/typed.toml", .rendered =
@@ -1597,10 +1598,7 @@ test "characterize: grammarErrorMessage bodies for guarded and non-type errors" 
     const diagnostics = @import("cli/diagnostics.zig");
     const cases = [_]struct { err: grammar_loader.GrammarError, msg: []const u8 }{
         .{ .err = error.InvalidExtensionsList, .msg = "[language] extensions must be an array of non-empty strings" },
-        .{ .err = error.InvalidTokenSection, .msg = "[tokens] entries must be tables with exactly one recognizer (char_class_run, number_run, delimited_span, or literal_set)" },
-        .{ .err = error.InvalidRecognizer, .msg = "[tokens] recognizer must be exactly one of char_class_run, number_run, delimited_span, or literal_set" },
-        .{ .err = error.EmptyLiteralSet, .msg = "[tokens] literal_set must contain non-empty strings" },
-        .{ .err = error.InvalidNumberFraction, .msg = "invalid number_run fraction: expected exactly one byte" },
+        .{ .err = error.InvalidTokenSection, .msg = "[tokens] expected a part (string or one-key table) or a table with match = [...]" },
         .{ .err = error.InvalidCaptureTable, .msg = "[[patterns.capture]] must declare a non-empty field and at least one of separator/suffix (1-8 bytes)" },
         .{ .err = error.InvalidCountTable, .msg = "[[patterns.count]] must declare non-empty field, open, close, and separator strings (1-8 bytes)" },
         .{ .err = error.InvalidExtentField, .msg = "[[patterns.extent]] field must be 1-64 bytes" },

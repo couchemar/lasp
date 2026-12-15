@@ -1,6 +1,6 @@
-const tokenizer = @import("tokenizer.zig");
-const CharClass = tokenizer.CharClass;
-const KindVocabulary = tokenizer.KindVocabulary;
+const token_parts = @import("../grammar/token_parts.zig");
+const token_vocab = @import("../grammar/token_vocab.zig");
+const CharClass = token_parts.CharClass;
 
 // --- Grammar-Projected Resemblance ---
 //
@@ -41,19 +41,21 @@ pub fn membership(bytes: []const u8, start: CharClass, cont: CharClass) f32 {
     return W_START * first_ok + W_CONT * cont_frac;
 }
 
-/// Computes the Resemblance_Vector over the vocabulary's char-class kinds and
-/// returns the Resembled_Kind (argmax, tie-broken by vocabulary order) when the
-/// top score clears the floor. Grammar with no char-class kinds → null.
-pub fn resembledKind(bytes: []const u8, vocab: KindVocabulary) ?ResemblanceHit {
+/// Computes the Resemblance_Vector over the vocabulary's declared
+/// char-class kinds and returns the Resembled_Kind (argmax, tie-broken by
+/// vocabulary order) when the top score clears the floor. Inherited Preset
+/// kinds never take part, even when a fragment they use was
+/// overridden; grammars without `[tokens]` therefore resemble nothing, as
+/// before. Grammar with no declared char-class kinds → null.
+pub fn resembledKind(bytes: []const u8, vocab: *const token_vocab.Vocabulary) ?ResemblanceHit {
     var best_index: usize = 0;
     var best_score: f32 = 0.0;
     var found = false;
 
     for (vocab.kinds, 0..) |def, idx| {
-        const rec = def.recognizer;
-        if (rec != .char_class_run) continue;
-        const score = membership(bytes, rec.char_class_run.start, rec.char_class_run.cont);
-        // Strictly-greater comparison keeps the FIRST maximal kind on ties,
+        if (def.origin == .inherited) continue;
+        const run = token_parts.runShape(&def.node) orelse continue;
+        const score = membership(bytes, run.start, run.cont);
         // consistent with recognizer priority (vocabulary order).
         if (!found or score > best_score) {
             best_index = idx;

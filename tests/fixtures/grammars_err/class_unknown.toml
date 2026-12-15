@@ -1,0 +1,8 @@
+[language]
+name = "t"
+extensions = [".t"]
+[[patterns]]
+type = "t"
+sequence = ["word"]
+[tokens]
+word = { match = [{ one_of = "a-z" }], class = "bogus" }

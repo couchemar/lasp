@@ -6,4 +6,4 @@ type = "t"
 sequence = ["ident"]
 
 [tokens]
-ident = { char_class_run = { start = "z-a" } }
+ident =  { match = [{ one_of = "z-a" }, { zero_or_more = "z-a" }] }

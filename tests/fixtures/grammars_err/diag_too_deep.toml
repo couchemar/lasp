@@ -1,0 +1,52 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["k"]
+
+[tokens]
+k = { fragment = "f1" }
+
+[tokens.fragments]
+f1 = { fragment = "f2" }
+f2 = { fragment = "f3" }
+f3 = { fragment = "f4" }
+f4 = { fragment = "f5" }
+f5 = { fragment = "f6" }
+f6 = { fragment = "f7" }
+f7 = { fragment = "f8" }
+f8 = { fragment = "f9" }
+f9 = { fragment = "f10" }
+f10 = { fragment = "f11" }
+f11 = { fragment = "f12" }
+f12 = { fragment = "f13" }
+f13 = { fragment = "f14" }
+f14 = { fragment = "f15" }
+f15 = { fragment = "f16" }
+f16 = { fragment = "f17" }
+f17 = { fragment = "f18" }
+f18 = { fragment = "f19" }
+f19 = { fragment = "f20" }
+f20 = { fragment = "f21" }
+f21 = { fragment = "f22" }
+f22 = { fragment = "f23" }
+f23 = { fragment = "f24" }
+f24 = { fragment = "f25" }
+f25 = { fragment = "f26" }
+f26 = { fragment = "f27" }
+f27 = { fragment = "f28" }
+f28 = { fragment = "f29" }
+f29 = { fragment = "f30" }
+f30 = { fragment = "f31" }
+f31 = { fragment = "f32" }
+f32 = { fragment = "f33" }
+f33 = { fragment = "f34" }
+f34 = { fragment = "f35" }
+f35 = { fragment = "f36" }
+f36 = { fragment = "f37" }
+f37 = { fragment = "f38" }
+f38 = { fragment = "f39" }
+f39 = { fragment = "f40" }
+f40 = { text = "x" }

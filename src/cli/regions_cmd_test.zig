@@ -135,7 +135,7 @@ test "property: stage 1 events equal parse --provenance --jsonl" {
                 try testing.expectEqual(jsonInt(obj, "start").?, @as(i64, @intCast(e.start)));
                 try testing.expectEqual(jsonInt(obj, "line").?, @as(i64, e.line));
                 try testing.expectEqual(@as(u32, @intCast(pattern_index)), e.class);
-                try testing.expectEqual(shape.fallbackWeight(shape.shapeCategory(pattern, lg.grammar.tokens)), e.weight);
+                try testing.expectEqual(shape.fallbackWeight(shape.shapeCategory(pattern, &lg.grammar.tokens)), e.weight);
                 // Region_Bytes: the closed extent's end, else `end` (D12).
                 const unclosed = obj.get("unclosed") != null;
                 const region_end = if (!unclosed and pattern.extent != null)

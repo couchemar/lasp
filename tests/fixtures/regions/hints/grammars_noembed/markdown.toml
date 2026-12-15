@@ -4,8 +4,8 @@ extensions = [".md"]
 [comments]
 line = []
 [tokens]
-fence_mark = { literal_set = ["```"] }
-word = { char_class_run = { start = "a-zA-Z0-9_", continue = "a-zA-Z0-9_/.-" } }
+fence_mark =  { choice = [{ text = "```" }] }
+word =  { match = [{ one_of = "a-zA-Z0-9_" }, { zero_or_more = "a-zA-Z0-9_/.-" }] }
 [[patterns]]
 type = "fence"
 sequence = ["fence_mark", "$lang:word"]

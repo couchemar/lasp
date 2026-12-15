@@ -1,0 +1,10 @@
+[language]
+name = "ext"
+extensions = [".t"]
+
+[[patterns]]
+type = "quoted"
+sequence = ["string"]
+
+[tokens]
+dq = { match = [{ text = "\"" }, { until = { close = "\"", escape = "\\" } }], class = "string" }

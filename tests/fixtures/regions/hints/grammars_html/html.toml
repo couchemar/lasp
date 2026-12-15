@@ -4,12 +4,12 @@ extensions = [".html"]
 [comments]
 line = []
 [tokens]
-close_script = { literal_set = ["</script"] }
-open = { literal_set = ["<"] }
-close = { literal_set = [">"] }
-eq = { literal_set = ["="] }
-quote = { literal_set = ["\""] }
-word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_/.-" } }
+close_script =  { choice = [{ text = "</script" }] }
+open =  { choice = [{ text = "<" }] }
+close =  { choice = [{ text = ">" }] }
+eq =  { choice = [{ text = "=" }] }
+quote =  { choice = [{ text = "\"" }] }
+word =  { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_/.-" }] }
 [[patterns]]
 type = "script"
 sequence = ["open", "script:word", "type:word", "eq", "quote", "$kind:word", "quote", "close"]

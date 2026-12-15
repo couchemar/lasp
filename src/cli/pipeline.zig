@@ -7,6 +7,8 @@ const grammar_set = @import("grammar_set.zig");
 const source_reader = @import("source.zig");
 const LoadedGrammar = grammar_set.LoadedGrammar;
 const loader = @import("../grammar/loader.zig");
+const ta = @import("../grammar/toml_access.zig");
+const tv = @import("../grammar/token_vocab.zig");
 const Token = tokenizer.Token;
 const engine = @import("../parser/engine.zig");
 const events = @import("../parser/events.zig");
@@ -78,18 +80,26 @@ pub fn loadDirGrammars(io: std.Io, allocator: std.mem.Allocator, grammar_dir: ?[
     return grammar_set.loadDefaultGrammars(io, allocator);
 }
 
-/// The one Grammar_Tokenizer call: the token stream the engine consumes for
-/// this grammar (vocabulary when the grammar declares `[tokens]`, else the
-/// keyword table; both with the grammar's `[comments]`).
-pub fn grammarTokens(allocator: std.mem.Allocator, lg: LoadedGrammar, source: []const u8) ![]Token {
-    const grammar = lg.grammar;
-    return if (grammar.tokens) |vocab|
-        try tokenizer.tokenizeWithVocab(source, vocab, grammar.keyword_table, grammar.comments, allocator)
-    else
-        try tokenizer.tokenize(source, grammar.keyword_table, grammar.comments, allocator);
+/// The built-in `c_family` Preset, resolved once per run by the caller and
+/// held for the run (no global cache). A load failure is an internal error:
+/// the Preset ships embedded in the binary.
+pub fn loadPresetVocab(allocator: std.mem.Allocator) tv.Vocabulary {
+    var diag: ta.Diagnostic = .{};
+    return tv.loadPreset(allocator, "c_family", &diag) catch {
+        fatalError("internal error: built-in token preset failed to load", .{});
+    };
 }
 
-/// The resolved output name of each token (decision D6), one per token.
+/// The one Grammar_Tokenizer call: the token stream the engine consumes for
+/// this grammar (the declared vocabulary when the grammar has `[tokens]`,
+/// else the caller-held Preset; both with keyword overlay and the grammar's
+/// `[comments]`).
+pub fn grammarTokens(allocator: std.mem.Allocator, lg: LoadedGrammar, source: []const u8) ![]Token {
+    const grammar = lg.grammar;
+    return tv.tokenize(source, &grammar.tokens, grammar.keyword_table, grammar.comments, allocator, null);
+}
+
+/// The resolved output name of each token, one per token.
 pub fn tokenNames(allocator: std.mem.Allocator, lg: LoadedGrammar, tokens: []const Token) ![]const []const u8 {
     const names = try allocator.alloc([]const u8, tokens.len);
     for (tokens, 0..) |tok, i| names[i] = loader.tokenTypeName(lg.grammar, tok);
@@ -147,7 +157,7 @@ pub fn parseTokens(
     // --resemble implies collecting alternatives so resemblance candidates are
     // surfaced through the alternatives path.
     const collect_alternatives = opts.alternatives or opts.resemble;
-    var structural_events = try engine.parse(.{ .automaton = lg.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = opts.resemble, .collect_alternatives = collect_alternatives }, allocator);
+    var structural_events = try engine.parse(.{ .automaton = lg.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = opts.resemble, .collect_alternatives = collect_alternatives }, allocator);
 
     if (opts.node_filter) |filter| {
         var filtered_events: std.ArrayList(events.StructuralEvent) = .empty;

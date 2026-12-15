@@ -24,16 +24,16 @@ line = ["#"]
 control = ["if", "then", "else", "fi", "for", "do", "done", "in", "while", "case", "esac"]
 builtin = ["echo", "cd", "export", "local", "set", "exit", "source", "function", "exec", "shift"]
 [tokens]
-dq = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
-word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-lbracket = { literal_set = ["["] }
-lparen = { literal_set = ["("] }
-rparen = { literal_set = [")"] }
-dash = { literal_set = ["-"] }
-here_mark = { literal_set = ["<<-", "<<"] }
-quote = { literal_set = ["'"] }
-dollar = { literal_set = ["$"] }
-eq = { literal_set = ["="] }
+dq = { match = ["\"", { until = { close = "\"", escape = "\\" } }], class = "string" }
+word = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }]
+lbracket = "["
+lparen = "("
+rparen = ")"
+dash = "-"
+here_mark = { choice = ["<<-", "<<"] }
+quote = "'"
+dollar = "$"
+eq = "="
 # Single-keyword patterns come first: a later `$name:word` capture would
 # otherwise shadow them.
 [[patterns]]

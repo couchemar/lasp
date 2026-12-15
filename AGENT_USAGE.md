@@ -42,10 +42,9 @@ visible:
 .bin/lasp parse src/app.py --grammar-dir .lasp/grammars --tokens
 ```
 
-- **Type names**: a token of a grammar-declared `[tokens]` kind is written with the
-  declared kind name (`ident`, `punct`, ...); built-in kinds keep their names
-  (`identifier`, `keyword`, `string`, `comment`, `newline`, `indent`, ...). A keyword
-  overlay token stays `keyword`; `comment`, `newline` and `indent` keep built-in names.
+- **Type names**: a token is written with its vocabulary kind name (`ident`, `punct`,
+  or an inherited Preset kind such as `identifier`/`number`); `comment`, `newline`
+  and `indent` keep built-in names. A keyword overlay token stays `keyword`.
 - **Framings**: one grammar gives the bare `{ "tokens": [...] }` document; several
   grammars (Default_Search or `--grammar-dir`) give one record per grammar in filename
   order, `{ "file", "grammar", "language"?, "tokens": [...] }` (`language` only when the
@@ -280,9 +279,9 @@ Opt-in, parse-only boolean flag: every winning event gains an `alternatives` JSO
 
 ### Resemblance output (`--resemble`)
 
-Opt-in, parse-only boolean flag: scores each token's partial membership against the grammar's own `char_class_run` kinds (relaxed recognition) and surfaces the best above-floor match as an advisory alternative on the affected event. A token that no kind fully recognizes (e.g. `0x01` under a `number` kind whose set is `0-9`) appears as a low-confidence `number` candidate — the grammar is the feature basis, the binary supplies only the scoring.
+Opt-in, parse-only boolean flag: scores each token's partial membership against the grammar's own declared run-shaped kinds - a start-set part followed by a continue run, written directly or through fragment references (relaxed recognition) - and surfaces the best above-floor match as an advisory alternative on the affected event. Inherited Preset kinds take no part, even when a fragment they use was overridden. A token that no kind fully recognizes (e.g. `0x01` under a `number` kind whose set is `0-9`) appears as a low-confidence `number` candidate — the grammar is the feature basis, the binary supplies only the scoring.
 
-`--resemble` implies `--alternatives` collection for the affected regions; resemblance candidates appear in the event's `alternatives` array with `"source": "resemblance"`, `"resembled_kind"` (the resembled kind name), and `"membership"` (the score, which equals the confidence). Grammar-matched candidates win their region unchanged; resemblance can never become the winner or create a primary event the grammar did not license. Rejected on `query`; with `--names-only`, `--field` or `--format` it is `error: --resemble is only valid with JSON output`; without a grammar it is `error: --resemble has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars`. No char-class kinds ⇒ no resemblance.
+`--resemble` implies `--alternatives` collection for the affected regions; resemblance candidates appear in the event's `alternatives` array with `"source": "resemblance"`, `"resembled_kind"` (the resembled kind name), and `"membership"` (the score, which equals the confidence). Grammar-matched candidates win their region unchanged; resemblance can never become the winner or create a primary event the grammar did not license. Rejected on `query`; with `--names-only`, `--field` or `--format` it is `error: --resemble is only valid with JSON output`; without a grammar it is `error: --resemble has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars`. No declared run-shaped kinds ⇒ no resemblance.
 
 ```bash
 .bin/lasp parse file.txt -g grammars/num.toml --resemble
@@ -696,11 +695,11 @@ A grammar that declares a `[[patterns.embed]]` table contributes hints. The Inte
 **Quoted captures.** A `$x:STRING` capture keeps its quotes, so `"python"` never equals `python`. To get an unquoted label, declare a `[tokens]` vocabulary where the quote is its own literal token and the label is an identifier-like run:
 ```toml
 [tokens]
-open = { literal_set = ["<"] }
-close = { literal_set = [">"] }
-eq = { literal_set = ["="] }
-quote = { literal_set = ["\""] }
-word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_/.-" } }
+open = "<"
+close = ">"
+eq = "="
+quote = "\""
+word = { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_/.-" }] }
 [[patterns]]
 type = "script"
 sequence = ["open", "script:word", "type:word", "eq", "quote", "$kind:word", "quote", "close"]
@@ -966,25 +965,28 @@ block_close = "-}"
 
 ### Tokens section (`[tokens]`)
 
-Without `[tokens]`, LASP tokenizes with a built-in C-family profile. A grammar may replace that vocabulary with its own ordered kinds; each key declares exactly one recognizer:
+Without `[tokens]`, LASP tokenizes with the shipped `c_family` Preset (the built-in C-family profile as data; printed in `docs/grammar-dsl.md`). A grammar may replace that vocabulary with its own kinds, or extend the Preset:
 
 ```toml
 [tokens]
-ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-number = { char_class_run = { start = "0-9", continue = "0-9." } }
-quoted_atom = { delimited_span = { open = "'", close = "'" } }
-arrow = { literal_set = ["->", "=>"] }
+extends = "c_family"   # optional; omit to replace the Preset wholesale
+word = { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+number = { match = [{ fragment = "digits" }, { optional = [".", { one_or_more = "0-9" }] }] }
+quoted_atom = { match = ["'", { until = { close = "'", escape = "\\" } }] }
+arrow = { choice = ["->", "=>"] }
 ```
 
-- `char_class_run`: greedy run of one `start` char then `continue` chars (defaults to `start`); char-set specs support literals and inclusive ASCII ranges (`a-zA-Z0-9_`). A `-` at the start or end of a spec, or written `\-`, is a literal; `\\` is a literal backslash; any other `\` use is an error. Specs are byte-based: non-ASCII bytes are accepted only as single literals, and a range with a non-ASCII endpoint (`Ѐ-ӿ`, `a-é`) is rejected (UTF-8 code-point ranges are a known limitation). `x-?` is an ordinary range; write `x\-?` for three literals. In TOML, double the backslash: `continue = "a-zA-Z0-9_\\-"`.
-- `number_run`: like `char_class_run`, plus an optional one-byte `fraction` separator. After the digit run, the separator is taken only when a `continue` char follows it, so `1.5` is one token while a form-ending `1.` stays `1` + `.`. Without `fraction` it is a plain digit run. An optional `exponent` is a char-set spec like `start` and `continue`: any byte in the set is the marker (`exponent = "eE"`), and the same following-digit rule applies after an optional sign. The exponent sign is `+` or `-` (fixed, not configurable). `1.5e-2` and `1.0E3` are one token, a bare `1e` stays split. An empty or malformed `exponent` spec fails with `InvalidCharSet`. `fraction` must be exactly one byte (`InvalidNumberFraction`, message `invalid number_run fraction: expected exactly one byte`). Every `number_run` kind is a `number` token whatever its name, so the `"number"` wildcard and `$n:NUMBER` match it; other custom kinds behave like identifiers or symbols.
-- `delimited_span`: `open`…`close` with optional single-char `escape`; unclosed spans extend to EOF.
-- `literal_set`: longest matching literal (non-empty members).
-- Declaration order is matching priority; the first recognizer that matches at a position wins. Custom kind names are allowed.
+Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-key table, with an optional `class = "..."` beside it. Parts: `text` (or a bare string), `one_of`, `zero_or_more`, `one_or_more` (char-set specs: literals and inclusive ASCII ranges `a-zA-Z0-9_`; `-` literal at the ends or as `\-`, `\\` a literal backslash, any other `\` use an error; byte-based, non-ASCII ranges rejected), `optional`, `choice`, `until` (`{ close = "...", escape = "\\" }`, escape optional; unclosed runs to EOF), and `fragment = "name"` resolved against `[tokens.fragments]` after merging. Full rules, limits (255 kinds/fragments/instructions, 64 char sets, depth 32) and class derivation are in `docs/grammar-dsl.md`.
+
+- **Matching is longest-match across kinds**; ties go to the earlier kind in vocabulary order (implicit keyword kind first, then new kinds in written order, then inherited Preset kinds in Preset order). A byte no kind claims advances one byte silently.
+- **Classes**: explicit `class`, else a kind named like a class (`string`, `number`, ...) takes it, else a finite-literal kind is a `symbol`, else `identifier`. Bare `"string"` elements and `$x:STRING` captures match string-class tokens (span kinds included).
+- **`extends`**: declared kinds are added; a kind naming a Preset kind overrides it in place; `remove = ["name", ...]` drops inherited kinds. `extends`, `remove`, `fragments` are reserved and cannot be kind names.
+- **Fragments** (`[tokens.fragments]`): reusable parts, late-bound after the `extends` merge, so overriding a Preset fragment reaches the inherited kinds that use it. A fragment name must not collide with a kind, class or reserved name; cycles are load errors naming the chain (`a -> b -> a`); patterns cannot name fragments.
 - Patterns reference kinds by name: bare `ident`, exact-text `foo:ident`, or typed capture `$field:ident`.
-- A grammar without `[tokens]` is byte-for-byte identical to pre-feature output. The `[keywords]` section stays a keyword overlay over identifier-run kinds.
-- Invalid declarations (empty char sets, inverted or non-ASCII char-set ranges, malformed char-set escapes (`InvalidCharSet`), empty spans/literal sets, zero or multiple recognizers, empty names) are grammar errors. The CLI message for `InvalidCharSet` is `[tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \- for a literal '-' and \\ for a literal '\' (other escapes are not allowed)`.
-- See `examples/grammars/erlang_tokens.toml` and `examples/grammars/forth_tokens.toml`.
+- The `[keywords]` section stays a keyword overlay over identifier-class kinds; a listed word no identifier-class kind can match (e.g. `-module`) forms the implicit keyword kind and tokenizes as one `keyword`.
+- Invalid declarations are grammar errors naming the TOML path of the offending part: unknown or ambiguous part keys, empty lists/texts/char sets, bad `until` close/escape, nullable matches, oversized or too-deep matches, unknown presets/kinds/fragments, fragment cycles and name conflicts, duplicate kinds. `InvalidCharSet` keeps its message: `[tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \- for a literal '-' and \\ for a literal '\' (other escapes are not allowed)`.
+- See `examples/grammars/erlang.toml` (extends), `examples/grammars/erlang_tokens.toml` and `examples/grammars/forth_tokens.toml` (replace).
+
 ### Sequence elements
 
 | Element | Matches |

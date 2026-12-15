@@ -1,0 +1,239 @@
+{
+ "command": "Run witnessImplicitKeywordFirst for 8 Name, 4 Class, 6 Kind, 6 Fragment, 1 Preset, 1 Declared, 7 RKind, 1 Resolved, 3 Candidate, 3 Body",
+ "instances": [
+  {
+   "skolems": {
+    "$witnessImplicitKeywordFirst_cImp": {
+     "arity": 1,
+     "data": [
+      [
+       "Candidate$2"
+      ]
+     ]
+    },
+    "$witnessImplicitKeywordFirst_cOther": {
+     "arity": 1,
+     "data": [
+      [
+       "Candidate$1"
+      ]
+     ]
+    },
+    "$witnessImplicitKeywordFirst_r": {
+     "arity": 1,
+     "data": [
+      [
+       "Resolved$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Body$0": {},
+    "Body$1": {},
+    "Candidate$0": {
+     "ck": [
+      [
+       "RKind$1"
+      ]
+     ],
+     "clen": [
+      [
+       "-5"
+      ]
+     ]
+    },
+    "Candidate$1": {
+     "ck": [
+      [
+       "RKind$0"
+      ]
+     ],
+     "clen": [
+      [
+       "2"
+      ]
+     ]
+    },
+    "Candidate$2": {
+     "ck": [
+      [
+       "RKind$1"
+      ]
+     ],
+     "clen": [
+      [
+       "1"
+      ]
+     ]
+    },
+    "Declared$0": {
+     "dfrags": [],
+     "dkinds": [],
+     "extendsIt": [
+      [
+       "False$0"
+      ]
+     ],
+     "implicitKw": [
+      [
+       "True$0"
+      ]
+     ],
+     "pref": [
+      [
+       "Preset$0"
+      ]
+     ],
+     "removes": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "DeclaredOrigin$0": {},
+    "False$0": {},
+    "First$0": {},
+    "Fragment$0": {
+     "fbody": [
+      [
+       "Body$1"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$0"
+      ]
+     ],
+     "frefs": []
+    },
+    "Fragment$1": {
+     "fbody": [
+      [
+       "Body$0"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$0"
+      ]
+     ],
+     "frefs": []
+    },
+    "Fragment$2": {
+     "fbody": [
+      [
+       "Body$0"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$0"
+      ]
+     ],
+     "frefs": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "InheritedOrigin$0": {},
+    "KeywordClass$0": {
+     "cname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "Kind$0": {
+     "finiteLit": [
+      [
+       "False$0"
+      ]
+     ],
+     "kname": [
+      [
+       "Name$0"
+      ]
+     ],
+     "kuses": [],
+     "writtenClass": []
+    },
+    "Longest$0": {},
+    "Name$0": {},
+    "Name$1": {},
+    "Preset$0": {
+     "pfrags": [],
+     "pkinds": []
+    },
+    "RKind$0": {
+     "origin": [
+      [
+       "InheritedOrigin$0"
+      ]
+     ],
+     "pos": [
+      [
+       "4"
+      ]
+     ],
+     "rclass": [
+      [
+       "SymbolClass$0"
+      ]
+     ],
+     "rsrc": [
+      [
+       "Kind$0"
+      ]
+     ]
+    },
+    "RKind$1": {
+     "origin": [
+      [
+       "DeclaredOrigin$0"
+      ]
+     ],
+     "pos": [
+      [
+       "2"
+      ]
+     ],
+     "rclass": [
+      [
+       "KeywordClass$0"
+      ]
+     ],
+     "rsrc": [
+      [
+       "Kind$0"
+      ]
+     ]
+    },
+    "Resolved$0": {
+     "implicit": [
+      [
+       "RKind$1"
+      ]
+     ],
+     "rbase": [],
+     "rdecl": [
+      [
+       "Declared$0"
+      ]
+     ],
+     "rfrags": [],
+     "rkinds": []
+    },
+    "SymbolClass$0": {
+     "cname": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "True$0": {}
+   }
+  }
+ ]
+}

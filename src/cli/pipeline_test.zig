@@ -5,6 +5,7 @@ const grammar_set = @import("grammar_set.zig");
 const minish = @import("minish");
 const pipeline_mod = @import("pipeline.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
+const tv = @import("../grammar/token_vocab.zig");
 
 const LoadedGrammar = grammar_set.LoadedGrammar;
 const Token = tokenizer.Token;
@@ -33,10 +34,11 @@ test "parseEvents equals the inline query sequence" {
     const lg: LoadedGrammar = .{ .name = "t", .grammar = grammar, .automaton = automaton, .hash = 0 };
     const src = "fn add(a) {}\nfn sub(b) { add(b) }\n";
 
+    const preset = pipeline_mod.loadPresetVocab(a);
     const got = try parseEvents(a, lg, src, .{});
 
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, a);
-    const want = try engine.parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
+    const tokens = try tv.tokenize(src, &preset, grammar.keyword_table, grammar.comments, a, null);
+    const want = try engine.parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
 
     try std.testing.expect(want.len > 0);
     try std.testing.expectEqual(want.len, got.len);

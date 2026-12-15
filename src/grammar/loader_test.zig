@@ -2,7 +2,6 @@ const std = @import("std");
 const testing = std.testing;
 const json = @import("../output/json.zig");
 const loader = @import("loader.zig");
-const tokenizer = @import("../parser/tokenizer.zig");
 
 const Diagnostic = loader.Diagnostic;
 const EvidenceWeights = loader.EvidenceWeights;
@@ -26,8 +25,11 @@ const GrammarError = loader.GrammarError;
 const parseGrammar = loader.parseGrammar;
 const parseGrammarDiag = loader.parseGrammarDiag;
 const formatGrammar = loader.formatGrammar;
-const compileCharSet = loader.compileCharSet;
+const compileCharSet = @import("token_parts.zig").compileCharSet;
 const parseSequenceElementV = loader.parseSequenceElementV;
+const token_parts = @import("token_parts.zig");
+const token_vocab = @import("token_vocab.zig");
+const empty_vocab: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} };
 
 test "parseGrammar: full Rust-style grammar" {
     const source =
@@ -2465,7 +2467,7 @@ test "parseSequenceElement: operator characters route to symbol_literal" {
     const ops = "+-*/=<>!&|^%~";
     for (ops) |c| {
         const s = [1]u8{c};
-        const res = try parseSequenceElementV(&s, 0, alloc, null);
+        const res = try parseSequenceElementV(&s, 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .punctuation);
         try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
     }
@@ -2474,7 +2476,7 @@ test "parseSequenceElement: operator characters route to symbol_literal" {
     const sym_delim = "(){}[],;:.@?";
     for (sym_delim) |c| {
         const s = [1]u8{c};
-        const res = try parseSequenceElementV(&s, 0, alloc, null);
+        const res = try parseSequenceElementV(&s, 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .punctuation);
         try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
     }
@@ -2486,22 +2488,22 @@ test "parseSequenceElement: non-punctuation routes to non-punctuation matchers" 
     const alloc = arena.allocator();
 
     {
-        const res = try parseSequenceElementV("module", 0, alloc, null);
+        const res = try parseSequenceElementV("module", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .keyword);
         try testing.expectEqualStrings("module", res.element.matcher.text.exact);
     }
     {
-        const res = try parseSequenceElementV("$name:IDENTIFIER", 0, alloc, null);
+        const res = try parseSequenceElementV("$name:IDENTIFIER", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.capture != null);
         try testing.expectEqualStrings("name", res.element.matcher.capture.?.field_name);
     }
     {
-        const res = try parseSequenceElementV("Config:IDENTIFIER", 0, alloc, null);
+        const res = try parseSequenceElementV("Config:IDENTIFIER", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier and res.element.matcher.text == .exact);
         try testing.expectEqualStrings("Config", res.element.matcher.text.exact);
     }
     {
-        const res = try parseSequenceElementV("identifier", 0, alloc, null);
+        const res = try parseSequenceElementV("identifier", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier);
     }
 }
@@ -2511,7 +2513,7 @@ test "parseSequenceElement: optional suffix preserved on punctuation routing" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const res = try parseSequenceElementV("-?", 0, alloc, null);
+    const res = try parseSequenceElementV("-?", 0, alloc, &empty_vocab);
     try testing.expect(res.element.is_optional);
     try testing.expect(res.element.matcher.kind == .punctuation);
     try testing.expectEqualStrings("-", res.element.matcher.text.exact);
@@ -2532,7 +2534,7 @@ test "property: loader routes punctuation characters to the punctuation matcher"
 
             const c = punct[idx];
             const s = [1]u8{c};
-            const res = try parseSequenceElementV(&s, 0, alloc, null);
+            const res = try parseSequenceElementV(&s, 0, alloc, &empty_vocab);
             try testing.expect(res.element.matcher.kind == .punctuation);
             try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
         }
@@ -2545,7 +2547,7 @@ test "property: loader routes punctuation characters to the punctuation matcher"
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            const res = try parseSequenceElementV(word, 0, alloc, null);
+            const res = try parseSequenceElementV(word, 0, alloc, &empty_vocab);
             if (std.mem.eql(u8, word, "identifier")) {
                 try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier);
             } else {
@@ -2563,13 +2565,13 @@ test "parseSequenceElement: number parses to non-capturing number matcher" {
     const alloc = arena.allocator();
 
     {
-        const res = try parseSequenceElementV("number", 0, alloc, null);
+        const res = try parseSequenceElementV("number", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .number);
         try testing.expect(!res.element.is_optional);
         try testing.expect(res.capture == null);
     }
     {
-        const res = try parseSequenceElementV("number?", 0, alloc, null);
+        const res = try parseSequenceElementV("number?", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .number);
         try testing.expect(res.element.is_optional);
         try testing.expect(res.capture == null);
@@ -2583,7 +2585,7 @@ test "parseSequenceElement: near-miss number strings fall through to keyword lit
 
     const near_misses = [_][]const u8{ "numbers", "number2", "Number" };
     for (near_misses) |nm| {
-        const res = try parseSequenceElementV(nm, 0, alloc, null);
+        const res = try parseSequenceElementV(nm, 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .keyword);
         try testing.expectEqualStrings(nm, res.element.matcher.text.exact);
     }
@@ -2655,7 +2657,7 @@ test "property: existing primitives are unaffected by the number branch" {
             };
             if (std.mem.eql(u8, form, "number")) return;
 
-            const res = try parseSequenceElementV(form, 0, alloc, null);
+            const res = try parseSequenceElementV(form, 0, alloc, &empty_vocab);
             switch (vals[0]) {
                 0 => try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier),
                 1 => {
@@ -2759,14 +2761,14 @@ test "parseSequenceElement: bare captures only; '(' rejected" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const res = try parseSequenceElementV("$name:IDENTIFIER", 0, alloc, null);
+    const res = try parseSequenceElementV("$name:IDENTIFIER", 0, alloc, &empty_vocab);
     try testing.expect(res.element.matcher.capture != null);
     try testing.expectEqualStrings("name", res.element.matcher.capture.?.field_name);
     try testing.expect(res.element.matcher.capture.?.separator == null);
     try testing.expect(res.element.matcher.capture.?.suffix_set == null);
 
-    try testing.expectError(error.ParenthesizedCaptureParam, parseSequenceElementV("$name:IDENTIFIER(sep=\".\")", 0, alloc, null));
-    try testing.expectError(error.ParenthesizedCaptureParam, parseSequenceElementV("$name:IDENTIFIER(suffix=\"!?\")", 0, alloc, null));
+    try testing.expectError(error.ParenthesizedCaptureParam, parseSequenceElementV("$name:IDENTIFIER(sep=\".\")", 0, alloc, &empty_vocab));
+    try testing.expectError(error.ParenthesizedCaptureParam, parseSequenceElementV("$name:IDENTIFIER(suffix=\"!?\")", 0, alloc, &empty_vocab));
 }
 
 test "parseGrammar: Phase B capture table attaches separator/suffix" {
@@ -3137,32 +3139,32 @@ test "parseSequenceElement: typed captures and kind wildcards" {
     const alloc = arena.allocator();
 
     {
-        const res = try parseSequenceElementV("$n:NUMBER", 0, alloc, null);
+        const res = try parseSequenceElementV("$n:NUMBER", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .number);
         try testing.expect(res.element.matcher.capture != null);
         try testing.expectEqualStrings("n", res.element.matcher.capture.?.field_name);
     }
     {
-        const res = try parseSequenceElementV("$s:STRING", 0, alloc, null);
+        const res = try parseSequenceElementV("$s:STRING", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .string);
         try testing.expect(res.element.matcher.capture != null);
         try testing.expectEqualStrings("s", res.element.matcher.capture.?.field_name);
     }
     {
-        const res = try parseSequenceElementV("string", 0, alloc, null);
+        const res = try parseSequenceElementV("string", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .string);
         try testing.expect(res.element.matcher.text == .any);
         try testing.expect(res.element.matcher.capture == null);
     }
     {
-        const res = try parseSequenceElementV("limit:NUMBER", 0, alloc, null);
+        const res = try parseSequenceElementV("limit:NUMBER", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .number);
         try testing.expect(res.element.matcher.text == .exact);
         try testing.expectEqualStrings("limit", res.element.matcher.text.exact);
         try testing.expect(res.element.matcher.capture == null);
     }
     {
-        const res = try parseSequenceElementV("tag:STRING", 0, alloc, null);
+        const res = try parseSequenceElementV("tag:STRING", 0, alloc, &empty_vocab);
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .string);
         try testing.expect(res.element.matcher.text == .exact);
         try testing.expectEqualStrings("tag", res.element.matcher.text.exact);
@@ -3170,7 +3172,7 @@ test "parseSequenceElement: typed captures and kind wildcards" {
     {
         const bad = [_][]const u8{ "$f:BOGUS", "Name:BOGUS" };
         for (bad) |elem| {
-            try testing.expectError(error.InvalidKindName, parseSequenceElementV(elem, 0, alloc, null));
+            try testing.expectError(error.InvalidKindName, parseSequenceElementV(elem, 0, alloc, &empty_vocab));
         }
     }
 }
@@ -3324,8 +3326,8 @@ test "char-set preservation U2: inverted ranges and empty spec" {
     try testing.expectError(error.InvalidCharSet, compileCharSet("9-0"));
     // An empty `start` is rejected by the caller (parseTokensSection), not by compileCharSet.
     try expectGrammarError(
-        "[tokens]\nid = { char_class_run = { start = \"\" } }\n[[patterns]]\ntype = \"x\"\nsequence = [\"id\"]\n",
-        error.InvalidCharSet,
+        "[tokens]\nid = { one_of = \"\" }\n[[patterns]]\ntype = \"x\"\nsequence = [\"id\"]\n",
+        error.EmptyCharSet,
     );
 }
 
@@ -3517,27 +3519,27 @@ test "char-set U11: loader accepts an escaped '-' and rejects a malformed escape
     defer arena.deinit();
     const ok = try parseGrammar(
         charset_grammar_prefix ++
-            "ident = { char_class_run = { start = \"a-zA-Z_\", continue = \"a-zA-Z0-9_\\\\-\" } }\n",
+            "ident = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\\\\-\" }] }\n",
         arena.allocator(),
     );
-    const run = ok.tokens.?.kinds[0].recognizer.char_class_run;
+    const run = token_parts.runShape(&ok.tokens.kinds[0].node).?;
     try testing.expect(run.cont.contains('-'));
     try testing.expect(!run.cont.contains('\\'));
     try testing.expect(!run.cont.contains('}'));
 
     try expectGrammarError(
-        charset_grammar_prefix ++ "ident = { char_class_run = { start = \"\\\\x\" } }\n",
+        charset_grammar_prefix ++ "ident = { one_of = \"\\\\x\" }\n",
         error.InvalidCharSet,
     );
 }
 
 test "char-set U13: start and continue both reject a malformed escape" {
     try expectGrammarError(
-        charset_grammar_prefix ++ "ident = { char_class_run = { start = \"\\\\x\" } }\n",
+        charset_grammar_prefix ++ "ident = { one_of = \"\\\\x\" }\n",
         error.InvalidCharSet,
     );
     try expectGrammarError(
-        charset_grammar_prefix ++ "ident = { char_class_run = { start = \"a-z\", continue = \"\\\\x\" } }\n",
+        charset_grammar_prefix ++ "ident = { match = [{ one_of = \"a-z\" }, { zero_or_more = \"\\\\x\" }] }\n",
         error.InvalidCharSet,
     );
 }
@@ -3696,13 +3698,13 @@ test "parseGrammar: [tokens] custom kinds parse into vocabulary" {
         \\sequence = ["ident", "$v:ident", "->", "quoted"]
         \\
         \\[tokens]
-        \\ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-        \\number = { char_class_run = { start = "0-9" } }
-        \\quoted = { delimited_span = { open = "'", close = "'" } }
-        \\arrow = { literal_set = ["->", "=>"] }
+        \\ident = { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+        \\number = { match = [{ one_of = "0-9" }, { zero_or_more = "0-9" }] }
+        \\quoted = { match = [{ text = "'" }, { until = "'" }] }
+        \\arrow = { choice = [{ text = "->" }, { text = "=>" }] }
     ;
     const grammar = try parseGrammar(source, alloc);
-    const vocab = grammar.tokens.?;
+    const vocab = grammar.tokens;
     try testing.expectEqual(@as(usize, 4), vocab.kinds.len);
 
     // Declaration order preserved as priority.
@@ -3711,17 +3713,15 @@ test "parseGrammar: [tokens] custom kinds parse into vocabulary" {
     try testing.expectEqualStrings("quoted", vocab.kinds[2].name);
     try testing.expectEqualStrings("arrow", vocab.kinds[3].name);
 
-    try testing.expect(vocab.kinds[0].recognizer == .char_class_run);
-    try testing.expect(vocab.kinds[0].recognizer.char_class_run.start.contains('A'));
-    try testing.expect(vocab.kinds[0].recognizer.char_class_run.start.contains('_'));
-    try testing.expect(vocab.kinds[0].recognizer.char_class_run.cont.contains('9'));
-    try testing.expect(vocab.kinds[1].recognizer == .char_class_run);
-    try testing.expect(vocab.kinds[1].recognizer.char_class_run.start.contains('5'));
-    try testing.expect(!vocab.kinds[1].recognizer.char_class_run.cont.contains('.'));
-    try testing.expect(vocab.kinds[2].recognizer == .delimited_span);
-    try testing.expectEqualStrings("'", vocab.kinds[2].recognizer.delimited_span.open);
-    try testing.expect(vocab.kinds[3].recognizer == .literal_set);
-    try testing.expectEqual(@as(usize, 2), vocab.kinds[3].recognizer.literal_set.len);
+    const run0 = token_parts.runShape(&vocab.kinds[0].node).?;
+    try testing.expect(run0.start.contains('A'));
+    try testing.expect(run0.start.contains('_'));
+    try testing.expect(run0.cont.contains('9'));
+    const run1 = token_parts.runShape(&vocab.kinds[1].node).?;
+    try testing.expect(run1.start.contains('5'));
+    try testing.expect(!run1.cont.contains('.'));
+    try testing.expect(vocab.kinds[2].class == .identifier); // custom delimited kinds derive identifier
+    try testing.expectEqual(@as(usize, 2), vocab.kinds[3].part.choice.len);
 
     // Sequence matchers: bare custom kind references resolve to .id.
     const seq = grammar.patterns[0].sequence;
@@ -3744,7 +3744,7 @@ test "parseGrammar: [tokens] validation errors" {
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\"" = { char_class_run = { start = "a-z" } }
+        \\"" = { one_of = "a-z" }
     , error.EmptyKindName);
 
     // Zero recognizers on a kind.
@@ -3755,7 +3755,7 @@ test "parseGrammar: [tokens] validation errors" {
         \\
         \\[tokens]
         \\a = { }
-    , error.InvalidRecognizer);
+    , error.AmbiguousPart);
 
     // Multiple recognizers on a kind.
     try expectGrammarError(
@@ -3765,7 +3765,7 @@ test "parseGrammar: [tokens] validation errors" {
         \\
         \\[tokens]
         \\a = { char_class_run = { start = "a-z" }, literal_set = ["x"] }
-    , error.InvalidRecognizer);
+    , error.RemovedRecognizer);
 
     // Empty char-class start set.
     try expectGrammarError(
@@ -3774,8 +3774,8 @@ test "parseGrammar: [tokens] validation errors" {
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { char_class_run = { start = "" } }
-    , error.InvalidCharSet);
+        \\a = { one_of = "" }
+    , error.EmptyCharSet);
 
     // Inverted char-class range.
     try expectGrammarError(
@@ -3784,7 +3784,7 @@ test "parseGrammar: [tokens] validation errors" {
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { char_class_run = { start = "z-a" } }
+        \\a = { one_of = "z-a" }
     , error.InvalidCharSet);
 
     // Empty span open/close.
@@ -3794,35 +3794,43 @@ test "parseGrammar: [tokens] validation errors" {
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { delimited_span = { open = "", close = "'" } }
-    , error.InvalidRecognizer);
+        \\a = { match = [{ text = "" }, { until = "'" }] }
+    , error.EmptyText);
 
-    // number_run fraction must be exactly one byte.
+    // Until escape must be exactly one byte.
     try expectGrammarError(
         \\[[patterns]]
         \\type = "t"
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { number_run = { start = "0-9", fraction = "" } }
-    , error.InvalidNumberFraction);
+        \\a = { until = { close = "'", escape = "" } }
+    , error.InvalidUntilEscape);
     try expectGrammarError(
         \\[[patterns]]
         \\type = "t"
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { number_run = { start = "0-9", fraction = ".." } }
-    , error.InvalidNumberFraction);
+        \\a = { until = { close = "'", escape = "ab" } }
+    , error.InvalidUntilEscape);
 
-    // number_run exponent is a char-set spec: empty and malformed specs fail like `start`.
+    // Empty char set.
     try expectGrammarError(
         \\[[patterns]]
         \\type = "t"
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { number_run = { start = "0-9", exponent = "" } }
+        \\a = { one_of = "" }
+    , error.EmptyCharSet);
+    try expectGrammarError(
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["identifier"]
+        \\
+        \\[tokens]
+        \\a = { one_of = "z-a" }
     , error.InvalidCharSet);
     try expectGrammarError(
         \\[[patterns]]
@@ -3830,15 +3838,7 @@ test "parseGrammar: [tokens] validation errors" {
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { number_run = { start = "0-9", exponent = "z-a" } }
-    , error.InvalidCharSet);
-    try expectGrammarError(
-        \\[[patterns]]
-        \\type = "t"
-        \\sequence = ["identifier"]
-        \\
-        \\[tokens]
-        \\a = { number_run = { start = "0-9", exponent = "\\x" } }
+        \\a = { one_of = "\\x" }
     , error.InvalidCharSet);
     // Empty literal set / member.
     try expectGrammarError(
@@ -3847,23 +3847,24 @@ test "parseGrammar: [tokens] validation errors" {
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { literal_set = [] }
-    , error.EmptyLiteralSet);
+        \\a = { choice = [] }
+    , error.EmptyMatchList);
     try expectGrammarError(
         \\[[patterns]]
         \\type = "t"
         \\sequence = ["identifier"]
         \\
         \\[tokens]
-        \\a = { literal_set = [""] }
-    , error.EmptyLiteralSet);
+        \\a = { choice = [{ text = "" }] }
+    , error.EmptyText);
 }
 
-test "parseGrammar: [tokens] absent yields no vocabulary" {
+test "parseGrammar: [tokens] absent yields the Preset vocabulary" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const grammar = try parseGrammar("[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n", arena.allocator());
-    try testing.expect(grammar.tokens == null);
+    try testing.expect(grammar.tokens.kinds.len != 0);
+    try testing.expectEqual(@as(usize, 0), grammar.tokens_declared.kinds.len);
 }
 
 test "formatGrammar: [tokens] round-trips to an equivalent vocabulary" {
@@ -3877,56 +3878,23 @@ test "formatGrammar: [tokens] round-trips to an equivalent vocabulary" {
         \\sequence = ["ident", "number", "$s:quoted", "arrow"]
         \\
         \\[tokens]
-        \\ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-        \\number = { char_class_run = { start = "0-9", continue = "0-9." } }
-        \\quoted = { delimited_span = { open = "'", close = "'", escape = "\\" } }
-        \\arrow = { literal_set = ["->", "=>"] }
+        \\ident = { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+        \\number = { match = [{ one_of = "0-9" }, { zero_or_more = "0-9." }] }
+        \\quoted = { match = [{ text = "'" }, { until = { close = "'", escape = "\\" } }] }
+        \\arrow = { choice = [{ text = "->" }, { text = "=>" }] }
     ;
     const grammar = try parseGrammar(source, alloc);
     const formatted = try formatGrammar(grammar, alloc);
     const re = try parseGrammar(formatted, alloc);
 
-    const v1 = grammar.tokens.?;
-    const v2 = re.tokens.?;
+    const v1 = grammar.tokens;
+    const v2 = re.tokens;
     try testing.expectEqual(v1.kinds.len, v2.kinds.len);
     for (v1.kinds, v2.kinds) |a, b| {
         try testing.expectEqualStrings(a.name, b.name);
-        try testing.expect(std.meta.activeTag(a.recognizer) == std.meta.activeTag(b.recognizer));
-        switch (a.recognizer) {
-            .char_class_run => |ra| {
-                const rb = b.recognizer.char_class_run;
-                var ch: usize = 0;
-                while (ch < 256) : (ch += 1) {
-                    try testing.expectEqual(ra.start.bits[ch], rb.start.bits[ch]);
-                    try testing.expectEqual(ra.cont.bits[ch], rb.cont.bits[ch]);
-                }
-            },
-            .number_run => |na| {
-                const nb = b.recognizer.number_run;
-                var ch: usize = 0;
-                while (true) {
-                    if (ch >= 256) break;
-                    try testing.expectEqual(na.start.bits[ch], nb.start.bits[ch]);
-                    try testing.expectEqual(na.cont.bits[ch], nb.cont.bits[ch]);
-                    ch += 1;
-                }
-                try testing.expectEqual(na.fraction, nb.fraction);
-                try testing.expectEqual(na.exponent != null, nb.exponent != null);
-                if (na.exponent) |e| try testing.expectEqualSlices(bool, &e.bits, &nb.exponent.?.bits);
-            },
-            .delimited_span => |da| {
-                const db = b.recognizer.delimited_span;
-                try testing.expectEqualStrings(da.open, db.open);
-                try testing.expectEqualStrings(da.close, db.close);
-                try testing.expectEqual(da.escape, db.escape);
-            },
-            .literal_set => |la| {
-                const lb = b.recognizer.literal_set;
-                try testing.expectEqual(la.len, lb.len);
-                for (la, lb) |x, y| try testing.expectEqualStrings(x, y);
-            },
-        }
+        try testing.expectEqual(a.class, b.class);
     }
+    try testing.expectEqualStrings(formatted, try formatGrammar(re, alloc));
 
     // Matchers survive with identical kind ids.
     try testing.expectEqual(grammar.patterns[0].sequence.len, re.patterns[0].sequence.len);
@@ -3957,7 +3925,7 @@ test "property: custom kind bare reference resolves to kind id" {
             var arena = std.heap.ArenaAllocator.init(testing.allocator);
             defer arena.deinit();
             const alloc = arena.allocator();
-            const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"{s}\"]\n\n[tokens]\n{s} = {{ char_class_run = {{ start = \"a-z\" }} }}\n", .{ word, word });
+            const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"{s}\"]\n\n[tokens]\n{s} = {{ match = [{{ one_of = \"a-z\" }}, {{ zero_or_more = \"a-z\" }}] }}\n", .{ word, word });
             const grammar = try parseGrammar(source, alloc);
             const elem = grammar.patterns[0].sequence[0];
             try testing.expect(elem.matcher.kind == .id);
@@ -3976,7 +3944,7 @@ test "property: unknown custom kind reference rejected" {
             var arena = std.heap.ArenaAllocator.init(testing.allocator);
             defer arena.deinit();
             const alloc = arena.allocator();
-            const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"$f:{s}\"]\n\n[tokens]\nother = {{ char_class_run = {{ start = \"a-z\" }} }}\n", .{word});
+            const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"$f:{s}\"]\n\n[tokens]\nother = {{ match = [{{ one_of = \"a-z\" }}, {{ zero_or_more = \"a-z\" }}] }}\n", .{word});
             const result = parseGrammar(source, alloc);
             if (!std.mem.eql(u8, word, "other")) {
                 try testing.expectError(error.InvalidKindName, result);
@@ -4009,7 +3977,7 @@ test "property: [tokens] validation rejects malformed declarations" {
                 try testing.expect(false); // malformed declaration must fail
             } else |e| {
                 switch (e) {
-                    error.InvalidCharSet, error.InvalidRecognizer, error.EmptyLiteralSet, error.EmptyKindName => {},
+                    error.InvalidCharSet, error.RemovedRecognizer, error.EmptyKindName => {},
                     else => return e,
                 }
             }
@@ -4035,14 +4003,18 @@ test "property: [tokens] round-trip preserves vocabulary" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"{s}\", \"$f:{s}\"]\n\n[tokens]\n{s} = {{ literal_set = [\"{s}\"] }}\n", .{ name, name, name, lit });
+            const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"{s}\", \"$f:{s}\"]\n\n[tokens]\n{s} = {{ choice = [{{ text = \"{s}\" }}] }}\n", .{ name, name, name, lit });
             const grammar = try parseGrammar(source, alloc);
             const formatted = try formatGrammar(grammar, alloc);
             const re = try parseGrammar(formatted, alloc);
 
-            try testing.expectEqual(grammar.tokens.?.kinds.len, re.tokens.?.kinds.len);
-            try testing.expectEqualStrings(grammar.tokens.?.kinds[0].name, re.tokens.?.kinds[0].name);
-            try testing.expectEqualStrings(lit, re.tokens.?.kinds[0].recognizer.literal_set[0]);
+            try testing.expectEqual(grammar.tokens.kinds.len, re.tokens.kinds.len);
+            try testing.expectEqualStrings(grammar.tokens.kinds[0].name, re.tokens.kinds[0].name);
+            switch (re.tokens.kinds[0].part) {
+                .text => |txt| try testing.expectEqualStrings(lit, txt),
+                .choice => |alts| try testing.expectEqualStrings(lit, alts[0][0].text),
+                else => return error.UnexpectedPart,
+            }
             try testing.expectEqual(grammar.patterns[0].sequence.len, re.patterns[0].sequence.len);
             for (grammar.patterns[0].sequence, re.patterns[0].sequence) |a, b| {
                 try testing.expectEqual(@as(u8, matcherTag(a.matcher)), @as(u8, matcherTag(b.matcher)));
@@ -4251,37 +4223,143 @@ fn expectFormatRoundTrip(source: []const u8, a: std.mem.Allocator) ![]const u8 {
     try testing.expectEqualStrings(text1, text2);
     try testing.expectEqual(g1.patterns.len, g2.patterns.len);
     for (g1.patterns, g2.patterns) |p1, p2| try testing.expectEqualStrings(p1.type_name, p2.type_name);
-    try testing.expectEqual(g1.tokens != null, g2.tokens != null);
-    if (g1.tokens) |v1| {
-        const v2 = g2.tokens.?;
-        try testing.expectEqual(v1.kinds.len, v2.kinds.len);
-        for (v1.kinds, v2.kinds) |k1, k2| {
-            try testing.expectEqualStrings(k1.name, k2.name);
-            switch (k1.recognizer) {
-                .char_class_run => |r| {
-                    try testing.expectEqualSlices(bool, &r.start.bits, &k2.recognizer.char_class_run.start.bits);
-                    try testing.expectEqualSlices(bool, &r.cont.bits, &k2.recognizer.char_class_run.cont.bits);
-                },
-                .number_run => |r| {
-                    try testing.expectEqualSlices(bool, &r.start.bits, &k2.recognizer.number_run.start.bits);
-                    try testing.expectEqualSlices(bool, &r.cont.bits, &k2.recognizer.number_run.cont.bits);
-                    try testing.expectEqual(r.fraction, k2.recognizer.number_run.fraction);
-                    try testing.expectEqual(r.exponent != null, k2.recognizer.number_run.exponent != null);
-                    if (r.exponent) |e| try testing.expectEqualSlices(bool, &e.bits, &k2.recognizer.number_run.exponent.?.bits);
-                },
-                .delimited_span => |d| {
-                    try testing.expectEqualStrings(d.open, k2.recognizer.delimited_span.open);
-                    try testing.expectEqualStrings(d.close, k2.recognizer.delimited_span.close);
-                    try testing.expectEqual(d.escape, k2.recognizer.delimited_span.escape);
-                },
-                .literal_set => |l| {
-                    try testing.expectEqual(l.len, k2.recognizer.literal_set.len);
-                    for (l, k2.recognizer.literal_set) |x, y| try testing.expectEqualStrings(x, y);
-                },
-            }
-        }
+    try testing.expectEqual(g1.tokens.kinds.len, g2.tokens.kinds.len);
+    for (g1.tokens.kinds, g2.tokens.kinds) |k1, k2| {
+        try testing.expectEqualStrings(k1.name, k2.name);
+        try testing.expectEqual(k1.class, k2.class);
     }
     return text1;
+}
+
+fn classesEqualTp(x: token_parts.CharClass, y: token_parts.CharClass) bool {
+    return std.mem.eql(bool, &x.bits, &y.bits);
+}
+
+fn partsListEqualTp(x: []const token_parts.Part, y: []const token_parts.Part) bool {
+    if (x.len != y.len) return false;
+    for (x, y) |a, b| {
+        if (!partsEqualTp(a, b)) return false;
+    }
+    return true;
+}
+
+fn partsEqualTp(x: token_parts.Part, y: token_parts.Part) bool {
+    if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
+    return switch (x) {
+        .text => std.mem.eql(u8, x.text, y.text),
+        .one_of => classesEqualTp(x.one_of, y.one_of),
+        .zero_or_more => classesEqualTp(x.zero_or_more, y.zero_or_more),
+        .one_or_more => classesEqualTp(x.one_or_more, y.one_or_more),
+        .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
+        .fragment => std.mem.eql(u8, x.fragment, y.fragment),
+        .optional => partsListEqualTp(x.optional, y.optional),
+        .seq => partsListEqualTp(x.seq, y.seq),
+        .choice => blk: {
+            if (x.choice.len != y.choice.len) break :blk false;
+            for (x.choice, y.choice) |xa, ya| {
+                if (!partsListEqualTp(xa, ya)) break :blk false;
+            }
+            break :blk true;
+        },
+    };
+}
+
+test "property: formatGrammar round-trips random [tokens] grammars, declared and resolved" {
+    const cfg_gen = comptime gen.tuple2(u64, u64, gen.intRange(u64, 0, std.math.maxInt(u64)), gen.intRange(u64, 0, std.math.maxInt(u64)));
+    try minish.check(testing.allocator, cfg_gen, struct {
+        fn prop(vals: struct { u64, u64 }) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const v1 = vals[0];
+            const v2 = vals[1];
+            const b0: u8 = @intCast(v1 & 0xFF);
+            const b1: u8 = @intCast((v1 >> 8) & 0xFF);
+            const b2: u8 = @intCast((v1 >> 16) & 0xFF);
+            const b3: u8 = @intCast((v1 >> 24) & 0xFF);
+            const b4: u8 = @intCast((v1 >> 32) & 0xFF);
+            const use_extends = (v2 & 1) != 0;
+            const use_frags = (v2 & 2) != 0;
+            const specs = [_][]const u8{ "a-z", "0-9", "ab_", "A-Z" };
+            const names = [_][]const u8{ "alpha", "beta", "ga mma.x" };
+            const classes = [_][]const u8{ "identifier", "number", "string", "symbol" };
+            const n_kinds: usize = 1 + b0 % 3;
+            var w: std.Io.Writer.Allocating = .init(a);
+            const wr = &w.writer;
+            try wr.print("[language]\nname = \"t\"\nextensions = [\".t\"]\n\n[[patterns]]\ntype = \"t\"\nsequence = [\"{s}\"", .{names[0]});
+            if (n_kinds > 1) try wr.print(", \"$cap:{s}\"", .{names[1]});
+            try wr.writeAll("]\n\n[tokens]\n");
+            if (use_extends) {
+                try wr.writeAll("extends = \"c_family\"\n");
+                if ((v2 & 12) != 0) {
+                    try wr.writeAll("remove = [");
+                    if ((v2 & 4) != 0) try wr.writeAll("\"symbol\"");
+                    if ((v2 & 12) == 12) try wr.writeAll(", ");
+                    if ((v2 & 8) != 0) try wr.writeAll("\"delimiter\"");
+                    try wr.writeAll("]\n");
+                }
+            }
+            for (0..n_kinds) |i| {
+                const tmpl = (@as(usize, b1) + i * 7) % 6;
+                const spec = specs[(b2 + i) % specs.len];
+                const spec2 = specs[(b3 + i) % specs.len];
+                const parts: []const u8 = switch (tmpl) {
+                    0 => try std.fmt.allocPrint(a, "{{ text = \"x{d}\" }}", .{i}),
+                    1 => try std.fmt.allocPrint(a, "{{ one_of = \"{s}\" }}, {{ zero_or_more = \"{s}\" }}", .{ spec, spec2 }),
+                    2 => "{ choice = [{ text = \"!\" }, { text = \"?\" }] }",
+                    3 => "{ text = \"'\" }, { until = \"'\" }",
+                    4 => try std.fmt.allocPrint(a, "{{ one_of = \"{s}\" }}, {{ optional = [{{ text = \"!\" }}] }}", .{spec}),
+                    else => if (use_frags) "{ fragment = \"frag 0.x\" }" else "{ text = \"x\" }",
+                };
+                const pick_class = (b4 + i) % 3 == 0;
+                if (pick_class) {
+                    try wr.print("\"{s}\" = {{ match = [{s}], class = \"{s}\" }}\n", .{ names[i], parts, classes[(b4 + i) % classes.len] });
+                } else {
+                    try wr.print("\"{s}\" = {{ match = [{s}] }}\n", .{ names[i], parts });
+                }
+            }
+            if (use_frags) {
+                try wr.print("\n[tokens.fragments]\n\"frag 0.x\" = {{ one_of = \"{s}\" }}\n", .{specs[b3 % specs.len]});
+                if (b4 % 2 == 0) try wr.writeAll("frag1 = [{ fragment = \"frag 0.x\" }, { text = \"z\" }]\n");
+            }
+            const source = w.written();
+            const g1 = try parseGrammar(source, a);
+            const text1 = try formatGrammar(g1, a);
+            const g2 = try parseGrammar(text1, a);
+            const text2 = try formatGrammar(g2, a);
+            try testing.expectEqualStrings(text1, text2);
+            const d1 = g1.tokens_declared;
+            const d2 = g2.tokens_declared;
+            try testing.expectEqual(d1.preset_name == null, d2.preset_name == null);
+            if (d1.preset_name) |n1| try testing.expectEqualStrings(n1, d2.preset_name.?);
+            try testing.expectEqual(d1.removes.len, d2.removes.len);
+            for (d1.removes, d2.removes) |r1, r2| try testing.expectEqualStrings(r1, r2);
+            try testing.expectEqual(d1.kinds.len, d2.kinds.len);
+            for (d1.kinds, d2.kinds) |k1, k2| {
+                try testing.expectEqualStrings(k1.name, k2.name);
+                try testing.expectEqual(k1.class == null, k2.class == null);
+                if (k1.class) |c1| try testing.expectEqual(c1, k2.class.?);
+                try testing.expect(partsEqualTp(k1.part, k2.part));
+            }
+            try testing.expectEqual(d1.frags.len, d2.frags.len);
+            for (d1.frags, d2.frags) |f1, f2| {
+                try testing.expectEqualStrings(f1.name, f2.name);
+                try testing.expect(partsEqualTp(f1.part, f2.part));
+            }
+            try testing.expectEqual(g1.tokens.kinds.len, g2.tokens.kinds.len);
+            for (g1.tokens.kinds, g2.tokens.kinds) |k1, k2| {
+                try testing.expectEqualStrings(k1.name, k2.name);
+                try testing.expectEqual(k1.class, k2.class);
+                try testing.expectEqual(k1.class_declared, k2.class_declared);
+                try testing.expectEqual(k1.origin, k2.origin);
+            }
+            try testing.expectEqual(g1.tokens.frags.len, g2.tokens.frags.len);
+            for (g1.tokens.frags, g2.tokens.frags) |f1, f2| {
+                try testing.expectEqualStrings(f1.name, f2.name);
+                try testing.expect(partsEqualTp(f1.part, f2.part));
+            }
+        }
+    }.prop, .{ .num_runs = 100 });
 }
 
 test "formatGrammar: char-set spec with literal backslash and dash round-trips" {
@@ -4293,7 +4371,7 @@ test "formatGrammar: char-set spec with literal backslash and dash round-trips" 
         \\sequence = ["fn"]
         \\
         \\[tokens]
-        \\word = { char_class_run = { start = "a-z\\-", continue = "a-z0-9_\\-\\\\" } }
+        \\word = { match = [{ one_of = "a-z\\-" }, { zero_or_more = "a-z0-9_\\-\\\\" }] }
         \\
     , arena.allocator());
 }
@@ -4307,7 +4385,7 @@ test "formatGrammar: literal dash between other items stays a literal" {
         \\sequence = ["fn"]
         \\
         \\[tokens]
-        \\word = { char_class_run = { start = "!\\-a", continue = "!\\-a" } }
+        \\word = { match = [{ one_of = "!\\-a" }, { zero_or_more = "!\\-a" }] }
         \\
     , arena.allocator());
 }
@@ -4321,7 +4399,7 @@ test "formatGrammar: newline and DEL in a char-set spec round-trip" {
         \\sequence = ["fn"]
         \\
         \\[tokens]
-        \\word = { char_class_run = { start = "a\n\u007F", continue = "a\u007F-\u007F" } }
+        \\word = { match = [{ one_of = "a\n\u007F" }, { zero_or_more = "a\u007F-\u007F" }] }
         \\
     , arena.allocator());
 }
@@ -4330,7 +4408,7 @@ test "formatGrammar: a char class run crossing 0x80 renders as a loadable spec" 
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var cc = tokenizer.CharClass{};
+    var cc = token_parts.CharClass{};
     for (0x7E..0x82) |b| cc.set(@intCast(b));
     const g = Grammar{
         .language = null,
@@ -4342,20 +4420,20 @@ test "formatGrammar: a char class run crossing 0x80 renders as a loadable spec" 
             .captures = &.{},
         }},
         .blocks = .{},
-        .tokens = .{ .kinds = &.{.{ .name = "w", .recognizer = .{ .char_class_run = .{ .start = cc, .cont = cc } } }} },
+        .tokens_declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } }}, .frags = &.{} },
     };
     // Ranges are ASCII-only: the run splits at 0x80 and the high bytes are
     // literals. (Bytes at or above 0x80 do not survive TOML as lone bytes, so
     // only the rendered text is checked.)
     const text = try formatGrammar(g, a);
     try testing.expect(std.mem.indexOf(u8, text, "\"~-\\u007f\x80\x81\"") != null);
-    var ascii = tokenizer.CharClass{};
+    var ascii = token_parts.CharClass{};
     ascii.set(0x7E);
     ascii.set(0x7F);
     var g2 = g;
-    g2.tokens = .{ .kinds = &.{.{ .name = "w", .recognizer = .{ .char_class_run = .{ .start = ascii, .cont = ascii } } }} };
+    g2.tokens_declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = ascii }, .{ .zero_or_more = ascii } } } }}, .frags = &.{} };
     const back = try parseGrammar(try formatGrammar(g2, a), a);
-    try testing.expectEqualSlices(bool, &ascii.bits, &back.tokens.?.kinds[0].recognizer.char_class_run.cont.bits);
+    try testing.expectEqualSlices(bool, &ascii.bits, &token_parts.runShape(&back.tokens.kinds[0].node).?.cont.bits);
 }
 
 test "formatGrammar: DEL in a string renders escaped and round-trips" {
@@ -4390,13 +4468,12 @@ test "property: formatGrammar round-trips char-set specs and strings" {
             defer arena.deinit();
             const a = arena.allocator();
             const lits, const text, const range = input;
-            var cc = tokenizer.CharClass{};
+            var cc = token_parts.CharClass{};
             cc.set('a');
             for (lits) |b| cc.set(b);
             if (range[0] <= range[1]) {
                 for (range[0]..@as(usize, range[1]) + 1) |b| cc.set(@intCast(b));
             }
-            const members = try a.dupe([]const u8, &.{ text, lits });
             const g = Grammar{
                 .language = null,
                 .keyword_categories = &.{},
@@ -4407,29 +4484,24 @@ test "property: formatGrammar round-trips char-set specs and strings" {
                     .captures = &.{.{ .field_name = "x", .position = 0, .separator = lits }},
                 }},
                 .blocks = .{},
-                .tokens = .{ .kinds = &.{
-                    .{ .name = "w", .recognizer = .{ .char_class_run = .{ .start = cc, .cont = cc } } },
-                    .{ .name = "d", .recognizer = .{ .delimited_span = .{ .open = text, .close = lits, .escape = lits[0] } } },
-                    .{ .name = "l", .recognizer = .{ .literal_set = members } },
-                    .{ .name = "n", .recognizer = .{ .number_run = .{ .start = cc, .cont = cc, .fraction = lits[0], .exponent = cc } } },
-                } },
+                .tokens_declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{
+                    .{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } },
+                    .{ .name = "d", .class = null, .part = .{ .seq = &.{ .{ .text = text }, .{ .until = .{ .close = lits, .escape = lits[0] } } } } },
+                    .{ .name = "l", .class = null, .part = .{ .choice = &.{ &.{.{ .text = text }}, &.{.{ .text = lits }} } } },
+                    .{ .name = "n", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc }, .{ .optional = &.{.{ .text = lits[0..1] }} }, .{ .optional = &.{.{ .one_of = cc }} } } } },
+                }, .frags = &.{} },
             };
             const text1 = try formatGrammar(g, a);
             const back = try parseGrammar(text1, a);
             try testing.expectEqualStrings(text1, try formatGrammar(back, a));
             try testing.expectEqualStrings(text, back.patterns[0].type_name);
             try testing.expectEqualStrings(lits, back.patterns[0].captures[0].separator.?);
-            const kinds = back.tokens.?.kinds;
-            try testing.expectEqualSlices(bool, &cc.bits, &kinds[0].recognizer.char_class_run.start.bits);
-            try testing.expectEqualSlices(bool, &cc.bits, &kinds[0].recognizer.char_class_run.cont.bits);
-            try testing.expectEqualStrings(text, kinds[1].recognizer.delimited_span.open);
-            try testing.expectEqualStrings(lits, kinds[1].recognizer.delimited_span.close);
-            try testing.expectEqual(@as(?u8, lits[0]), kinds[1].recognizer.delimited_span.escape);
-            try testing.expectEqualStrings(text, kinds[2].recognizer.literal_set[0]);
-            try testing.expectEqualStrings(lits, kinds[2].recognizer.literal_set[1]);
-            const num = kinds[3].recognizer.number_run;
-            try testing.expectEqualSlices(bool, &cc.bits, &num.exponent.?.bits);
-            try testing.expectEqual(@as(?u8, lits[0]), num.fraction);
+            const kinds = back.tokens.kinds;
+            try testing.expectEqual(@as(usize, 4), kinds.len);
+            try testing.expectEqualStrings("w", kinds[0].name);
+            try testing.expectEqualStrings("d", kinds[1].name);
+            try testing.expectEqualStrings("l", kinds[2].name);
+            try testing.expectEqualStrings("n", kinds[3].name);
         }
     }.prop, .{ .num_runs = 200 });
 }
@@ -4639,7 +4711,7 @@ test "characterize: omitted optional keys load as before" {
     try testing.expectEqual(@as(usize, 0), g.keyword_categories.len);
     try testing.expectEqual(@as(usize, 0), g.keyword_table.len);
     try testing.expect(g.blocks.open == null and g.blocks.close == null and !g.blocks.indentation);
-    try testing.expect(g.tokens == null);
+    try testing.expect(g.tokens_declared.kinds.len == 0 and g.tokens_declared.preset_name == null);
     try testing.expectEqual((EvidenceWeights{}).keyword, g.weights.keyword);
     try testing.expectEqual((EvidenceWeights{}).relaxed_keyword, g.weights.relaxed_keyword);
     try testing.expectEqual(@as(usize, 2), g.comments.line_prefixes.len);
@@ -4683,9 +4755,9 @@ test "characterize: omitted keys inside present sections load as before" {
     // Extent terminator without at_column.
     const g7 = try parseGrammar(plain_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator = \".\"\n", a);
     try testing.expect(g7.patterns[0].extent.?.mode.terminator.at_column == null);
-    // Tokens: delimited_span without escape, char_class_run without continue.
-    const g8 = try parseGrammar("[tokens]\ns = { delimited_span = { open = \"'\", close = \"'\" } }\nw = { char_class_run = { start = \"a-z\" } }\n" ++ plain_pat, a);
-    try testing.expectEqual(@as(usize, 2), g8.tokens.?.kinds.len);
+    // Tokens: an until span without escape, a run shape without a continue part.
+    const g8 = try parseGrammar("[tokens]\ns = { match = [{ text = \"'\" }, { until = \"'\" }] }\nw = { match = [{ one_of = \"a-z\" }, { zero_or_more = \"a-z\" }] }\n" ++ plain_pat, a);
+    try testing.expectEqual(@as(usize, 2), g8.tokens.kinds.len);
 }
 test "characterize: guarded rows keep their variant (extensions, comments, weights, prior)" {
     // Row 3: [language] extensions.
@@ -4713,23 +4785,23 @@ test "characterize: guarded rows keep their variant (extensions, comments, weigh
 test "characterize: guarded rows keep their variant (tokens)" {
     // Row 8: [tokens] entries and recognizer fields.
     try expectLoadErrorWith(error.InvalidTokenSection, "[tokens]\na = 1\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\nchar_class_run = 1\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\nchar_class_run = { continue = \"a\" }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\nchar_class_run = { start = 1 }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidCharSet, "[tokens.a]\nchar_class_run = { start = \"\" }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\nchar_class_run = { start = \"a\", continue = 1 }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\ndelimited_span = 1\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\ndelimited_span = { open = \"'\" }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\ndelimited_span = { open = 1, close = \"'\" }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\ndelimited_span = { open = \"\", close = \"'\" }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\ndelimited_span = { open = \"'\", close = \"'\", escape = \"ab\" }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\ndelimited_span = { open = \"'\", close = \"'\", escape = 1 }\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\nliteral_set = \"x\"\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.EmptyLiteralSet, "[tokens.a]\nliteral_set = []\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.EmptyLiteralSet, "[tokens.a]\nliteral_set = [\"\"]\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\nliteral_set = [1]\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidRecognizer, "[tokens.a]\nliteral_set = [\"x\"]\nchar_class_run = { start = \"a\" }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nchar_class_run = 1\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nchar_class_run = { continue = \"a\" }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nchar_class_run = { start = 1 }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nchar_class_run = { start = \"\" }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nchar_class_run = { start = \"a\", continue = 1 }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\ndelimited_span = 1\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\ndelimited_span = { open = \"'\" }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\ndelimited_span = { open = 1, close = \"'\" }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\ndelimited_span = { open = \"\", close = \"'\" }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\ndelimited_span = { open = \"'\", close = \"'\", escape = \"ab\" }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\ndelimited_span = { open = \"'\", close = \"'\", escape = 1 }\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nliteral_set = \"x\"\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nliteral_set = []\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nliteral_set = [\"\"]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nliteral_set = [1]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.AmbiguousPart, "[tokens.a]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.RemovedRecognizer, "[tokens.a]\nliteral_set = [\"x\"]\nchar_class_run = { start = \"a\" }\n\n", plain_pat, "");
 }
 test "characterize: guarded rows keep their variant (capture, count, extent)" {
     // Row 15: [[patterns.capture]].
@@ -4819,7 +4891,7 @@ const typed_sites = [_]TypedSite{
     .{ .pre = "[language]\n", .key = "name", .post = plain_pat, .expected = .string, .path = "[language] name", .valid = "\"x\"" },
     .{ .pre = "", .key = "keywords", .post = plain_pat, .expected = .table, .path = "keywords", .valid = "{ function = [\"fn\"] }" },
     .{ .pre = "[keywords]\n", .key = "function", .post = plain_pat, .expected = .string_array, .path = "[keywords] function", .valid = "[\"fn\"]" },
-    .{ .pre = "", .key = "tokens", .post = plain_pat, .expected = .table, .path = "tokens", .valid = "{ ident = { char_class_run = { start = \"a-z\" } } }" },
+    .{ .pre = "", .key = "tokens", .post = plain_pat, .expected = .table, .path = "tokens", .valid = "{ ident = { one_of = \"a-z\" } }" },
     .{ .pre = "", .key = "blocks", .post = plain_pat, .expected = .table, .path = "blocks", .valid = "{ open = \"{\", close = \"}\" }" },
     .{ .pre = "[blocks]\n", .key = "open", .post = plain_pat, .expected = .string, .path = "[blocks] open", .valid = "\"{\"" },
     .{ .pre = "[blocks]\n", .key = "indentation", .post = plain_pat, .expected = .boolean, .path = "[blocks] indentation", .valid = "true" },
@@ -5120,4 +5192,55 @@ test "parseGrammar: a non-ASCII association round trips" {
     const formatted = try formatGrammar(g, arena.allocator());
     const again = try parseGrammar(formatted, arena.allocator());
     try testing.expectEqualStrings("é", again.language.?);
+}
+
+test "parseGrammar: new-form [tokens] section loads" {
+    const source =
+        \\[language]
+        \\name = "t"
+        \\extensions = [".t"]
+        \\
+        \\[[patterns]]
+        \\type = "function"
+        \\sequence = ["fn", "$name:IDENTIFIER", "("]
+        \\
+        \\[tokens]
+        \\extends = "c_family"
+        \\remove = ["symbol"]
+        \\num = { match = [{ one_or_more = "0-9" }], class = "number" }
+        \\word = { one_of = "a-z" }
+        \\
+        \\[tokens.fragments]
+        \\digits = { one_or_more = "0-9" }
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const grammar = try parseGrammar(source, arena.allocator());
+    try testing.expect(grammar.tokens.kinds.len != 0);
+}
+
+test "formatGrammar: fragment references print as references" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\[language]
+        \\name = "t"
+        \\extensions = [".t"]
+        \\
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["w"]
+        \\
+        \\[tokens]
+        \\w = { fragment = "run" }
+        \\
+        \\[tokens.fragments]
+        \\run = { fragment = "wordrun" }
+        \\wordrun = [{ one_of = "a-z" }, { zero_or_more = "a-z0-9_" }]
+        \\
+    ;
+    const text = try expectFormatRoundTrip(src, a);
+    try std.testing.expect(std.mem.indexOf(u8, text, "{ fragment = \"run\" }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "{ fragment = \"wordrun\" }") != null);
 }

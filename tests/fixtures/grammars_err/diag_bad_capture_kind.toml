@@ -1,0 +1,10 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["$x:nosuchkind"]
+
+[tokens]
+k = { one_of = "a" }

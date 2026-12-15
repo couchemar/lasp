@@ -1,0 +1,13 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["identifier"]
+
+[tokens]
+extends = "c_family"
+
+[tokens.fragments]
+ident_rest = { one_of = "a-z" }

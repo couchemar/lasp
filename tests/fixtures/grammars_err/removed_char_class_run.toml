@@ -1,0 +1,8 @@
+[language]
+name = "bad"
+extensions = [".zig"]
+[[patterns]]
+type = "t"
+sequence = ["word"]
+[tokens]
+word = { char_class_run = { start = "a-z", continue = "a-z" } }

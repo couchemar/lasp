@@ -145,6 +145,11 @@ Feature: grammar features end to end
       { "events": [ { "type": "definition", "start": 0, "end": 8, "line": 1, "confidence": 1.00, "col": 0, "name": "double" } ] }
       """
     And stderr is empty
+  Scenario: the shipped erlang grammar resembles its declared identifier kind
+    When I run "parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml --resemble"
+    Then the exit code is 0
+    And stdout contains "\"source\": \"resemblance\", \"resembled_kind\": \"identifier\""
+    And stderr is empty
   Scenario: resemble surfaces number resemblance alternatives
     When I run "parse tests/fixtures/resemblance_sample.txt -g tests/fixtures/grammars/resemblance.toml --resemble"
     Then the exit code is 0
@@ -497,4 +502,81 @@ Feature: grammar features end to end
       "a"
       "b"
       """
+    And stderr is empty
+  Scenario: extends adds a new kind before the Preset kinds
+    When I run "parse - -g tests/fixtures/grammars/ext_new_kind.toml --tokens" with stdin:
+      """
+      zz abc
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "extra", "start": 0, "end": 2, "line": 1, "col": 0 }, { "type": "identifier", "start": 3, "end": 6, "line": 1, "col": 3 }, { "type": "newline", "start": 6, "end": 7, "line": 1, "col": 6 } ] }
+      """
+    And stderr is empty
+  Scenario: extends overrides a Preset kind by name in place
+    When I run "parse - -g tests/fixtures/grammars/ext_override_number.toml --tokens" with stdin:
+      """
+      1.5
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "number", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "symbol", "start": 1, "end": 2, "line": 1, "col": 1 }, { "type": "number", "start": 2, "end": 3, "line": 1, "col": 2 }, { "type": "newline", "start": 3, "end": 4, "line": 1, "col": 3 } ] }
+      """
+    And stderr is empty
+  Scenario: extends removes a Preset kind
+    When I run "parse - -g tests/fixtures/grammars/ext_remove_symbol.toml --tokens" with stdin:
+      """
+      a;b
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 1, "line": 1, "col": 0 }, { "type": "identifier", "start": 2, "end": 3, "line": 1, "col": 2 }, { "type": "newline", "start": 3, "end": 4, "line": 1, "col": 3 } ] }
+      """
+    And stderr is empty
+  Scenario: without extends the declared vocabulary replaces the Preset
+    When I run "parse - -g tests/fixtures/grammars/ext_replace.toml --tokens" with stdin:
+      """
+      foo 42
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "word", "start": 0, "end": 3, "line": 1, "col": 0 }, { "type": "newline", "start": 6, "end": 7, "line": 1, "col": 6 } ] }
+      """
+    And stderr is empty
+  Scenario: a fragment override reaches inherited Preset kinds
+    When I run "parse - -g tests/fixtures/grammars/ext_frag_override.toml --tokens" with stdin:
+      """
+      1_000
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "number", "start": 0, "end": 5, "line": 1, "col": 0 }, { "type": "newline", "start": 5, "end": 6, "line": 1, "col": 5 } ] }
+      """
+    And stderr is empty
+
+  Scenario: a kind written with fragment references tokenizes through the chain
+    When I run "parse - -g tests/fixtures/grammars/frag_ref.toml --tokens" with stdin:
+    """
+    ab1 _cd
+    """
+    Then the exit code is 0
+    And stdout is "{ \"tokens\": [ { \"type\": \"w\", \"start\": 0, \"end\": 3, \"line\": 1, \"col\": 0 }, { \"type\": \"w\", \"start\": 5, \"end\": 7, \"line\": 1, \"col\": 5 }, { \"type\": \"newline\", \"start\": 7, \"end\": 8, \"line\": 1, \"col\": 7 } ] }\n"
+    And stderr is empty
+  Scenario: an extends grammar overriding a preset fragment reaches inherited kinds
+    When I run "parse - -g tests/fixtures/grammars/frag_extends.toml --tokens" with stdin:
+    """
+    ab1 _cd
+    """
+    Then the exit code is 0
+    And stdout is "{ \"tokens\": [ { \"type\": \"identifier\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0 }, { \"type\": \"number\", \"start\": 2, \"end\": 3, \"line\": 1, \"col\": 2 }, { \"type\": \"identifier\", \"start\": 4, \"end\": 6, \"line\": 1, \"col\": 4 }, { \"type\": \"newline\", \"start\": 7, \"end\": 8, \"line\": 1, \"col\": 7 } ] }\n"
+    And stderr is empty
+  Scenario: an unused fragment loads
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/frag_unused.toml --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"type\": \"t\""
     And stderr is empty

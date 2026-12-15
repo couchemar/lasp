@@ -5,23 +5,20 @@ const engine = @import("engine.zig");
 const events_mod = @import("events.zig");
 const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
-const tokenizer = @import("tokenizer.zig");
+const tv = @import("../grammar/token_vocab.zig");
 const gen = minish.gen;
 const StructuralEvent = events_mod.StructuralEvent;
 /// Parses `source` with the grammar text, the way `pipeline.parseEvents` does.
 fn runGrammar(alloc: std.mem.Allocator, grammar_source: []const u8, source: []const u8, alternatives: bool, resemble: bool) ![]const StructuralEvent {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
-    const tokens = if (grammar.tokens) |vocab|
-        try tokenizer.tokenizeWithVocab(source, vocab, grammar.keyword_table, grammar.comments, alloc)
-    else
-        try tokenizer.tokenize(source, grammar.keyword_table, grammar.comments, alloc);
+    const tokens = try tv.tokenize(source, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
     return engine.parse(.{
         .automaton = automaton,
         .tokens = tokens,
         .source = source,
         .patterns = grammar.patterns,
-        .vocab = grammar.tokens,
+        .vocab = &grammar.tokens,
         .blocks = grammar.blocks,
         .weights = grammar.weights,
         .resemble = resemble,
@@ -152,8 +149,8 @@ const grammar_resemble =
     \\sequence = ["number"]
     \\
     \\[tokens]
-    \\hexlit = { literal_set = ["0x01", "0b10"] }
-    \\number = { char_class_run = { start = "0-9", continue = "0-9" } }
+    \\hexlit = { choice = [{ text = "0x01" }, { text = "0b10" }] }
+    \\number =  { match = [{ one_of = "0-9" }, { zero_or_more = "0-9" }] }
 ;
 // Feature: pattern-provenance, Req 1.4 and 1.6: resemblance candidates carry
 // the sentinel, appear only as alternatives without an index, and never win.

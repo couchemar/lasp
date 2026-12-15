@@ -1,0 +1,8 @@
+[language]
+name = "t"
+extensions = [".t"]
+[[patterns]]
+type = "t"
+sequence = ["number"]
+[tokens]
+number = { match = [{ one_or_more = "0-9" }], class = "symbol" }

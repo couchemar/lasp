@@ -1,0 +1,8 @@
+[language]
+name = "bad"
+extensions = [".zig"]
+[[patterns]]
+type = "t"
+sequence = ["op"]
+[tokens]
+op = { literal_set = ["+", "-"] }

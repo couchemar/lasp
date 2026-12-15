@@ -4,7 +4,9 @@ const minish = @import("minish");
 const shape = @import("shape.zig");
 const specificity = @import("specificity.zig");
 const std = @import("std");
+const token_vocab = @import("../grammar/token_vocab.zig");
 const weights_table = @import("weights_table.zig");
+const empty_vocab: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} };
 const testing = std.testing;
 
 const gen = minish.gen;
@@ -160,11 +162,11 @@ test "effective: measured weight, stale hash and unseen fall back to the shape c
     const fresh = specificity.GrammarRef{ .identity = "fresh.toml", .hash = 0xabc };
     const old = specificity.GrammarRef{ .identity = "old.toml", .hash = 0xabc };
     const other = specificity.GrammarRef{ .identity = "none.toml", .hash = 0xabc };
-    try testing.expectEqual(@as(f32, 0.25), table.effective(fresh, 0, generic_pattern, null));
-    try testing.expectEqual(@as(f32, 1.0), table.effective(fresh, 1, word_pattern, null));
-    try testing.expectEqual(@as(f32, 0.0), table.effective(fresh, 7, generic_pattern, null));
-    try testing.expectEqual(@as(f32, 1.0), table.effective(old, 0, word_pattern, null));
-    try testing.expectEqual(@as(f32, 0.0), table.effective(other, 0, generic_pattern, null));
+    try testing.expectEqual(@as(f32, 0.25), table.effective(fresh, 0, generic_pattern, &empty_vocab));
+    try testing.expectEqual(@as(f32, 1.0), table.effective(fresh, 1, word_pattern, &empty_vocab));
+    try testing.expectEqual(@as(f32, 0.0), table.effective(fresh, 7, generic_pattern, &empty_vocab));
+    try testing.expectEqual(@as(f32, 1.0), table.effective(old, 0, word_pattern, &empty_vocab));
+    try testing.expectEqual(@as(f32, 0.0), table.effective(other, 0, generic_pattern, &empty_vocab));
     const stale = try table.staleGrammars(testing.allocator, &.{ fresh, old, other });
     defer testing.allocator.free(stale);
     try testing.expectEqual(@as(usize, 1), stale.len);
@@ -229,12 +231,12 @@ test "property: table round trip and effective weight" {
             }
             const ref = specificity.GrammarRef{ .identity = name, .hash = grammar_hash };
             for (entries, 0..) |e, i| {
-                const got = loaded.effective(ref, @intCast(i), generic_pattern, null);
+                const got = loaded.effective(ref, @intCast(i), generic_pattern, &empty_vocab);
                 const fresh = std.mem.eql(u8, e.grammar_hash, fresh_hex);
                 if (fresh and e.weight != null) {
                     try testing.expectEqual(@round(e.weight.? * 10000.0), @round(got * 10000.0));
                 } else {
-                    try testing.expectEqual(shape.fallbackWeight(shape.shapeCategory(generic_pattern, null)), got);
+                    try testing.expectEqual(shape.fallbackWeight(shape.shapeCategory(generic_pattern, &empty_vocab)), got);
                 }
             }
         }

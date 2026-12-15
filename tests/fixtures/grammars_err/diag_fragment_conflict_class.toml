@@ -1,0 +1,13 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["k"]
+
+[tokens]
+k = { one_of = "a" }
+
+[tokens.fragments]
+string = { one_of = "b" }

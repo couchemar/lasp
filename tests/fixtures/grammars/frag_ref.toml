@@ -1,0 +1,14 @@
+[language]
+name = "t"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["identifier"]
+
+[tokens]
+w = { fragment = "run" }
+
+[tokens.fragments]
+run = { fragment = "wordrun" }
+wordrun = [{ one_of = "a-z" }, { zero_or_more = "a-z0-9_" }]

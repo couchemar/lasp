@@ -1,5 +1,5 @@
 [tokens]
-str = { delimited_span = { open = "\"", close = "\"" } }
+str =  { match = [{ text = "\"" }, { until = "\"" }], class = "string" }
 
 [[patterns]]
 type = "lit"

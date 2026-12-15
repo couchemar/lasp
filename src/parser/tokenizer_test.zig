@@ -1,35 +1,43 @@
+const loader = @import("../grammar/loader.zig");
 const std = @import("std");
 const testing = std.testing;
 const minish = @import("minish");
+const ta = @import("../grammar/toml_access.zig");
+const tv = @import("../grammar/token_vocab.zig");
 const tz = @import("tokenizer.zig");
 const CommentConfig = tz.CommentConfig;
 const TokenKind = tz.TokenKind;
 const Token = tz.Token;
-const CharClass = tz.CharClass;
-const CharClassRun = tz.CharClassRun;
-const DelimitedSpan = tz.DelimitedSpan;
-const Recognizer = tz.Recognizer;
-const KindDefinition = tz.KindDefinition;
-const KindVocabulary = tz.KindVocabulary;
-const isAlpha = tz.isAlpha;
-const isDigit = tz.isDigit;
-const isAlphaNum = tz.isAlphaNum;
 const isWhitespace = tz.isWhitespace;
-const tokenize = tz.tokenize;
-const tokenizeWithVocab = tz.tokenizeWithVocab;
-const ccAlpha = tz.ccAlpha;
 const expectedPos = tz.expectedPos;
 const Scanner = tz.Scanner;
 const PositionTracker = tz.PositionTracker;
 const H = @import("tokenizer_test_helpers.zig");
 const expectTokens = H.expectTokens;
 const expectTokensWithConfig = H.expectTokensWithConfig;
-const ccAlphaNum = H.ccAlphaNum;
-const ccDigits = H.ccDigits;
 const findTokenByText = H.findTokenByText;
 const exploreVocab = H.exploreVocab;
 const checkGroundTruth = H.checkGroundTruth;
 const groundTruthVocab = H.groundTruthVocab;
+
+/// The Preset path tokenize: same tokens as the deleted built-in profile
+/// (the 6.2 Equivalence_Gate proved it over the corpus).
+fn tokenize(source: []const u8, keyword_table: ?[]const []const u8, comments: CommentConfig, allocator: std.mem.Allocator) ![]Token {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const aa = arena.allocator();
+    var diag: ta.Diagnostic = .{};
+    const preset = try tv.loadPreset(aa, "c_family", &diag);
+    const toks = try tv.tokenize(source, &preset, keyword_table, comments, aa, null);
+    return allocator.dupe(Token, toks);
+}
+
+/// Tokenize with a grammar declaring the given [tokens] kinds (one pattern).
+fn vocabTokens(a: std.mem.Allocator, tokens_toml: []const u8, source: []const u8, kt: ?[]const []const u8, comments: CommentConfig) ![]Token {
+    const src = try std.fmt.allocPrint(a, "[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n[tokens]\n{s}\n", .{tokens_toml});
+    const g = try loader.parseGrammar(src, a);
+    return tv.tokenize(source, &g.tokens, kt, comments, a, null);
+}
 
 test "tokenize identifier" {
     try expectTokens("hello world", null, &.{
@@ -989,19 +997,11 @@ test "property: comment does not swallow subsequent code" {
 
 // --- Grammar vocabulary scan tests (configurable-token-kinds) ---
 
-test "tokenizeWithVocab: char_class_run greedy + start/continue split" {
-    const ident = KindDefinition{
-        .name = "identifier",
-        .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-    };
-    const num = KindDefinition{
-        .name = "number",
-        .recognizer = .{ .char_class_run = .{ .start = ccDigits(), .cont = ccDigits() } },
-    };
-    const vocab = KindVocabulary{ .kinds = &.{ ident, num } };
-
-    const tokens = try tokenizeWithVocab("foo123 abc 42", vocab, null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
+test "vocab tokenize: char run greedy + start/continue split" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }\nnumber = { match = [{ one_of = \"0-9\" }, { zero_or_more = \"0-9\" }] }", "foo123 abc 42", null, CommentConfig.default);
 
     try testing.expectEqual(@as(usize, 3), tokens.len);
     try testing.expectEqual(TokenKind.identifier, tokens[0].kind);
@@ -1014,73 +1014,56 @@ test "tokenizeWithVocab: char_class_run greedy + start/continue split" {
     try testing.expectEqualStrings("42", "foo123 abc 42"[tokens[2].start..tokens[2].end]);
 }
 
-test "tokenizeWithVocab: first-declared kind wins on ambiguity" {
-    // Both kinds match at the same position; priority order decides.
-    const letters = KindDefinition{
-        .name = "letters",
-        .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlpha() } },
-    };
-    const alnum = KindDefinition{
-        .name = "alnum",
-        .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-    };
-    const vocab = KindVocabulary{ .kinds = &.{ letters, alnum } };
-
-    const tokens = try tokenizeWithVocab("a1", vocab, null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
+test "vocab tokenize: longest kind wins over first-declared" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Both kinds match at the same position; the longest match wins.
+    const tokens = try vocabTokens(a, "letters = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z_\" }] }\nalnum = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "a1", null, CommentConfig.default);
 
     try testing.expectEqual(@as(usize, 1), tokens.len);
-    try testing.expectEqual(@as(usize, 0), tokens[0].kind_id);
-    try testing.expectEqualStrings("a", "a1"[tokens[0].start..tokens[0].end]);
-    try testing.expectEqual(@as(usize, 1), tokens[0].end);
+    try testing.expectEqual(@as(usize, 1), tokens[0].kind_id);
+    try testing.expectEqualStrings("a1", "a1"[tokens[0].start..tokens[0].end]);
+    try testing.expectEqual(@as(usize, 2), tokens[0].end);
 }
 
-test "tokenizeWithVocab: delimited_span with escape and EOF fallback" {
-    const str = KindDefinition{
-        .name = "string",
-        .recognizer = .{ .delimited_span = .{ .open = "\"", .close = "\"", .escape = '\\' } },
-    };
-    const vocab = KindVocabulary{ .kinds = &.{str} };
+test "vocab tokenize: delimited span with escape and EOF fallback" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const toml = "string = { match = [{ text = \"\\\"\" }, { until = { close = \"\\\"\", escape = \"\\\\\" } }] }";
 
     // Escaped quote does not close; token spans to the closing quote.
     const src1 = "\"a\\\"b\"";
-    const t1 = try tokenizeWithVocab(src1, vocab, null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(t1);
+    const t1 = try vocabTokens(a, toml, src1, null, CommentConfig.default);
     try testing.expectEqual(@as(usize, 1), t1.len);
     try testing.expectEqual(@as(usize, 0), t1[0].start);
     try testing.expectEqual(src1.len, t1[0].end);
 
     // Unclosed span extends to EOF.
     const src2 = "\"abc";
-    const t2 = try tokenizeWithVocab(src2, vocab, null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(t2);
+    const t2 = try vocabTokens(a, toml, src2, null, CommentConfig.default);
     try testing.expectEqual(@as(usize, 1), t2.len);
     try testing.expectEqual(src2.len, t2[0].end);
 }
 
-test "tokenizeWithVocab: literal_set longest match wins" {
-    const arrow = KindDefinition{
-        .name = "arrow",
-        .recognizer = .{ .literal_set = &.{ "->", "-" } },
-    };
-    const vocab = KindVocabulary{ .kinds = &.{arrow} };
+test "vocab tokenize: literal choice longest match wins" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const tokens = try vocabTokens(a, "arrow = { choice = [{ text = \"->\" }, { text = \"-\" }] }", "-> -", null, CommentConfig.default);
 
-    const tokens = try tokenizeWithVocab("-> -", vocab, null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
     try testing.expectEqual(@as(usize, 2), tokens.len);
     try testing.expectEqualStrings("->", "-> -"[tokens[0].start..tokens[0].end]);
     try testing.expectEqualStrings("-", "-> -"[tokens[1].start..tokens[1].end]);
 }
 
-test "tokenizeWithVocab: structural kinds still emitted" {
-    const ident = KindDefinition{
-        .name = "identifier",
-        .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-    };
-    const vocab = KindVocabulary{ .kinds = &.{ident} };
+test "vocab tokenize: structural kinds still emitted" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "a\n  b", null, CommentConfig.default);
 
-    const tokens = try tokenizeWithVocab("a\n  b", vocab, null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
     try testing.expectEqual(@as(usize, 4), tokens.len);
     try testing.expectEqual(TokenKind.identifier, tokens[0].kind);
     try testing.expectEqual(TokenKind.newline, tokens[1].kind);
@@ -1089,17 +1072,14 @@ test "tokenizeWithVocab: structural kinds still emitted" {
     try testing.expectEqual(TokenKind.identifier, tokens[3].kind);
 }
 
-test "tokenizeWithVocab: comments via Config and unknown byte advance" {
-    const ident = KindDefinition{
-        .name = "identifier",
-        .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-    };
-    const vocab = KindVocabulary{ .kinds = &.{ident} };
+test "vocab tokenize: comments via Config and unknown byte advance" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
     const cfg = CommentConfig{ .line_prefixes = &.{"%"} };
 
-    const tokens = try tokenizeWithVocab("% hi\nx@y", vocab, null, cfg, testing.allocator);
-    defer testing.allocator.free(tokens);
-    // comment, newline, identifier("x"), identifier("y") — '@' skipped.
+    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "% hi\nx@y", null, cfg);
+    // comment, newline, identifier("x"), identifier("y") - '@' skipped.
     try testing.expectEqual(@as(usize, 4), tokens.len);
     try testing.expectEqual(TokenKind.comment, tokens[0].kind);
     try testing.expectEqual(TokenKind.newline, tokens[1].kind);
@@ -1109,43 +1089,76 @@ test "tokenizeWithVocab: comments via Config and unknown byte advance" {
     try testing.expectEqualStrings("y", "% hi\nx@y"[tokens[3].start..tokens[3].end]);
 }
 
-test "tokenizeWithVocab: keyword overlay promotes identifier-run kind" {
-    const ident = KindDefinition{
-        .name = "identifier",
-        .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-    };
-    const vocab = KindVocabulary{ .kinds = &.{ident} };
+test "vocab tokenize: keyword overlay promotes identifier-run kind" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
     const keywords = [_][]const u8{"fn"};
 
-    const tokens = try tokenizeWithVocab("fn foo", vocab, &keywords, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
+    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "fn foo", &keywords, CommentConfig.default);
     try testing.expectEqual(@as(usize, 2), tokens.len);
     try testing.expectEqual(TokenKind.keyword, tokens[0].kind);
     try testing.expectEqual(TokenKind.identifier, tokens[1].kind);
 }
 
-test "tokenizeWithVocab: empty source yields no tokens" {
-    const vocab = KindVocabulary{ .kinds = &.{} };
-    const tokens = try tokenizeWithVocab("", vocab, null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
+test "vocab tokenize: empty source yields no tokens" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const tokens = try vocabTokens(a, "", "", null, CommentConfig.default);
     try testing.expectEqual(@as(usize, 0), tokens.len);
 }
 
+test "vocab tokenize: hard cases (bases, sigils, operators)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/grammars/hard_cases.toml", a, .limited(1 << 20));
+    const g = try loader.parseGrammar(src, a);
+    const Case = struct { input: []const u8, name: []const u8, end: usize };
+    const cases = [_]Case{
+        .{ .input = "0x1F", .name = "hex_number", .end = 4 },
+        .{ .input = "16#ff", .name = "based_number", .end = 5 },
+        .{ .input = "$c", .name = "char_literal", .end = 2 },
+        .{ .input = "$\\n", .name = "char_literal", .end = 3 },
+        .{ .input = "@foo", .name = "attribute", .end = 4 },
+        .{ .input = "->", .name = "operator", .end = 2 },
+        .{ .input = "<<-", .name = "operator", .end = 3 },
+        .{ .input = "1_000.5", .name = "number", .end = 7 },
+    };
+    for (cases) |c| {
+        const tokens = try tv.tokenize(c.input, &g.tokens, null, CommentConfig.default, a, null);
+        try testing.expectEqual(@as(usize, 1), tokens.len);
+        try testing.expectEqualStrings(c.name, loader.tokenTypeName(g, tokens[0]));
+        try testing.expectEqual(@as(usize, 0), tokens[0].start);
+        try testing.expectEqual(c.end, tokens[0].end);
+    }
+}
+
+test "vocab tokenize: number with optional fraction, exponent and sign" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const toml = "number = { match = [{ one_of = \"0-9\" }, { zero_or_more = \"0-9\" }, { optional = [{ text = \".\" }, { one_or_more = \"0-9\" }] }, { optional = [{ one_of = \"eE\" }, { optional = { one_of = \"+-\" } }, { one_or_more = \"0-9\" }] }], class = \"number\" }";
+    const full = try vocabTokens(a, toml, "1.5e-2", null, CommentConfig.default);
+    try testing.expectEqual(@as(usize, 1), full.len);
+    try testing.expectEqual(@as(usize, 6), full[0].end);
+    const bare = try vocabTokens(a, toml, "1.", null, CommentConfig.default);
+    try testing.expectEqual(@as(usize, 1), bare[0].end);
+}
+
 // Feature: configurable-token-kinds, Property 2: Char-class-run greedy maximal match
-test "property: char_class_run greedy maximal match" {
+test "property: char run greedy maximal match" {
     const word_gen = gen.string(.{ .min_len = 1, .max_len = 32, .charset = .alphanumeric });
 
     try minish.check(testing.allocator, word_gen, struct {
         fn prop(word: []const u8) !void {
-            const ident = KindDefinition{
-                .name = "identifier",
-                .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-            };
-            const vocab = KindVocabulary{ .kinds = &.{ident} };
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "x{s}", .{word}) catch return;
-            const tokens = try tokenizeWithVocab(input, vocab, null, CommentConfig.default, testing.allocator);
-            defer testing.allocator.free(tokens);
+            const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", input, null, CommentConfig.default);
             try testing.expectEqual(@as(usize, 1), tokens.len);
             try testing.expectEqual(input.len, tokens[0].end);
         }
@@ -1158,46 +1171,34 @@ test "property: recognizer priority determinism" {
 
     try minish.check(testing.allocator, word_gen, struct {
         fn prop(word: []const u8) !void {
-            const letters = KindDefinition{
-                .name = "letters",
-                .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlpha() } },
-            };
-            const alnum = KindDefinition{
-                .name = "alnum",
-                .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-            };
-            const vocab = KindVocabulary{ .kinds = &.{ letters, alnum } };
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const toml = "letters = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z_\" }] }\nalnum = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }";
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "a{s}", .{word}) catch return;
-            const t1 = try tokenizeWithVocab(input, vocab, null, CommentConfig.default, testing.allocator);
-            defer testing.allocator.free(t1);
-            const t2 = try tokenizeWithVocab(input, vocab, null, CommentConfig.default, testing.allocator);
-            defer testing.allocator.free(t2);
+            const t1 = try vocabTokens(a, toml, input, null, CommentConfig.default);
+            const t2 = try vocabTokens(a, toml, input, null, CommentConfig.default);
             try testing.expectEqual(t1.len, t2.len);
-            for (t1, t2) |a, b| {
-                try testing.expectEqual(a.kind_id, b.kind_id);
-                try testing.expectEqual(a.start, b.start);
-                try testing.expectEqual(a.end, b.end);
+            for (t1, t2) |x, y| {
+                try testing.expectEqual(x.kind_id, y.kind_id);
+                try testing.expectEqual(x.start, y.start);
+                try testing.expectEqual(x.end, y.end);
             }
         }
     }.prop, .{ .num_runs = 100 });
 }
 
 // Feature: configurable-token-kinds, Property 4: Delimited-span boundaries and escapes
-test "property: delimited_span boundaries and escapes" {
+test "property: delimited boundaries and escapes" {
     const body_gen = gen.string(.{ .min_len = 0, .max_len = 32, .charset = .custom, .custom_chars = "abc XYZ123 " });
 
     try minish.check(testing.allocator, body_gen, struct {
         fn prop(body: []const u8) !void {
-            const str = KindDefinition{
-                .name = "string",
-                .recognizer = .{ .delimited_span = .{ .open = "\"", .close = "\"", .escape = '\\' } },
-            };
-            const ident = KindDefinition{
-                .name = "identifier",
-                .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-            };
-            const vocab = KindVocabulary{ .kinds = &.{ str, ident } };
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const toml = "string = { match = [{ text = \"\\\"\" }, { until = { close = \"\\\"\", escape = \"\\\\\" } }] }\nidentifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }";
             var aw: std.Io.Writer.Allocating = .init(testing.allocator);
             defer aw.deinit();
             const w = &aw.writer;
@@ -1207,8 +1208,7 @@ test "property: delimited_span boundaries and escapes" {
             try w.writeByte('x');
             const input = aw.written();
 
-            const tokens = try tokenizeWithVocab(input, vocab, null, CommentConfig.default, testing.allocator);
-            defer testing.allocator.free(tokens);
+            const tokens = try vocabTokens(a, toml, input, null, CommentConfig.default);
             try testing.expectEqual(@as(usize, 2), tokens.len);
             // First token spans open quote through close quote.
             try testing.expectEqual(@as(usize, 0), tokens[0].start);
@@ -1219,20 +1219,17 @@ test "property: delimited_span boundaries and escapes" {
 }
 
 // Feature: configurable-token-kinds, Property 5: Literal-set exact membership
-test "property: literal_set exact membership" {
+test "property: literal choice exact membership" {
     const idx_gen = gen.intRange(u8, 0, 2);
 
     try minish.check(testing.allocator, idx_gen, struct {
         fn prop(idx: u8) !void {
-            const op = KindDefinition{
-                .name = "op",
-                .recognizer = .{ .literal_set = &.{ "->", "=>", "::" } },
-            };
-            const vocab = KindVocabulary{ .kinds = &.{op} };
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
             const lits = [_][]const u8{ "->", "=>", "::" };
             const input = lits[idx];
-            const tokens = try tokenizeWithVocab(input, vocab, null, CommentConfig.default, testing.allocator);
-            defer testing.allocator.free(tokens);
+            const tokens = try vocabTokens(a, "op = { choice = [{ text = \"->\" }, { text = \"=>\" }, { text = \"::\" }] }", input, null, CommentConfig.default);
             try testing.expectEqual(@as(usize, 1), tokens.len);
             try testing.expectEqualStrings(input, input[tokens[0].start..tokens[0].end]);
         }
@@ -1245,26 +1242,19 @@ test "property: vocab scan is single-pass and total" {
 
     try minish.check(testing.allocator, source_gen, struct {
         fn prop(source: []const u8) !void {
-            const ident = KindDefinition{
-                .name = "identifier",
-                .recognizer = .{ .char_class_run = .{ .start = ccAlpha(), .cont = ccAlphaNum() } },
-            };
-            const num = KindDefinition{
-                .name = "number",
-                .recognizer = .{ .char_class_run = .{ .start = ccDigits(), .cont = ccDigits() } },
-            };
-            const vocab = KindVocabulary{ .kinds = &.{ ident, num } };
-            const tokens = try tokenizeWithVocab(source, vocab, null, CommentConfig.default, testing.allocator);
-            defer testing.allocator.free(tokens);
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }\nnumber = { match = [{ one_of = \"0-9\" }, { zero_or_more = \"0-9\" }] }", source, null, CommentConfig.default);
 
             // Tokens are ordered and non-overlapping.
             var prev_end: usize = 0;
-            for (tokens) |t| {
-                try testing.expect(t.start >= prev_end);
-                try testing.expect(t.end > t.start);
-                prev_end = t.end;
+            for (tokens) |tok| {
+                try testing.expect(tok.start >= prev_end);
+                try testing.expect(tok.end > tok.start);
+                prev_end = tok.end;
             }
-            // Unknown bytes are skipped, so coverage may be partial — but never beyond source.
+            // Unknown bytes are skipped, so coverage may be partial - but never beyond source.
             try testing.expect(tokens.len == 0 or tokens[tokens.len - 1].end <= source.len);
         }
     }.prop, .{ .num_runs = 100 });
@@ -1294,10 +1284,13 @@ test "line tracking: Repro 1b col after multi-line string" {
 }
 
 // Counterexample (unfixed): `x` reports line 2; true line 4.
-test "line tracking: Repro 2 vocab delimited_span" {
+test "line tracking: Repro 2 vocab delimited" {
     const src = "'a\nb\nc'\nx\n";
-    const tokens = try tokenizeWithVocab(src, exploreVocab(), null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vocab = try exploreVocab(a);
+    const tokens = try tv.tokenize(src, &vocab, null, CommentConfig.default, a, null);
     const x = findTokenByText(src, tokens, "x") orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 4), x.line);
     try testing.expectEqual(@as(usize, 0), x.col);
@@ -1305,10 +1298,13 @@ test "line tracking: Repro 2 vocab delimited_span" {
 
 // Unterminated span variant: the span token spans to EOF and starts at its true line/col.
 // (Expected to pass on unfixed code: the span start is stamped before any newline inside it.)
-test "line tracking: Repro 2 vocab unterminated delimited_span" {
+test "line tracking: Repro 2 vocab unterminated delimited" {
     const src = "ab\n  'a\nb\nc";
-    const tokens = try tokenizeWithVocab(src, exploreVocab(), null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vocab = try exploreVocab(a);
+    const tokens = try tv.tokenize(src, &vocab, null, CommentConfig.default, a, null);
     const sp = tokens[tokens.len - 1];
     try testing.expectEqual(src.len, sp.end);
     try testing.expectEqual(@as(usize, 5), sp.start);
@@ -1327,8 +1323,10 @@ test "column tracking: block comment on first line" {
     try testing.expectEqual(TokenKind.newline, dtokens[dtokens.len - 1].kind);
     try testing.expectEqual(@as(usize, 8), dtokens[dtokens.len - 1].col);
 
-    const vtokens = try tokenizeWithVocab(src, exploreVocab(), null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(vtokens);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const vocab = try exploreVocab(arena.allocator());
+    const vtokens = try tv.tokenize(src, &vocab, null, CommentConfig.default, arena.allocator(), null);
     const vx = findTokenByText(src, vtokens, "x") orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 1), vx.line);
     try testing.expectEqual(@as(usize, 7), vx.col);
@@ -1415,10 +1413,13 @@ test "property: vocab tokenizer positions are ground truth" {
     const src_gen = gen.string(.{ .min_len = 0, .max_len = 64, .charset = .custom, .custom_chars = "\"\"''\\\\\n\nab (x" });
     try minish.check(testing.allocator, src_gen, struct {
         fn prop(source: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const vocab = try groundTruthVocab(a);
             const kts = [_]?[]const []const u8{ null, &gt_keywords };
             for (kts) |kt| {
-                const tokens = try tokenizeWithVocab(source, groundTruthVocab(), kt, CommentConfig.default, testing.allocator);
-                defer testing.allocator.free(tokens);
+                const tokens = try tv.tokenize(source, &vocab, kt, CommentConfig.default, a, null);
                 try checkGroundTruth(source, tokens);
             }
         }
@@ -1429,8 +1430,11 @@ test "property: vocab tokenizer positions with block comments" {
     const src_gen = gen.string(.{ .min_len = 0, .max_len = 64, .charset = .custom, .custom_chars = "/*/*\n\n\"'ab " });
     try minish.check(testing.allocator, src_gen, struct {
         fn prop(source: []const u8) !void {
-            const tokens = try tokenizeWithVocab(source, groundTruthVocab(), null, block_comment_config, testing.allocator);
-            defer testing.allocator.free(tokens);
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const vocab = try groundTruthVocab(a);
+            const tokens = try tv.tokenize(source, &vocab, null, block_comment_config, a, null);
             try checkGroundTruth(source, tokens);
         }
     }.prop, .{ .num_runs = 500 });
@@ -1438,10 +1442,13 @@ test "property: vocab tokenizer positions with block comments" {
 
 // Guard (passes before and after the fix): the recognizer returns `source.len`
 // when the escape skip runs past the end.
-test "end clamp: delimited_span trailing escape" {
+test "end clamp: delimited trailing escape" {
     const src = "'abc\\";
-    const tokens = try tokenizeWithVocab(src, groundTruthVocab(), null, CommentConfig.default, testing.allocator);
-    defer testing.allocator.free(tokens);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vocab = try groundTruthVocab(a);
+    const tokens = try tv.tokenize(src, &vocab, null, CommentConfig.default, a, null);
     try testing.expect(tokens.len >= 1);
     try testing.expectEqual(src.len, tokens[0].end);
     for (tokens) |t| try testing.expect(t.end <= src.len);
@@ -1450,7 +1457,10 @@ test "end clamp: delimited_span trailing escape" {
 test "empty source returns an empty slice from both tokenizers" {
     const d = try tokenize("", null, CommentConfig.default, testing.allocator);
     try testing.expectEqual(@as(usize, 0), d.len);
-    const v = try tokenizeWithVocab("", groundTruthVocab(), null, CommentConfig.default, testing.allocator);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const vocab = try groundTruthVocab(arena.allocator());
+    const v = try tv.tokenize("", &vocab, null, CommentConfig.default, arena.allocator(), null);
     try testing.expectEqual(@as(usize, 0), v.len);
 }
 
@@ -1481,8 +1491,11 @@ test "property: token starts strictly increase with start < end for both tokeniz
         fn prop(source: []const u8) !void {
             const d = try tokenize(source, null, block_comment_config, testing.allocator);
             defer testing.allocator.free(d);
-            const v = try tokenizeWithVocab(source, groundTruthVocab(), null, block_comment_config, testing.allocator);
-            defer testing.allocator.free(v);
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const vocab = try groundTruthVocab(a);
+            const v = try tv.tokenize(source, &vocab, null, block_comment_config, a, null);
             for ([_][]const Token{ d, v }) |tokens| {
                 for (tokens, 0..) |t, i| {
                     try testing.expect(t.start < t.end);

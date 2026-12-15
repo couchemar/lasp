@@ -135,16 +135,151 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: [[patterns.extent]] cannot combine terminator with open/close: tests/fixtures/grammars_err/terminator_with_balanced.toml\n"
-  Scenario: a number_run fraction longer than one byte is a load error
-    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/number_run_bad_fraction.toml"
+  Scenario: a char_class_run kind is a load error naming the replacement parts
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/removed_char_class_run.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: invalid number_run fraction: expected exactly one byte: tests/fixtures/grammars_err/number_run_bad_fraction.toml\n"
-  Scenario: a number_run exponent set that is empty is a load error
-    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/number_run_empty_exponent.toml"
+    And stderr is "error: char_class_run was removed; use one_of, zero_or_more or one_or_more (see AGENT_USAGE.md \"Tokens section\"): tests/fixtures/grammars_err/removed_char_class_run.toml\n"
+  Scenario: a number_run kind is a load error naming the replacement parts
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/removed_number_run.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/number_run_empty_exponent.toml\n"
+    And stderr is "error: number_run was removed; use match with optional parts: tests/fixtures/grammars_err/removed_number_run.toml\n"
+  Scenario: a delimited_span kind is a load error naming the replacement parts
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/removed_delimited_span.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: delimited_span was removed; use text and until: tests/fixtures/grammars_err/removed_delimited_span.toml\n"
+  Scenario: a literal_set kind is a load error naming the replacement parts
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/removed_literal_set.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: literal_set was removed; use choice, or one_of for single bytes: tests/fixtures/grammars_err/removed_literal_set.toml\n"
+  Scenario: an unknown preset name lists the shipped presets
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/ext_unknown_preset.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] extends: unknown preset \"bogus\" (available: c_family): tests/fixtures/grammars_err/ext_unknown_preset.toml\n"
+  Scenario: removing an unknown kind names it
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/ext_unknown_remove.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] remove: no kind \"bogus\" to remove: tests/fixtures/grammars_err/ext_unknown_remove.toml\n"
+  Scenario: removing a fragment name is not a kind removal
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/ext_remove_fragment.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] remove: no kind \"digits\" to remove: tests/fixtures/grammars_err/ext_remove_fragment.toml\n"
+  Scenario: a kind named like a class with another class is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/class_conflict.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] kind \"number\" is named like a class, so its class must be \"number\": tests/fixtures/grammars_err/class_conflict.toml\n"
+  Scenario: an unknown class name lists the classes
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/class_unknown.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] unknown class at word.class (identifier, keyword, symbol, string, number, operator, delimiter): tests/fixtures/grammars_err/class_unknown.toml\n"
+  Scenario: a non-part kind value names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_invalid_token_section.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] expected a part (string or one-key table) or a table with match = [...] at k: tests/fixtures/grammars_err/diag_invalid_token_section.toml\n"
+  Scenario: an unknown part key names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_unknown_part.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] unknown part key at k.bogus: tests/fixtures/grammars_err/diag_unknown_part.toml\n"
+  Scenario: a part with two keys names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_ambiguous.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] a part has exactly one key at k: tests/fixtures/grammars_err/diag_ambiguous.toml\n"
+  Scenario: an empty match list names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_empty_match_list.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] the list is empty at k.match: tests/fixtures/grammars_err/diag_empty_match_list.toml\n"
+  Scenario: an empty text names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_empty_text.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] text must not be empty at k.text: tests/fixtures/grammars_err/diag_empty_text.toml\n"
+  Scenario: an empty char set says the set is empty
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_empty_charset.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] empty character set at k.one_of: tests/fixtures/grammars_err/diag_empty_charset.toml\n"
+  Scenario: an empty until close names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_empty_until.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] until needs a non-empty close at k.until: tests/fixtures/grammars_err/diag_empty_until.toml\n"
+  Scenario: a multi-byte until escape names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_bad_until_escape.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] until escape must be exactly one byte at k.until.escape: tests/fixtures/grammars_err/diag_bad_until_escape.toml\n"
+  Scenario: a nullable kind match names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_nullable.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] the match can accept nothing (a token must be at least one byte) at k: tests/fixtures/grammars_err/diag_nullable.toml\n"
+  Scenario: an oversized kind match names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_too_large.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] match too large (max 255 instructions) at k.match[254]: tests/fixtures/grammars_err/diag_too_large.toml\n"
+  Scenario: a too-deep fragment chain names its TOML path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_too_deep.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] too deeply nested (max 32) at fragments.f33: tests/fixtures/grammars_err/diag_too_deep.toml\n"
+  Scenario: a capture naming an undeclared kind is an invalid kind name
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_bad_capture_kind.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid kind name, expected IDENTIFIER, NUMBER, or STRING: tests/fixtures/grammars_err/diag_bad_capture_kind.toml\n"
+  Scenario: a fragment cycle names the chain
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_fragment_cycle.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] fragment cycle: a -> b -> a: tests/fixtures/grammars_err/diag_fragment_cycle.toml\n"
+  Scenario: a cycle created by an extends override names the chain
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_fragment_cycle_extends.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] fragment cycle: digits -> digits: tests/fixtures/grammars_err/diag_fragment_cycle_extends.toml\n"
+  Scenario: an unknown fragment reference names its path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_unknown_fragment.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] unknown fragment \"nope\" at k: tests/fixtures/grammars_err/diag_unknown_fragment.toml\n"
+  Scenario: an unknown fragment reference inside nested parts names the full path
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_unknown_fragment_nested.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] unknown fragment \"nope\" at k.match[1].optional[1]: tests/fixtures/grammars_err/diag_unknown_fragment_nested.toml\n"
+  Scenario: a fragment named like a kind conflicts
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_fragment_conflict_kind.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] fragment name conflict at fragments.k, the name is also a kind: tests/fixtures/grammars_err/diag_fragment_conflict_kind.toml\n"
+  Scenario: a fragment named like a class conflicts
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_fragment_conflict_class.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] fragment name conflict at fragments.string, the name is also a class: tests/fixtures/grammars_err/diag_fragment_conflict_class.toml\n"
+  Scenario: a fragment reference with a parameter key is an unknown part key
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_fragment_param.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] unknown part key at fragments.a.match: tests/fixtures/grammars_err/diag_fragment_param.toml\n"
+  Scenario: a pattern naming a fragment is an invalid kind name
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_fragment_as_kind.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid kind name, expected IDENTIFIER, NUMBER, or STRING: tests/fixtures/grammars_err/diag_fragment_as_kind.toml\n"
   Scenario: a terminator_capture that names no capture is a load error
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/terminator_capture_not_capture.toml"
     Then the exit code is 1

@@ -89,6 +89,36 @@ pub fn many(arena: std.mem.Allocator, inst: Instance, atom: []const u8, field: [
     return out;
 }
 
+const SeqEntry = struct { idx: usize, atom: []const u8 };
+
+/// A `seq` field: tuples `[index, atom]`, returned ordered by index.
+pub fn seqAtoms(arena: std.mem.Allocator, inst: Instance, atom: []const u8, field: []const u8) ![]const []const u8 {
+    const rows = try tuples(inst, atom, field);
+    const entries = try arena.alloc(SeqEntry, rows.len);
+    for (rows, entries) |row, *slot| {
+        const idx_text = try tupleFirst(row);
+        slot.* = .{
+            .idx = std.fmt.parseInt(usize, idx_text, 10) catch return invalid("seq index '{s}' is not a number", .{idx_text}),
+            .atom = try tupleAtom(row, 2),
+        };
+    }
+    std.mem.sort(SeqEntry, entries, {}, struct {
+        fn lessThan(_: void, a: SeqEntry, b: SeqEntry) bool {
+            return !(a.idx >= b.idx);
+        }
+    }.lessThan);
+    const out = try arena.alloc([]const u8, entries.len);
+    for (entries, out) |e, *slot| slot.* = e.atom;
+    return out;
+}
+
+/// An `Int` field holding exactly one tuple (`one`); the tuple element is the
+/// decimal label Alloy writes.
+pub fn intVal(inst: Instance, atom: []const u8, field: []const u8) !i64 {
+    const text = try one(inst, atom, field);
+    return std.fmt.parseInt(i64, text, 10) catch return invalid("'{s}.{s}' is not an integer: '{s}'", .{ atom, field, text });
+}
+
 /// The atoms named `<prefix>…` (for example `Event$`) whose `required` field is
 /// non-empty, sorted by name. Alloy lists unused scope atoms with empty fields; a
 /// `one` field being empty marks such an atom as absent from the instance.
@@ -151,7 +181,7 @@ fn successor(next: []const std.json.Value, cur: []const u8) !?[]const u8 {
 const sample =
     \\{"duration":3,"instances":[{"messages":[],"skolems":{"$cmd_x":{"arity":1,"data":[["Event$1"]]}},
     \\"state":0,"values":{
-    \\"Event$0":{"start":[["Idx$0"]],"tags":[["T$0"],["T$1"]],"opt":[]},
+    \\"Event$0":{"start":[["Idx$0"]],"tags":[["T$0"],["T$1"]],"opt":[],"seqf":[["1","T$1"],["0","T$0"]],"num":[["3"]],"bad":[["x"]]},
     \\"Event$1":{"start":[],"tags":[],"opt":[]},
     \\"idxOrd/Ord$0":{"Next":[["Idx$0","Idx$1"],["Idx$1","Idx$2"]],"First":[["Idx$0"]]}}}]}
 ;
@@ -172,6 +202,21 @@ test "parse: reads atoms, relations, skolems and the Idx order" {
     try std.testing.expectEqualStrings("Event$1", try skolem(inst, "x"));
     try std.testing.expectEqual(@as(usize, 2), try position(inst, "Idx$2"));
     try std.testing.expectEqual(@as(usize, 3), try idxCount(inst));
+}
+
+test "seqAtoms and intVal: index order, integers, malformed shapes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const inst = try parse(a, sample);
+    const seq = try seqAtoms(a, inst, "Event$0", "seqf");
+    try std.testing.expectEqual(@as(usize, 2), seq.len);
+    try std.testing.expectEqualStrings("T$0", seq[0]);
+    try std.testing.expectEqualStrings("T$1", seq[1]);
+    try std.testing.expectEqual(@as(i64, 3), try intVal(inst, "Event$0", "num"));
+    try std.testing.expectError(error.InvalidInstance, seqAtoms(a, inst, "Event$0", "tags"));
+    try std.testing.expectError(error.InvalidInstance, intVal(inst, "Event$0", "bad"));
+    try std.testing.expectError(error.InvalidInstance, intVal(inst, "Event$0", "opt"));
 }
 
 test "parse: malformed JSON is error.InvalidInstance" {

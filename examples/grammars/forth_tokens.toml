@@ -3,11 +3,11 @@ name = "forth"
 extensions = [".fs", ".fth", ".4th", ".forth"]
 
 [tokens]
-# Literal-set kinds are declared BEFORE the word run so `:` and `;` win the
-# priority race over the catch-all word recognizer.
-defn_start = { literal_set = [":"] }
-defn_end = { literal_set = [";"] }
-word = { char_class_run = { start = "!-~", continue = "!-~" } }
+# The longest match across kinds wins: `:foo` and `;;` are one
+# `word` each; a lone `:` or `;` ties with the word run and keeps its kind.
+defn_start = ":"
+defn_end = ";"
+word = { one_or_more = "!-~" }
 
 # A definition is anchored on its colon + name (`: square ...`); the body and
 # the closing `;` are not part of the pattern, so definitions of any length are

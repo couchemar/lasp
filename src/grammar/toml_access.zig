@@ -18,6 +18,10 @@ pub const Expected = enum { string, string_array, integer, number, boolean, tabl
 pub const Diagnostic = struct {
     path_buf: [96]u8 = undefined,
     path_len: usize = 0,
+    /// Optional second fact for an error message (a fragment name, or what
+    /// a name clashes with); empty when the error needs only the path.
+    note_buf: [48]u8 = undefined,
+    note_len: usize = 0,
     expected: Expected = .string,
     /// Integer range, valid when `expected == .integer`.
     lo: i64 = 0,
@@ -25,6 +29,16 @@ pub const Diagnostic = struct {
 
     pub fn path(self: *const Diagnostic) []const u8 {
         return self.path_buf[0..self.path_len];
+    }
+
+    pub fn note(self: *const Diagnostic) []const u8 {
+        return self.note_buf[0..self.note_len];
+    }
+
+    pub fn setNote(self: *Diagnostic, text: []const u8) void {
+        const n = @min(text.len, self.note_buf.len);
+        @memcpy(self.note_buf[0..n], text[0..n]);
+        self.note_len = n;
     }
 
     pub fn set(self: *Diagnostic, display_path: []const u8, expected: Expected, lo: i64, hi: i64) void {
@@ -57,6 +71,35 @@ pub const Node = struct {
     /// True when the receiver is a table that holds `name`.
     pub fn has(self: Node, name: []const u8) bool {
         return self._v.get(name) != null;
+    }
+
+    pub const Tag = enum { string, integer, float, boolean, table, array, other };
+
+    /// The coarse value kind the part walker dispatches on.
+    pub fn tag(self: Node) Tag {
+        return switch (std.meta.activeTag(self._v.*)) {
+            .string => .string,
+            .integer => .integer,
+            .float => .float,
+            .bool => .boolean,
+            .table => .table,
+            .array => .array,
+            else => .other,
+        };
+    }
+
+    pub fn stringValue(self: Node) ?[]const u8 {
+        return switch (self._v.*) {
+            .string => |s| s,
+            else => null,
+        };
+    }
+
+    pub fn arrayValue(self: Node) ?NodeList {
+        return switch (self._v.*) {
+            .array => |a| NodeList{ ._items = a.items.items },
+            else => null,
+        };
     }
 };
 

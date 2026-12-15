@@ -27,8 +27,8 @@ line = []
 
 # Only the characters a checkbox needs: words (for the `x`) and `- [ ]`.
 [tokens]
-word = { char_class_run = { start = "a-zA-Z0-9_" } }
-mark = { literal_set = ["-", "[", "]"] }
+word = { one_or_more = "a-zA-Z0-9_" }
+mark = { choice = ["-", "[", "]"] }
 
 [[patterns]]
 type = "task_open"

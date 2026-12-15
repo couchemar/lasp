@@ -104,7 +104,7 @@ lasp parse <file> -g .lasp/grammars/<lang>.toml --tokens       # the grammar's o
 lasp parse <file> -g .lasp/grammars/<lang>.toml --provenance   # add "pattern": N (the producing pattern's index) to each JSON event
 ```
 Without a grammar, `parse` prints the default-profile tokens wrapped as `{ "tokens": [...] }` (one token object per line with `--jsonl`); `--tokens` prints the same stream explicitly and is rejected on `parse-dir`, `query` and `enclosing`.
-`--node` and `--names-only` compose, and both are silently ignored when no grammar is given (raw tokens are emitted instead). `--field <name>` prints one named field per event (captures, count/extent integer fields, `confidence`, `partial`, `matched`/`total` on partial events, `line`/`col`/`start`/`end`, `type`); `--format '<template>'` prints one line per event, where `{name}` is a placeholder, `{{`/`}}` are literal braces, and `{file}`/`{grammar}` are reserved placeholders resolved from the output entry (they shadow same-named captures). A field an event lacks is skipped by `--field` (no line, exit 0) and prints empty inside `--format`; an unknown name is absent, not an error. String values are JSON-escaped without quotes (`\n`, `\t`, `\"`, ...), so one event is one line; `--names-only` prints raw capture bytes. Unlike `--names-only`, `--field` and `--format` require a grammar: without one they exit 1 with `error: --field/--format requires a grammar`. `--field` and `--format` are mutually exclusive with each other and with `--names-only`/`--jsonl`. `--alternatives` is parse-only (rejected on `query`), off by default, and ignored by `--names-only`; when set, each event carries an `alternatives` array listing the same-region candidates that lost the tiebreak, each with only `type`, `confidence`, and captures. `--resemble` is also parse-only: it scores each token's partial membership against the grammar's own `char_class_run` kinds and appends the best above-floor match as an advisory alternative (`"source": "resemblance"` + `resembled_kind`/`membership`). It implies alternatives collection, never changes the winner, and emits nothing when the flag is off. `--jsonl` emits one JSON value per line (no wrapper; `file`/`grammar` lead in dir mode), is mutually exclusive with `--names-only`/`--field`/`--format`, and is rejected on `version`/`help`.
+`--node` and `--names-only` compose, and both are silently ignored when no grammar is given (raw tokens are emitted instead). `--field <name>` prints one named field per event (captures, count/extent integer fields, `confidence`, `partial`, `matched`/`total` on partial events, `line`/`col`/`start`/`end`, `type`); `--format '<template>'` prints one line per event, where `{name}` is a placeholder, `{{`/`}}` are literal braces, and `{file}`/`{grammar}` are reserved placeholders resolved from the output entry (they shadow same-named captures). A field an event lacks is skipped by `--field` (no line, exit 0) and prints empty inside `--format`; an unknown name is absent, not an error. String values are JSON-escaped without quotes (`\n`, `\t`, `\"`, ...), so one event is one line; `--names-only` prints raw capture bytes. Unlike `--names-only`, `--field` and `--format` require a grammar: without one they exit 1 with `error: --field/--format requires a grammar`. `--field` and `--format` are mutually exclusive with each other and with `--names-only`/`--jsonl`. `--alternatives` is parse-only (rejected on `query`), off by default, and ignored by `--names-only`; when set, each event carries an `alternatives` array listing the same-region candidates that lost the tiebreak, each with only `type`, `confidence`, and captures. `--resemble` is also parse-only: it scores each token's partial membership against the grammar's own declared run-shaped `[tokens]` kinds and appends the best above-floor match as an advisory alternative (`"source": "resemblance"` + `resembled_kind`/`membership`). It implies alternatives collection, never changes the winner, and emits nothing when the flag is off. `--jsonl` emits one JSON value per line (no wrapper; `file`/`grammar` lead in dir mode), is mutually exclusive with `--names-only`/`--field`/`--format`, and is rejected on `version`/`help`.
 
 ### Region discovery
 ```bash
@@ -235,18 +235,26 @@ close = "}"
 
 
 ### Grammar-defined token kinds (`[tokens]`)
-Without `[tokens]`, LASP uses a built-in C-family token profile. A grammar may declare its own ordered vocabulary — each kind is exactly one recognizer, and declaration order is matching priority:
+Without `[tokens]`, LASP tokenizes with the shipped `c_family` Preset (the built-in C-family profile as data). A grammar may replace that vocabulary with its own kinds, or extend the Preset:
 ```toml
 [tokens]
-ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-quoted_atom = { delimited_span = { open = "'", close = "'" } }
-arrow = { literal_set = ["->", "=>"] }
+extends = "c_family"   # optional; omit to replace the Preset wholesale
+word = { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+number = { match = [{ fragment = "digits" }, { optional = [".", { one_or_more = "0-9" }] }] }
+quoted_atom = { match = ["'", { until = { close = "'", escape = "\\" } }] }
+arrow = { choice = ["->", "=>"] }
+
+[tokens.fragments]
+digits = { one_or_more = "0-9" }
 ```
-- `char_class_run`: greedy run of one `start` char then `continue` chars (defaults to `start`); char-set specs support literals and inclusive ASCII ranges (`a-zA-Z0-9_`). A `-` at the start or end of a spec, or written `\-`, is a literal; `\\` is a literal backslash; any other `\` use is an error. Specs are byte-based: a range with a non-ASCII endpoint (`Ѐ-ӿ`, `a-é`) is rejected. In TOML, double the backslash: `continue = "a-zA-Z0-9_\\-"`.
-- `delimited_span`: `open`…`close` with optional single-char `escape`; unclosed spans extend to EOF.
-- `literal_set`: longest matching literal (non-empty members).
-- Patterns reference kinds by name: bare `ident`, exact-text `foo:ident`, or typed capture `$field:ident`. Built-in names keep their default semantics; unknown custom names with class/span recognizers behave like identifiers, literal-set kinds like symbols.
-- A grammar without `[tokens]` is byte-for-byte identical to pre-feature output. Invalid declarations (empty/inverted/non-ASCII-range char sets, malformed char-set escapes, empty spans/literal sets, zero or multiple recognizers, empty names) are grammar errors.
+- Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-key table, with an optional `class = "..."` beside it. Parts: `text` (or a bare string), `one_of`, `zero_or_more`, `one_or_more` (char-set specs: literals and inclusive ASCII ranges `a-zA-Z0-9_`), `optional`, `choice`, `until` (`close`, optional one-byte `escape`; an unclosed run extends to EOF) and `fragment = "name"`.
+- Char-set specs: a `-` at the start or end of a spec, or written `\-`, is a literal; `\\` is a literal backslash; any other `\` use is an error. Specs are byte-based: a range with a non-ASCII endpoint (`a-é`) is rejected. In TOML, double the backslash: `one_of = "a-zA-Z0-9_\\-"`.
+- Matching is longest-match across kinds; ties go to the earlier kind in vocabulary order (new kinds in written order, then inherited Preset kinds). A byte no kind claims advances one byte silently.
+- Classes: explicit `class`, else a kind named like a class (`string`, `number`, ...) takes it, else a finite-literal kind is a `symbol`, else `identifier`. Bare `"string"` elements and `$x:STRING` captures match string-class tokens.
+- `extends`: declared kinds are added; a kind named like a Preset kind overrides it in place; `remove = ["name", ...]` drops inherited kinds. `extends`, `remove` and `fragments` cannot be kind names.
+- Fragments (`[tokens.fragments]`) are reusable parts, late-bound after the `extends` merge. A fragment name must not collide with a kind, class or reserved name; cycles are load errors. Patterns cannot name fragments.
+- Patterns reference kinds by name: bare `ident`, exact-text `foo:ident`, or typed capture `$field:ident`.
+- Invalid declarations (unknown or ambiguous part keys, empty lists/texts/char sets, malformed char-set escapes, nullable matches, unknown presets/kinds/fragments, fragment cycles, duplicate kinds) are grammar errors naming the TOML path of the offending part.
 
 ### Capture modifier tables (`[[patterns.capture]]`)
 Attaches separator/suffix span behavior to a field already declared bare in `sequence` (the removed `$field:KIND(sep=...)` form):

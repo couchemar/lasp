@@ -15,11 +15,11 @@ extensions = [".md"]
 [comments]
 line = []
 [tokens]
-fence_mark = { literal_set = ["```"] }
-hash = { literal_set = ["#"] }
-dash = { literal_set = ["-"] }
-lang = { char_class_run = { start = "a-z", continue = "a-z0-9_.-" } }
-word = { char_class_run = { start = "A-Z0-9_", continue = "A-Za-z0-9_.-" } }
+fence_mark = "```"
+hash = "#"
+dash = "-"
+lang = [{ one_of = "a-z" }, { zero_or_more = "a-z0-9_.-" }]
+word = [{ one_of = "A-Z0-9_" }, { zero_or_more = "A-Za-z0-9_.-" }]
 [[patterns]]
 type = "heading"
 sequence = ["hash", "$title:word"]

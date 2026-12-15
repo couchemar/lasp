@@ -7,5 +7,5 @@ type = "num"
 sequence = ["number"]
 
 [tokens]
-hexlit = { literal_set = ["0x01", "0b10"] }
-number = { char_class_run = { start = "0-9", continue = "0-9" } }
+hexlit =  { choice = [{ text = "0x01" }, { text = "0b10" }] }
+number =  { match = [{ one_of = "0-9" }, { zero_or_more = "0-9" }] }

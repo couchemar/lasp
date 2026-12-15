@@ -1,5 +1,5 @@
 // Alloy 6 model of LASP's grammar DSL schema: the grammar loader's validation
-// checks, the output keys they protect, `[tokens]` built-in shadowing, and the
+// checks, the output keys they protect, `[tokens]` kind classes, and the
 // embed/extent cross-field rules.
 //
 // The loader is modeled as a set of named checks (`Check` atoms). A grammar is
@@ -23,13 +23,13 @@ one sig ReservedSet {
   reserved: some Name
 }
 
-one sig BuiltinKinds {
-  // identifier, keyword, number, string, operator, symbol, delimiter
-  builtins: some Name
+sig VocabClass {
+  clname: one Name
 }
 
 sig VocabKind {
-  kname: one Name
+  kname: one Name,
+  kclass: one VocabClass
 }
 
 sig Capture {
@@ -75,7 +75,7 @@ one sig Grammar {
 abstract sig Check {}
 one sig ReservedKeys, DupCaptureNames, DupCountFields, CaptureVsCount, ExtentVsFields,
         EmbedNeedsExtent, EmbedLabelCapture, ExtentModeConflict, TerminatorCaptureConflict,
-        ExtentModeMissing, TermCaptureIsCapture extends Check {}
+        ExtentModeMissing, TermCaptureIsCapture, ClassNameConflict extends Check {}
 
 fun capsOf[p: Pattern]: set Capture {
   p.elems.capture
@@ -99,14 +99,16 @@ fun embedEnd[p: Pattern]: set univ {
   extentSources[p.extent]
 }
 
-// Effective kind resolution (`vocabKindRef`, TODO H1): built-in kind names resolve first.
-fun resolvedToCustom[n: Name]: lone VocabKind {
-  { vk: Grammar.vocab | vk.kname = n and n not in BuiltinKinds.builtins }
+// A kind named like a Class carries that Class (closes H1 by rejection).
+pred noClassNameConflict {
+  all vk: Grammar.vocab, c: VocabClass |
+    vk.kname = c.clname implies vk.kclass = c
 }
 
 // The loader accepts a grammar when every enabled check passes.
 pred loaderAccepts[en: set Check] {
   all disj v1, v2: Grammar.vocab | v1.kname != v2.kname
+  ClassNameConflict in en implies noClassNameConflict
   ReservedKeys in en implies
     (all p: Grammar.patterns | no (fieldAtoms[p].fname & ReservedSet.reserved))
   DupCaptureNames in en implies
@@ -252,16 +254,17 @@ assert MutantNoEmbedLabelCheck {
   loaderAccepts[Check - EmbedLabelCapture] implies embedLabelNamesCapture
 }
 
-// Witness (H1): the loader accepts a custom `[tokens]` kind named like a built-in kind,
-// yet a pattern element naming that kind never resolves to the custom kind.
-// Source: docs/backlog.md "Confidence: signal roadmap" entry "Follow-up from feature-contract" (H1)
-pred witnessShadowedBuiltinTokenKind {
-  loaderAccepts[Check]
-  some vk: Grammar.vocab, p: Grammar.patterns, e: p.elems | {
-    vk.kname in BuiltinKinds.builtins
-    e.refKindName = vk.kname
-    no resolvedToCustom[e.refKindName]
-  }
+// Source: token-vocabulary requirements Requirement 7 criterion 2 (a kind named like a Class
+// with a different Class fails to load; closes backlog H1)
+assert ClassNamedKindHasThatClass {
+  loaderAccepts[Check] implies noClassNameConflict
+}
+
+// Mutant: the class-name conflict check is disabled, so a kind named like a Class
+// may carry another Class.
+// Source: token-vocabulary requirements Requirement 7 criterion 2
+assert MutantNoClassNameCheck {
+  loaderAccepts[Check - ClassNameConflict] implies noClassNameConflict
 }
 
 // Silent drop of a pattern made only of keyword literals when no `[keywords]` section
@@ -310,5 +313,6 @@ check TerminatorCaptureNamesPatternCapture for 3 but 4 Name, 3 Capture, 2 CountS
 check MutantNoTermCaptureCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check EmbedLabelNamesPatternCapture for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check MutantNoEmbedLabelCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
-run witnessShadowedBuiltinTokenKind for 3 but 4 Name, 2 VocabKind, 2 Capture, 1 CountSpec, 1 ExtentSpec, 1 EmbedSpec, 3 Elem, 2 Pattern
+check ClassNamedKindHasThatClass for 3 but 4 Name, 2 VocabClass, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 1 VocabKind
+check MutantNoClassNameCheck for 3 but 4 Name, 2 VocabClass, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 1 VocabKind
 run witnessUndeclaredKeywordsDrop for 3 but 3 Name, 0 VocabKind, 1 Capture, 1 CountSpec, 1 ExtentSpec, 1 EmbedSpec, 3 Elem, 1 Pattern, 9 Int

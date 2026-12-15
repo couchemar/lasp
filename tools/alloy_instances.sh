@@ -41,6 +41,12 @@ PINNED=(
   "intervals:MutantProseGrammarEligibleForCandidate"
   "intervals:MutantCandidatesIgnoreLanguage"
   "intervals:MutantAssignClassesSplitsAcrossGrammars"
+  "token_vocab:witnessLongestOnly"
+  "token_vocab:witnessOverrideKeepsPosition"
+  "token_vocab:witnessRemovalExposesLater"
+  "token_vocab:witnessImplicitKeywordFirst"
+  "token_vocab:witnessFragmentOverrideThroughFragment"
+  "token_vocab:witnessMergeOnlyCycle"
 )
 MODELS="tests/alloy"
 CAP=524288

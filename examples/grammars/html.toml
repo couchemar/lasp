@@ -17,15 +17,15 @@ block_close = "-->"
 [keywords]
 embed = ["script", "style"]
 [tokens]
-close_script = { literal_set = ["</script"] }
-close_style = { literal_set = ["</style"] }
-lt = { literal_set = ["<"] }
-gt = { literal_set = [">"] }
-slash = { literal_set = ["/"] }
-bang = { literal_set = ["!"] }
-eq = { literal_set = ["="] }
-str = { delimited_span = { open = "\"", close = "\"" } }
-ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_-" } }
+close_script = "</script"
+close_style = "</style"
+lt = "<"
+gt = ">"
+slash = "/"
+bang = "!"
+eq = "="
+str = { match = ["\"", { until = "\"" }], class = "string" }
+ident = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_-" }]
 
 [[patterns]]
 type = "script"

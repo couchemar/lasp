@@ -13,6 +13,7 @@ Alloy tools inside `nix develop`.
 | `grammar_schema.als` | `reserved_event_keys`, `[tokens]` shadowing, `embed`/`extent` schema rules |
 | `cli_flags.als` | `command_specs` flags, `ForbidSpec` vs `FlagKind.reject`, the help visibility rule |
 | `architecture.als` | module layering policy (checked against live `@import` facts via `tools/alloy_arch_check.sh`) |
+| `token_vocab.als` | token vocabulary resolution (Preset extend/replace, overrides, removals), fragment merge and late binding, implicit keyword kind, and the `first`/`longest` winner rule |
 | `instances/<model>/` | checked-in JSON solutions of `intervals.als` commands, replayed against the real code by `zig build test` (`src/alloy_replay_test.zig`) |
 
 Commands (reports, not gates; `zig build test` is the gate and never needs Alloy or Java):

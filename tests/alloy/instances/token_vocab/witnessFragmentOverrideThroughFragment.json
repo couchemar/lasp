@@ -1,0 +1,292 @@
+{
+ "command": "Run witnessFragmentOverrideThroughFragment for 8 Name, 4 Class, 6 Kind, 6 Fragment, 1 Preset, 1 Declared, 7 RKind, 1 Resolved, 3 Candidate, 3 Body",
+ "instances": [
+  {
+   "skolems": {
+    "$witnessFragmentOverrideThroughFragment_cf": {
+     "arity": 1,
+     "data": [
+      [
+       "Fragment$2"
+      ]
+     ]
+    },
+    "$witnessFragmentOverrideThroughFragment_df": {
+     "arity": 1,
+     "data": [
+      [
+       "Fragment$1"
+      ]
+     ]
+    },
+    "$witnessFragmentOverrideThroughFragment_kd": {
+     "arity": 1,
+     "data": [
+      [
+       "Kind$1"
+      ]
+     ]
+    },
+    "$witnessFragmentOverrideThroughFragment_od": {
+     "arity": 1,
+     "data": [
+      [
+       "Fragment$0"
+      ]
+     ]
+    },
+    "$witnessFragmentOverrideThroughFragment_r": {
+     "arity": 1,
+     "data": [
+      [
+       "Resolved$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Body$0": {},
+    "Body$1": {},
+    "Candidate$0": {
+     "ck": [
+      [
+       "RKind$1"
+      ]
+     ],
+     "clen": [
+      [
+       "4"
+      ]
+     ]
+    },
+    "Declared$0": {
+     "dfrags": [
+      [
+       "Fragment$0"
+      ]
+     ],
+     "dkinds": [],
+     "extendsIt": [
+      [
+       "True$0"
+      ]
+     ],
+     "implicitKw": [
+      [
+       "False$0"
+      ]
+     ],
+     "pref": [
+      [
+       "Preset$0"
+      ]
+     ],
+     "removes": [
+      [
+       "Name$0"
+      ],
+      [
+       "Name$1"
+      ],
+      [
+       "Name$3"
+      ]
+     ]
+    },
+    "DeclaredOrigin$0": {},
+    "False$0": {},
+    "First$0": {},
+    "Fragment$0": {
+     "fbody": [
+      [
+       "Body$1"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$1"
+      ]
+     ],
+     "frefs": []
+    },
+    "Fragment$1": {
+     "fbody": [
+      [
+       "Body$0"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$1"
+      ]
+     ],
+     "frefs": []
+    },
+    "Fragment$2": {
+     "fbody": [
+      [
+       "Body$0"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$0"
+      ]
+     ],
+     "frefs": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "InheritedOrigin$0": {},
+    "KeywordClass$0": {
+     "cname": [
+      [
+       "Name$2"
+      ]
+     ]
+    },
+    "Kind$0": {
+     "finiteLit": [
+      [
+       "False$0"
+      ]
+     ],
+     "kname": [
+      [
+       "Name$0"
+      ]
+     ],
+     "kuses": [],
+     "writtenClass": []
+    },
+    "Kind$1": {
+     "finiteLit": [
+      [
+       "True$0"
+      ]
+     ],
+     "kname": [
+      [
+       "Name$2"
+      ]
+     ],
+     "kuses": [
+      [
+       "Name$0"
+      ]
+     ],
+     "writtenClass": []
+    },
+    "Longest$0": {},
+    "Name$0": {},
+    "Name$1": {},
+    "Name$2": {},
+    "Name$3": {},
+    "Preset$0": {
+     "pfrags": [
+      [
+       "Fragment$1"
+      ],
+      [
+       "Fragment$2"
+      ]
+     ],
+     "pkinds": [
+      [
+       "0",
+       "Kind$0"
+      ],
+      [
+       "1",
+       "Kind$0"
+      ],
+      [
+       "2",
+       "Kind$1"
+      ]
+     ]
+    },
+    "RKind$0": {
+     "origin": [
+      [
+       "InheritedOrigin$0"
+      ]
+     ],
+     "pos": [
+      [
+       "6"
+      ]
+     ],
+     "rclass": [
+      [
+       "KeywordClass$0"
+      ]
+     ],
+     "rsrc": [
+      [
+       "Kind$1"
+      ]
+     ]
+    },
+    "RKind$1": {
+     "origin": [
+      [
+       "DeclaredOrigin$0"
+      ]
+     ],
+     "pos": [
+      [
+       "5"
+      ]
+     ],
+     "rclass": [
+      [
+       "SymbolClass$0"
+      ]
+     ],
+     "rsrc": [
+      [
+       "Kind$1"
+      ]
+     ]
+    },
+    "Resolved$0": {
+     "implicit": [],
+     "rbase": [
+      [
+       "Preset$0"
+      ]
+     ],
+     "rdecl": [
+      [
+       "Declared$0"
+      ]
+     ],
+     "rfrags": [
+      [
+       "Fragment$0"
+      ],
+      [
+       "Fragment$2"
+      ]
+     ],
+     "rkinds": [
+      [
+       "RKind$0"
+      ]
+     ]
+    },
+    "SymbolClass$0": {
+     "cname": [
+      [
+       "Name$3"
+      ]
+     ]
+    },
+    "True$0": {}
+   }
+  }
+ ]
+}

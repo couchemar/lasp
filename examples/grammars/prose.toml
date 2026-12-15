@@ -13,11 +13,11 @@ role = "prose"
 [comments]
 line = ["#"]
 [tokens]
-dq = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
-fence = { char_class_run = { start = "`", continue = "`A-Za-z0-9_+-" } }
-word = { char_class_run = { start = "A-Za-z", continue = "A-Za-z0-9_'-" } }
-num = { char_class_run = { start = "0-9", continue = "0-9A-Za-z_." } }
-punct = { literal_set = [".", ",", "'", "-", "=", "(", ")", "{", "}", "[", "]", ";", "<", ">", "$", "|", "&", "/", "\\", "*", "+", ":", "@", "%", "!", "?"] }
+dq = { match = ["\"", { until = { close = "\"", escape = "\\" } }], class = "string" }
+fence = [{ one_of = "`" }, { zero_or_more = "`A-Za-z0-9_+-" }]
+word = [{ one_of = "A-Za-z" }, { zero_or_more = "A-Za-z0-9_'-" }]
+num = [{ one_of = "0-9" }, { zero_or_more = "0-9A-Za-z_." }]
+punct = { choice = [".", ",", "'", "-", "=", "(", ")", "{", "}", "[", "]", ";", "<", ">", "$", "|", "&", "/", "\\", "*", "+", ":", "@", "%", "!", "?"] }
 [[patterns]]
 type = "sentence"
 sequence = ["$w1:word", "$w2:word", "$w3:word", "$w4:word", "$w5:word", "$w6:word"]

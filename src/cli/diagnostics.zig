@@ -50,6 +50,26 @@ pub fn grammarErrorDetail(err: GrammarError, diag: *const Diagnostic, buf: []u8)
     switch (err) {
         error.ReservedCaptureName => return std.fmt.bufPrint(buf, "invalid capture name '{s}': reserved for an event field", .{diag.path()}) catch fallback,
         error.ReservedFieldName => return std.fmt.bufPrint(buf, "invalid field name '{s}': reserved for an event field", .{diag.path()}) catch fallback,
+        error.RemovedRecognizer => return removedRecognizerBody(diag.path()) orelse fallback,
+        error.UnknownPreset => return std.fmt.bufPrint(buf, "[tokens] extends: unknown preset \"{s}\" (available: c_family)", .{diag.path()}) catch fallback,
+        error.UnknownRemovedKind => return std.fmt.bufPrint(buf, "[tokens] remove: no kind \"{s}\" to remove", .{diag.path()}) catch fallback,
+        error.UnknownTokenClass => return std.fmt.bufPrint(buf, "[tokens] unknown class at {s} (identifier, keyword, symbol, string, number, operator, delimiter)", .{diag.path()}) catch fallback,
+        error.InvalidTokenSection => return pathDetail(buf, fallback, diag.path(), "[tokens] expected a part (string or one-key table) or a table with match = [...] at {s}"),
+        error.FragmentCycle => return pathDetail(buf, fallback, diag.path(), "[tokens] fragment cycle: {s}"),
+        error.UnknownFragment => return std.fmt.bufPrint(buf, "[tokens] unknown fragment \"{s}\" at {s}", .{ diag.note(), diag.path() }) catch fallback,
+        error.FragmentNameConflict => return std.fmt.bufPrint(buf, "[tokens] fragment name conflict at {s}, the name is also a {s}", .{ diag.path(), diag.note() }) catch fallback,
+        error.KindClassConflict => return std.fmt.bufPrint(buf, "[tokens] kind \"{s}\" is named like a class, so its class must be \"{s}\"", .{ diag.path(), diag.path() }) catch fallback,
+        error.ReservedKindName => return std.fmt.bufPrint(buf, "[tokens] kind name \"{s}\" is reserved (extends, remove, fragments)", .{diag.path()}) catch fallback,
+        error.UnknownPartKey => return pathDetail(buf, fallback, diag.path(), "[tokens] unknown part key at {s}"),
+        error.AmbiguousPart => return pathDetail(buf, fallback, diag.path(), "[tokens] a part has exactly one key at {s}"),
+        error.EmptyMatchList => return pathDetail(buf, fallback, diag.path(), "[tokens] the list is empty at {s}"),
+        error.EmptyText => return pathDetail(buf, fallback, diag.path(), "[tokens] text must not be empty at {s}"),
+        error.EmptyCharSet => return pathDetail(buf, fallback, diag.path(), "[tokens] empty character set at {s}"),
+        error.EmptyUntilClose => return pathDetail(buf, fallback, diag.path(), "[tokens] until needs a non-empty close at {s}"),
+        error.InvalidUntilEscape => return pathDetail(buf, fallback, diag.path(), "[tokens] until escape must be exactly one byte at {s}"),
+        error.NullableTokenExpression => return pathDetail(buf, fallback, diag.path(), "[tokens] the match can accept nothing (a token must be at least one byte) at {s}"),
+        error.TokenExpressionTooLarge => return pathDetail(buf, fallback, diag.path(), "[tokens] match too large (max 255 instructions) at {s}"),
+        error.TokenExpressionTooDeep => return pathDetail(buf, fallback, diag.path(), "[tokens] too deeply nested (max 32) at {s}"),
         error.WrongValueType => {},
         else => return fallback,
     }
@@ -63,6 +83,24 @@ pub fn grammarErrorDetail(err: GrammarError, diag: *const Diagnostic, buf: []u8)
         .table_array => std.fmt.bufPrint(buf, "invalid value for '{s}': expected an array of tables", .{diag.path()}),
         .array => std.fmt.bufPrint(buf, "invalid value for '{s}': expected an array", .{diag.path()}),
     } catch fallback;
+}
+
+/// Formats `fmt` with the diagnostic TOML path; falls back to the fixed
+/// message when the path is empty or the buffer is too small.
+fn pathDetail(buf: []u8, fallback: []const u8, path: []const u8, comptime fmt: []const u8) []const u8 {
+    if (path.len == 0) return fallback;
+    return std.fmt.bufPrint(buf, fmt, .{path}) catch fallback;
+}
+
+/// Per-key `RemovedRecognizer` body, keyed by the last segment
+/// of the diagnostic TOML path (the removed recognizer's key name).
+fn removedRecognizerBody(path: []const u8) ?[]const u8 {
+    const key = if (std.mem.lastIndexOfScalar(u8, path, '.')) |dot| path[dot + 1 ..] else path;
+    if (std.mem.eql(u8, key, "char_class_run")) return "char_class_run was removed; use one_of, zero_or_more or one_or_more (see AGENT_USAGE.md \"Tokens section\")";
+    if (std.mem.eql(u8, key, "number_run")) return "number_run was removed; use match with optional parts";
+    if (std.mem.eql(u8, key, "delimited_span")) return "delimited_span was removed; use text and until";
+    if (std.mem.eql(u8, key, "literal_set")) return "literal_set was removed; use choice, or one_of for single bytes";
+    return null;
 }
 
 /// Prefix-free message body for an error from `parseGrammar`.
@@ -88,13 +126,29 @@ pub fn grammarErrorMessage(err: GrammarError) []const u8 {
         error.CommentPrefixTooLong => "[comments] line prefix too long (max 8 characters)",
         error.TooManyLinePrefixes => "[comments] too many line prefixes (max 16)",
         error.BlockDelimiterTooLong => "[comments] block delimiter too long (max 8 characters)",
-        error.InvalidTokenSection => "[tokens] entries must be tables with exactly one recognizer (char_class_run, number_run, delimited_span, or literal_set)",
+        error.InvalidTokenSection => "[tokens] expected a part (string or one-key table) or a table with match = [...]",
         error.DuplicateKindName => "[tokens] duplicate kind name",
         error.EmptyKindName => "[tokens] kind name must not be empty",
-        error.InvalidRecognizer => "[tokens] recognizer must be exactly one of char_class_run, number_run, delimited_span, or literal_set",
-        error.InvalidNumberFraction => "invalid number_run fraction: expected exactly one byte",
         error.InvalidCharSet => invalid_char_set_message,
-        error.EmptyLiteralSet => "[tokens] literal_set must contain non-empty strings",
+        error.RemovedRecognizer => "[tokens] recognizer was removed; see AGENT_USAGE.md \"Tokens section\"",
+        error.UnknownPartKey => "[tokens] unknown part key (parts: text, one_of, zero_or_more, one_or_more, optional, choice, until, fragment)",
+        error.AmbiguousPart => "[tokens] a part has exactly one key",
+        error.EmptyMatchList => "[tokens] the list is empty",
+        error.EmptyText => "[tokens] text must not be empty",
+        error.EmptyCharSet => "[tokens] empty character set",
+        error.EmptyUntilClose => "[tokens] until needs a non-empty close",
+        error.InvalidUntilEscape => "[tokens] until escape must be exactly one byte",
+        error.UnknownFragment => "[tokens] unknown fragment",
+        error.FragmentCycle => "[tokens] fragment cycle",
+        error.FragmentNameConflict => "[tokens] fragment name conflict",
+        error.NullableTokenExpression => "[tokens] the match can accept nothing (a token must be at least one byte)",
+        error.TokenExpressionTooLarge => "[tokens] match too large (max 255 instructions)",
+        error.TokenExpressionTooDeep => "[tokens] too deeply nested (max 32)",
+        error.UnknownTokenClass => "[tokens] unknown class (identifier, keyword, symbol, string, number, operator, delimiter)",
+        error.KindClassConflict => "[tokens] a kind named like a class must have that class",
+        error.UnknownPreset => "[tokens] extends: unknown preset (available: c_family)",
+        error.UnknownRemovedKind => "[tokens] remove: no kind to remove",
+        error.ReservedKindName => "[tokens] this name is reserved",
         error.InvalidCountTable => "[[patterns.count]] must declare non-empty field, open, close, and separator strings (1-8 bytes)",
         error.TooManyCountTables => "too many [[patterns.count]] tables (max 16)",
         error.DuplicateCountField => "[[patterns.count]] field duplicates a capture or earlier count field",

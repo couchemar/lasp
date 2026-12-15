@@ -1,0 +1,10 @@
+[language]
+name = "ext"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["identifier"]
+
+[tokens]
+extends = "bogus"

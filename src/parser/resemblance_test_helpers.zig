@@ -1,5 +1,4 @@
-const tokenizer = @import("tokenizer.zig");
-const CharClass = tokenizer.CharClass;
+const CharClass = @import("recognizer.zig").CharClass;
 
 pub fn ccOf(spec: []const u8) CharClass {
     var cc = CharClass{};

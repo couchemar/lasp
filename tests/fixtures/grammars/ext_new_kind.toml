@@ -1,0 +1,11 @@
+[language]
+name = "ext"
+extensions = [".t"]
+
+[[patterns]]
+type = "t"
+sequence = ["identifier"]
+
+[tokens]
+extends = "c_family"
+extra = { text = "zz" }

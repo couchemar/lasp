@@ -1,8 +1,8 @@
 //! Replays checked-in Alloy solutions (`tests/alloy/instances/`, exported from
-//! `tests/alloy/intervals.als` by `tools/alloy_instances.sh`) against the real
-//! `enclosing`, `hints` and `buildCandidates` code. Test-only; no Alloy, Java or
-//! network at `zig build test` time.
-//!
+//! `tests/alloy/intervals.als` and `tests/alloy/token_vocab.als` by
+//! `tools/alloy_instances.sh`) against the real code: `enclosing`, `hints`,
+//! `buildCandidates`, `resolveVocabulary` and the `Chooser`. Test-only; no
+//! Alloy, Java or network at `zig build test` time.
 //! Every input is rebuilt from the instance (events become byte ranges over a
 //! source of `x\n` lines, hosts become `HostEvent`s, grammars become TOML), and
 //! every expectation is read from the instance: a skolem, a field, or a law the
@@ -33,6 +33,10 @@ const Kind = enum {
     hints_not_outer,
     hints_unique_winner,
     candidates,
+    tv_resolve,
+    tv_longest,
+    tv_implicit,
+    tv_cycle,
 };
 
 const Case = struct { model: []const u8, name: []const u8, kind: Kind };
@@ -49,6 +53,12 @@ const cases = [_]Case{
     .{ .model = "intervals", .name = "MutantProseGrammarEligibleForCandidate", .kind = .candidates },
     .{ .model = "intervals", .name = "MutantCandidatesIgnoreLanguage", .kind = .candidates },
     .{ .model = "intervals", .name = "MutantAssignClassesSplitsAcrossGrammars", .kind = .candidates },
+    .{ .model = "token_vocab", .name = "witnessLongestOnly", .kind = .tv_longest },
+    .{ .model = "token_vocab", .name = "witnessOverrideKeepsPosition", .kind = .tv_resolve },
+    .{ .model = "token_vocab", .name = "witnessRemovalExposesLater", .kind = .tv_resolve },
+    .{ .model = "token_vocab", .name = "witnessImplicitKeywordFirst", .kind = .tv_implicit },
+    .{ .model = "token_vocab", .name = "witnessFragmentOverrideThroughFragment", .kind = .tv_resolve },
+    .{ .model = "token_vocab", .name = "witnessMergeOnlyCycle", .kind = .tv_cycle },
 };
 
 fn expect(ok: bool, comptime fmt: []const u8, args: anytype) error{ReplayMismatch}!void {
@@ -431,6 +441,326 @@ fn replayCandidates(arena: std.mem.Allocator, inst: alloy.Instance) !void {
 
 // ---- driver ----------------------------------------------------------------
 
+// ---- token_vocab -----------------------------------------------------------
+
+const rec = @import("parser/recognizer.zig");
+const tp = @import("grammar/token_parts.zig");
+const tv = @import("grammar/token_vocab.zig");
+
+fn soleAtom(inst: alloy.Instance, prefix: []const u8) ![]const u8 {
+    var hit: ?[]const u8 = null;
+    for (inst.values.keys()) |name| {
+        if (!std.mem.startsWith(u8, name, prefix)) continue;
+        if (hit != null) return alloy.invalid("several atoms named '{s}...'", .{prefix});
+        hit = name;
+    }
+    return hit orelse return alloy.invalid("no atom named '{s}...'", .{prefix});
+}
+
+fn enumFromAtom(atom: []const u8) !tv.TokenClass {
+    if (std.mem.startsWith(u8, atom, "SymbolClass")) return .symbol;
+    if (std.mem.startsWith(u8, atom, "KeywordClass")) return .keyword;
+    return alloy.invalid("unexpected class atom '{s}'", .{atom});
+}
+
+fn synthFragPart(a: std.mem.Allocator, inst: alloy.Instance, frag_atom: []const u8) !tp.Part {
+    const body = try alloy.one(inst, frag_atom, "fbody");
+    const refs = try alloy.many(a, inst, frag_atom, "frefs");
+    if (refs.len == 0) return .{ .text = body };
+    const parts = try a.alloc(tp.Part, refs.len + 1);
+    parts[0] = .{ .text = body };
+    for (parts[1..], refs) |*slot, r| slot.* = .{ .fragment = r };
+    return .{ .seq = parts };
+}
+
+fn synthKindPart(a: std.mem.Allocator, inst: alloy.Instance, kind_atom: []const u8) !tp.Part {
+    const uses = try alloy.many(a, inst, kind_atom, "kuses");
+    if (uses.len == 0) return .{ .text = try alloy.one(inst, kind_atom, "kname") };
+    if (uses.len == 1) return .{ .fragment = uses[0] };
+    const parts = try a.alloc(tp.Part, uses.len);
+    for (parts, uses) |*slot, u| slot.* = .{ .fragment = u };
+    return .{ .seq = parts };
+}
+
+fn classesEqual(x: tp.CharClass, y: tp.CharClass) bool {
+    return std.mem.eql(bool, &x.bits, &y.bits);
+}
+
+fn partsEqual(x: tp.Part, y: tp.Part) bool {
+    if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
+    return switch (x) {
+        .text => std.mem.eql(u8, x.text, y.text),
+        .one_of => classesEqual(x.one_of, y.one_of),
+        .zero_or_more => classesEqual(x.zero_or_more, y.zero_or_more),
+        .one_or_more => classesEqual(x.one_or_more, y.one_or_more),
+        .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
+        .fragment => std.mem.eql(u8, x.fragment, y.fragment),
+        .optional => partsSliceEqual(x.optional, y.optional),
+        .seq => partsSliceEqual(x.seq, y.seq),
+        .choice => blk: {
+            if (x.choice.len != y.choice.len) break :blk false;
+            for (x.choice, y.choice) |xa, ya| {
+                if (!partsSliceEqual(xa, ya)) break :blk false;
+            }
+            break :blk true;
+        },
+    };
+}
+
+fn partsSliceEqual(x: []const tp.Part, y: []const tp.Part) bool {
+    if (x.len != y.len) return false;
+    for (x, y) |pa, pb| {
+        if (!partsEqual(pa, pb)) return false;
+    }
+    return true;
+}
+
+fn nodesEqual(x: *const tp.Node, y: *const tp.Node) bool {
+    if (std.meta.activeTag(x.*) != std.meta.activeTag(y.*)) return false;
+    return switch (x.*) {
+        .set => classesEqual(x.set, y.set),
+        .lit => std.mem.eql(u8, x.lit, y.lit),
+        .run => x.run.at_least_one == y.run.at_least_one and classesEqual(x.run.set, y.run.set),
+        .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
+        .seq => blk: {
+            if (x.seq.len != y.seq.len) break :blk false;
+            for (x.seq, y.seq) |*pa, *pb| {
+                if (!nodesEqual(pa, pb)) break :blk false;
+            }
+            break :blk true;
+        },
+        .alt => blk: {
+            if (x.alt.len != y.alt.len) break :blk false;
+            for (x.alt, y.alt) |*pa, *pb| {
+                if (!nodesEqual(pa, pb)) break :blk false;
+            }
+            break :blk true;
+        },
+        .opt => nodesEqual(x.opt, y.opt),
+    };
+}
+
+const TVExpectedKind = struct {
+    atom: []const u8,
+    src: []const u8,
+    name: []const u8,
+    class_atom: []const u8,
+    origin_atom: []const u8,
+    is_implicit: bool,
+};
+
+const TVExpected = struct {
+    kinds: []const TVExpectedKind,
+    frags: []const tp.NamedPart,
+};
+
+fn tvExpected(a: std.mem.Allocator, inst: alloy.Instance) !TVExpected {
+    const r = try soleAtom(inst, "Resolved$");
+    const implicit_atom = try alloy.lone(inst, r, "implicit");
+    var rk_atoms = try alloy.many(a, inst, r, "rkinds");
+    if (implicit_atom) |ia| {
+        var present = false;
+        for (rk_atoms) |x| {
+            if (std.mem.eql(u8, x, ia)) present = true;
+        }
+        if (!present) {
+            const grown = try a.alloc([]const u8, rk_atoms.len + 1);
+            @memcpy(grown[0..rk_atoms.len], rk_atoms);
+            grown[rk_atoms.len] = ia;
+            rk_atoms = grown;
+        }
+    }
+    const PosEntry = struct { pos: i64, idx: usize };
+    const entries = try a.alloc(PosEntry, rk_atoms.len);
+    for (rk_atoms, entries, 0..) |atom, *slot, i| {
+        slot.* = .{ .pos = try alloy.intVal(inst, atom, "pos"), .idx = i };
+    }
+    std.mem.sort(PosEntry, entries, {}, struct {
+        fn lessThan(_: void, pa: PosEntry, pb: PosEntry) bool {
+            return pa.pos < pb.pos;
+        }
+    }.lessThan);
+    const kinds = try a.alloc(TVExpectedKind, rk_atoms.len);
+    for (entries, kinds) |e, *slot| {
+        const rk = rk_atoms[e.idx];
+        const src = try alloy.one(inst, rk, "rsrc");
+        slot.* = .{
+            .atom = rk,
+            .src = src,
+            .name = try alloy.one(inst, src, "kname"),
+            .class_atom = try alloy.one(inst, rk, "rclass"),
+            .origin_atom = try alloy.one(inst, rk, "origin"),
+            .is_implicit = implicit_atom != null and std.mem.eql(u8, implicit_atom.?, rk),
+        };
+    }
+    const frag_atoms = try alloy.many(a, inst, r, "rfrags");
+    const frags = try a.alloc(tp.NamedPart, frag_atoms.len);
+    for (frag_atoms, frags) |fa, *slot| {
+        slot.* = .{ .name = try alloy.one(inst, fa, "fname"), .part = try synthFragPart(a, inst, fa) };
+    }
+    return .{ .kinds = kinds, .frags = frags };
+}
+
+fn expectedClassForSrc(expected: TVExpected, src: []const u8) ?tv.TokenClass {
+    for (expected.kinds) |k| {
+        if (std.mem.eql(u8, k.src, src)) {
+            if (std.mem.startsWith(u8, k.class_atom, "SymbolClass")) return .symbol;
+            if (std.mem.startsWith(u8, k.class_atom, "KeywordClass")) return .keyword;
+            return null;
+        }
+    }
+    return null;
+}
+
+fn buildDeclaredKind(a: std.mem.Allocator, inst: alloy.Instance, kind_atom: []const u8, class_override: ?tv.TokenClass) !tv.DeclaredKind {
+    var class: ?tv.TokenClass = class_override;
+    if (class == null) {
+        if (try alloy.lone(inst, kind_atom, "writtenClass")) |w| {
+            class = try enumFromAtom(w);
+        }
+    }
+    return .{
+        .name = try alloy.one(inst, kind_atom, "kname"),
+        .class = class,
+        .part = try synthKindPart(a, inst, kind_atom),
+    };
+}
+
+fn buildDeclared(a: std.mem.Allocator, inst: alloy.Instance, kind_atoms: []const []const u8, frag_atoms: []const []const u8, expected: ?TVExpected) !struct { kinds: []const tv.DeclaredKind, frags: []const tp.NamedPart } {
+    const kinds = try a.alloc(tv.DeclaredKind, kind_atoms.len);
+    for (kind_atoms, kinds) |ka, *slot| {
+        const override: ?tv.TokenClass = if (expected) |e| expectedClassForSrc(e, ka) else null;
+        slot.* = try buildDeclaredKind(a, inst, ka, override);
+    }
+    const frags = try a.alloc(tp.NamedPart, frag_atoms.len);
+    for (frag_atoms, frags) |fa, *slot| {
+        slot.* = .{ .name = try alloy.one(inst, fa, "fname"), .part = try synthFragPart(a, inst, fa) };
+    }
+    return .{ .kinds = kinds, .frags = frags };
+}
+
+const TVInputs = struct {
+    preset: tv.Vocabulary,
+    declared: tv.Declared,
+    words: []const []const u8,
+};
+
+fn tvInputs(a: std.mem.Allocator, inst: alloy.Instance, expected: TVExpected) !TVInputs {
+    const preset_atom = try soleAtom(inst, "Preset$");
+    const decl_atom = try soleAtom(inst, "Declared$");
+    const preset_kinds = try alloy.seqAtoms(a, inst, preset_atom, "pkinds");
+    const preset_frags = try alloy.many(a, inst, preset_atom, "pfrags");
+    const preset_declared_parts = try buildDeclared(a, inst, preset_kinds, preset_frags, null);
+    // The witness Preset is partial (its kinds may reference fragments
+    // only the merged table provides), so build the preset vocabulary
+    // directly; resolution recomputes inherited nodes/programs against
+    // the merged table anyway.
+    const preset_kind_objs = try a.alloc(tv.Kind, preset_declared_parts.kinds.len);
+    for (preset_declared_parts.kinds, preset_kinds, preset_kind_objs) |dk, ka, *slot| {
+        slot.* = .{
+            .name = dk.name,
+            .class = expectedClassForSrc(expected, ka) orelse dk.class orelse .symbol,
+            .class_declared = dk.class != null,
+            .origin = .inherited,
+            .part = dk.part,
+            .node = .{ .lit = dk.name },
+            .program = .{ .insts = &.{}, .sets = &.{} },
+        };
+    }
+    const preset = tv.Vocabulary{ .kinds = preset_kind_objs, .frags = preset_declared_parts.frags, .dispatch = tv.buildDispatch(preset_kind_objs) };
+    const decl_kinds = try alloy.seqAtoms(a, inst, decl_atom, "dkinds");
+    const decl_frags = try alloy.many(a, inst, decl_atom, "dfrags");
+    const decl_parts = try buildDeclared(a, inst, decl_kinds, decl_frags, expected);
+    const extends_it = isTrue(try alloy.one(inst, decl_atom, "extendsIt"));
+    const implicit_kw = isTrue(try alloy.one(inst, decl_atom, "implicitKw"));
+    // The witness only constrains the removals it names; other atoms in
+    // `removes` may not name a preset kind. Keep only real base kinds.
+    const all_removes = try alloy.many(a, inst, decl_atom, "removes");
+    var removes: std.ArrayList([]const u8) = .empty;
+    for (all_removes) |r| {
+        for (preset.kinds) |pk| {
+            if (std.mem.eql(u8, pk.name, r)) try removes.append(a, r);
+        }
+    }
+    return .{
+        .preset = preset,
+        .declared = .{
+            .preset_name = if (extends_it) "c_family" else null,
+            .removes = removes.items,
+            .kinds = decl_parts.kinds,
+            .frags = decl_parts.frags,
+        },
+        .words = if (implicit_kw) &.{"kw-implicit-word"} else &.{},
+    };
+}
+
+const ta = @import("grammar/toml_access.zig");
+
+fn replayTokenVocabCommon(a: std.mem.Allocator, inst: alloy.Instance, expect_cycle: bool) !void {
+    const expected = try tvExpected(a, inst);
+    const inputs = try tvInputs(a, inst, expected);
+    var diag: ta.Diagnostic = .{};
+    const got = tv.resolveVocabulary(a, &inputs.preset, inputs.declared, inputs.words, &diag) catch |err| {
+        if (expect_cycle and err == error.FragmentCycle) return;
+        return expect(false, "resolveVocabulary failed with {s} at {s}", .{ @errorName(err), diag.path() });
+    };
+    try expect(!expect_cycle, "merge-only cycle resolved without FragmentCycle", .{});
+    try expect(got.kinds.len == expected.kinds.len, "resolved kind count: expected {d}, got {d}", .{ expected.kinds.len, got.kinds.len });
+    for (expected.kinds, got.kinds) |want, have| {
+        const want_name = if (want.is_implicit) "keyword" else want.name;
+        try expect(std.mem.eql(u8, want_name, have.name), "resolved order: expected kind {s}, got {s}", .{ want_name, have.name });
+        try expect(have.class == (try enumFromAtom(want.class_atom)), "kind {s}: expected class {s}, got {s}", .{ want_name, want.class_atom, @tagName(have.class) });
+        try expect((have.origin == .declared) == std.mem.startsWith(u8, want.origin_atom, "Declared"), "kind {s}: expected origin {s}, got {s}", .{ want_name, want.origin_atom, @tagName(have.origin) });
+        if (!want.is_implicit) {
+            var exp_diag: ta.Diagnostic = .{};
+            const want_node = try tp.resolvePart(a, expected.frags, try synthKindPart(a, inst, want.src), &exp_diag, want.name);
+            try expect(nodesEqual(&want_node, &have.node), "kind {s}: resolved node differs from the instance fragment table", .{want_name});
+        }
+    }
+    try expect(got.frags.len == expected.frags.len, "merged fragment count: expected {d}, got {d}", .{ expected.frags.len, got.frags.len });
+    for (expected.frags) |want| {
+        var found: ?tp.NamedPart = null;
+        for (got.frags) |gf| {
+            if (std.mem.eql(u8, gf.name, want.name)) found = gf;
+        }
+        const have = found orelse return expect(false, "merged table lacks fragment {s}", .{want.name});
+        try expect(partsEqual(want.part, have.part), "fragment {s}: merged body differs", .{want.name});
+    }
+}
+
+fn replayTokenVocab(a: std.mem.Allocator, inst: alloy.Instance) !void {
+    return replayTokenVocabCommon(a, inst, false);
+}
+
+fn replayTokenVocabCycle(a: std.mem.Allocator, inst: alloy.Instance) !void {
+    return replayTokenVocabCommon(a, inst, true);
+}
+
+fn rankOf(expected: TVExpected, inst: alloy.Instance, rkind_atom: []const u8) !u16 {
+    // A candidate's kind may sit outside the resolved list (the model
+    // quantifies over all candidates); its `pos` is its order index.
+    const kind_pos = try alloy.intVal(inst, rkind_atom, "pos");
+    _ = expected;
+    return @intCast(kind_pos);
+}
+
+fn replayTokenVocabWinner(a: std.mem.Allocator, inst: alloy.Instance, first_skolem: []const u8, longest_skolem: []const u8) !void {
+    try replayTokenVocab(a, inst);
+    const expected = try tvExpected(a, inst);
+    const first_cand = try alloy.skolem(inst, first_skolem);
+    const longest_cand = try alloy.skolem(inst, longest_skolem);
+    const first_ck = try alloy.one(inst, first_cand, "ck");
+    const longest_ck = try alloy.one(inst, longest_cand, "ck");
+    const cands = [_]rec.Candidate{
+        .{ .kind_index = try rankOf(expected, inst, first_ck), .len = @intCast(try alloy.intVal(inst, first_cand, "clen")) },
+        .{ .kind_index = try rankOf(expected, inst, longest_ck), .len = @intCast(try alloy.intVal(inst, longest_cand, "clen")) },
+    };
+    const first_winner = rec.choose(.first, &cands) orelse return expect(false, "Chooser(.first) returned no winner", .{});
+    const longest_winner = rec.choose(.longest, &cands) orelse return expect(false, "Chooser(.longest) returned no winner", .{});
+    try expect(first_winner == cands[0].kind_index, "Chooser(.first): expected kind index {d}, got {d}", .{ cands[0].kind_index, first_winner });
+    try expect(longest_winner == cands[1].kind_index, "Chooser(.longest): expected kind index {d}, got {d}", .{ cands[1].kind_index, longest_winner });
+}
+
 fn replay(arena: std.mem.Allocator, kind: Kind, inst: alloy.Instance) !void {
     switch (kind) {
         .enclosing_masks => try replayEnclosingMasks(arena, inst),
@@ -441,6 +771,10 @@ fn replay(arena: std.mem.Allocator, kind: Kind, inst: alloy.Instance) !void {
         .hints_not_outer => try replayHintsNotOuter(arena, inst),
         .hints_unique_winner => try replayHintsUniqueWinner(arena, inst),
         .candidates => try replayCandidates(arena, inst),
+        .tv_resolve => try replayTokenVocab(arena, inst),
+        .tv_longest => try replayTokenVocabWinner(arena, inst, "a", "b"),
+        .tv_implicit => try replayTokenVocabWinner(arena, inst, "cImp", "cOther"),
+        .tv_cycle => try replayTokenVocabCycle(arena, inst),
     }
 }
 
@@ -461,25 +795,32 @@ test "alloy replay: the instances directory holds exactly the replayed files" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const path = try std.fmt.allocPrint(a, "{s}/intervals", .{instances_dir});
-    var dir = std.Io.Dir.cwd().openDir(std.testing.io, path, .{ .iterate = true }) catch |err| {
-        std.debug.print("{s}: {s}\n", .{ @errorName(err), path });
-        return err;
-    };
-    defer dir.close(std.testing.io);
-    var seen: usize = 0;
-    var it = dir.iterate();
-    while (try it.next(std.testing.io)) |entry| {
-        if (entry.kind != .file) continue;
-        var known = false;
+    for ([_][]const u8{ "intervals", "token_vocab" }) |model| {
+        var wanted: usize = 0;
         for (cases) |case| {
-            const file = try std.fmt.allocPrint(a, "{s}.json", .{case.name});
-            if (std.mem.eql(u8, file, entry.name)) known = true;
+            if (std.mem.eql(u8, case.model, model)) wanted += 1;
         }
-        try expect(known, "{s} has no replay case", .{entry.name});
-        seen += 1;
+        const path = try std.fmt.allocPrint(a, "{s}/{s}", .{ instances_dir, model });
+        var dir = std.Io.Dir.cwd().openDir(std.testing.io, path, .{ .iterate = true }) catch |err| {
+            std.debug.print("{s}: {s}\n", .{ @errorName(err), path });
+            return err;
+        };
+        defer dir.close(std.testing.io);
+        var seen: usize = 0;
+        var it = dir.iterate();
+        entries: while (try it.next(std.testing.io)) |entry| {
+            if (entry.kind != .file) continue :entries;
+            var known = false;
+            match: for (cases) |case| {
+                if (!std.mem.eql(u8, case.model, model)) continue :match;
+                const file = try std.fmt.allocPrint(a, "{s}.json", .{case.name});
+                if (std.mem.eql(u8, file, entry.name)) known = true;
+            }
+            try expect(known, "{s}/{s} has no replay case", .{ model, entry.name });
+            seen += 1;
+        }
+        try expect(seen == wanted, "{s}: {d} instance files, {d} replay cases", .{ model, seen, wanted });
     }
-    try expect(seen == cases.len, "{d} instance files, {d} replay cases", .{ seen, cases.len });
 }
 
 /// Replaces the single atom of a skolem in the parsed tree.

@@ -186,13 +186,8 @@ fn samePattern(a: loader.Pattern, b: loader.Pattern) bool {
 
 fn isStringLike(grammar: Grammar, tok: Token) bool {
     if (tok.kind == .string) return true;
-    if (grammar.tokens) |vocab| {
-        if (tok.kind_id < vocab.kinds.len) {
-            return switch (vocab.kinds[tok.kind_id].recognizer) {
-                .delimited_span => true,
-                else => false,
-            };
-        }
+    if (tok.kind_id < grammar.tokens.kinds.len) {
+        return grammar.tokens.kinds[tok.kind_id].class == .string;
     }
     return false;
 }
@@ -367,9 +362,9 @@ fn reduceEvents(allocator: std.mem.Allocator, lg: grammar_set.LoadedGrammar, fou
     for (found, evs) |ev, *out| {
         const pattern = grammar.patterns[ev.pattern_index];
         const weight = if (weights) |t|
-            t.effective(lg.ref(), ev.pattern_index, pattern, grammar.tokens)
+            t.effective(lg.ref(), ev.pattern_index, pattern, &grammar.tokens)
         else
-            shape.fallbackWeight(shape.shapeCategory(pattern, grammar.tokens));
+            shape.fallbackWeight(shape.shapeCategory(pattern, &grammar.tokens));
         out.* = .{
             .start = ev.start,
             .region_end = if (ev.unclosed) ev.end else (ev.region_end orelse ev.end),

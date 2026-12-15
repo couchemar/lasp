@@ -1,16 +1,22 @@
 const std = @import("std");
 const testing = std.testing;
 const H = @import("resemblance_test_helpers.zig");
+const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
 const resemblance = @import("resemblance.zig");
-const tokenizer = @import("tokenizer.zig");
+const token_vocab = @import("../grammar/token_vocab.zig");
 
-const KindVocabulary = tokenizer.KindVocabulary;
 const Resemblance_Floor = resemblance.Resemblance_Floor;
 const ccOf = H.ccOf;
 const gen = minish.gen;
 const membership = resemblance.membership;
 const resembledKind = resemblance.resembledKind;
+
+fn vocabOf(a: std.mem.Allocator, tokens_toml: []const u8) !token_vocab.Vocabulary {
+    const src = try std.fmt.allocPrint(a, "[language]\nname = \"t\"\n[[patterns]]\ntype = \"t\"\nsequence = [\"$x:IDENTIFIER\"]\n[tokens]\n{s}\n", .{tokens_toml});
+    const g = try loader.parseGrammar(src, a);
+    return g.tokens;
+}
 
 test "membership: no membership is 0.0" {
     const start = ccOf("ab");
@@ -39,40 +45,32 @@ test "membership: monotonic in continue fraction" {
 }
 
 test "resembledKind: argmax over char-class kinds with tie-break by order" {
-    const vocab = KindVocabulary{
-        .kinds = &.{
-            .{ .name = "words", .recognizer = .{ .char_class_run = .{ .start = ccOf("ab"), .cont = ccOf("ab") } } },
-            .{ .name = "nums", .recognizer = .{ .char_class_run = .{ .start = ccOf("0"), .cont = ccOf("01") } } },
-            .{ .name = "quoted", .recognizer = .{ .delimited_span = .{ .open = "'", .close = "'", .escape = null } } }, // no axis
-        },
-    };
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vocab = try vocabOf(a, "words = { match = [{ one_of = \"ab\" }, { zero_or_more = \"ab\" }] }\nnums = { match = [{ one_of = \"0\" }, { zero_or_more = \"01\" }] }\nquoted = { match = [{ text = \"'\" }, { until = \"'\" }] }");
     // "0a1" scores highest against nums (first '0' in start, 1/2 continue).
-    const hit = resembledKind("0a1", vocab).?;
+    const hit = resembledKind("0a1", &vocab).?;
     try testing.expectEqual(@as(usize, 1), hit.kind_index);
     try testing.expectApproxEqRel(@as(f32, 0.5 + 0.5 * 0.5), hit.score, 0.0001);
 
     // Tie between two identical axes → earlier kind wins.
-    const tie_vocab = KindVocabulary{ .kinds = &.{
-        .{ .name = "a", .recognizer = .{ .char_class_run = .{ .start = ccOf("x"), .cont = ccOf("x") } } },
-        .{ .name = "b", .recognizer = .{ .char_class_run = .{ .start = ccOf("x"), .cont = ccOf("x") } } },
-    } };
-    const tie = resembledKind("xx", tie_vocab).?;
+    const tie_vocab = try vocabOf(a, "a = { match = [{ one_of = \"x\" }, { zero_or_more = \"x\" }] }\nb = { match = [{ one_of = \"x\" }, { zero_or_more = \"x\" }] }");
+    const tie = resembledKind("xx", &tie_vocab).?;
     try testing.expectEqual(@as(usize, 0), tie.kind_index);
 }
 
 test "resembledKind: floor rejection and empty vocabulary" {
     // Floor is 0.5; "xab" has no start membership and only 1/2 continue → 0.25.
-    const vocab = KindVocabulary{ .kinds = &.{
-        .{ .name = "w", .recognizer = .{ .char_class_run = .{ .start = ccOf("a"), .cont = ccOf("a") } } },
-    } };
-    try testing.expect(resembledKind("xab", vocab) == null);
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vocab = try vocabOf(a, "w = { match = [{ one_of = \"a\" }, { zero_or_more = \"a\" }] }");
+    try testing.expect(resembledKind("xab", &vocab) == null);
 
     // Vocabulary with no char-class kinds → no resemblance.
-    const no_cc = KindVocabulary{ .kinds = &.{
-        .{ .name = "q", .recognizer = .{ .delimited_span = .{ .open = "'", .close = "'", .escape = null } } },
-        .{ .name = "l", .recognizer = .{ .literal_set = &.{"->"} } },
-    } };
-    try testing.expect(resembledKind("anything", no_cc) == null);
+    const no_cc = try vocabOf(a, "q = { match = [{ text = \"'\" }, { until = \"'\" }] }\nl = { choice = [{ text = \"->\" }] }");
+    try testing.expect(resembledKind("anything", &no_cc) == null);
 }
 
 // --- Property Tests ---
@@ -82,13 +80,10 @@ test "property: vector has one axis per char-class kind only" {
     const alpha_gen = gen.string(.{ .min_len = 1, .max_len = 8, .charset = .alpha });
     try minish.check(testing.allocator, alpha_gen, struct {
         fn prop(token: []const u8) !void {
-            const vocab = KindVocabulary{ .kinds = &.{
-                .{ .name = "word", .recognizer = .{ .char_class_run = .{ .start = ccOf("ab"), .cont = ccOf("ab") } } },
-                .{ .name = "q", .recognizer = .{ .delimited_span = .{ .open = "'", .close = "'", .escape = null } } },
-                .{ .name = "l", .recognizer = .{ .literal_set = &.{"->"} } },
-                .{ .name = "cc2", .recognizer = .{ .char_class_run = .{ .start = ccOf("xy"), .cont = ccOf("xy") } } },
-            } };
-            const hit = resembledKind(token, vocab);
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const vocab = try vocabOf(arena.allocator(), "word = { match = [{ one_of = \"ab\" }, { zero_or_more = \"ab\" }] }\nq = { match = [{ text = \"'\" }, { until = \"'\" }] }\nl = { choice = [{ text = \"->\" }] }\ncc2 = { match = [{ one_of = \"xy\" }, { zero_or_more = \"xy\" }] }");
+            const hit = resembledKind(token, &vocab);
             // Only char-class kinds can be reported; they are the only axes.
             if (hit) |h| {
                 try testing.expect(h.kind_index == 0 or h.kind_index == 3);
@@ -149,11 +144,10 @@ test "property: above-floor max reported; ties resolve to earlier kind" {
     const alpha_gen = gen.string(.{ .min_len = 1, .max_len = 8, .charset = .alpha });
     try minish.check(testing.allocator, alpha_gen, struct {
         fn prop(token: []const u8) !void {
-            const vocab = KindVocabulary{ .kinds = &.{
-                .{ .name = "a", .recognizer = .{ .char_class_run = .{ .start = ccOf("abc"), .cont = ccOf("abc") } } },
-                .{ .name = "b", .recognizer = .{ .char_class_run = .{ .start = ccOf("abc"), .cont = ccOf("abc") } } },
-            } };
-            const hit = resembledKind(token, vocab);
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const vocab = try vocabOf(arena.allocator(), "a = { match = [{ one_of = \"abc\" }, { zero_or_more = \"abc\" }] }\nb = { match = [{ one_of = \"abc\" }, { zero_or_more = \"abc\" }] }");
+            const hit = resembledKind(token, &vocab);
             if (hit) |h| {
                 // Both axes are identical → tie must resolve to the earlier kind.
                 try testing.expectEqual(@as(usize, 0), h.kind_index);
@@ -165,4 +159,33 @@ test "property: above-floor max reported; ties resolve to earlier kind" {
             }
         }
     }.prop, .{ .num_runs = 100 });
+}
+
+test "resembledKind: inherited Preset kinds take no part" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const word_toml = "word = { match = [{ one_of = \"a-z\" }, { zero_or_more = \"a-z\" }] }";
+    const plain = try vocabOf(a, word_toml);
+    const extended = try vocabOf(a, "extends = \"c_family\"\n" ++ word_toml);
+    const h_plain = resembledKind("ab1", &plain).?;
+    const h_ext = resembledKind("ab1", &extended).?;
+    try testing.expectApproxEqRel(h_plain.score, h_ext.score, 0.0001);
+    try testing.expectEqual(h_plain.kind_index, h_ext.kind_index);
+    const inherited_only = try vocabOf(a, "extends = \"c_family\"");
+    try testing.expect(resembledKind("abc123", &inherited_only) == null);
+    const frag_override = try vocabOf(a, "extends = \"c_family\"\n\n[tokens.fragments]\nident_rest = { zero_or_more = \"a-z0-9_\" }");
+    try testing.expect(resembledKind("abc123", &frag_override) == null);
+}
+
+test "resembledKind: a fragment-reference kind scores like its inlined spelling" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const inlined = try vocabOf(a, "w = { match = [{ one_of = \"ab\" }, { zero_or_more = \"ab01\" }] }");
+    const via_frag = try vocabOf(a, "w = { fragment = \"run\" }\n\n[tokens.fragments]\nrun = [{ one_of = \"ab\" }, { zero_or_more = \"ab01\" }]");
+    const h1 = resembledKind("ab1", &inlined).?;
+    const h2 = resembledKind("ab1", &via_frag).?;
+    try testing.expectEqual(h1.kind_index, h2.kind_index);
+    try testing.expectApproxEqRel(h1.score, h2.score, 0.0001);
 }

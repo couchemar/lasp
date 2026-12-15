@@ -1,0 +1,358 @@
+{
+ "command": "Run witnessMergeOnlyCycle for 8 Name, 4 Class, 6 Kind, 6 Fragment, 1 Preset, 1 Declared, 7 RKind, 1 Resolved, 3 Candidate, 3 Body",
+ "instances": [
+  {
+   "skolems": {
+    "$witnessMergeOnlyCycle_f": {
+     "arity": 1,
+     "data": [
+      [
+       "Fragment$5"
+      ]
+     ]
+    },
+    "$witnessMergeOnlyCycle_r": {
+     "arity": 1,
+     "data": [
+      [
+       "Resolved$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Body$0": {},
+    "Body$1": {},
+    "Body$2": {},
+    "Declared$0": {
+     "dfrags": [
+      [
+       "Fragment$2"
+      ],
+      [
+       "Fragment$3"
+      ],
+      [
+       "Fragment$4"
+      ]
+     ],
+     "dkinds": [],
+     "extendsIt": [
+      [
+       "True$0"
+      ]
+     ],
+     "implicitKw": [
+      [
+       "False$0"
+      ]
+     ],
+     "pref": [
+      [
+       "Preset$0"
+      ]
+     ],
+     "removes": [
+      [
+       "Name$2"
+      ],
+      [
+       "Name$3"
+      ],
+      [
+       "Name$4"
+      ],
+      [
+       "Name$5"
+      ]
+     ]
+    },
+    "DeclaredOrigin$0": {},
+    "False$0": {},
+    "First$0": {},
+    "Fragment$0": {
+     "fbody": [
+      [
+       "Body$2"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$1"
+      ]
+     ],
+     "frefs": [
+      [
+       "Name$1"
+      ],
+      [
+       "Name$3"
+      ]
+     ]
+    },
+    "Fragment$1": {
+     "fbody": [
+      [
+       "Body$1"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$5"
+      ]
+     ],
+     "frefs": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "Fragment$2": {
+     "fbody": [
+      [
+       "Body$2"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$0"
+      ]
+     ],
+     "frefs": [
+      [
+       "Name$3"
+      ]
+     ]
+    },
+    "Fragment$3": {
+     "fbody": [
+      [
+       "Body$0"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$4"
+      ]
+     ],
+     "frefs": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "Fragment$4": {
+     "fbody": [
+      [
+       "Body$0"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$1"
+      ]
+     ],
+     "frefs": [
+      [
+       "Name$4"
+      ]
+     ]
+    },
+    "Fragment$5": {
+     "fbody": [
+      [
+       "Body$1"
+      ]
+     ],
+     "fname": [
+      [
+       "Name$3"
+      ]
+     ],
+     "frefs": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "InheritedOrigin$0": {},
+    "KeywordClass$0": {
+     "cname": [
+      [
+       "Name$6"
+      ]
+     ]
+    },
+    "Kind$0": {
+     "finiteLit": [
+      [
+       "False$0"
+      ]
+     ],
+     "kname": [
+      [
+       "Name$0"
+      ]
+     ],
+     "kuses": [],
+     "writtenClass": []
+    },
+    "Kind$1": {
+     "finiteLit": [
+      [
+       "True$0"
+      ]
+     ],
+     "kname": [
+      [
+       "Name$1"
+      ]
+     ],
+     "kuses": [],
+     "writtenClass": []
+    },
+    "Longest$0": {},
+    "Name$0": {},
+    "Name$1": {},
+    "Name$2": {},
+    "Name$3": {},
+    "Name$4": {},
+    "Name$5": {},
+    "Name$6": {},
+    "Name$7": {},
+    "Preset$0": {
+     "pfrags": [
+      [
+       "Fragment$5"
+      ]
+     ],
+     "pkinds": []
+    },
+    "RKind$0": {
+     "origin": [
+      [
+       "InheritedOrigin$0"
+      ]
+     ],
+     "pos": [
+      [
+       "7"
+      ]
+     ],
+     "rclass": [
+      [
+       "SymbolClass$0"
+      ]
+     ],
+     "rsrc": [
+      [
+       "Kind$0"
+      ]
+     ]
+    },
+    "RKind$1": {
+     "origin": [
+      [
+       "InheritedOrigin$0"
+      ]
+     ],
+     "pos": [
+      [
+       "5"
+      ]
+     ],
+     "rclass": [
+      [
+       "KeywordClass$0"
+      ]
+     ],
+     "rsrc": [
+      [
+       "Kind$0"
+      ]
+     ]
+    },
+    "RKind$2": {
+     "origin": [
+      [
+       "InheritedOrigin$0"
+      ]
+     ],
+     "pos": [
+      [
+       "0"
+      ]
+     ],
+     "rclass": [
+      [
+       "SymbolClass$0"
+      ]
+     ],
+     "rsrc": [
+      [
+       "Kind$1"
+      ]
+     ]
+    },
+    "RKind$3": {
+     "origin": [
+      [
+       "DeclaredOrigin$0"
+      ]
+     ],
+     "pos": [
+      [
+       "7"
+      ]
+     ],
+     "rclass": [
+      [
+       "SymbolClass$0"
+      ]
+     ],
+     "rsrc": [
+      [
+       "Kind$0"
+      ]
+     ]
+    },
+    "Resolved$0": {
+     "implicit": [],
+     "rbase": [
+      [
+       "Preset$0"
+      ]
+     ],
+     "rdecl": [
+      [
+       "Declared$0"
+      ]
+     ],
+     "rfrags": [
+      [
+       "Fragment$2"
+      ],
+      [
+       "Fragment$3"
+      ],
+      [
+       "Fragment$4"
+      ],
+      [
+       "Fragment$5"
+      ]
+     ],
+     "rkinds": []
+    },
+    "SymbolClass$0": {
+     "cname": [
+      [
+       "Name$7"
+      ]
+     ]
+    },
+    "True$0": {}
+   }
+  }
+ ]
+}

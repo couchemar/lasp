@@ -2,7 +2,10 @@ const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
 const shape = @import("shape.zig");
 const std = @import("std");
+const token_vocab = @import("../grammar/token_vocab.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
+
+const empty_vocab: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} };
 const testing = std.testing;
 const gen = minish.gen;
 
@@ -33,35 +36,35 @@ fn pattern(sequence: []const Element) loader.Pattern {
     return .{ .type_name = "t", .sequence = sequence, .captures = &.{} };
 }
 
-const test_kinds = [_]tokenizer.KindDefinition{
-    .{ .name = "span", .recognizer = .{ .delimited_span = .{ .open = "'", .close = "'", .escape = null } } },
-    .{ .name = "run", .recognizer = .{ .char_class_run = .{ .start = .{}, .cont = .{} } } },
+const test_kinds = [_]token_vocab.Kind{
+    .{ .name = "span", .class = .string, .class_declared = false, .origin = .declared, .part = .{ .text = "'" }, .node = .{ .lit = "'" }, .program = .{ .insts = &.{}, .sets = &.{} } },
+    .{ .name = "run", .class = .identifier, .class_declared = false, .origin = .declared, .part = .{ .one_of = .{} }, .node = .{ .set = .{} }, .program = .{ .insts = &.{}, .sets = &.{} } },
 };
 
-fn testVocab() tokenizer.KindVocabulary {
-    return .{ .kinds = &test_kinds };
+fn testVocab() token_vocab.Vocabulary {
+    return .{ .kinds = &test_kinds, .frags = &.{}, .dispatch = .{} };
 }
 
 test "shapeCategory: one example per category" {
     const vocab = testVocab();
-    try testing.expectEqual(Category.word, shape.shapeCategory(pattern(&.{ word("fn"), identCapture(), punct("(") }), null));
-    try testing.expectEqual(Category.opseq, shape.shapeCategory(pattern(&.{ punct("("), punct(")") }), null));
-    try testing.expectEqual(Category.@"struct", shape.shapeCategory(pattern(&.{ punct("["), kindWildcard(.string) }), null));
-    try testing.expectEqual(Category.@"struct", shape.shapeCategory(pattern(&.{ kindWildcard(.number), punct(",") }), null));
-    try testing.expectEqual(Category.@"struct", shape.shapeCategory(pattern(&.{ punct("="), vocabKind(0) }), vocab));
-    try testing.expectEqual(Category.sigil, shape.shapeCategory(pattern(&.{ punct("-"), identCapture() }), null));
-    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ identCapture(), punct("(") }), null));
+    try testing.expectEqual(Category.word, shape.shapeCategory(pattern(&.{ word("fn"), identCapture(), punct("(") }), &empty_vocab));
+    try testing.expectEqual(Category.opseq, shape.shapeCategory(pattern(&.{ punct("("), punct(")") }), &empty_vocab));
+    try testing.expectEqual(Category.@"struct", shape.shapeCategory(pattern(&.{ punct("["), kindWildcard(.string) }), &empty_vocab));
+    try testing.expectEqual(Category.@"struct", shape.shapeCategory(pattern(&.{ kindWildcard(.number), punct(",") }), &empty_vocab));
+    try testing.expectEqual(Category.@"struct", shape.shapeCategory(pattern(&.{ punct("="), vocabKind(0) }), &vocab));
+    try testing.expectEqual(Category.sigil, shape.shapeCategory(pattern(&.{ punct("-"), identCapture() }), &empty_vocab));
+    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ identCapture(), punct("(") }), &empty_vocab));
 }
 
 test "shapeCategory: a char-class vocabulary kind or a missing vocabulary is not struct" {
     const vocab = testVocab();
-    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ punct("="), vocabKind(1) }), vocab));
-    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ punct("="), vocabKind(0) }), null));
-    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ punct("="), vocabKind(9) }), vocab));
+    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ punct("="), vocabKind(1) }), &vocab));
+    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ punct("="), vocabKind(0) }), &empty_vocab));
+    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ punct("="), vocabKind(9) }), &vocab));
 }
 
 test "shapeCategory: a string that touches no punctuation is generic" {
-    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ identCapture(), kindWildcard(.string) }), null));
+    try testing.expectEqual(Category.generic, shape.shapeCategory(pattern(&.{ identCapture(), kindWildcard(.string) }), &empty_vocab));
 }
 
 test "fallbackWeight: zero for generic, one otherwise" {
@@ -127,7 +130,7 @@ test "property: shape categories follow the rules" {
                 elements[i] = elementFor(tags[i]);
             }
             const vocab = testVocab();
-            const got = shape.shapeCategory(pattern(elements[0..len]), vocab);
+            const got = shape.shapeCategory(pattern(elements[0..len]), &vocab);
             try testing.expectEqual(classify(tags[0..len]), got);
             const expected_weight: f32 = if (got == .generic) 0.0 else 1.0;
             try testing.expectEqual(expected_weight, shape.fallbackWeight(got));

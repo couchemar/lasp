@@ -9,11 +9,11 @@ line = ["#"]
 step = ["Feature", "Scenario", "Given", "When", "Then", "And", "a", "the", "I", "file", "grammar", "run", "with", "stdin", "exit", "code", "is", "stdout", "contains", "empty", "stderr", "does", "not", "contain", "working", "directory", "no", "arguments"]
 
 [tokens]
-docstring = { delimited_span = { open = "\"\"\"", close = "\"\"\"" } }
-dq        = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
-ident     = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_-" } }
-num       = { char_class_run = { start = "0-9", continue = "0-9" } }
-punct     = { literal_set = [":"] }
+docstring = { match = ["\"\"\"", { until = "\"\"\"" }], class = "string" }
+dq = { match = ["\"", { until = { close = "\"", escape = "\\" } }], class = "string" }
+ident = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_-" }]
+num = { one_or_more = "0-9" }
+punct = ":"
 
 [[patterns]]
 type = "feature"

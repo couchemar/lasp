@@ -6,7 +6,19 @@ const events_mod = @import("events.zig");
 const loader = @import("../grammar/loader.zig");
 const scan_index = @import("scan_index.zig");
 const scan_ref = @import("scan_reference_test_helpers.zig");
+const ta = @import("../grammar/toml_access.zig");
 const tokenizer = @import("tokenizer.zig");
+const tv = @import("../grammar/token_vocab.zig");
+
+fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: loader.CommentConfig) ![]tokenizer.Token {
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const aa = arena.allocator();
+    var diag: ta.Diagnostic = .{};
+    const preset = try tv.loadPreset(aa, "c_family", &diag);
+    const toks = try tv.tokenize(source, &preset, kt, comments, aa, null);
+    return a.dupe(tokenizer.Token, toks);
+}
 
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
@@ -241,14 +253,14 @@ test "parse: end-to-end [tokens] grammar" {
         \\sequence = ["ident", "(", "$a:ident", ")"]
         \\
         \\[tokens]
-        \\ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-        \\punct = { literal_set = ["(", ")"] }
+        \\ident =  { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+        \\punct = { choice = [{ text = "(" }, { text = ")" }] }
     ;
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
-    const tokens = try tokenizer.tokenizeWithVocab("foo(bar)", grammar.tokens.?, grammar.keyword_table, grammar.comments, alloc);
+    const tokens = try tv.tokenize("foo(bar)", &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
 
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = "foo(bar)", .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = "foo(bar)", .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
     try testing.expectEqualStrings("call", result[0].type_name);
     try testing.expectEqual(@as(usize, 1), result[0].captures.len);
@@ -298,15 +310,15 @@ test "parse: --resemble surfaces number resemblance alternative for hex-like tok
         \\sequence = ["number"]
         \\
         \\[tokens]
-        \\hexlit = { literal_set = ["0x01", "0b10"] }
-        \\number = { char_class_run = { start = "0-9", continue = "0-9" } }
+        \\hexlit = { choice = [{ text = "0x01" }, { text = "0b10" }] }
+        \\number =  { match = [{ one_of = "0-9" }, { zero_or_more = "0-9" }] }
     ;
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "0x01 0b10 42";
-    const tokens = try tokenizer.tokenizeWithVocab(src, grammar.tokens.?, grammar.keyword_table, grammar.comments, alloc);
+    const tokens = try tv.tokenize(src, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
 
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
     try testing.expectEqual(@as(usize, 3), result.len);
 
     // Hex/bin literals (grammar-matched) carry an advisory `number` resemblance
@@ -348,16 +360,16 @@ test "parse: --resemble never changes the winner or adds unlicensed primaries" {
         \\sequence = ["hexlit"]
         \\
         \\[tokens]
-        \\hexlit = { literal_set = ["0x01"] }
-        \\number = { char_class_run = { start = "0-9", continue = "0-9" } }
+        \\hexlit = { choice = [{ text = "0x01" }] }
+        \\number =  { match = [{ one_of = "0-9" }, { zero_or_more = "0-9" }] }
     ;
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "0x01";
-    const tokens = try tokenizer.tokenizeWithVocab(src, grammar.tokens.?, grammar.keyword_table, grammar.comments, alloc);
+    const tokens = try tv.tokenize(src, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
 
-    const off = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
-    const on = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
+    const off = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const on = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
 
     // Same primary event.
     try testing.expectEqual(off.len, on.len);
@@ -381,13 +393,13 @@ test "parse: resemblance requires a char-class axis" {
         \\sequence = ["ident"]
         \\
         \\[tokens]
-        \\ident = { char_class_run = { start = "a-z", continue = "a-z" } }
+        \\ident =  { match = [{ one_of = "a-z" }, { zero_or_more = "a-z" }] }
     ;
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "abc";
-    const tokens = try tokenizer.tokenizeWithVocab(src, grammar.tokens.?, grammar.keyword_table, grammar.comments, alloc);
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
+    const tokens = try tv.tokenize(src, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
     try testing.expectEqual(@as(usize, 1), result[0].alternatives.len);
     try testing.expect(result[0].alternatives[0].source == .resemblance);
@@ -415,16 +427,16 @@ test "property: resemblance bounded, no fabricated structure, deterministic, lin
                 \\sequence = ["hex", "hex"]
                 \\
                 \\[tokens]
-                \\hex = { char_class_run = { start = "0-9a-fA-FxX", continue = "0-9a-fA-FxX" } }
-                \\number = { char_class_run = { start = "0-9", continue = "0-9" } }
+                \\hex =  { match = [{ one_of = "0-9a-fA-FxX" }, { zero_or_more = "0-9a-fA-FxX" }] }
+                \\number =  { match = [{ one_of = "0-9" }, { zero_or_more = "0-9" }] }
             ;
             const grammar = try loader.parseGrammar(grammar_source, alloc);
             const automaton = try compiler.compile(grammar.patterns, alloc);
-            const tokens = try tokenizer.tokenizeWithVocab(src, grammar.tokens.?, grammar.keyword_table, grammar.comments, alloc);
+            const tokens = try tv.tokenize(src, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
 
-            const off = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
-            const on1 = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
-            const on2 = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
+            const off = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+            const on1 = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
+            const on2 = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = true, .collect_alternatives = true }, alloc);
 
             // P8: determinism under the flag.
             try testing.expectEqual(on1.len, on2.len);
@@ -1041,8 +1053,8 @@ test "e2e: Erlang grammar still detects real function definitions" {
 
     // Erlang source: a real function definition at column 0
     const source = "handle_call(Request, From, State) ->\n    {reply, ok, State}.";
-    const tokens = try tokenizer.tokenize(source, grammar.keyword_table, grammar.comments, alloc);
-    const events = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const tokens = try presetTokens(alloc, source, grammar.keyword_table, grammar.comments);
+    const events = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
 
     // "handle_call" SHOULD be detected as a function definition
     var found_function = false;
@@ -5306,8 +5318,8 @@ test "parse: count table emits integer field on winner" {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "fn add(a, b, c)";
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
 
     try testing.expectEqual(@as(usize, 1), result.len);
     try testing.expectEqual(@as(usize, 1), result[0].int_fields.len);
@@ -5338,8 +5350,8 @@ test "parse: zero-arity count renders 0; no count table yields empty int_fields"
 
     {
         const src = "fn add()";
-        const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-        const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+        const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+        const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
         try testing.expectEqual(@as(usize, 1), result.len);
         try testing.expectEqual(@as(u32, 0), result[0].int_fields[0].value);
     }
@@ -5353,8 +5365,8 @@ test "parse: zero-arity count renders 0; no count table yields empty int_fields"
         const plain = try loader.parseGrammar(plain_source, alloc);
         const plain_auto = try compiler.compile(plain.patterns, alloc);
         const src = "fn add(a, b)";
-        const tokens = try tokenizer.tokenize(src, plain.keyword_table, plain.comments, alloc);
-        const result = try parse(.{ .automaton = plain_auto, .tokens = tokens, .source = src, .patterns = plain.patterns, .vocab = plain.tokens, .blocks = plain.blocks, .weights = plain.weights, .resemble = false, .collect_alternatives = false }, alloc);
+        const tokens = try presetTokens(alloc, src, plain.keyword_table, plain.comments);
+        const result = try parse(.{ .automaton = plain_auto, .tokens = tokens, .source = src, .patterns = plain.patterns, .vocab = &plain.tokens, .blocks = plain.blocks, .weights = plain.weights, .resemble = false, .collect_alternatives = false }, alloc);
         try testing.expectEqual(@as(usize, 0), result[0].int_fields.len);
     }
 }
@@ -5595,8 +5607,8 @@ test "parse: balanced extent emits integer field on winner (after counts)" {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "fn foo(a, b) { if (x) { y(); } }";
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
 
     try testing.expectEqual(@as(usize, 1), result.len);
     try testing.expectEqual(@as(usize, 2), result[0].int_fields.len);
@@ -5625,8 +5637,8 @@ test "parse: terminator extent with at_column" {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "foo() ->\n  x.y,\n  ok\n.\nbar() -> ok.\n";
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
 
     try testing.expectEqual(@as(usize, 2), result.len);
     // The clause's terminating "." is the first col-0 dot: the standalone "." line.
@@ -5656,8 +5668,8 @@ test "property: emitted extent is an in-bounds non-negative integer" {
             ;
             const grammar = try loader.parseGrammar(grammar_source, alloc);
             const automaton = try compiler.compile(grammar.patterns, alloc);
-            const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-            const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+            const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+            const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
             for (result) |ev| {
                 for (ev.int_fields) |f| {
                     if (std.mem.eql(u8, f.field_name, "body")) {
@@ -5698,10 +5710,10 @@ test "property: extent adds only its field to the event stream" {
             const g2 = try loader.parseGrammar(without_extent, alloc);
             const a1 = try compiler.compile(g1.patterns, alloc);
             const a2 = try compiler.compile(g2.patterns, alloc);
-            const t1 = try tokenizer.tokenize(src, g1.keyword_table, g1.comments, alloc);
-            const t2 = try tokenizer.tokenize(src, g2.keyword_table, g2.comments, alloc);
-            const r1 = try parse(.{ .automaton = a1, .tokens = t1, .source = src, .patterns = g1.patterns, .vocab = g1.tokens, .blocks = g1.blocks, .weights = g1.weights, .resemble = false, .collect_alternatives = false }, alloc);
-            const r2 = try parse(.{ .automaton = a2, .tokens = t2, .source = src, .patterns = g2.patterns, .vocab = g2.tokens, .blocks = g2.blocks, .weights = g2.weights, .resemble = false, .collect_alternatives = false }, alloc);
+            const t1 = try presetTokens(alloc, src, g1.keyword_table, g1.comments);
+            const t2 = try presetTokens(alloc, src, g2.keyword_table, g2.comments);
+            const r1 = try parse(.{ .automaton = a1, .tokens = t1, .source = src, .patterns = g1.patterns, .vocab = &g1.tokens, .blocks = g1.blocks, .weights = g1.weights, .resemble = false, .collect_alternatives = false }, alloc);
+            const r2 = try parse(.{ .automaton = a2, .tokens = t2, .source = src, .patterns = g2.patterns, .vocab = &g2.tokens, .blocks = g2.blocks, .weights = g2.weights, .resemble = false, .collect_alternatives = false }, alloc);
 
             try testing.expectEqual(r1.len, r2.len);
             for (r1, r2) |a, b| {
@@ -5741,9 +5753,9 @@ test "property: parsing with extent is deterministic across runs" {
             ;
             const grammar = try loader.parseGrammar(grammar_source, alloc);
             const automaton = try compiler.compile(grammar.patterns, alloc);
-            const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-            const r1 = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
-            const r2 = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+            const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+            const r1 = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+            const r2 = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
             try testing.expectEqual(r1.len, r2.len);
             for (r1, r2) |a, b| {
                 try testing.expectEqual(a.start, b.start);
@@ -5770,11 +5782,8 @@ const CharRun = struct {
 fn charParse(alloc: std.mem.Allocator, grammar_source: []const u8, src: []const u8, resemble: bool, collect_alternatives: bool) !CharRun {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
-    const tokens = if (grammar.tokens) |v|
-        try tokenizer.tokenizeWithVocab(src, v, grammar.keyword_table, grammar.comments, alloc)
-    else
-        try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-    const events = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = resemble, .collect_alternatives = collect_alternatives }, alloc);
+    const tokens = try tv.tokenize(src, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
+    const events = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = resemble, .collect_alternatives = collect_alternatives }, alloc);
     return .{ .tokens = tokens, .events = events };
 }
 fn expectCharEvent(ev: StructuralEvent, type_name: []const u8, start: usize, end: usize, line: usize, col: usize) !void {
@@ -5947,9 +5956,9 @@ test "characterize: suffix span capture followed by a straddling literal token k
         \\function = ["def"]
         \\
         \\[tokens]
-        \\ident = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-        \\ne = { literal_set = ["!="] }
-        \\semi = { literal_set = [";"] }
+        \\ident =  { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+        \\ne = { choice = [{ text = "!=" }] }
+        \\semi = { choice = [{ text = ";" }] }
         \\
         \\[[patterns]]
         \\type = "def"
@@ -5991,8 +6000,8 @@ test "characterize: --resemble alternatives across several regions" {
         \\sequence = ["number"]
         \\
         \\[tokens]
-        \\hexlit = { literal_set = ["0x01", "0b10", "0x02", "0x03"] }
-        \\number = { char_class_run = { start = "0-9", continue = "0-9" } }
+        \\hexlit = { choice = [{ text = "0x01" }, { text = "0b10" }, { text = "0x02" }, { text = "0x03" }] }
+        \\number =  { match = [{ one_of = "0-9" }, { zero_or_more = "0-9" }] }
     ;
     const run = try charParse(alloc, grammar_source, "0x01 0b10 42\n0x02\n\n0x03 7 0x01", true, true);
     try testing.expectEqual(@as(usize, 7), run.events.len);
@@ -6034,7 +6043,7 @@ test "originAt: first, middle, last token and after a multi-line string" {
     try testing.expectEqual(MatchOrigin{ .token_index = 3, .start = 9, .line = 1, .col = 9 }, o3);
 
     const src = "fn a\n\"p\nq\" b\nc";
-    const toks = try tokenizer.tokenize(src, null, loader.CommentConfig.default, alloc);
+    const toks = try presetTokens(alloc, src, null, loader.CommentConfig.default);
     var seen_b = false;
     var seen_c = false;
     for (toks, 0..) |t, i| {
@@ -6159,9 +6168,9 @@ fn expectStartsStrictlyIncreasing(source: []const u8, tokens: []const Token) !vo
 }
 const char_token_grammar =
     \\[tokens]
-    \\word = { char_class_run = { start = "a-zA-Z_", continue = "a-zA-Z0-9_" } }
-    \\q = { delimited_span = { open = "'", close = "'", escape = "\\" } }
-    \\dq = { delimited_span = { open = "\"", close = "\"", escape = "\\" } }
+    \\word =  { match = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_" }] }
+    \\q =  { match = [{ text = "'" }, { until = { close = "'", escape = "\\" } }] }
+    \\dq =  { match = [{ text = "\"" }, { until = { close = "\"", escape = "\\" } }] }
     \\
     \\[[patterns]]
     \\type = "word"
@@ -6181,9 +6190,9 @@ test "characterize: token starts strictly increase and referenceLine equals the 
     };
     const grammar = try loader.parseGrammar(char_token_grammar, alloc);
     for (sources) |src| {
-        const default_tokens = try tokenizer.tokenize(src, null, loader.CommentConfig.default, alloc);
+        const default_tokens = try presetTokens(alloc, src, null, loader.CommentConfig.default);
         try expectStartsStrictlyIncreasing(src, default_tokens);
-        const vocab_tokens = try tokenizer.tokenizeWithVocab(src, grammar.tokens.?, null, loader.CommentConfig.default, alloc);
+        const vocab_tokens = try tv.tokenize(src, &grammar.tokens, null, loader.CommentConfig.default, alloc, null);
         try expectStartsStrictlyIncreasing(src, vocab_tokens);
     }
 }
@@ -6195,10 +6204,10 @@ test "property: characterize token-start invariant over generated sources" {
             defer arena.deinit();
             const alloc = arena.allocator();
             const grammar = try loader.parseGrammar(char_token_grammar, alloc);
-            const default_tokens = try tokenizer.tokenize(source, null, loader.CommentConfig.default, alloc);
+            const default_tokens = try presetTokens(alloc, source, null, loader.CommentConfig.default);
             try expectStartsStrictlyIncreasing(source, default_tokens);
             const block = loader.CommentConfig{ .line_prefixes = &.{"//"}, .block_open = "/*", .block_close = "*/" };
-            const vocab_tokens = try tokenizer.tokenizeWithVocab(source, grammar.tokens.?, null, block, alloc);
+            const vocab_tokens = try tv.tokenize(source, &grammar.tokens, null, block, alloc, null);
             try expectStartsStrictlyIncreasing(source, vocab_tokens);
         }
     }.prop, .{ .num_runs = 500 });
@@ -6214,17 +6223,14 @@ const CountRun = struct {
 fn countParse(alloc: std.mem.Allocator, grammar_source: []const u8, src: []const u8, resemble: bool) !CountRun {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
-    const tokens = if (grammar.tokens) |v|
-        try tokenizer.tokenizeWithVocab(src, v, grammar.keyword_table, grammar.comments, alloc)
-    else
-        try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
+    const tokens = try tv.tokenize(src, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
     var stats: ScanStats = .{};
     const cfg: ParseConfig = .{
         .automaton = automaton,
         .tokens = tokens,
         .source = src,
         .patterns = grammar.patterns,
-        .vocab = grammar.tokens,
+        .vocab = &grammar.tokens,
         .blocks = grammar.blocks,
         .weights = grammar.weights,
         .resemble = resemble,
@@ -6251,8 +6257,8 @@ const count_grammar_resemble =
     \\sequence = ["hexlit"]
     \\
     \\[tokens]
-    \\hexlit = { literal_set = ["0x01"] }
-    \\number = { char_class_run = { start = "0-9", continue = "0-9" } }
+    \\hexlit = { choice = [{ text = "0x01" }] }
+    \\number =  { match = [{ one_of = "0-9" }, { zero_or_more = "0-9" }] }
 ;
 test "work counter: line lookup visits stay linear in the number of matches" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -6484,12 +6490,9 @@ test "property: counting parse path with reference asserts equals the production
             for (prop_fixture_grammars) |name| {
                 const path = try std.fmt.allocPrint(alloc, "tests/fixtures/grammars/{s}.toml", .{name});
                 const text = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, alloc, .limited(1 << 20));
-                const grammar = loader.parseGrammar(text, alloc) catch continue;
+                const grammar = try loader.parseGrammar(text, alloc);
                 const automaton = try compiler.compile(grammar.patterns, alloc);
-                const tokens = if (grammar.tokens) |v|
-                    try tokenizer.tokenizeWithVocab(src.items, v, grammar.keyword_table, grammar.comments, alloc)
-                else
-                    try tokenizer.tokenize(src.items, grammar.keyword_table, grammar.comments, alloc);
+                const tokens = try tv.tokenize(src.items, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
                 for ([_][2]bool{ .{ false, false }, .{ false, true }, .{ true, false }, .{ true, true } }) |flags| {
                     var stats: ScanStats = .{};
                     const cfg: ParseConfig = .{
@@ -6497,14 +6500,14 @@ test "property: counting parse path with reference asserts equals the production
                         .tokens = tokens,
                         .source = src.items,
                         .patterns = grammar.patterns,
-                        .vocab = grammar.tokens,
+                        .vocab = &grammar.tokens,
                         .blocks = grammar.blocks,
                         .weights = grammar.weights,
                         .resemble = flags[0],
                         .collect_alternatives = flags[1],
                     };
                     const counted = try parseImpl(true, cfg, alloc, &stats);
-                    const plain = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src.items, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = flags[0], .collect_alternatives = flags[1] }, alloc);
+                    const plain = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src.items, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = flags[0], .collect_alternatives = flags[1] }, alloc);
                     try expectEventsEqual(plain, counted);
                 }
             }
@@ -7035,8 +7038,8 @@ test "region_end: set from the pattern extent, null without an extent table" {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "fn foo(a) { if (x) { y(); } }";
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
     const expected = std.mem.lastIndexOfScalar(u8, src, '}').? + 1;
     try testing.expectEqual(@as(?usize, expected), result[0].region_end);
@@ -7055,7 +7058,7 @@ test "region_end: set from the pattern extent, null without an extent table" {
     ;
     const g2 = try loader.parseGrammar(count_only, alloc);
     const a2 = try compiler.compile(g2.patterns, alloc);
-    const r2 = try parse(.{ .automaton = a2, .tokens = tokens, .source = src, .patterns = g2.patterns, .vocab = g2.tokens, .blocks = g2.blocks, .weights = g2.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const r2 = try parse(.{ .automaton = a2, .tokens = tokens, .source = src, .patterns = g2.patterns, .vocab = &g2.tokens, .blocks = g2.blocks, .weights = g2.weights, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 1), r2.len);
     try testing.expect(r2[0].region_end == null);
 }
@@ -7077,8 +7080,8 @@ test "region_end: a partial event records the extent scanned from its matched pr
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "fn add(\n{\n a\n}\nz\n";
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
     try testing.expect(result[0].partial);
     try testing.expectEqual(@as(?usize, 14), result[0].region_end);
@@ -7099,8 +7102,8 @@ test "region_end: terminator mode records the end of the terminator token" {
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "fn foo;\nz";
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 1), result.len);
     try testing.expectEqual(@as(?usize, 7), result[0].region_end);
 }
@@ -7126,8 +7129,8 @@ test "region_end: a same-type union gives each event its own alternative's regio
     const grammar = try loader.parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const src = "fn a\nfn b() { }";
-    const tokens = try tokenizer.tokenize(src, grammar.keyword_table, grammar.comments, alloc);
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
+    const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 2), result.len);
     for (result) |e| {
         if (e.start == 0) {
