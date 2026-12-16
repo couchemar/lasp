@@ -1,0 +1,27 @@
+tests/fixtures/public_api/expected_depth3.txt tests/fixtures/public_api/sample.zig
+  //! Sample module for tools/public_api.sh.
+  fact  (line 6)
+    Factorial.
+    Recurses into itself.
+    -> fact  tests/fixtures/public_api/sample.zig:6 (recursive)
+  twice  (line 11)
+    (no docstring)
+    -> fact  tests/fixtures/public_api/sample.zig:6
+      -> fact  tests/fixtures/public_api/sample.zig:6 (recursive)
+    -> helper  tests/fixtures/public_api/sample.zig:31
+      -> fact  tests/fixtures/public_api/sample.zig:6
+        -> fact  tests/fixtures/public_api/sample.zig:6 (recursive)
+  undocumented  (line 15)
+    (no docstring)
+    -> twice  tests/fixtures/public_api/sample.zig:11
+      -> fact  tests/fixtures/public_api/sample.zig:6
+        -> fact  tests/fixtures/public_api/sample.zig:6 (recursive)
+      -> helper  tests/fixtures/public_api/sample.zig:31
+        -> fact  tests/fixtures/public_api/sample.zig:6
+  get  (line 22)
+    Method in a struct.
+    -> helper  tests/fixtures/public_api/sample.zig:31
+      -> fact  tests/fixtures/public_api/sample.zig:6
+        -> fact  tests/fixtures/public_api/sample.zig:6 (recursive)
+  afterString  (line 29)
+    (no docstring)

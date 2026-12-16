@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- Dogfooding tool `tools/public_api.sh` lists public functions per module with their `///` docstrings and, with `--depth N`, the project-internal call tree below each (cycles marked `(recursive)`); name-based like the other call-graph tools. Not a gate; `tests/fixtures/public_api/check.sh` pins its output on a small fixture.
 - `AGENT_USAGE.md` "Writing a Grammar" has generated key tables for `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` (`<!-- generated:keys <section> -->` blocks), rendered by `zig build docs` from the grammar key table the loader reads its keys through; `zig build docs-check` and the drift test in `zig build test` fail when a block is out of date.
 - `lasp agents` prints the consumer guide `templates/AGENTS.lasp-consumer.md` (embedded in the binary at build time, byte for byte) to standard output: `lasp agents > AGENTS.md`. It takes no arguments or flags besides `-V`/`-h`; anything else is `error: unrecognized flag`, exit 1. The guide's argument and flag tables, grammar key tables and the `[tokens]` Preset are generated blocks (`<!-- generated:flags|keys|preset ... -->`) checked by `zig build docs-check` and a test, like `AGENT_USAGE.md`; `zig build docs` rewrites both documents.
 ### Changed

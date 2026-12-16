@@ -349,6 +349,11 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 
 - **`parse-dir --names-only` with a real format**: the combination is now rejected (`NamesOnlyOnParseDir`). A per-file names listing needs a defined output format (for example `file:name` lines); not specced.
 
+## Follow-ups from public-api-tool (unspecced)
+- **One shared call-attribution helper**: `tools/public_api.py`, `tools/reachable.py`, `tools/callers.sh` and `tools/dep_graph.sh --functions` each re-implement "a call belongs to the nearest preceding function or top-level declaration start in the same file" and the test-block filter. A small shared Python module could serve all four. Separately, `callers.sh --exclude-tests` on a whole tree such as `src` takes minutes (its jq test-region filter is quadratic); a smaller directory finishes in seconds.
+- **Comments are invisible to patterns**: lasp emits `comment` tokens (`--tokens`) but the engine drops them before matching, so a grammar cannot produce doc-comment events (a pattern such as `["comment", "pub", "fn", "$name:IDENTIFIER"]` yields nothing, and `[comments]` prefixes always swallow `///` when `//` is declared). `tools/public_api.py` therefore joins the token stream to the events by line. Options: an opt-in `[comments]` key that keeps selected prefixes (for example doc comments) as matchable tokens, or a `comment` token element in patterns.
+- **Container-qualified names** (`Box.get`) in the public-API listing need a cheap enclosing-container fact from the Zig grammar; today names are plain.
+
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
 
