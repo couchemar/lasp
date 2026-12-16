@@ -12,7 +12,6 @@ fn grammarWith(language: ?[]const u8, extensions: []const []const u8) grammar_se
         .name = "g.toml",
         .grammar = .{
             .language = language,
-            .keyword_categories = &.{},
             .keyword_table = &.{},
             .patterns = &.{},
             .blocks = .{},

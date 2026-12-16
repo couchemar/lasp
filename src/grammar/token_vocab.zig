@@ -3,11 +3,13 @@
 //! `Vocabulary` of kinds with classes, origins, resolved nodes and
 //! compiled programs. One pure function; the Alloy replay gates it.
 
+const load_ctx = @import("load_ctx.zig");
 const rec = @import("../parser/recognizer.zig");
 const std = @import("std");
 const ta = @import("toml_access.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
 const tp = @import("token_parts.zig");
+const LoadCtx = load_ctx.LoadCtx;
 const types = @import("types.zig");
 
 pub const GrammarError = types.GrammarError;
@@ -105,81 +107,80 @@ fn diagFail(diag: *ta.Diagnostic, path: []const u8, err: GrammarError) GrammarEr
 /// Parses a `[tokens]` table into a `Declared` section (kinds in written
 /// order, then `[tokens.fragments]`; `extends`/`remove` are read here
 /// and acted on by `resolveVocabulary`).
-pub fn parseTokensSection(reader: ta.Reader, tokens: ta.Node, a: std.mem.Allocator, diag: *ta.Diagnostic) GrammarError!Declared {
+pub fn parseTokensSection(ctx: LoadCtx, tokens: ta.Node) GrammarError!Declared {
     var preset_name: ?[]const u8 = null;
-    if (try reader.optString(tokens, .{ .name = "extends", .path = "extends" })) |s| {
-        preset_name = try a.dupe(u8, s);
+    if (try ctx.r.optString(tokens, .{ .name = "extends", .path = "extends" })) |s| {
+        preset_name = try ctx.allocator.dupe(u8, s);
     }
     var removes: []const []const u8 = &.{};
-    if (try reader.optStringArray(tokens, .{ .name = "remove", .path = "remove" }, a)) |arr| {
-        const duped = try a.alloc([]const u8, arr.len);
-        for (duped, arr) |*slot, s| slot.* = try a.dupe(u8, s);
+    if (try ctx.r.optStringArray(tokens, .{ .name = "remove", .path = "remove" }, ctx.allocator)) |arr| {
+        const duped = try ctx.allocator.alloc([]const u8, arr.len);
+        for (duped, arr) |*slot, s| slot.* = try ctx.allocator.dupe(u8, s);
         removes = duped;
     }
     var kinds: std.ArrayList(DeclaredKind) = .empty;
     var frags: std.ArrayList(NamedPart) = .empty;
-    var it = try reader.tableEntries(tokens, .{ .name = "" });
+    var it = try ctx.r.tableEntries(tokens, .{ .name = "" });
     while (it.next()) |e| {
         if (std.mem.eql(u8, e.key, "extends") or std.mem.eql(u8, e.key, "remove")) continue;
         if (std.mem.eql(u8, e.key, "fragments")) {
             if (e.value.tag() != .table) {
-                return diagFail(diag, "fragments", error.InvalidTokenSection);
+                return diagFail(ctx.diag(), "fragments", error.InvalidTokenSection);
             }
-            var fit = try reader.tableEntries(e.value, .{ .name = "" });
+            var fit = try ctx.r.tableEntries(e.value, .{ .name = "" });
             while (fit.next()) |fe| {
-                const base = try std.fmt.allocPrint(a, "fragments.{s}", .{fe.key});
-                const part = try tp.walk(reader, fe.value, a, base);
-                try frags.append(a, .{ .name = try a.dupe(u8, fe.key), .part = part });
+                const base = try std.fmt.allocPrint(ctx.allocator, "fragments.{s}", .{fe.key});
+                const part = try tp.walk(ctx, fe.value, base);
+                try frags.append(ctx.allocator, .{ .name = try ctx.allocator.dupe(u8, fe.key), .part = part });
             }
             continue;
         }
-        if (e.key.len == 0) return diagFail(diag, "tokens", error.EmptyKindName);
+        if (e.key.len == 0) return diagFail(ctx.diag(), "tokens", error.EmptyKindName);
         for (kinds.items) |k| {
-            if (std.mem.eql(u8, k.name, e.key)) return diagFail(diag, e.key, error.DuplicateKindName);
+            if (std.mem.eql(u8, k.name, e.key)) return diagFail(ctx.diag(), e.key, error.DuplicateKindName);
         }
-        if (kinds.items.len >= tp.KIND_CAP) return diagFail(diag, "tokens", error.TokenExpressionTooLarge);
-        const name = try a.dupe(u8, e.key);
-        const kv = try walkKindEntry(reader, e.value, a, name, diag);
-        try kinds.append(a, .{ .name = name, .class = kv.class, .part = kv.part, .path = kv.path });
+        if (kinds.items.len >= tp.KIND_CAP) return diagFail(ctx.diag(), "tokens", error.TokenExpressionTooLarge);
+        const name = try ctx.allocator.dupe(u8, e.key);
+        const kv = try walkKindEntry(ctx, e.value, name);
+        try kinds.append(ctx.allocator, .{ .name = name, .class = kv.class, .part = kv.part, .path = kv.path });
     }
     return .{ .preset_name = preset_name, .removes = removes, .kinds = kinds.items, .frags = frags.items };
 }
 
 const KindEntry = struct { part: Part, class: ?TokenClass, path: []const u8 };
 
-fn walkKindEntry(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, name: []const u8, diag: *ta.Diagnostic) GrammarError!KindEntry {
+fn walkKindEntry(ctx: LoadCtx, node: ta.Node, name: []const u8) GrammarError!KindEntry {
     if (node.tag() != .table) {
-        return .{ .part = try tp.walk(reader, node, a, name), .class = null, .path = name };
+        return .{ .part = try tp.walk(ctx, node, name), .class = null, .path = name };
     }
-    var it = try reader.tableEntries(node, .{ .name = "" });
+    var it = try ctx.r.tableEntries(node, .{ .name = "" });
     var entries: std.ArrayList(ta.Entry) = .empty;
-    while (it.next()) |e| try entries.append(a, e);
+    while (it.next()) |e| try entries.append(ctx.allocator, e);
     var class_name: ?[]const u8 = null;
     var match_node: ?ta.Node = null;
     for (entries.items) |e| {
         if (std.mem.eql(u8, e.key, "match")) {
             match_node = e.value;
         } else if (std.mem.eql(u8, e.key, "class")) {
-            const p = try std.fmt.allocPrint(a, "{s}.class", .{name});
-            class_name = try a.dupe(u8, try stringOrFailDiag(reader, e.value, p, diag));
+            const p = try std.fmt.allocPrint(ctx.allocator, "{s}.class", .{name});
+            class_name = try ctx.allocator.dupe(u8, try stringOrFailDiag(ctx.r, e.value, p));
         }
     }
-    const class = try resolveClassName(class_name, name, diag, a);
+    const class = try resolveClassName(class_name, name, ctx.diag(), ctx.allocator);
     if (match_node) |mn| {
         for (entries.items) |e| {
             if (std.mem.eql(u8, e.key, "match") or std.mem.eql(u8, e.key, "class")) continue;
-            const p = try std.fmt.allocPrint(a, "{s}.{s}", .{ name, e.key });
-            return diagFail(diag, p, error.InvalidTokenSection);
+            const p = try std.fmt.allocPrint(ctx.allocator, "{s}.{s}", .{ name, e.key });
+            return diagFail(ctx.diag(), p, error.InvalidTokenSection);
         }
-        const base = try std.fmt.allocPrint(a, "{s}.match", .{name});
-        return .{ .part = try tp.walk(reader, mn, a, base), .class = class, .path = base };
+        const base = try std.fmt.allocPrint(ctx.allocator, "{s}.match", .{name});
+        return .{ .part = try tp.walk(ctx, mn, base), .class = class, .path = base };
     }
-    const kv = try tp.walkKindValue(reader, node, a, name);
+    const kv = try tp.walkKindValue(ctx, node, name);
     return .{ .part = kv.part, .class = class, .path = name };
 }
 
-fn stringOrFailDiag(reader: ta.Reader, node: ta.Node, path: []const u8, diag: *ta.Diagnostic) GrammarError![]const u8 {
-    _ = diag;
+fn stringOrFailDiag(reader: ta.Reader, node: ta.Node, path: []const u8) GrammarError![]const u8 {
     return node.stringValue() orelse {
         reader.diag.set(path, .string, 0, 0);
         return error.WrongValueType;
@@ -349,11 +350,12 @@ pub fn loadPreset(a: std.mem.Allocator, name: []const u8, diag: *ta.Diagnostic) 
         return diagFail(diag, name, error.UnknownPreset);
     }
     const doc = try ta.parseDocument(a, preset_text);
+    const ctx = LoadCtx.init(diag, a);
     const reader = ta.Reader{ .diag = diag };
     const root = ta.Node.wrap(doc.root);
     const tokens = (try reader.optTable(root, .{ .name = "tokens", .path = "tokens" })) orelse
         return diagFail(diag, "tokens", error.InvalidTokenSection);
-    const declared = try parseTokensSection(reader, tokens, a, diag);
+    const declared = try parseTokensSection(ctx, tokens);
     var vocab = try resolveVocabulary(a, null, declared, &.{}, diag);
     // Preset kinds are not author-declared: inherited origin keeps them
     // out of resemblance when a grammar uses the Preset whole (no

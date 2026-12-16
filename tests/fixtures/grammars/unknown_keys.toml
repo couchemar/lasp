@@ -1,0 +1,21 @@
+# Fixture for the unknown-key characterization scenario: every key below is
+# accepted silently (typos in a pattern and in [language], and an unknown
+# table). A correctly spelled position = "start" on the pattern would reject
+# the indented `fn add(` in tests/fixtures/sample.zig.
+[language]
+name = "zig"
+extensions = [".zig"]
+namee = "ignored"
+
+[keywords]
+function = ["fn", "pub"]
+
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+postition = "start"
+priorr = 1.0
+namee = "ignored"
+
+[bogus_section]
+flag = true

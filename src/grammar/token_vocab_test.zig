@@ -3,7 +3,10 @@
 //! 5.3, resolution operations, class derivation, and the implicit
 //! keyword kind.
 
+const load_ctx = @import("load_ctx.zig");
+const LoadCtx = load_ctx.LoadCtx;
 const std = @import("std");
+const types = @import("types.zig");
 const testing = std.testing;
 const H = @import("toml_access_test_helpers.zig");
 const loader = @import("loader.zig");
@@ -11,7 +14,6 @@ const rec = @import("../parser/recognizer.zig");
 const ta = @import("toml_access.zig");
 const tp = @import("token_parts.zig");
 const tv = @import("token_vocab.zig");
-const types = @import("types.zig");
 
 fn matchEnd(kind: tv.Kind, src: []const u8) ?usize {
     var stats: rec.Stats = .{};
@@ -88,7 +90,8 @@ fn parseDoc(a: std.mem.Allocator, doc_src: []const u8, diag: *ta.Diagnostic) Gra
     defer doc.deinit();
     const r = ta.Reader{ .diag = diag };
     const tokens = (try r.optTable(H.rootNode(doc), .{ .name = "tokens", .path = "tokens" })).?;
-    return tv.parseTokensSection(r, tokens, a, diag);
+    const ctx = LoadCtx{ .r = r, .allocator = a };
+    return tv.parseTokensSection(ctx, tokens);
 }
 
 const GrammarError = tv.GrammarError;

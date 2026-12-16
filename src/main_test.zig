@@ -5,6 +5,7 @@ const grammar_set = @import("cli/grammar_set.zig");
 const json = @import("output/json.zig");
 const line_render = @import("cli/line_render.zig");
 const pipeline = @import("cli/pipeline.zig");
+const print_helpers = @import("grammar/grammar_print_test_helpers.zig");
 const source_reader = @import("cli/source.zig");
 const std = @import("std");
 const support = @import("test_support.zig");
@@ -1572,8 +1573,7 @@ test "characterize: shipped and fixture grammars load and render as captured" {
     const a = arena.allocator();
     for (characterized_grammars) |entry| {
         const source = try source_reader.readSourceFile(std.testing.io, a, entry.path);
-        const grammar = try grammar_loader.parseGrammar(source, a);
-        const rendered = try grammar_loader.formatGrammar(grammar, a);
+        const rendered = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, a), a);
         std.testing.expectEqualStrings(entry.rendered, rendered) catch |err| {
             std.debug.print("rendering differs for {s}\n", .{entry.path});
             return err;

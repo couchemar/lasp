@@ -1,4 +1,5 @@
 const render = @import("help_render");
+const schema = @import("grammar_schema");
 const std = @import("std");
 const table = @import("command_table");
 const usage_docs = @import("usage_docs");
@@ -145,6 +146,44 @@ test "every command with a flag table has an expected body for its block" {
         }
     }
     try testing.expect(usage_docs.expectedBody(.flags, "version") == null);
+}
+test "keys blocks name Schema_Table ids, flags blocks name commands" {
+    inline for (schema.tables) |t| {
+        const body = usage_docs.expectedBody(.keys, t.id) orelse return error.NoBody;
+        try testing.expectEqualStrings(comptime schema.renderMarkdown(t), body);
+        try testing.expect(usage_docs.expectedBody(.flags, t.id) == null);
+    }
+    try testing.expect(usage_docs.expectedBody(.keys, "parse") == null);
+    const text = "<!-- generated:keys language -->\nold\n<!-- /generated:keys -->\n";
+    const blocks = switch (try usage_docs.splitBlocks(testing.allocator, text)) {
+        .blocks => |b| b,
+        .problem => return error.UnexpectedProblem,
+    };
+    defer testing.allocator.free(blocks);
+    try testing.expectEqual(usage_docs.Kind.keys, blocks[0].kind);
+    try testing.expectEqualStrings("language", blocks[0].id);
+    const unknown = try splitProblem("<!-- generated:keys parse -->\n<!-- /generated:keys -->\n");
+    try testing.expectEqual(usage_docs.ProblemKind.unknown_id, unknown.kind);
+    const mismatch = try splitProblem("<!-- generated:keys language -->\n<!-- /generated:flags -->\n");
+    try testing.expectEqual(usage_docs.ProblemKind.end_kind_mismatch, mismatch.kind);
+}
+test "renderMarkdown: header, one row per key in order, escapes, determinism" {
+    const t = schema.Table{ .id = "t", .header = "[t]", .keys = &.{
+        .{ .name = "a|b", .path = "[t] a", .kind = .string, .doc = "one <x> | two" },
+        .{ .name = "c", .kind = .number, .err = "InvalidWeightValue", .doc = "three" },
+    } };
+    const out = comptime schema.renderMarkdown(t);
+    try testing.expectEqualStrings(
+        "| Key | Type | Meaning |\n|---|---|---|\n" ++
+            "| `a\\|b` | string | one \\<x> \\| two |\n" ++
+            "| `c` | number | three |\n",
+        out,
+    );
+    try testing.expectEqualStrings(out, comptime schema.renderMarkdown(t));
+    const open = comptime schema.renderMarkdown(schema.keywords);
+    try testing.expectEqualStrings("| Key | Type | Meaning |\n|---|---|---|\n| `<category>` | array of strings | " ++ schema.keywords.open_keys.?.doc ++ " |\n", open);
+    const weights = comptime schema.renderMarkdown(schema.weights);
+    try testing.expectEqual(schema.weights.keys.len + 2, std.mem.count(u8, weights, "\n"));
 }
 
 test "AGENT_USAGE.md generated blocks match the command table" {

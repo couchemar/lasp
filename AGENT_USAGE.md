@@ -391,7 +391,7 @@ LASP provides built-in help for discoverability:
 
 Help is rendered from the command table (`command_specs` in `src/cli/command_table.zig`), so `lasp <command> --help` lists exactly the arguments and flags that command accepts, one description per flag, in the sections `Usage:`, `Arguments:`, `Flags:` and `Global flags:` (`-V`, `--version` and `-h`, `--help`, which every command accepts), followed by the command's notes. A flag that has no effect without a grammar ends with `(needs a grammar)`. The general help lists the usage lines, the global flags and a pointer to `lasp <command> --help`.
 
-The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written.
+The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written. The key tables of the grammar sections `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` under "Writing a Grammar" are generated the same way from the grammar key table (`src/grammar/grammar_schema.zig`, the table the loader reads its keys through), between `<!-- generated:keys <section> -->` and `<!-- /generated:keys -->`; limits and rules stay in the prose around them.
 
 Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. The one exception is the first token: it must be a command, `--help`/`-h` or `--version`/`-V`. An unknown word with a help flag (`.bin/lasp explain --help`) is `error: unrecognized command`, and a leading flag that is not one of those (`.bin/lasp -g x --help`, `.bin/lasp -g x parse`) is `error: expected a command before -g`, naming the flag. Both exit 1. When no arguments are given (`.bin/lasp`), general help is printed to stderr and the exit code is 1 (see Exit Codes below).
 
@@ -807,6 +807,38 @@ design. Each entry must be a non-empty string;
 anything else is a grammar error. Extensions are inert outside `parse-dir`
 (single-file `parse` and `query` ignore them entirely).
 
+The keys of `[language]` (generated from the grammar key table):
+
+<!-- generated:keys language -->
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | Language association: a non-empty string naming the language, not the grammar. |
+| `extensions` | array of strings | File-name suffixes the grammar applies to in directory mode; absent or empty matches no files. |
+| `role` | string | `"prose"` marks a prose detector that never competes as a language. |
+<!-- /generated:keys -->
+
+### Keywords (`[keywords]`)
+
+Each key of `[keywords]` is a category name you choose; its list of words tokenizes as keywords (generated from the grammar key table):
+
+<!-- generated:keys keywords -->
+| Key | Type | Meaning |
+|---|---|---|
+| `<category>` | array of strings | Any category name: a list of words that tokenize as keywords. |
+<!-- /generated:keys -->
+
+### Blocks (`[blocks]`)
+
+`[blocks]` declares block delimiters, or `indentation = true` for indentation-based languages (generated from the grammar key table):
+
+<!-- generated:keys blocks -->
+| Key | Type | Meaning |
+|---|---|---|
+| `open` | string | Block opening delimiter; empty means absent. |
+| `close` | string | Block closing delimiter; empty means absent. |
+| `indentation` | boolean | Indentation-based blocks; default false. |
+<!-- /generated:keys -->
+
 ### Same-type pattern union
 
 Multiple `[[patterns]]` entries that share the same `type` name are **alternatives of one type**: an occurrence matching any of them emits a single event of that shared type. This lets you describe one logical construct in several shapes:
@@ -943,6 +975,18 @@ relaxed_keyword = 0.1
 
 Omitted keys use defaults. Negative values are rejected.
 
+The keys of `[weights]` (generated from the grammar key table):
+
+<!-- generated:keys weights -->
+| Key | Type | Meaning |
+|---|---|---|
+| `keyword` | number | Weight of a matched keyword; default 0.5. |
+| `identifier` | number | Weight of a matched identifier; default 0.2. |
+| `symbol` | number | Weight of a matched symbol, operator or custom kind; default 0.2. |
+| `block` | number | Weight of a block; default 0.3. |
+| `relaxed_keyword` | number | Weight of an identifier accepted for a keyword; default 0.1. |
+<!-- /generated:keys -->
+
 ### Comment syntax
 
 Declare the language's comment prefixes so the tokenizer recognizes comments at runtime. Omit the section for default C-style comments (`//`, `#`, `/* */`):
@@ -961,6 +1005,16 @@ block_close = "-}"
 
 - `line`: up to 16 prefixes, each 1–8 chars; a line comment runs to end-of-line.
 - `block_open`/`block_close`: 1–8 chars, must be supplied together (one alone is an error); unclosed block comments extend to EOF.
+
+The keys of `[comments]` (generated from the grammar key table):
+
+<!-- generated:keys comments -->
+| Key | Type | Meaning |
+|---|---|---|
+| `line` | array of strings | Line comment prefixes; empty entries are skipped. |
+| `block_open` | string | Block comment opener; needs `block_close`. |
+| `block_close` | string | Block comment closer; needs `block_open`. |
+<!-- /generated:keys -->
 
 
 ### Tokens section (`[tokens]`)

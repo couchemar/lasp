@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- `AGENT_USAGE.md` "Writing a Grammar" has generated key tables for `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` (`<!-- generated:keys <section> -->` blocks), rendered by `zig build docs` from the grammar key table the loader reads its keys through; `zig build docs-check` and the drift test in `zig build test` fail when a block is out of date.
+### Changed
+- Internal, no behavior change: the grammar printer (`formatGrammar`) moved from `loader.zig` to the test helper `src/grammar/grammar_print_test_helpers.zig`, with the two `Grammar` fields only it used (`keyword_categories`, `tokens_declared`); grammar error messages are one table of rows with one renderer, checked at compile time against `GrammarError`, and the unused `FileNotFound` variant is removed; the parse-side loader functions take one `LoadCtx` (reader, diagnostic, allocator) instead of separate parameters; the keys of the flat grammar sections are rows of one Schema_Table (`src/grammar/grammar_schema.zig`). Unknown grammar keys are still accepted.
 
 ## [0.11.0] - 2026-12-15
 ### Added

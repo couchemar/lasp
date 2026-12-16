@@ -7,6 +7,7 @@
 const compiler = @import("grammar/compiler.zig");
 const engine = @import("parser/engine.zig");
 const events = @import("parser/events.zig");
+const grammar_print = @import("grammar/grammar_print_test_helpers.zig");
 const loader = @import("grammar/loader.zig");
 const std = @import("std");
 const tv = @import("grammar/token_vocab.zig");
@@ -99,14 +100,9 @@ pub const Parser = struct {
     automaton: compiler.Automaton,
 };
 
-fn declaresTokens(grammar: loader.Grammar) bool {
-    const d = grammar.tokens_declared;
-    return d.preset_name != null or d.removes.len != 0 or d.kinds.len != 0 or d.frags.len != 0;
-}
-
 pub fn loadParser(allocator: std.mem.Allocator, grammar_source: []const u8) !Parser {
     const grammar = try loader.parseGrammar(grammar_source, allocator);
-    if (!declaresTokens(grammar)) return error.MissingVocabulary;
+    if (!try grammar_print.declaresTokens(grammar_source, allocator)) return error.MissingVocabulary;
     const automaton = try compiler.compile(grammar.patterns, allocator);
     return .{ .grammar = grammar, .automaton = automaton };
 }
@@ -473,7 +469,6 @@ pub fn loadFeature(
     diag: *LoadError,
     env: Env,
 ) !Feature {
-    if (!declaresTokens(parser.grammar)) return error.MissingVocabulary;
     const evs = try decodeFeatureEvents(allocator, parser, source);
     const forms = try checkQuoteClosureAndCrossLine(allocator, evs, source, diag, path, env);
     try checkCoverage(allocator, evs, source, diag, path);

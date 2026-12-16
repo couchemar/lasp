@@ -2,11 +2,11 @@ const std = @import("std");
 const testing = std.testing;
 const json = @import("../output/json.zig");
 const loader = @import("loader.zig");
+const print_helpers = @import("grammar_print_test_helpers.zig");
 
 const Diagnostic = loader.Diagnostic;
 const EvidenceWeights = loader.EvidenceWeights;
 const Grammar = loader.Grammar;
-const KeywordCategory = loader.KeywordCategory;
 const PositionConstraint = loader.PositionConstraint;
 const ConstraintType = loader.ConstraintType;
 const Constraint = loader.Constraint;
@@ -24,7 +24,6 @@ const CommentConfig = loader.CommentConfig;
 const GrammarError = loader.GrammarError;
 const parseGrammar = loader.parseGrammar;
 const parseGrammarDiag = loader.parseGrammarDiag;
-const formatGrammar = loader.formatGrammar;
 const compileCharSet = @import("token_parts.zig").compileCharSet;
 const parseSequenceElementV = loader.parseSequenceElementV;
 const token_parts = @import("token_parts.zig");
@@ -56,10 +55,11 @@ test "parseGrammar: full Rust-style grammar" {
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const grammar = try parseGrammar(source, arena.allocator());
+    const input = try print_helpers.inputFromSource(source, arena.allocator());
+    const grammar = input.grammar;
 
     try testing.expectEqualStrings("rust", grammar.language.?);
-    try testing.expectEqual(@as(usize, 3), grammar.keyword_categories.len);
+    try testing.expectEqual(@as(usize, 3), input.keyword_categories.len);
     try testing.expectEqual(@as(usize, 3), grammar.keyword_table.len);
     try testing.expectEqual(@as(usize, 2), grammar.patterns.len);
     try testing.expectEqualStrings("function", grammar.patterns[0].type_name);
@@ -79,10 +79,11 @@ test "parseGrammar: patterns only (minimal grammar)" {
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const grammar = try parseGrammar(source, arena.allocator());
+    const input = try print_helpers.inputFromSource(source, arena.allocator());
+    const grammar = input.grammar;
 
     try testing.expect(grammar.language == null);
-    try testing.expectEqual(@as(usize, 0), grammar.keyword_categories.len);
+    try testing.expectEqual(@as(usize, 0), input.keyword_categories.len);
     try testing.expectEqual(@as(usize, 0), grammar.keyword_table.len);
     try testing.expectEqual(@as(usize, 1), grammar.patterns.len);
     try testing.expectEqualStrings("call", grammar.patterns[0].type_name);
@@ -393,7 +394,6 @@ test "formatGrammar: depth=0 constraint with field serialized" {
 
     const grammar = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -418,7 +418,7 @@ test "formatGrammar: depth=0 constraint with field serialized" {
         .blocks = .{},
     };
 
-    const toml_str = try formatGrammar(grammar, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = grammar }, alloc);
 
     // Verify the output contains the constraint section with field
     try testing.expect(std.mem.indexOf(u8, toml_str, "[[patterns.constraints]]") != null);
@@ -446,7 +446,6 @@ test "formatGrammar: depth=1 constraint without field serialized" {
 
     const grammar = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -470,7 +469,7 @@ test "formatGrammar: depth=1 constraint without field serialized" {
         .blocks = .{},
     };
 
-    const toml_str = try formatGrammar(grammar, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = grammar }, alloc);
 
     // Verify the output contains the constraint section without field
     try testing.expect(std.mem.indexOf(u8, toml_str, "[[patterns.constraints]]") != null);
@@ -498,7 +497,6 @@ test "formatGrammar: multiple constraints on one pattern" {
 
     const grammar = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -528,7 +526,7 @@ test "formatGrammar: multiple constraints on one pattern" {
         .blocks = .{},
     };
 
-    const toml_str = try formatGrammar(grammar, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = grammar }, alloc);
 
     // Should contain two [[patterns.constraints]] sections
     // Count occurrences
@@ -561,7 +559,6 @@ test "formatGrammar: no constraints emits no constraints section" {
 
     const grammar = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -576,7 +573,7 @@ test "formatGrammar: no constraints emits no constraints section" {
         .blocks = .{},
     };
 
-    const toml_str = try formatGrammar(grammar, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = grammar }, alloc);
 
     // Should NOT contain any constraints section
     try testing.expect(std.mem.indexOf(u8, toml_str, "[[patterns.constraints]]") == null);
@@ -623,9 +620,6 @@ test "property: grammar TOML round-trip" {
             // Build a Grammar struct with the random name and a fixed pattern
             const original = Grammar{
                 .language = lang_name,
-                .keyword_categories = &.{
-                    .{ .name = "function", .keywords = &.{"fn"} },
-                },
                 .keyword_table = &.{"fn"},
                 .patterns = &.{
                     .{
@@ -644,19 +638,23 @@ test "property: grammar TOML round-trip" {
             };
 
             // Round-trip: format → parse
-            const toml_str = try formatGrammar(original, alloc);
-            const parsed = try parseGrammar(toml_str, alloc);
+            const input = print_helpers.PrintInput{
+                .grammar = original,
+                .keyword_categories = &.{.{ .name = "function", .keywords = &.{"fn"} }},
+            };
+            const toml_str = try print_helpers.formatGrammar(input, alloc);
+            const parsed = try print_helpers.inputFromSource(toml_str, alloc);
 
             // Verify equivalence
-            try testing.expectEqualStrings(lang_name, parsed.language.?);
-            try testing.expectEqual(original.keyword_categories.len, parsed.keyword_categories.len);
-            try testing.expectEqual(original.keyword_table.len, parsed.keyword_table.len);
-            try testing.expectEqual(original.patterns.len, parsed.patterns.len);
-            try testing.expectEqualStrings("function", parsed.patterns[0].type_name);
-            try testing.expectEqual(original.patterns[0].sequence.len, parsed.patterns[0].sequence.len);
-            try testing.expectEqual(original.patterns[0].captures.len, parsed.patterns[0].captures.len);
-            try testing.expectEqualStrings("{", parsed.blocks.open.?);
-            try testing.expectEqualStrings("}", parsed.blocks.close.?);
+            try testing.expectEqualStrings(lang_name, parsed.grammar.language.?);
+            try testing.expectEqual(input.keyword_categories.len, parsed.keyword_categories.len);
+            try testing.expectEqual(original.keyword_table.len, parsed.grammar.keyword_table.len);
+            try testing.expectEqual(original.patterns.len, parsed.grammar.patterns.len);
+            try testing.expectEqualStrings("function", parsed.grammar.patterns[0].type_name);
+            try testing.expectEqual(original.patterns[0].sequence.len, parsed.grammar.patterns[0].sequence.len);
+            try testing.expectEqual(original.patterns[0].captures.len, parsed.grammar.patterns[0].captures.len);
+            try testing.expectEqualStrings("{", parsed.grammar.blocks.open.?);
+            try testing.expectEqualStrings("}", parsed.grammar.blocks.close.?);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -707,7 +705,6 @@ test "property: comment config round-trip" {
             // Assemble a minimal Grammar (one pattern, required) carrying the config.
             const original = Grammar{
                 .language = "test",
-                .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{
                     .{
@@ -723,7 +720,7 @@ test "property: comment config round-trip" {
                 .comments = cfg,
             };
 
-            const toml_str = try formatGrammar(original, alloc);
+            const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
             const parsed = try parseGrammar(toml_str, alloc);
 
             // Line prefixes round-trip exactly.
@@ -786,7 +783,6 @@ test "property: grammar TOML round-trip with position" {
 
             const original = Grammar{
                 .language = "test",
-                .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{
                     .{
@@ -806,7 +802,7 @@ test "property: grammar TOML round-trip with position" {
             };
 
             // Round-trip: format → parse
-            const toml_str = try formatGrammar(original, alloc);
+            const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
             const parsed = try parseGrammar(toml_str, alloc);
 
             // Verify position round-trips
@@ -1274,7 +1270,6 @@ test "property: optional element parsing round-trip" {
             // so add a required keyword before the test element
             const original = Grammar{
                 .language = "test",
-                .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{
                     .{
@@ -1290,7 +1285,7 @@ test "property: optional element parsing round-trip" {
             };
 
             // Round-trip: format → parse
-            const toml_str = try formatGrammar(original, alloc);
+            const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
             const parsed = try parseGrammar(toml_str, alloc);
 
             // Verify the second element's is_optional flag is preserved
@@ -1379,7 +1374,6 @@ test "formatGrammar: round-trip preserves optional elements" {
 
     const original = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -1395,7 +1389,7 @@ test "formatGrammar: round-trip preserves optional elements" {
         .blocks = .{},
     };
 
-    const toml_str = try formatGrammar(original, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
     const parsed = try parseGrammar(toml_str, alloc);
 
     try testing.expectEqual(@as(usize, 3), parsed.patterns[0].sequence.len);
@@ -1539,7 +1533,6 @@ test "property: grammar TOML round-trip with weights" {
 
             const original = Grammar{
                 .language = "test",
-                .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{
                     .{
@@ -1563,7 +1556,7 @@ test "property: grammar TOML round-trip with weights" {
             };
 
             // Round-trip: format → parse
-            const toml_str = try formatGrammar(original, alloc);
+            const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
             const parsed = try parseGrammar(toml_str, alloc);
 
             // Verify weight values are preserved
@@ -1624,7 +1617,6 @@ test "parseGrammar: round-trip with all weight fields" {
 
     const original = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -1646,7 +1638,7 @@ test "parseGrammar: round-trip with all weight fields" {
         },
     };
 
-    const toml_str = try formatGrammar(original, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
     const parsed = try parseGrammar(toml_str, alloc);
 
     try testing.expectApproxEqAbs(@as(f32, 0.7), parsed.weights.keyword, 0.01);
@@ -1846,7 +1838,7 @@ test "property: grammar TOML round-trip with constraints" {
             const grammar1 = try parseGrammar(source, alloc);
 
             // Step 2: Format back to TOML
-            const formatted = try formatGrammar(grammar1, alloc);
+            const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
 
             // Step 3: Parse the formatted output
             const grammar2 = try parseGrammar(formatted, alloc);
@@ -2244,8 +2236,8 @@ test "formatGrammar: emits extensions under [language] and round-trips" {
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const grammar = try parseGrammar(source, arena.allocator());
-    const formatted = try formatGrammar(grammar, arena.allocator());
+    const input = try print_helpers.inputFromSource(source, arena.allocator());
+    const formatted = try print_helpers.formatGrammar(input, arena.allocator());
     try testing.expect(std.mem.indexOf(u8, formatted, "extensions = [\".erl\", \".escript\"]") != null);
     const reparsed = try parseGrammar(formatted, arena.allocator());
     try testing.expectEqual(@as(usize, 2), reparsed.extensions.len);
@@ -2277,7 +2269,6 @@ test "formatGrammar: round-trip with comments section" {
 
     const original = Grammar{
         .language = "test",
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -2298,7 +2289,7 @@ test "formatGrammar: round-trip with comments section" {
         },
     };
 
-    const toml_str = try formatGrammar(original, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
     const parsed = try parseGrammar(toml_str, alloc);
 
     try testing.expectEqual(@as(usize, 2), parsed.comments.line_prefixes.len);
@@ -2315,7 +2306,6 @@ test "formatGrammar: comments with special characters escaped" {
 
     const original = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -2335,7 +2325,7 @@ test "formatGrammar: comments with special characters escaped" {
         },
     };
 
-    const toml_str = try formatGrammar(original, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
     // Should contain escaped versions
     try testing.expect(std.mem.indexOf(u8, toml_str, "\\\"q\\\"") != null);
     try testing.expect(std.mem.indexOf(u8, toml_str, "b\\\\s") != null);
@@ -2358,7 +2348,6 @@ test "formatGrammar: empty config omits [comments] section" {
 
     const original = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -2378,7 +2367,7 @@ test "formatGrammar: empty config omits [comments] section" {
         },
     };
 
-    const toml_str = try formatGrammar(original, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
     // Should NOT contain [comments] section
     try testing.expect(std.mem.indexOf(u8, toml_str, "[comments]") == null);
 
@@ -2398,7 +2387,6 @@ test "formatGrammar: default config produces explicit section" {
 
     const original = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{
             .{
@@ -2414,7 +2402,7 @@ test "formatGrammar: default config produces explicit section" {
         .comments = CommentConfig.default,
     };
 
-    const toml_str = try formatGrammar(original, alloc);
+    const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
     // Should contain [comments] section even though it's the default
     try testing.expect(std.mem.indexOf(u8, toml_str, "[comments]") != null);
     try testing.expect(std.mem.indexOf(u8, toml_str, "line = [\"//\", \"#\"]") != null);
@@ -2444,7 +2432,7 @@ test "parseGrammar + formatGrammar round-trip without [comments] section" {
     try testing.expectEqualStrings("*/", grammar.comments.block_close.?);
 
     // Format it back - should now have explicit [comments] section
-    const formatted = try formatGrammar(grammar, alloc);
+    const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
     try testing.expect(std.mem.indexOf(u8, formatted, "[comments]") != null);
 
     // Parse the formatted version
@@ -2601,8 +2589,8 @@ test "formatGrammar: number emits number / number?" {
         \\type = "num"
         \\sequence = ["number", "number?"]
     ;
-    const grammar = try parseGrammar(source, alloc);
-    const formatted = try formatGrammar(grammar, alloc);
+    const input = try print_helpers.inputFromSource(source, alloc);
+    const formatted = try print_helpers.formatGrammar(input, alloc);
     try testing.expect(std.mem.indexOf(u8, formatted, "\"number\", \"number?\"") != null);
     try testing.expect(std.mem.indexOf(u8, formatted, "\"number?\"") != null);
 }
@@ -2695,7 +2683,7 @@ test "property: round-trip through grammar formatting" {
                 "[\"fn\", \"number\", \"$name:IDENTIFIER\", \"(\"]";
             const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = {s}\n", .{seq});
             const grammar = try parseGrammar(source, alloc);
-            const formatted = try formatGrammar(grammar, alloc);
+            const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
             const re = try parseGrammar(formatted, alloc);
 
             try testing.expectEqual(@as(usize, 1), re.patterns.len);
@@ -2744,7 +2732,7 @@ test "property: grammars without number are stable through formatting" {
 
             const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"{s}\", \"$name:IDENTIFIER\", \"(\"]\n", .{word});
             const grammar = try parseGrammar(source, alloc);
-            const formatted = try formatGrammar(grammar, alloc);
+            const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
             // The number branch must never contribute: no bare "number" primitive in output.
             try testing.expect(std.mem.indexOf(u8, formatted, "\"number\"") == null);
             try testing.expect(std.mem.indexOf(u8, formatted, "\"number?\"") == null);
@@ -2945,8 +2933,8 @@ test "formatGrammar: emits bare captures plus capture/count tables" {
         \\close = ")"
         \\separator = ","
     ;
-    const grammar = try parseGrammar(source, alloc);
-    const formatted = try formatGrammar(grammar, alloc);
+    const input = try print_helpers.inputFromSource(source, alloc);
+    const formatted = try print_helpers.formatGrammar(input, alloc);
 
     // Bare captures only in sequence; no parameterized form anywhere.
     try testing.expect(std.mem.indexOf(u8, formatted, "$a:IDENTIFIER\"") != null);
@@ -2981,7 +2969,7 @@ test "property: capture/count tables survive the round-trip" {
 
             const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"$a:IDENTIFIER\"]\n\n[[patterns.capture]]\nfield = \"a\"\nseparator = \"{s}\"\nsuffix = \"{s}\"\n\n[[patterns.count]]\nfield = \"n\"\nopen = \"(\"\nclose = \")\"\nseparator = \"{s}\"\n", .{ sep, suffix, sep });
             const grammar = try parseGrammar(source, alloc);
-            const formatted = try formatGrammar(grammar, alloc);
+            const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
             const re = try parseGrammar(formatted, alloc);
 
             const a = grammar.patterns[0].captures[0];
@@ -3093,15 +3081,15 @@ test "property: round-trip preserves prior" {
 
             const prior: f32 = @as(f32, @floatFromInt(pct)) / 100.0;
             const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\nprior = {d}\n", .{prior});
-            const grammar = try parseGrammar(source, alloc);
-            const formatted = try formatGrammar(grammar, alloc);
+            const input = try print_helpers.inputFromSource(source, alloc);
+            const formatted = try print_helpers.formatGrammar(input, alloc);
             const re = try parseGrammar(formatted, alloc);
             try testing.expectApproxEqRel(prior, re.patterns[0].prior, 0.001);
 
             // Default prior omits the key; re-parse restores 1.0.
             const source_default = "[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n";
-            const def = try parseGrammar(source_default, alloc);
-            const formatted_def = try formatGrammar(def, alloc);
+            const input_default = try print_helpers.inputFromSource(source_default, alloc);
+            const formatted_def = try print_helpers.formatGrammar(input_default, alloc);
             try testing.expect(std.mem.indexOf(u8, formatted_def, "prior =") == null);
             const re_def = try parseGrammar(formatted_def, alloc);
             try testing.expectApproxEqRel(@as(f32, 1.0), re_def.patterns[0].prior, 0.001);
@@ -3124,8 +3112,8 @@ test "formatGrammar: prior emitted before constraints and only when non-default"
         \\depth = 1
         \\values = ["fun"]
     ;
-    const grammar = try parseGrammar(source, alloc);
-    const formatted = try formatGrammar(grammar, alloc);
+    const input = try print_helpers.inputFromSource(source, alloc);
+    const formatted = try print_helpers.formatGrammar(input, alloc);
     const prior_pos = std.mem.indexOf(u8, formatted, "prior = 0.4").?;
     const constraints_pos = std.mem.indexOf(u8, formatted, "[[patterns.constraints]]").?;
     try testing.expect(prior_pos < constraints_pos);
@@ -3213,7 +3201,7 @@ test "property: new surface forms round-trip" {
 
             const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"$a:NUMBER\", \"$b:STRING\", \"string\", \"{s}:NUMBER\"]\n", .{word});
             const grammar = try parseGrammar(source, alloc);
-            const formatted = try formatGrammar(grammar, alloc);
+            const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
             const re = try parseGrammar(formatted, alloc);
             try testing.expectEqual(grammar.patterns[0].sequence.len, re.patterns[0].sequence.len);
             for (grammar.patterns[0].sequence, re.patterns[0].sequence) |a, b| {
@@ -3862,9 +3850,9 @@ test "parseGrammar: [tokens] validation errors" {
 test "parseGrammar: [tokens] absent yields the Preset vocabulary" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const grammar = try parseGrammar("[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n", arena.allocator());
-    try testing.expect(grammar.tokens.kinds.len != 0);
-    try testing.expectEqual(@as(usize, 0), grammar.tokens_declared.kinds.len);
+    const input = try print_helpers.inputFromSource("[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n", arena.allocator());
+    try testing.expect(input.grammar.tokens.kinds.len != 0);
+    try testing.expectEqual(@as(usize, 0), input.declared.kinds.len);
 }
 
 test "formatGrammar: [tokens] round-trips to an equivalent vocabulary" {
@@ -3884,7 +3872,7 @@ test "formatGrammar: [tokens] round-trips to an equivalent vocabulary" {
         \\arrow = { choice = [{ text = "->" }, { text = "=>" }] }
     ;
     const grammar = try parseGrammar(source, alloc);
-    const formatted = try formatGrammar(grammar, alloc);
+    const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
     const re = try parseGrammar(formatted, alloc);
 
     const v1 = grammar.tokens;
@@ -3894,7 +3882,7 @@ test "formatGrammar: [tokens] round-trips to an equivalent vocabulary" {
         try testing.expectEqualStrings(a.name, b.name);
         try testing.expectEqual(a.class, b.class);
     }
-    try testing.expectEqualStrings(formatted, try formatGrammar(re, alloc));
+    try testing.expectEqualStrings(formatted, try print_helpers.formatGrammar(try print_helpers.inputFromSource(formatted, alloc), alloc));
 
     // Matchers survive with identical kind ids.
     try testing.expectEqual(grammar.patterns[0].sequence.len, re.patterns[0].sequence.len);
@@ -3910,8 +3898,7 @@ test "formatGrammar: default-profile grammar emits no [tokens]" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const grammar = try parseGrammar("[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n", alloc);
-    const formatted = try formatGrammar(grammar, alloc);
+    const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource("[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n", alloc), alloc);
     try testing.expect(std.mem.indexOf(u8, formatted, "[tokens]") == null);
 }
 
@@ -4005,7 +3992,7 @@ test "property: [tokens] round-trip preserves vocabulary" {
 
             const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"{s}\", \"$f:{s}\"]\n\n[tokens]\n{s} = {{ choice = [{{ text = \"{s}\" }}] }}\n", .{ name, name, name, lit });
             const grammar = try parseGrammar(source, alloc);
-            const formatted = try formatGrammar(grammar, alloc);
+            const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
             const re = try parseGrammar(formatted, alloc);
 
             try testing.expectEqual(grammar.tokens.kinds.len, re.tokens.kinds.len);
@@ -4108,8 +4095,8 @@ test "formatGrammar: emits both extent modes; round-trips" {
         \\terminator = "."
         \\at_column = 0
     ;
-    const grammar = try parseGrammar(source, alloc);
-    const formatted = try formatGrammar(grammar, alloc);
+    const input = try print_helpers.inputFromSource(source, alloc);
+    const formatted = try print_helpers.formatGrammar(input, alloc);
     try testing.expect(std.mem.indexOf(u8, formatted, "[[patterns.extent]]") != null);
     try testing.expect(std.mem.indexOf(u8, formatted, "open = \"{\"") != null);
     try testing.expect(std.mem.indexOf(u8, formatted, "terminator = \".\"") != null);
@@ -4157,8 +4144,8 @@ test "formatGrammar: emits [[patterns.embed]] and round-trips it" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const g = try parseGrammar(embed_pat ++ embed_extent ++ "\n[[patterns.embed]]\nlabel = \"name\"\nfrom = \"end\"\n", a);
-    const text = try formatGrammar(g, a);
+    const input = try print_helpers.inputFromSource(embed_pat ++ embed_extent ++ "\n[[patterns.embed]]\nlabel = \"name\"\nfrom = \"end\"\n", a);
+    const text = try print_helpers.formatGrammar(input, a);
     try testing.expect(std.mem.indexOf(u8, text, "[[patterns.embed]]") != null);
     const back = try parseGrammar(text, a);
     try testing.expectEqualStrings("name", back.patterns[0].embed.?.label.?);
@@ -4184,8 +4171,8 @@ test "formatGrammar: terminator_capture round-trips" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const g = try parseGrammar(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator_capture = \"name\"\nat_column = 0\n", a);
-    const text = try formatGrammar(g, a);
+    const input = try print_helpers.inputFromSource(embed_pat ++ "\n[[patterns.extent]]\nfield = \"e\"\nterminator_capture = \"name\"\nat_column = 0\n", a);
+    const text = try print_helpers.formatGrammar(input, a);
     try testing.expect(std.mem.indexOf(u8, text, "terminator_capture = \"name\"") != null);
     const back = try parseGrammar(text, a);
     const t = back.patterns[0].extent.?.mode.terminator;
@@ -4197,7 +4184,7 @@ test "formatGrammar: control chars in strings render escaped and round-trip" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const g = try parseGrammar(
+    const input = try print_helpers.inputFromSource(
         \\[[patterns]]
         \\type = "t"
         \\sequence = ["$x:IDENTIFIER"]
@@ -4207,19 +4194,19 @@ test "formatGrammar: control chars in strings render escaped and round-trip" {
         \\separator = "\n\t\"\\"
         \\
     , a);
-    const text = try formatGrammar(g, a);
+    const text = try print_helpers.formatGrammar(input, a);
     try testing.expect(std.mem.indexOf(u8, text, "separator = \"\\n\\t\\\"\\\\\"\n") != null);
     const back = try parseGrammar(text, a);
-    try testing.expectEqualStrings(g.patterns[0].captures[0].separator.?, back.patterns[0].captures[0].separator.?);
+    try testing.expectEqualStrings(input.grammar.patterns[0].captures[0].separator.?, back.patterns[0].captures[0].separator.?);
 }
 
 /// parse -> format -> parse -> format: the text is a fixed point and both
 /// parses carry the same vocabulary. Returns the first parse's formatted text.
 fn expectFormatRoundTrip(source: []const u8, a: std.mem.Allocator) ![]const u8 {
     const g1 = try parseGrammar(source, a);
-    const text1 = try formatGrammar(g1, a);
+    const text1 = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, a), a);
     const g2 = try parseGrammar(text1, a);
-    const text2 = try formatGrammar(g2, a);
+    const text2 = try print_helpers.formatGrammar(try print_helpers.inputFromSource(text1, a), a);
     try testing.expectEqualStrings(text1, text2);
     try testing.expectEqual(g1.patterns.len, g2.patterns.len);
     for (g1.patterns, g2.patterns) |p1, p2| try testing.expectEqualStrings(p1.type_name, p2.type_name);
@@ -4323,13 +4310,13 @@ test "property: formatGrammar round-trips random [tokens] grammars, declared and
                 if (b4 % 2 == 0) try wr.writeAll("frag1 = [{ fragment = \"frag 0.x\" }, { text = \"z\" }]\n");
             }
             const source = w.written();
-            const g1 = try parseGrammar(source, a);
-            const text1 = try formatGrammar(g1, a);
-            const g2 = try parseGrammar(text1, a);
-            const text2 = try formatGrammar(g2, a);
+            const g1 = try print_helpers.inputFromSource(source, a);
+            const text1 = try print_helpers.formatGrammar(g1, a);
+            const g2 = try print_helpers.inputFromSource(text1, a);
+            const text2 = try print_helpers.formatGrammar(g2, a);
             try testing.expectEqualStrings(text1, text2);
-            const d1 = g1.tokens_declared;
-            const d2 = g2.tokens_declared;
+            const d1 = g1.declared;
+            const d2 = g2.declared;
             try testing.expectEqual(d1.preset_name == null, d2.preset_name == null);
             if (d1.preset_name) |n1| try testing.expectEqualStrings(n1, d2.preset_name.?);
             try testing.expectEqual(d1.removes.len, d2.removes.len);
@@ -4346,15 +4333,15 @@ test "property: formatGrammar round-trips random [tokens] grammars, declared and
                 try testing.expectEqualStrings(f1.name, f2.name);
                 try testing.expect(partsEqualTp(f1.part, f2.part));
             }
-            try testing.expectEqual(g1.tokens.kinds.len, g2.tokens.kinds.len);
-            for (g1.tokens.kinds, g2.tokens.kinds) |k1, k2| {
+            try testing.expectEqual(g1.grammar.tokens.kinds.len, g2.grammar.tokens.kinds.len);
+            for (g1.grammar.tokens.kinds, g2.grammar.tokens.kinds) |k1, k2| {
                 try testing.expectEqualStrings(k1.name, k2.name);
                 try testing.expectEqual(k1.class, k2.class);
                 try testing.expectEqual(k1.class_declared, k2.class_declared);
                 try testing.expectEqual(k1.origin, k2.origin);
             }
-            try testing.expectEqual(g1.tokens.frags.len, g2.tokens.frags.len);
-            for (g1.tokens.frags, g2.tokens.frags) |f1, f2| {
+            try testing.expectEqual(g1.grammar.tokens.frags.len, g2.grammar.tokens.frags.len);
+            for (g1.grammar.tokens.frags, g2.grammar.tokens.frags) |f1, f2| {
                 try testing.expectEqualStrings(f1.name, f2.name);
                 try testing.expect(partsEqualTp(f1.part, f2.part));
             }
@@ -4410,9 +4397,9 @@ test "formatGrammar: a char class run crossing 0x80 renders as a loadable spec" 
     const a = arena.allocator();
     var cc = token_parts.CharClass{};
     for (0x7E..0x82) |b| cc.set(@intCast(b));
+    const declared = token_vocab.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } }}, .frags = &.{} };
     const g = Grammar{
         .language = null,
-        .keyword_categories = &.{},
         .keyword_table = &.{},
         .patterns = &.{.{
             .type_name = "t",
@@ -4420,19 +4407,17 @@ test "formatGrammar: a char class run crossing 0x80 renders as a loadable spec" 
             .captures = &.{},
         }},
         .blocks = .{},
-        .tokens_declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } }}, .frags = &.{} },
     };
     // Ranges are ASCII-only: the run splits at 0x80 and the high bytes are
     // literals. (Bytes at or above 0x80 do not survive TOML as lone bytes, so
     // only the rendered text is checked.)
-    const text = try formatGrammar(g, a);
+    const text = try print_helpers.formatGrammar(.{ .grammar = g, .declared = declared }, a);
     try testing.expect(std.mem.indexOf(u8, text, "\"~-\\u007f\x80\x81\"") != null);
     var ascii = token_parts.CharClass{};
     ascii.set(0x7E);
     ascii.set(0x7F);
-    var g2 = g;
-    g2.tokens_declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = ascii }, .{ .zero_or_more = ascii } } } }}, .frags = &.{} };
-    const back = try parseGrammar(try formatGrammar(g2, a), a);
+    const declared2 = token_vocab.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = ascii }, .{ .zero_or_more = ascii } } } }}, .frags = &.{} };
+    const back = try parseGrammar(try print_helpers.formatGrammar(.{ .grammar = g, .declared = declared2 }, a), a);
     try testing.expectEqualSlices(bool, &ascii.bits, &token_parts.runShape(&back.tokens.kinds[0].node).?.cont.bits);
 }
 
@@ -4474,9 +4459,14 @@ test "property: formatGrammar round-trips char-set specs and strings" {
             if (range[0] <= range[1]) {
                 for (range[0]..@as(usize, range[1]) + 1) |b| cc.set(@intCast(b));
             }
+            const declared = token_vocab.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{
+                .{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } },
+                .{ .name = "d", .class = null, .part = .{ .seq = &.{ .{ .text = text }, .{ .until = .{ .close = lits, .escape = lits[0] } } } } },
+                .{ .name = "l", .class = null, .part = .{ .choice = &.{ &.{.{ .text = text }}, &.{.{ .text = lits }} } } },
+                .{ .name = "n", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc }, .{ .optional = &.{.{ .text = lits[0..1] }} }, .{ .optional = &.{.{ .one_of = cc }} } } } },
+            }, .frags = &.{} };
             const g = Grammar{
                 .language = null,
-                .keyword_categories = &.{},
                 .keyword_table = &.{},
                 .patterns = &.{.{
                     .type_name = text,
@@ -4484,16 +4474,10 @@ test "property: formatGrammar round-trips char-set specs and strings" {
                     .captures = &.{.{ .field_name = "x", .position = 0, .separator = lits }},
                 }},
                 .blocks = .{},
-                .tokens_declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{
-                    .{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } },
-                    .{ .name = "d", .class = null, .part = .{ .seq = &.{ .{ .text = text }, .{ .until = .{ .close = lits, .escape = lits[0] } } } } },
-                    .{ .name = "l", .class = null, .part = .{ .choice = &.{ &.{.{ .text = text }}, &.{.{ .text = lits }} } } },
-                    .{ .name = "n", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc }, .{ .optional = &.{.{ .text = lits[0..1] }} }, .{ .optional = &.{.{ .one_of = cc }} } } } },
-                }, .frags = &.{} },
             };
-            const text1 = try formatGrammar(g, a);
+            const text1 = try print_helpers.formatGrammar(.{ .grammar = g, .declared = declared }, a);
             const back = try parseGrammar(text1, a);
-            try testing.expectEqualStrings(text1, try formatGrammar(back, a));
+            try testing.expectEqualStrings(text1, try print_helpers.formatGrammar(try print_helpers.inputFromSource(text1, a), a));
             try testing.expectEqualStrings(text, back.patterns[0].type_name);
             try testing.expectEqualStrings(lits, back.patterns[0].captures[0].separator.?);
             const kinds = back.tokens.kinds;
@@ -4679,7 +4663,7 @@ test "property: extent tables round-trip unchanged" {
             const alloc = arena.allocator();
             const source = try std.fmt.allocPrint(alloc, "[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n\n[[patterns.extent]]\nfield = \"n\"\nopen = \"{s}\"\nclose = \"{s}\"\n", .{ tok, tok });
             const grammar = try parseGrammar(source, alloc);
-            const formatted = try formatGrammar(grammar, alloc);
+            const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, alloc), alloc);
             const re = try parseGrammar(formatted, alloc);
             const a = grammar.patterns[0].extent.?;
             const b = re.patterns[0].extent.?;
@@ -4705,13 +4689,14 @@ test "characterize: omitted optional keys load as before" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const g = try parseGrammar(plain_pat, a);
+    const input = try print_helpers.inputFromSource(plain_pat, a);
+    const g = input.grammar;
     try testing.expect(g.language == null);
     try testing.expectEqual(@as(usize, 0), g.extensions.len);
-    try testing.expectEqual(@as(usize, 0), g.keyword_categories.len);
+    try testing.expectEqual(@as(usize, 0), input.keyword_categories.len);
     try testing.expectEqual(@as(usize, 0), g.keyword_table.len);
     try testing.expect(g.blocks.open == null and g.blocks.close == null and !g.blocks.indentation);
-    try testing.expect(g.tokens_declared.kinds.len == 0 and g.tokens_declared.preset_name == null);
+    try testing.expect(input.declared.kinds.len == 0 and input.declared.preset_name == null);
     try testing.expectEqual((EvidenceWeights{}).keyword, g.weights.keyword);
     try testing.expectEqual((EvidenceWeights{}).relaxed_keyword, g.weights.relaxed_keyword);
     try testing.expectEqual(@as(usize, 2), g.comments.line_prefixes.len);
@@ -5114,8 +5099,8 @@ test "formatGrammar: emits the prose role and round-trips it" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const g = try parseGrammar("[language]\nname = \"md\"\nrole = \"prose\"\n\n" ++ plain_pat, a);
-    const text = try formatGrammar(g, a);
+    const input = try print_helpers.inputFromSource("[language]\nname = \"md\"\nrole = \"prose\"\n\n" ++ plain_pat, a);
+    const text = try print_helpers.formatGrammar(input, a);
     try testing.expect(std.mem.indexOf(u8, text, "role = \"prose\"") != null);
     const back = try parseGrammar(text, a);
     try testing.expect(back.prose_role);
@@ -5142,7 +5127,7 @@ test "property: association round trip" {
             try src.appendSlice(allocator, "\n\n" ++ plain_pat);
             const g = try parseGrammar(src.items, allocator);
             try testing.expectEqualStrings(name, g.language.?);
-            const formatted = try formatGrammar(g, allocator);
+            const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(src.items, allocator), allocator);
             const again = try parseGrammar(formatted, allocator);
             try testing.expectEqualStrings(name, again.language.?);
         }
@@ -5187,9 +5172,10 @@ test "parseGrammar: a count, extent or capture named pattern is rejected" {
 test "parseGrammar: a non-ASCII association round trips" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    const g = try parseGrammar("[language]\nname = \"é\"\n\n" ++ plain_pat, arena.allocator());
+    const source = "[language]\nname = \"é\"\n\n" ++ plain_pat;
+    const g = try parseGrammar(source, arena.allocator());
     try testing.expectEqualStrings("é", g.language.?);
-    const formatted = try formatGrammar(g, arena.allocator());
+    const formatted = try print_helpers.formatGrammar(try print_helpers.inputFromSource(source, arena.allocator()), arena.allocator());
     const again = try parseGrammar(formatted, arena.allocator());
     try testing.expectEqualStrings("é", again.language.?);
 }

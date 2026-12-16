@@ -20,7 +20,6 @@ pub const CommentConfig = struct {
 };
 
 pub const GrammarError = error{
-    FileNotFound,
     InvalidToml,
     MissingPatterns,
     EmptyPatternSequence,

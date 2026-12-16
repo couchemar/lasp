@@ -23,7 +23,8 @@ src/
  ├─ cli/        args, command_table, help_render, usage_docs, diagnostics, source, grammar_set, pipeline, output, enclosing, calibrate
  ├─ evidence/   shape, specificity, calibration, weights_table (imports no src/cli/)
  ├─ grammar/    loader, types (shared dependency-free types), toml_access, compiler, token_parts,
- │              token_vocab, presets/ (the embedded c_family Preset)
+ │              token_vocab, load_ctx (LoadCtx), grammar_schema (key Schema_Table, named module),
+ │              grammar_print_test_helpers (test-side printer), presets/ (the embedded c_family Preset)
  ├─ parser/     tokenizer, recognizer (kind matcher), engine, events, resemblance, scan_index
  ├─ query/      types, filter, parser, evaluator
  ├─ regions/    types, evidence, window, outcome, output (pure discovery model)
@@ -71,6 +72,8 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - Line/column: one `PositionTracker`, stamped by `Scanner.emit`, the only `Token` constructor.
 - Grammar-defined kind names: `vocabKindRef`. Char-set specs: `SpecItems`.
 - TOML reads: only through `src/grammar/toml_access.zig`.
+- Grammar keys of the flat sections: one Schema_Table (`src/grammar/grammar_schema.zig`); the loader's `Key` values and the key tables of `AGENT_USAGE.md` come from its rows.
+- Grammar error messages: one table of rows in `src/cli/diagnostics.zig`, one renderer, checked at compile time against `GrammarError`.
 - Match facts: `originAt` / `tailAfter`; `StructuralEvent` is built in one place.
 - JSON strings: `writeJsonString`. Event and token objects: `writeEventObject` / `writeTokenObject` for every framing.
 - Output framing and trailing newline: `output.write`.

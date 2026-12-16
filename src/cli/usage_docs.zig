@@ -12,11 +12,13 @@
 //! Marker lines stand alone on their line. Text outside the markers is never
 //! read beyond finding markers and never modified.
 const render = @import("help_render");
+const schema = @import("grammar_schema");
 const std = @import("std");
 const table = @import("command_table");
 
-/// What a block renders. `flags` is a command's argument and flag table.
-pub const Kind = enum { flags };
+/// What a block renders. `flags` is a command's argument and flag table,
+/// `keys` a grammar section's key table from the Schema_Table.
+pub const Kind = enum { flags, keys };
 
 /// The command that rewrites the blocks (named by the drift message).
 pub const regenerate_command = "zig build docs";
@@ -74,7 +76,7 @@ fn problemText(kind: ProblemKind) []const u8 {
         .malformed_marker => "malformed generated-block marker",
         .carriage_return => "generated-block marker line ends in a carriage return (the file must use LF)",
         .unknown_kind => "unknown generated-block kind",
-        .unknown_id => "unknown command in generated-block marker",
+        .unknown_id => "unknown id in generated-block marker",
         .duplicate_block => "duplicate generated block",
         .nested_start => "generated block starts inside another block",
         .end_without_start => "end marker without a start marker",
@@ -94,24 +96,25 @@ pub fn formatDrift(w: *std.Io.Writer, file: []const u8, d: Drift) std.Io.Writer.
     try w.print("  first difference at line {d}\n    expected: {s}\n    actual:   {s}\n", .{ d.line, d.expected_line, d.actual_line });
 }
 
-/// True when `id` names a command that has an argument and flag table.
-fn knownId(id: []const u8) bool {
-    inline for (table.command_specs) |spec| {
-        if (!spec.global and std.mem.eql(u8, spec.name, id)) {
-            return true;
-        }
-    }
-    return false;
+/// True when a block of `kind` can render `id`.
+fn knownId(kind: Kind, id: []const u8) bool {
+    return expectedBody(kind, id) != null;
 }
 
-/// The rendering of a block: what its body must equal. Null for an unknown id.
+/// The rendering of a block: what its body must equal. Null for an unknown id
+/// (a command with a flag table for `flags`, a Schema_Table id for `keys`).
 pub fn expectedBody(kind: Kind, id: []const u8) ?[]const u8 {
-    inline for (table.command_specs) |spec| {
-        if (!spec.global and std.mem.eql(u8, spec.name, id)) {
-            return switch (kind) {
-                .flags => comptime render.renderMarkdown(spec),
-            };
-        }
+    switch (kind) {
+        .flags => inline for (table.command_specs) |spec| {
+            if (!spec.global and std.mem.eql(u8, spec.name, id)) {
+                return comptime render.renderMarkdown(spec);
+            }
+        },
+        .keys => inline for (schema.tables) |t| {
+            if (std.mem.eql(u8, t.id, id)) {
+                return comptime schema.renderMarkdown(t);
+            }
+        },
     }
     return null;
 }
@@ -129,7 +132,7 @@ fn parseStart(line: []const u8, line_no: usize, body_start: usize) union(enum) {
     const space = std.mem.indexOfScalar(u8, inner, ' ') orelse return .{ .problem = problemAt(.malformed_marker, line_no, line) };
     const kind = std.meta.stringToEnum(Kind, inner[0..space]) orelse return .{ .problem = problemAt(.unknown_kind, line_no, line) };
     const id = inner[space + 1 ..];
-    if (!knownId(id)) {
+    if (!knownId(kind, id)) {
         return .{ .problem = problemAt(.unknown_id, line_no, line) };
     }
     return .{ .open = .{ .kind = kind, .id = id, .marker_line = line_no, .marker = line, .body_start = body_start } };

@@ -329,7 +329,13 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 ## Follow-ups from dead-code-removal (unspecced)
 
 - **Zig example grammar lacks `[tokens]`**: `examples/grammars/zig.toml` declares no `[tokens]` section, so Zig multiline string lines (`\\...`) tokenize as identifiers and operators. LASP-based analysis (such as the dead-code report) then sees false mentions, for example words inside help text, that hide dead code. Not fixed by that spec.
-- **Move round-trip test support out of production modules** (optional): `loader.formatGrammar` and `query/filter.format` exist for round-trip tests, and the dead-code report lists both as test-only functions.
+- **Move round-trip test support out of production modules** (optional): `query/filter.format` exists for round-trip tests, and the dead-code report lists it as a test-only function. The grammar half is done: the grammar printer lives in `src/grammar/grammar_print_test_helpers.zig`.
+
+## Follow-ups from grammar-load-cleanup (unspecced)
+
+- **Unknown grammar keys (R7)**: misspelled keys (`postition`, `priorr`, a `[bogus_section]`) load silently and have no effect; `tests/features/parse.feature` pins that today. Rejecting them (or printing a hint) means writing the check in `LoadCtx.enter`, adding one `GrammarError` variant and one message row, flipping `grammar_schema.unknown_keys`, and covering `[[patterns]]` and its sub-tables in the Schema_Table first (they are hand-written today). The corpus test in `src/grammar/grammar_keys_test.zig` already shows every shipped and fixture grammar uses only known keys in the covered tables.
+- **Grammar error messages without a path**: 48 `GrammarError` variants print a fixed message with no key path. Two empty-path rules coexist (12 detail rows fall back to the fixed message, 6 print the template anyway), `KindClassConflict` prints the path twice, and display paths come in two styles (`[language] name` versus `patterns[].type`). Unify them with one Scenario per case first.
+- **`grammar_schema.als` has no key list**: the Alloy model checks cross-field rules (reserved names, extent modes, embed rules) and has no key set and no instance replay, so nothing ties it to the Schema_Table. Options: a model-held key set replayed against the table (new instances, decoder and law), or a key list generated into the model (needs an exception to the `// Source:` rule). Not started.
 
 ## Follow-ups from main-test-split (unspecced)
 

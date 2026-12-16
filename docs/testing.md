@@ -44,7 +44,7 @@ test "property: my property" {
 9. **Optional element monotonicity**: all elements present gives confidence at least that of any with some absent.
 10. **Competing pattern correctness**: highest confidence wins, with tiebreakers.
 11. **Noise penalty bounded**: capped at `max_noise_penalty`, monotonically decreasing with noise count.
-12. **Round-trip preservation**: format then parse yields an equivalent `Grammar` for all valid inputs.
+12. **Round-trip preservation**: format then parse yields an equivalent `Grammar` for all valid inputs. The printer is test support (`src/grammar/grammar_print_test_helpers.zig`), not production code.
 13. **Constraint rejection**: the unified constraint system rejects matches when depth-0 (capture value), depth-1 (preceding token) or depth-2..N (lookback) constraints match.
 
 ## Test data

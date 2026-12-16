@@ -5,12 +5,14 @@
 //! normal forms, print/walk round trips, resolution errors and caps,
 //! brute-force analyses, late binding, and char-set escapes.
 
+const load_ctx = @import("load_ctx.zig");
+const LoadCtx = load_ctx.LoadCtx;
 const std = @import("std");
 const testing = std.testing;
 const H = @import("toml_access_test_helpers.zig");
+const printer = @import("grammar_print_test_helpers.zig");
 const ta = @import("toml_access.zig");
 const tp = @import("token_parts.zig");
-
 const CharClass = tp.CharClass;
 const Part = tp.Part;
 const Node = tp.Node;
@@ -28,7 +30,8 @@ fn walkDoc(a: std.mem.Allocator, doc_src: []const u8, base: []const u8, diag: *t
     defer doc.deinit();
     const r = ta.Reader{ .diag = diag };
     const node = try childOf(r, H.rootNode(doc), "p");
-    return tp.walk(r, node, a, base);
+    const ctx = LoadCtx{ .r = r, .allocator = a };
+    return tp.walk(ctx, node, base);
 }
 
 const GrammarError = tp.GrammarError;
@@ -301,7 +304,7 @@ test "print/walk: round trip over random normal-form Part trees" {
         var rng = Rng{ .state = seed *% 0x9E3779B97F4A7C15 };
         const part = try genPart(a, &rng, 3);
         var w = std.Io.Writer.Allocating.init(a);
-        try tp.printPart(&w.writer, part);
+        try printer.printPart(&w.writer, part);
         const printed = try w.toOwnedSlice();
         const doc_src = try std.fmt.allocPrint(a, "p = {s}\n", .{printed});
         const back = try walkOk(a, doc_src, "p");

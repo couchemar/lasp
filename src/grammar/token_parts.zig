@@ -4,13 +4,14 @@
 //! into the caller's allocator); the resolver expands fragment
 //! references in the merged table into `Node` trees with the size and depth caps
 //! checked while lowering; the compiler lowers a `Node` to a recognizer
-//! `Program`. `printPart` is the exact inverse of `walk`.
+//! `Program`.
 
-const json_escape = @import("../output/json_escape.zig");
+const load_ctx = @import("load_ctx.zig");
 const rec = @import("../parser/recognizer.zig");
 const std = @import("std");
 const ta = @import("toml_access.zig");
 const types = @import("types.zig");
+const LoadCtx = load_ctx.LoadCtx;
 
 pub const GrammarError = types.GrammarError;
 pub const CharClass = rec.CharClass;
@@ -95,48 +96,6 @@ pub const SpecItems = struct {
     }
 };
 
-/// Worst case of `writeCharSetSpec`: two bytes per member, five per two-member range.
-const max_spec_len = 640;
-
-/// The exact inverse of `SpecItems`: writes the spec text of `cc` with the
-/// spec's own escapes, so `compileCharSet` of the text gives `cc` back.
-fn writeCharSetSpec(cc: CharClass, w: anytype) !void {
-    var b: usize = 0;
-    while (b < 256) {
-        if (!cc.contains(@intCast(b))) {
-            b += 1;
-            continue;
-        }
-        var run_end = b + 1;
-        while (run_end < 256 and cc.contains(@intCast(run_end))) run_end += 1;
-        if (b < 0x80 and run_end - b >= 2) {
-            const ascii_end = @min(run_end, 0x80);
-            try writeSpecAtom(@intCast(b), w);
-            if (ascii_end - b >= 2) {
-                try w.writeByte('-');
-                try writeSpecAtom(@intCast(ascii_end - 1), w);
-            }
-            b = ascii_end;
-        } else {
-            try writeSpecAtom(@intCast(b), w);
-            b += 1;
-        }
-    }
-}
-
-fn writeSpecAtom(c: u8, w: anytype) !void {
-    if (c == '-' or c == '\\') try w.writeByte('\\');
-    try w.writeByte(c);
-}
-
-/// Writes the char-set spec of `cc` as the body of a TOML basic string.
-fn writeSpecString(cc: CharClass, w: anytype) !void {
-    var buf: [max_spec_len]u8 = undefined;
-    var spec: std.Io.Writer = .fixed(&buf);
-    try writeCharSetSpec(cc, &spec);
-    try json_escape.writeTomlEscaped(w, spec.buffered());
-}
-
 /// Compiles a char-set spec into a CharClass bitset.
 pub fn compileCharSet(spec: []const u8) GrammarError!CharClass {
     var cc = CharClass{};
@@ -194,34 +153,34 @@ pub fn isOneOf(list: []const []const u8, key: []const u8) bool {
 /// into a normal-form `Part`. `base_path` is the TOML path of the value
 /// (`"number.match"`, `"fragments.digits"`); diagnostics carry the full
 /// path of the offending sub-value.
-pub fn walk(reader: ta.Reader, node: ta.Node, allocator: std.mem.Allocator, base_path: []const u8) GrammarError!Part {
-    return walkPart(reader, node, allocator, base_path);
+pub fn walk(ctx: LoadCtx, node: ta.Node, base_path: []const u8) GrammarError!Part {
+    return walkPart(ctx, node, base_path);
 }
 
-fn walkPart(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, path: []const u8) GrammarError!Part {
+fn walkPart(ctx: LoadCtx, node: ta.Node, path: []const u8) GrammarError!Part {
     return switch (node.tag()) {
         .string => blk: {
             const s = node.stringValue().?;
-            if (s.len == 0) break :blk failAt(reader.diag, path, .string, error.EmptyText);
-            break :blk Part{ .text = try dupe(a, s) };
+            if (s.len == 0) break :blk failAt(ctx.diag(), path, .string, error.EmptyText);
+            break :blk Part{ .text = try dupe(ctx.allocator, s) };
         },
         .array => blk: {
             const list = node.arrayValue().?;
-            if (list.len() == 0) break :blk failAt(reader.diag, path, .array, error.EmptyMatchList);
-            if (list.len() == 1) break :blk walkPart(reader, list.at(0), a, path);
-            const kids = try a.alloc(Part, list.len());
+            if (list.len() == 0) break :blk failAt(ctx.diag(), path, .array, error.EmptyMatchList);
+            if (list.len() == 1) break :blk walkPart(ctx, list.at(0), path);
+            const kids = try ctx.allocator.alloc(Part, list.len());
             for (kids, 0..) |*slot, i| {
-                slot.* = try walkPart(reader, list.at(i), a, try indexPath(a, path, i));
+                slot.* = try walkPart(ctx, list.at(i), try indexPath(ctx.allocator, path, i));
             }
             break :blk Part{ .seq = kids };
         },
-        .table => walkTable(reader, node, a, path, false, null),
-        else => failAt(reader.diag, path, .string, error.InvalidTokenSection),
+        .table => walkTable(ctx, node, path, false, null),
+        else => failAt(ctx.diag(), path, .string, error.InvalidTokenSection),
     };
 }
 
-fn walkTable(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, path: []const u8, skip_class: bool, class_out: ?*?[]const u8) GrammarError!Part {
-    var it = try reader.tableEntries(node, .{ .name = "" });
+fn walkTable(ctx: LoadCtx, node: ta.Node, path: []const u8, skip_class: bool, class_out: ?*?[]const u8) GrammarError!Part {
+    var it = try ctx.r.tableEntries(node, .{ .name = "" });
     var entries: std.ArrayList(ta.Entry) = .empty;
     var class_node: ?ta.Node = null;
     while (it.next()) |e| {
@@ -229,47 +188,47 @@ fn walkTable(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, path: []con
             class_node = e.value;
             continue;
         }
-        try entries.append(a, e);
+        try entries.append(ctx.allocator, e);
     }
     if (class_node) |cn| {
-        const s = try stringOrFail(reader, cn, try dotPath(a, path, "class"));
-        class_out.?.* = try dupe(a, s);
+        const s = try stringOrFail(ctx.r, cn, try dotPath(ctx.allocator, path, "class"));
+        class_out.?.* = try dupe(ctx.allocator, s);
     }
     for (entries.items) |e| {
         if (isOneOf(&removed_keys, e.key)) {
-            return failAt(reader.diag, try dotPath(a, path, e.key), .table, error.RemovedRecognizer);
+            return failAt(ctx.diag(), try dotPath(ctx.allocator, path, e.key), .table, error.RemovedRecognizer);
         }
     }
     for (entries.items) |e| {
         if (!isOneOf(&part_keys, e.key)) {
-            return failAt(reader.diag, try dotPath(a, path, e.key), .table, error.UnknownPartKey);
+            return failAt(ctx.diag(), try dotPath(ctx.allocator, path, e.key), .table, error.UnknownPartKey);
         }
     }
     if (entries.items.len != 1) {
-        return failAt(reader.diag, path, .table, error.AmbiguousPart);
+        return failAt(ctx.diag(), path, .table, error.AmbiguousPart);
     }
     const e = entries.items[0];
-    const key_path = try dotPath(a, path, e.key);
+    const key_path = try dotPath(ctx.allocator, path, e.key);
     if (std.mem.eql(u8, e.key, "text")) {
-        const s = try stringOrFail(reader, e.value, key_path);
-        if (s.len == 0) return failAt(reader.diag, key_path, .string, error.EmptyText);
-        return .{ .text = try dupe(a, s) };
+        const s = try stringOrFail(ctx.r, e.value, key_path);
+        if (s.len == 0) return failAt(ctx.diag(), key_path, .string, error.EmptyText);
+        return .{ .text = try dupe(ctx.allocator, s) };
     }
     if (std.mem.eql(u8, e.key, "one_of") or std.mem.eql(u8, e.key, "zero_or_more") or std.mem.eql(u8, e.key, "one_or_more")) {
-        const s = try stringOrFail(reader, e.value, key_path);
-        if (s.len == 0) return failAt(reader.diag, key_path, .string, error.EmptyCharSet);
-        const cc = compileCharSet(s) catch return failAt(reader.diag, key_path, .string, error.InvalidCharSet);
+        const s = try stringOrFail(ctx.r, e.value, key_path);
+        if (s.len == 0) return failAt(ctx.diag(), key_path, .string, error.EmptyCharSet);
+        const cc = compileCharSet(s) catch return failAt(ctx.diag(), key_path, .string, error.InvalidCharSet);
         if (std.mem.eql(u8, e.key, "one_of")) return .{ .one_of = cc };
         if (std.mem.eql(u8, e.key, "zero_or_more")) return .{ .zero_or_more = cc };
         return .{ .one_or_more = cc };
     }
-    if (std.mem.eql(u8, e.key, "optional")) return walkOptional(reader, e.value, a, key_path);
-    if (std.mem.eql(u8, e.key, "choice")) return walkChoice(reader, e.value, a, key_path);
-    if (std.mem.eql(u8, e.key, "until")) return walkUntil(reader, e.value, a, key_path);
+    if (std.mem.eql(u8, e.key, "optional")) return walkOptional(ctx, e.value, key_path);
+    if (std.mem.eql(u8, e.key, "choice")) return walkChoice(ctx, e.value, key_path);
+    if (std.mem.eql(u8, e.key, "until")) return walkUntil(ctx, e.value, key_path);
     // fragment
-    const s = try stringOrFail(reader, e.value, key_path);
-    if (s.len == 0) return failAt(reader.diag, key_path, .string, error.InvalidTokenSection);
-    return .{ .fragment = try dupe(a, s) };
+    const s = try stringOrFail(ctx.r, e.value, key_path);
+    if (s.len == 0) return failAt(ctx.diag(), key_path, .string, error.InvalidTokenSection);
+    return .{ .fragment = try dupe(ctx.allocator, s) };
 }
 
 pub const KindValue = struct {
@@ -279,156 +238,77 @@ pub const KindValue = struct {
 
 /// Walks a kind value: a part, or a table whose part may carry a
 /// sibling `class` string (validated by the vocabulary layer).
-pub fn walkKindValue(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, base_path: []const u8) GrammarError!KindValue {
+pub fn walkKindValue(ctx: LoadCtx, node: ta.Node, base_path: []const u8) GrammarError!KindValue {
     if (node.tag() != .table) {
-        return .{ .part = try walkPart(reader, node, a, base_path), .class_name = null };
+        return .{ .part = try walkPart(ctx, node, base_path), .class_name = null };
     }
     var class_name: ?[]const u8 = null;
-    const part = try walkTable(reader, node, a, base_path, true, &class_name);
+    const part = try walkTable(ctx, node, base_path, true, &class_name);
     return .{ .part = part, .class_name = class_name };
 }
 
 /// Walks a value in a part-or-list position (an `optional` body or one
 /// choice alternative) into the part slice it denotes.
-fn walkPartOrList(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, path: []const u8) GrammarError![]const Part {
+fn walkPartOrList(ctx: LoadCtx, node: ta.Node, path: []const u8) GrammarError![]const Part {
     if (node.arrayValue()) |list| {
-        if (list.len() == 0) return failAt(reader.diag, path, .array, error.EmptyMatchList);
+        if (list.len() == 0) return failAt(ctx.diag(), path, .array, error.EmptyMatchList);
         if (list.len() == 1) {
-            const one = try a.alloc(Part, 1);
-            one[0] = try walkPart(reader, list.at(0), a, path);
+            const one = try ctx.allocator.alloc(Part, 1);
+            one[0] = try walkPart(ctx, list.at(0), path);
             return one;
         }
-        const kids = try a.alloc(Part, list.len());
+        const kids = try ctx.allocator.alloc(Part, list.len());
         for (kids, 0..) |*slot, i| {
-            slot.* = try walkPart(reader, list.at(i), a, try indexPath(a, path, i));
+            slot.* = try walkPart(ctx, list.at(i), try indexPath(ctx.allocator, path, i));
         }
         return kids;
     }
-    const one = try a.alloc(Part, 1);
-    one[0] = try walkPart(reader, node, a, path);
+    const one = try ctx.allocator.alloc(Part, 1);
+    one[0] = try walkPart(ctx, node, path);
     return one;
 }
 
-fn walkOptional(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, path: []const u8) GrammarError!Part {
-    return .{ .optional = try walkPartOrList(reader, node, a, path) };
+fn walkOptional(ctx: LoadCtx, node: ta.Node, path: []const u8) GrammarError!Part {
+    return .{ .optional = try walkPartOrList(ctx, node, path) };
 }
 
-fn walkChoice(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, path: []const u8) GrammarError!Part {
-    const list = node.arrayValue() orelse return failAt(reader.diag, path, .array, error.WrongValueType);
-    if (list.len() == 0) return failAt(reader.diag, path, .array, error.EmptyMatchList);
-    if (list.len() == 1) return walkPart(reader, list.at(0), a, path);
-    const alts = try a.alloc([]const Part, list.len());
+fn walkChoice(ctx: LoadCtx, node: ta.Node, path: []const u8) GrammarError!Part {
+    const list = node.arrayValue() orelse return failAt(ctx.diag(), path, .array, error.WrongValueType);
+    if (list.len() == 0) return failAt(ctx.diag(), path, .array, error.EmptyMatchList);
+    if (list.len() == 1) return walkPart(ctx, list.at(0), path);
+    const alts = try ctx.allocator.alloc([]const Part, list.len());
     for (alts, 0..) |*slot, i| {
-        slot.* = try walkPartOrList(reader, list.at(i), a, try indexPath(a, path, i));
+        slot.* = try walkPartOrList(ctx, list.at(i), try indexPath(ctx.allocator, path, i));
     }
     return .{ .choice = alts };
 }
 
-fn walkUntil(reader: ta.Reader, node: ta.Node, a: std.mem.Allocator, path: []const u8) GrammarError!Part {
+fn walkUntil(ctx: LoadCtx, node: ta.Node, path: []const u8) GrammarError!Part {
     if (node.stringValue()) |s| {
-        if (s.len == 0) return failAt(reader.diag, path, .string, error.EmptyUntilClose);
-        return .{ .until = .{ .close = try dupe(a, s), .escape = null } };
+        if (s.len == 0) return failAt(ctx.diag(), path, .string, error.EmptyUntilClose);
+        return .{ .until = .{ .close = try dupe(ctx.allocator, s), .escape = null } };
     }
-    if (node.tag() != .table) return failAt(reader.diag, path, .string, error.WrongValueType);
-    var it = try reader.tableEntries(node, .{ .name = "" });
+    if (node.tag() != .table) return failAt(ctx.diag(), path, .string, error.WrongValueType);
+    var it = try ctx.r.tableEntries(node, .{ .name = "" });
     var close: ?[]const u8 = null;
     var escape: ?u8 = null;
     while (it.next()) |e| {
         if (std.mem.eql(u8, e.key, "close")) {
-            const p = try joinPath(a, path, ".close");
-            const s = try stringOrFail(reader, e.value, p);
-            if (s.len == 0) return failAt(reader.diag, p, .string, error.EmptyUntilClose);
-            close = try dupe(a, s);
+            const p = try joinPath(ctx.allocator, path, ".close");
+            const s = try stringOrFail(ctx.r, e.value, p);
+            if (s.len == 0) return failAt(ctx.diag(), p, .string, error.EmptyUntilClose);
+            close = try dupe(ctx.allocator, s);
         } else if (std.mem.eql(u8, e.key, "escape")) {
-            const p = try joinPath(a, path, ".escape");
-            const s = try stringOrFail(reader, e.value, p);
-            if (s.len != 1) return failAt(reader.diag, p, .string, error.InvalidUntilEscape);
+            const p = try joinPath(ctx.allocator, path, ".escape");
+            const s = try stringOrFail(ctx.r, e.value, p);
+            if (s.len != 1) return failAt(ctx.diag(), p, .string, error.InvalidUntilEscape);
             escape = s[0];
         } else {
-            return failAt(reader.diag, try dotPath(a, path, e.key), .table, error.UnknownPartKey);
+            return failAt(ctx.diag(), try dotPath(ctx.allocator, path, e.key), .table, error.UnknownPartKey);
         }
     }
-    const c = close orelse return failAt(reader.diag, try joinPath(a, path, ".close"), .string, error.EmptyUntilClose);
+    const c = close orelse return failAt(ctx.diag(), try joinPath(ctx.allocator, path, ".close"), .string, error.EmptyUntilClose);
     return .{ .until = .{ .close = c, .escape = escape } };
-}
-
-// ---- printer ----------------------------------------------------------------
-
-fn printTomlString(w: anytype, s: []const u8) error{WriteFailed}!void {
-    try w.writeByte('"');
-    try json_escape.writeTomlEscaped(w, s);
-    try w.writeByte('"');
-}
-
-fn printPartList(w: anytype, parts: []const Part) error{ OutOfMemory, WriteFailed }!void {
-    try w.writeByte('[');
-    for (parts, 0..) |part, i| {
-        if (i > 0) try w.writeAll(", ");
-        try printPart(w, part);
-    }
-    try w.writeByte(']');
-}
-
-fn printPartOrList(w: anytype, parts: []const Part) error{ OutOfMemory, WriteFailed }!void {
-    if (parts.len == 1) {
-        try printPart(w, parts[0]);
-    } else {
-        try printPartList(w, parts);
-    }
-}
-
-/// Writes `part` as a TOML part value; the exact inverse of `walk`.
-pub fn printPart(w: anytype, part: Part) error{ OutOfMemory, WriteFailed }!void {
-    switch (part) {
-        .text => |s| try printTomlString(w, s),
-        .one_of => |cc| {
-            try w.writeAll("{ one_of = \"");
-            try writeSpecString(cc, w);
-            try w.writeAll("\" }");
-        },
-        .zero_or_more => |cc| {
-            try w.writeAll("{ zero_or_more = \"");
-            try writeSpecString(cc, w);
-            try w.writeAll("\" }");
-        },
-        .one_or_more => |cc| {
-            try w.writeAll("{ one_or_more = \"");
-            try writeSpecString(cc, w);
-            try w.writeAll("\" }");
-        },
-        .fragment => |name| {
-            try w.writeAll("{ fragment = ");
-            try printTomlString(w, name);
-            try w.writeAll(" }");
-        },
-        .until => |u| {
-            try w.writeAll("{ until = ");
-            if (u.escape) |esc| {
-                try w.writeAll("{ close = ");
-                try printTomlString(w, u.close);
-                try w.writeAll(", escape = ");
-                try printTomlString(w, &.{esc});
-                try w.writeAll(" } }");
-            } else {
-                try printTomlString(w, u.close);
-                try w.writeAll(" }");
-            }
-        },
-        .optional => |parts| {
-            try w.writeAll("{ optional = ");
-            try printPartOrList(w, parts);
-            try w.writeAll(" }");
-        },
-        .choice => |alts| {
-            try w.writeAll("{ choice = [");
-            for (alts, 0..) |alt, i| {
-                if (i > 0) try w.writeAll(", ");
-                try printPartOrList(w, alt);
-            }
-            try w.writeAll("] }");
-        },
-        .seq => |parts| try printPartList(w, parts),
-    }
 }
 
 // ---- fragment table checks and resolution -----------------------------------

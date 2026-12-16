@@ -105,6 +105,27 @@ Feature: parse output framing
       { "events": [ { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
       """
     And stderr is empty
+  Scenario: unknown grammar keys are accepted
+    When I run "parse - -g tests/fixtures/grammars/unknown_keys.toml --names-only" with stdin:
+      """
+      fn alpha() void {}
+      fn beta() void {}
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      alpha
+      beta
+      """
+    And stderr is empty
+  Scenario: unknown pattern key does not filter an indented function
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars/unknown_keys.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 33, "end": 40, "line": 3, "confidence": 1.00, "col": 4, "name": "add" } ] }
+      """
+    And stderr is empty
   Scenario: erlang grammar with column-0 position filtering
     When I run "parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml"
     Then the exit code is 0

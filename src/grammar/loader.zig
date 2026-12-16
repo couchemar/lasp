@@ -1,11 +1,17 @@
-const json_escape = @import("../output/json_escape.zig");
+const load_ctx = @import("load_ctx.zig");
+const schema = @import("grammar_schema");
 const std = @import("std");
 const toml_access = @import("toml_access.zig");
 const types = @import("types.zig");
 const Node = toml_access.Node;
 const Reader = toml_access.Reader;
+const LoadCtx = load_ctx.LoadCtx;
+/// The `Key` of the Schema_Table row `name` in `table` (compile error for
+/// an unknown name).
+fn rowKey(comptime table: schema.Table, comptime name: []const u8) toml_access.Key {
+    return comptime LoadCtx.key(schema.get(table, name));
+}
 pub const Diagnostic = toml_access.Diagnostic;
-const token_parts = @import("token_parts.zig");
 const token_vocab = @import("token_vocab.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
 const TokenKind = tokenizer.TokenKind;
@@ -23,7 +29,6 @@ pub const EvidenceWeights = struct {
 
 pub const Grammar = struct {
     language: ?[]const u8,
-    keyword_categories: []const KeywordCategory,
     keyword_table: []const []const u8,
     patterns: []const Pattern,
     blocks: BlockConfig,
@@ -32,9 +37,6 @@ pub const Grammar = struct {
     /// The resolved token vocabulary every grammar tokenizes with (the
     /// `c_family` Preset when `[tokens]` is absent).
     tokens: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} },
-    /// The declared `[tokens]` section beside the resolved vocabulary
-    /// (read by `formatGrammar`); empty when the grammar declares none.
-    tokens_declared: token_vocab.Declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{}, .frags = &.{} },
     /// File extensions this grammar applies to in `parse-dir` mode. Empty
     /// means the grammar matches no files (absent `[language]` / absent
     /// `extensions` / `extensions = []` all yield the empty slice).
@@ -42,11 +44,6 @@ pub const Grammar = struct {
     /// `[language] role = "prose"`: this grammar detects prose and never
     /// competes as a Language in region discovery.
     prose_role: bool = false,
-};
-
-pub const KeywordCategory = struct {
-    name: []const u8,
-    keywords: []const []const u8,
 };
 
 pub const PositionConstraint = enum {
@@ -207,7 +204,7 @@ fn vocabKindRef(name: []const u8, vocab: *const token_vocab.Vocabulary) ?KindRef
 }
 
 /// Maps a vocabulary kind index back to its declared name for serialization.
-fn vocabKindName(grammar: Grammar, id: usize) []const u8 {
+pub fn vocabKindName(grammar: Grammar, id: usize) []const u8 {
     if (grammar.tokens.kinds.len > id) return grammar.tokens.kinds[id].name;
     return "identifier";
 }
@@ -235,21 +232,20 @@ fn parseCaptureTail(tail: []const u8, vocab: *const token_vocab.Vocabulary) Gram
 /// Absent/invalid-length-0 ⇒ null (byte-identical path). Runs after captures
 /// and count specs exist so field-collision checks see both lists.
 fn parseExtentSpec(
-    r: Reader,
+    ctx: LoadCtx,
     pattern_table: Node,
     captures: []const Capture,
     count_specs: []const CountSpec,
-    allocator: std.mem.Allocator,
 ) GrammarError!?ExtentSpec {
-    const extent_list = (try r.optTableArray(pattern_table, .{ .name = "extent", .path = "patterns[].extent" })) orelse return null;
+    const extent_list = (try ctx.r.optTableArray(pattern_table, .{ .name = "extent", .path = "patterns[].extent" })) orelse return null;
     if (extent_list.len() > 1) return error.TooManyExtentTables;
     if (extent_list.len() == 0) return null;
     const et = extent_list.at(0);
 
-    const field_str = try r.reqString(et, .{ .name = "field", .invalid = error.InvalidExtentField }, error.InvalidExtentField);
+    const field_str = try ctx.r.reqString(et, .{ .name = "field", .invalid = error.InvalidExtentField }, error.InvalidExtentField);
     if (field_str.len == 0 or field_str.len > 64) return error.InvalidExtentField;
-    try rejectReserved(r, field_str, error.ReservedFieldName);
-    const field = try allocator.dupe(u8, field_str);
+    try rejectReserved(ctx.r, field_str, error.ReservedFieldName);
+    const field = try ctx.allocator.dupe(u8, field_str);
 
     const has_open = et.has("open");
     const has_close = et.has("close");
@@ -269,22 +265,22 @@ fn parseExtentSpec(
         var terminator: []const u8 = "";
         var terminator_capture: ?[]const u8 = null;
         if (has_terminator) {
-            const term_str = try r.reqString(et, .{ .name = "terminator", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
+            const term_str = try ctx.r.reqString(et, .{ .name = "terminator", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
             if (term_str.len == 0 or term_str.len > 8) return error.InvalidExtentDelimiter;
-            terminator = try allocator.dupe(u8, term_str);
+            terminator = try ctx.allocator.dupe(u8, term_str);
         } else {
-            const cap_name = try r.reqString(et, .{ .name = "terminator_capture", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
+            const cap_name = try ctx.r.reqString(et, .{ .name = "terminator_capture", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
             if (cap_name.len == 0) return error.InvalidExtentDelimiter;
             var found = false;
             for (captures) |cap| {
                 if (std.mem.eql(u8, cap.field_name, cap_name)) found = true;
             }
             if (!found) return error.TerminatorCaptureNotCapture;
-            terminator_capture = try allocator.dupe(u8, cap_name);
+            terminator_capture = try ctx.allocator.dupe(u8, cap_name);
         }
         var at_column: ?u16 = null;
         if (has_at_column) {
-            const col = (try r.optInt(et, .{ .name = "at_column", .invalid = error.InvalidExtentAtColumn }, 0, 65535)).?;
+            const col = (try ctx.r.optInt(et, .{ .name = "at_column", .invalid = error.InvalidExtentAtColumn }, 0, 65535)).?;
             at_column = std.math.cast(u16, col) orelse return error.InvalidExtentAtColumn;
         }
         break :blk .{ .terminator = .{
@@ -293,13 +289,13 @@ fn parseExtentSpec(
             .at_column = at_column,
         } };
     } else blk: {
-        const open_str = try r.reqString(et, .{ .name = "open", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
-        const close_str = try r.reqString(et, .{ .name = "close", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
+        const open_str = try ctx.r.reqString(et, .{ .name = "open", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
+        const close_str = try ctx.r.reqString(et, .{ .name = "close", .invalid = error.InvalidExtentDelimiter }, error.InvalidExtentDelimiter);
         if (open_str.len == 0 or open_str.len > 8) return error.InvalidExtentDelimiter;
         if (close_str.len == 0 or close_str.len > 8) return error.InvalidExtentDelimiter;
         break :blk .{ .balanced = .{
-            .open = try allocator.dupe(u8, open_str),
-            .close = try allocator.dupe(u8, close_str),
+            .open = try ctx.allocator.dupe(u8, open_str),
+            .close = try ctx.allocator.dupe(u8, close_str),
         } };
     };
 
@@ -317,28 +313,27 @@ fn parseExtentSpec(
 /// an extent on the same pattern (the Interior is the extent's interior) and,
 /// when `label` is present, that it names a declared capture.
 fn parseEmbedSpec(
-    r: Reader,
+    ctx: LoadCtx,
     pattern_table: Node,
     captures: []const Capture,
     extent: ?ExtentSpec,
-    allocator: std.mem.Allocator,
 ) GrammarError!?EmbedSpec {
-    const embed_list = (try r.optTableArray(pattern_table, .{ .name = "embed", .path = "patterns[].embed" })) orelse return null;
+    const embed_list = (try ctx.r.optTableArray(pattern_table, .{ .name = "embed", .path = "patterns[].embed" })) orelse return null;
     if (embed_list.len() > 1) return error.DuplicateEmbedTable;
     if (embed_list.len() == 0) return null;
     if (extent == null) return error.EmbedWithoutExtent;
     const et = embed_list.at(0);
 
-    const label = if (try r.optString(et, .{ .name = "label", .path = "patterns[].embed.label" })) |name| blk: {
+    const label = if (try ctx.r.optString(et, .{ .name = "label", .path = "patterns[].embed.label" })) |name| blk: {
         var found = false;
         for (captures) |cap| {
             if (std.mem.eql(u8, cap.field_name, name)) found = true;
         }
         if (!found) return error.EmbedLabelNotCapture;
-        break :blk try allocator.dupe(u8, name);
+        break :blk try ctx.allocator.dupe(u8, name);
     } else null;
 
-    const from = if (try r.optString(et, .{ .name = "from", .path = "patterns[].embed.from" })) |value| blk: {
+    const from = if (try ctx.r.optString(et, .{ .name = "from", .path = "patterns[].embed.from" })) |value| blk: {
         if (std.mem.eql(u8, value, "next_line")) break :blk EmbedFrom.next_line;
         if (std.mem.eql(u8, value, "end")) break :blk EmbedFrom.end;
         return error.InvalidEmbedFrom;
@@ -415,22 +410,17 @@ pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.me
     return .{ .element = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = try allocator.dupe(u8, s) } }, .is_optional = optional }, .capture = null };
 }
 
-const TokensLoad = struct { vocab: token_vocab.Vocabulary, declared: token_vocab.Declared };
-
-/// The grammar's resolved token vocabulary plus its declared section: the
-/// `c_family` Preset when `[tokens]` is absent, otherwise the declared
-/// section resolved over its `extends` base (no base when `extends` is
-/// absent).
-fn loadTokens(r: Reader, root: Node, allocator: std.mem.Allocator, keyword_table: []const []const u8, diag: *Diagnostic) GrammarError!TokensLoad {
-    const empty_declared: token_vocab.Declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{}, .frags = &.{} };
-    const tokens_node = (try r.optTable(root, .{ .name = "tokens", .path = "tokens" })) orelse {
-        return .{ .vocab = try token_vocab.loadPreset(allocator, "c_family", diag), .declared = empty_declared };
+/// The grammar's resolved token vocabulary: the `c_family` Preset when
+/// `[tokens]` is absent, otherwise the declared section resolved over its
+/// `extends` base (no base when `extends` is absent).
+fn loadTokens(ctx: LoadCtx, root: Node, keyword_table: []const []const u8) GrammarError!token_vocab.Vocabulary {
+    const tokens_node = (try ctx.r.optTable(root, rowKey(schema.root, "tokens"))) orelse {
+        return token_vocab.loadPreset(ctx.allocator, "c_family", ctx.diag());
     };
-    const declared = try token_vocab.parseTokensSection(r, tokens_node, allocator, diag);
+    const declared = try token_vocab.parseTokensSection(ctx, tokens_node);
     var preset: ?token_vocab.Vocabulary = null;
-    if (declared.preset_name) |name| preset = try token_vocab.loadPreset(allocator, name, diag);
-    const vocab = try token_vocab.resolveVocabulary(allocator, if (preset) |*p| p else null, declared, keyword_table, diag);
-    return .{ .vocab = vocab, .declared = declared };
+    if (declared.preset_name) |name| preset = try token_vocab.loadPreset(ctx.allocator, name, ctx.diag());
+    return token_vocab.resolveVocabulary(ctx.allocator, if (preset) |*p| p else null, declared, keyword_table, ctx.diag());
 }
 
 /// Parses a TOML grammar file from bytes into a Grammar struct.
@@ -444,29 +434,27 @@ pub fn parseGrammar(source: []const u8, allocator: std.mem.Allocator) GrammarErr
 
 /// Same as `parseGrammar`, and fills `diag` when the error is `WrongValueType`.
 pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: *Diagnostic) GrammarError!Grammar {
-    const r = Reader{ .diag = diag };
+    const ctx = LoadCtx.init(diag, allocator);
     var doc = try toml_access.parseDocument(allocator, source);
     defer doc.deinit();
 
-    const root = Node.wrap(doc.root);
+    const root = ctx.enter(schema.root, Node.wrap(doc.root));
 
-    const language = try parseLanguageSection(r, root, allocator);
-    const keywords = try parseKeywordsSection(r, root, allocator);
-    const tokens_loaded = try loadTokens(r, root, allocator, keywords.keywords, diag);
-    const patterns = try parsePatternsSection(r, root, allocator, &tokens_loaded.vocab);
-    const blocks = try parseBlocksSection(r, root, allocator);
-    const comments = try parseCommentsSection(r, root, allocator);
+    const language = try parseLanguageSection(ctx, root);
+    const keyword_table = try parseKeywordsSection(ctx, root);
+    const tokens_vocab = try loadTokens(ctx, root, keyword_table);
+    const patterns = try parsePatternsSection(ctx, root, &tokens_vocab);
+    const blocks = try parseBlocksSection(ctx, root);
+    const comments = try parseCommentsSection(ctx, root);
 
     return Grammar{
         .language = language.name,
-        .keyword_categories = keywords.categories,
-        .keyword_table = keywords.keywords,
+        .keyword_table = keyword_table,
         .patterns = patterns,
         .blocks = blocks,
-        .weights = try parseWeightsSection(r, root),
+        .weights = try parseWeightsSection(ctx, root),
         .comments = comments,
-        .tokens = tokens_loaded.vocab,
-        .tokens_declared = tokens_loaded.declared,
+        .tokens = tokens_vocab,
         .extensions = language.extensions,
         .prose_role = language.prose_role,
     };
@@ -480,38 +468,32 @@ const LanguageSection = struct {
     prose_role: bool,
 };
 
-/// The `[keywords]` section: per-category tables plus the flattened table.
-const KeywordsSection = struct {
-    categories: []const KeywordCategory,
-    keywords: []const []const u8,
-};
-
-fn parseLanguageSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!LanguageSection {
-    const lang_table = try r.optTable(root, .{ .name = "language", .path = "language" });
+fn parseLanguageSection(ctx: LoadCtx, root: Node) GrammarError!LanguageSection {
+    const lang_table = if (try ctx.r.optTable(root, rowKey(schema.root, "language"))) |lt| ctx.enter(schema.language, lt) else null;
     const language_name: ?[]const u8 = if (lang_table) |lt| blk: {
-        if (try r.optString(lt, .{ .name = "name", .path = "[language] name" })) |name_val| {
+        if (try ctx.r.optString(lt, rowKey(schema.language, "name"))) |name_val| {
             if (std.mem.trim(u8, name_val, " \t\r\n").len == 0) return error.EmptyLanguageName;
-            break :blk try allocator.dupe(u8, name_val);
+            break :blk try ctx.allocator.dupe(u8, name_val);
         }
         break :blk null;
     } else null;
 
     const extensions = blk: {
         if (lang_table) |lt| {
-            if (try r.optStringArray(lt, .{ .name = "extensions", .invalid = error.InvalidExtensionsList }, allocator)) |items| {
-                defer allocator.free(items);
+            if (try ctx.r.optStringArray(lt, rowKey(schema.language, "extensions"), ctx.allocator)) |items| {
+                defer ctx.allocator.free(items);
                 var exts: std.ArrayList([]const u8) = .empty;
                 for (items) |item| {
                     if (item.len == 0) return error.InvalidExtensionsList;
-                    try exts.append(allocator, try allocator.dupe(u8, item));
+                    try exts.append(ctx.allocator, try ctx.allocator.dupe(u8, item));
                 }
-                break :blk try exts.toOwnedSlice(allocator);
+                break :blk try exts.toOwnedSlice(ctx.allocator);
             }
         }
         break :blk &.{};
     };
     const prose_role = if (lang_table) |lt| blk: {
-        const role = try r.optString(lt, .{ .name = "role", .path = "[language] role" });
+        const role = try ctx.r.optString(lt, rowKey(schema.language, "role"));
         if (role) |value| {
             if (std.mem.eql(u8, value, "prose")) break :blk true;
             return error.InvalidLanguageRole;
@@ -521,101 +503,90 @@ fn parseLanguageSection(r: Reader, root: Node, allocator: std.mem.Allocator) Gra
     return .{ .name = language_name, .extensions = extensions, .prose_role = prose_role };
 }
 
-fn parseKeywordsSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!KeywordsSection {
-    var categories: std.ArrayList(KeywordCategory) = .empty;
+fn parseKeywordsSection(ctx: LoadCtx, root: Node) GrammarError![]const []const u8 {
     var all_keywords: std.ArrayList([]const u8) = .empty;
 
-    const keywords_key: toml_access.Key = .{ .name = "keywords", .path = "keywords" };
-    if (try r.optTable(root, keywords_key)) |kw_table| {
-        var kw_it = try r.tableEntries(kw_table, keywords_key);
+    const keywords_key = rowKey(schema.root, "keywords");
+    if (try ctx.r.optTable(root, keywords_key)) |keywords_node| {
+        const kw_table = ctx.enter(schema.keywords, keywords_node);
+        var kw_it = try ctx.r.tableEntries(kw_table, keywords_key);
         while (kw_it.next()) |entry| {
             var path_buf: [128]u8 = undefined;
-            const kw_path = std.fmt.bufPrint(&path_buf, "[keywords] {s}", .{entry.key}) catch "[keywords]";
-            const items = (try r.optStringArray(kw_table, .{ .name = entry.key, .path = kw_path }, allocator)).?;
-            defer allocator.free(items);
-            var kws: std.ArrayList([]const u8) = .empty;
+            const kw_path = std.fmt.bufPrint(&path_buf, schema.keywords.open_keys.?.path_prefix ++ "{s}", .{entry.key}) catch "[keywords]";
+            const items = (try ctx.r.optStringArray(kw_table, .{ .name = entry.key, .path = kw_path }, ctx.allocator)).?;
+            defer ctx.allocator.free(items);
             for (items) |item| {
-                const kw = try allocator.dupe(u8, item);
-                try kws.append(allocator, kw);
-                try all_keywords.append(allocator, kw);
+                const kw = try ctx.allocator.dupe(u8, item);
+                try all_keywords.append(ctx.allocator, kw);
             }
-            try categories.append(allocator, .{
-                .name = try allocator.dupe(u8, entry.key),
-                .keywords = try kws.toOwnedSlice(allocator),
-            });
         }
     }
-    return .{
-        .categories = try categories.toOwnedSlice(allocator),
-        .keywords = try all_keywords.toOwnedSlice(allocator),
-    };
+    return all_keywords.toOwnedSlice(ctx.allocator);
 }
 
 fn parsePatternsSection(
-    r: Reader,
+    ctx: LoadCtx,
     root: Node,
-    allocator: std.mem.Allocator,
     tokens_vocab: *const token_vocab.Vocabulary,
 ) GrammarError![]const Pattern {
-    const patterns_list = try r.reqTableArray(root, .{ .name = "patterns", .path = "patterns" }, error.MissingPatterns);
+    const patterns_list = try ctx.r.reqTableArray(root, rowKey(schema.root, "patterns"), error.MissingPatterns);
     var patterns: std.ArrayList(Pattern) = .empty;
 
     for (0..patterns_list.len()) |pattern_idx| {
-        try patterns.append(allocator, try parsePattern(r, patterns_list.at(pattern_idx), allocator, tokens_vocab));
+        try patterns.append(ctx.allocator, try parsePattern(ctx, patterns_list.at(pattern_idx), tokens_vocab));
     }
-    return try patterns.toOwnedSlice(allocator);
+    return try patterns.toOwnedSlice(ctx.allocator);
 }
 
 fn parsePattern(
-    r: Reader,
+    ctx: LoadCtx,
     pattern_table: Node,
-    allocator: std.mem.Allocator,
     tokens_vocab: *const token_vocab.Vocabulary,
 ) GrammarError!Pattern {
-    const type_name = if (try r.optString(pattern_table, .{ .name = "type", .path = "patterns[].type" })) |t|
-        try allocator.dupe(u8, t)
+    const type_name = if (try ctx.r.optString(pattern_table, .{ .name = "type", .path = "patterns[].type" })) |t|
+        try ctx.allocator.dupe(u8, t)
     else
         return error.MissingPatterns;
 
     const seq_key: toml_access.Key = .{ .name = "sequence", .path = "patterns[].sequence" };
-    const seq_val = (try r.optArrayExpecting(pattern_table, seq_key, .string_array)) orelse return error.EmptyPatternSequence;
+    const seq_val = (try ctx.r.optArrayExpecting(pattern_table, seq_key, .string_array)) orelse return error.EmptyPatternSequence;
     if (seq_val.len() == 0) return error.EmptyPatternSequence;
 
     var matchers: std.ArrayList(SequenceElement) = .empty;
     var captures: std.ArrayList(Capture) = .empty;
 
     for (0..seq_val.len()) |idx| {
-        const item = try r.stringItemOf(seq_val.at(idx), seq_key);
-        const result = try parseSequenceElementV(item, idx, allocator, tokens_vocab);
-        try matchers.append(allocator, result.element);
+        const item = try ctx.r.stringItemOf(seq_val.at(idx), seq_key);
+        const result = try parseSequenceElementV(item, idx, ctx.allocator, tokens_vocab);
+        try matchers.append(ctx.allocator, result.element);
         if (result.capture) |cap| {
-            try rejectReserved(r, cap.field_name, error.ReservedCaptureName);
-            try captures.append(allocator, cap);
+            try rejectReserved(ctx.r, cap.field_name, error.ReservedCaptureName);
+            try captures.append(ctx.allocator, cap);
         }
     }
 
     // Phase B: [[patterns.capture]] tables — attach separator/suffix to a
     // field already declared bare in `sequence`.
-    try applyCaptureTables(r, pattern_table, captures.items, allocator);
+    try applyCaptureTables(ctx, pattern_table, captures.items);
 
     // Phase C: [[patterns.count]] tables.
-    const count_specs = try parseCountTables(r, pattern_table, captures.items, allocator);
+    const count_specs = try parseCountTables(ctx, pattern_table, captures.items);
 
     // Phase D: [[patterns.extent]] tables (validated after captures and
     // count specs exist so field collisions are caught deterministically).
-    const extent_spec = try parseExtentSpec(r, pattern_table, captures.items, count_specs, allocator);
-    const embed_spec = try parseEmbedSpec(r, pattern_table, captures.items, extent_spec, allocator);
+    const extent_spec = try parseExtentSpec(ctx, pattern_table, captures.items, count_specs);
+    const embed_spec = try parseEmbedSpec(ctx, pattern_table, captures.items, extent_spec);
 
     return .{
         .type_name = type_name,
-        .sequence = try matchers.toOwnedSlice(allocator),
-        .captures = try captures.toOwnedSlice(allocator),
+        .sequence = try matchers.toOwnedSlice(ctx.allocator),
+        .captures = try captures.toOwnedSlice(ctx.allocator),
         .count_specs = count_specs,
         .extent = extent_spec,
         .embed = embed_spec,
-        .position = try parsePatternPosition(r, pattern_table),
-        .prior = try parsePatternPrior(r, pattern_table),
-        .constraints = try parsePatternConstraints(r, pattern_table, allocator),
+        .position = try parsePatternPosition(ctx.r, pattern_table),
+        .prior = try parsePatternPrior(ctx.r, pattern_table),
+        .constraints = try parsePatternConstraints(ctx, pattern_table),
     };
 }
 
@@ -628,15 +599,14 @@ fn rejectReserved(r: Reader, name: []const u8, err: GrammarError) GrammarError!v
 }
 
 fn applyCaptureTables(
-    r: Reader,
+    ctx: LoadCtx,
     pattern_table: Node,
     captures: []Capture,
-    allocator: std.mem.Allocator,
 ) GrammarError!void {
-    if (try r.optTableArray(pattern_table, .{ .name = "capture", .path = "patterns[].capture" })) |capture_val| {
+    if (try ctx.r.optTableArray(pattern_table, .{ .name = "capture", .path = "patterns[].capture" })) |capture_val| {
         for (0..capture_val.len()) |ct_idx| {
             const ct = capture_val.at(ct_idx);
-            const field = try r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCaptureTable }, error.InvalidCaptureTable);
+            const field = try ctx.r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCaptureTable }, error.InvalidCaptureTable);
             if (field.len == 0) return error.InvalidCaptureTable;
 
             var found = false;
@@ -646,13 +616,13 @@ fn applyCaptureTables(
                     const sep_has = ct.has("separator");
                     const suf_has = ct.has("suffix");
                     if (!sep_has and !suf_has) return error.InvalidCaptureTable;
-                    if (try r.optString(ct, .{ .name = "separator", .invalid = error.InvalidCaptureTable })) |sep| {
+                    if (try ctx.r.optString(ct, .{ .name = "separator", .invalid = error.InvalidCaptureTable })) |sep| {
                         if (sep.len == 0 or sep.len > 8) return error.InvalidCaptureTable;
-                        cap.separator = try allocator.dupe(u8, sep);
+                        cap.separator = try ctx.allocator.dupe(u8, sep);
                     }
-                    if (try r.optString(ct, .{ .name = "suffix", .invalid = error.InvalidCaptureTable })) |suf| {
+                    if (try ctx.r.optString(ct, .{ .name = "suffix", .invalid = error.InvalidCaptureTable })) |suf| {
                         if (suf.len == 0 or suf.len > 8) return error.InvalidCaptureTable;
-                        cap.suffix_set = try allocator.dupe(u8, suf);
+                        cap.suffix_set = try ctx.allocator.dupe(u8, suf);
                     }
                     found = true;
                     break;
@@ -664,19 +634,18 @@ fn applyCaptureTables(
 }
 
 fn parseCountTables(
-    r: Reader,
+    ctx: LoadCtx,
     pattern_table: Node,
     captures: []const Capture,
-    allocator: std.mem.Allocator,
 ) GrammarError![]const CountSpec {
     var count_specs: std.ArrayList(CountSpec) = .empty;
-    if (try r.optTableArray(pattern_table, .{ .name = "count", .path = "patterns[].count" })) |count_val| {
+    if (try ctx.r.optTableArray(pattern_table, .{ .name = "count", .path = "patterns[].count" })) |count_val| {
         if (count_val.len() > 16) return error.TooManyCountTables;
         for (0..count_val.len()) |ct_idx| {
             const ct = count_val.at(ct_idx);
-            const field = try r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCountTable }, error.InvalidCountTable);
+            const field = try ctx.r.reqString(ct, .{ .name = "field", .invalid = error.InvalidCountTable }, error.InvalidCountTable);
             if (field.len == 0) return error.InvalidCountTable;
-            try rejectReserved(r, field, error.ReservedFieldName);
+            try rejectReserved(ctx.r, field, error.ReservedFieldName);
 
             for (captures) |cap| {
                 if (std.mem.eql(u8, cap.field_name, field)) return error.DuplicateCountField;
@@ -688,28 +657,28 @@ fn parseCountTables(
             var open: []const u8 = "";
             var close: []const u8 = "";
             var separator: []const u8 = "";
-            if (try r.optString(ct, .{ .name = "open", .invalid = error.InvalidCountTable })) |v| {
+            if (try ctx.r.optString(ct, .{ .name = "open", .invalid = error.InvalidCountTable })) |v| {
                 if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                open = try allocator.dupe(u8, v);
+                open = try ctx.allocator.dupe(u8, v);
             } else return error.InvalidCountTable;
-            if (try r.optString(ct, .{ .name = "close", .invalid = error.InvalidCountTable })) |v| {
+            if (try ctx.r.optString(ct, .{ .name = "close", .invalid = error.InvalidCountTable })) |v| {
                 if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                close = try allocator.dupe(u8, v);
+                close = try ctx.allocator.dupe(u8, v);
             } else return error.InvalidCountTable;
-            if (try r.optString(ct, .{ .name = "separator", .invalid = error.InvalidCountTable })) |v| {
+            if (try ctx.r.optString(ct, .{ .name = "separator", .invalid = error.InvalidCountTable })) |v| {
                 if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                separator = try allocator.dupe(u8, v);
+                separator = try ctx.allocator.dupe(u8, v);
             } else return error.InvalidCountTable;
 
-            try count_specs.append(allocator, .{
-                .field = try allocator.dupe(u8, field),
+            try count_specs.append(ctx.allocator, .{
+                .field = try ctx.allocator.dupe(u8, field),
                 .open = open,
                 .close = close,
                 .separator = separator,
             });
         }
     }
-    return try count_specs.toOwnedSlice(allocator);
+    return try count_specs.toOwnedSlice(ctx.allocator);
 }
 
 fn parsePatternPosition(r: Reader, pattern_table: Node) GrammarError!?PositionConstraint {
@@ -729,32 +698,31 @@ fn parsePatternPrior(r: Reader, pattern_table: Node) GrammarError!f32 {
 }
 
 fn parsePatternConstraints(
-    r: Reader,
+    ctx: LoadCtx,
     pattern_table: Node,
-    allocator: std.mem.Allocator,
 ) GrammarError![]const Constraint {
     // Reject deprecated fields
     if (pattern_table.has("exclude")) return error.DeprecatedField;
     if (pattern_table.has("not_preceded_by")) return error.DeprecatedField;
 
-    if (try r.optTableArray(pattern_table, .{ .name = "constraints", .path = "patterns[].constraints" })) |constraints_val| {
+    if (try ctx.r.optTableArray(pattern_table, .{ .name = "constraints", .path = "patterns[].constraints" })) |constraints_val| {
         var constraint_list: std.ArrayList(Constraint) = .empty;
         for (0..constraints_val.len()) |ct_idx| {
             const ct = constraints_val.at(ct_idx);
             // Parse type
-            const type_str = try r.reqString(ct, .{ .name = "type", .invalid = error.InvalidConstraintType }, error.InvalidConstraintType);
+            const type_str = try ctx.r.reqString(ct, .{ .name = "type", .invalid = error.InvalidConstraintType }, error.InvalidConstraintType);
             const constraint_type: ConstraintType = if (std.mem.eql(u8, type_str, "not"))
                 .not
             else
                 return error.InvalidConstraintType;
 
             // Parse depth
-            const depth_val = (try r.optInt(ct, .{ .name = "depth", .invalid = error.InvalidConstraintDepth }, 0, 255)) orelse return error.InvalidConstraintDepth;
+            const depth_val = (try ctx.r.optInt(ct, .{ .name = "depth", .invalid = error.InvalidConstraintDepth }, 0, 255)) orelse return error.InvalidConstraintDepth;
             const depth: u8 = std.math.cast(u8, depth_val) orelse return error.InvalidConstraintDepth;
 
             // Parse field (optional)
-            const field: ?[]const u8 = if (try r.optString(ct, .{ .name = "field", .invalid = error.InvalidConstraintField })) |f|
-                try allocator.dupe(u8, f)
+            const field: ?[]const u8 = if (try ctx.r.optString(ct, .{ .name = "field", .invalid = error.InvalidConstraintField })) |f|
+                try ctx.allocator.dupe(u8, f)
             else
                 null;
 
@@ -764,43 +732,45 @@ fn parsePatternConstraints(
 
             // Parse values
             const values_key: toml_access.Key = .{ .name = "values", .invalid = error.InvalidConstraintValues };
-            const values_val = (try r.optArray(ct, values_key)) orelse return error.InvalidConstraintValues;
+            const values_val = (try ctx.r.optArray(ct, values_key)) orelse return error.InvalidConstraintValues;
             if (values_val.len() == 0) return error.InvalidConstraintValues;
             var vals: std.ArrayList([]const u8) = .empty;
             for (0..values_val.len()) |vi| {
-                const item = try r.stringOf(values_val.at(vi), values_key);
-                try vals.append(allocator, try allocator.dupe(u8, item));
+                const item = try ctx.r.stringOf(values_val.at(vi), values_key);
+                try vals.append(ctx.allocator, try ctx.allocator.dupe(u8, item));
             }
 
-            try constraint_list.append(allocator, .{
+            try constraint_list.append(ctx.allocator, .{
                 .type = constraint_type,
                 .depth = depth,
                 .field = field,
-                .values = try vals.toOwnedSlice(allocator),
+                .values = try vals.toOwnedSlice(ctx.allocator),
             });
         }
-        return try constraint_list.toOwnedSlice(allocator);
+        return try constraint_list.toOwnedSlice(ctx.allocator);
     }
     return &.{};
 }
 
-fn parseBlocksSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!BlockConfig {
+fn parseBlocksSection(ctx: LoadCtx, root: Node) GrammarError!BlockConfig {
     var blocks = BlockConfig{};
-    if (try r.optTable(root, .{ .name = "blocks", .path = "blocks" })) |blocks_table| {
-        if (try r.optString(blocks_table, .{ .name = "open", .path = "[blocks] open" })) |v| {
-            if (v.len > 0) blocks.open = try allocator.dupe(u8, v);
+    if (try ctx.r.optTable(root, rowKey(schema.root, "blocks"))) |blocks_node| {
+        const blocks_table = ctx.enter(schema.blocks, blocks_node);
+        if (try ctx.r.optString(blocks_table, rowKey(schema.blocks, "open"))) |v| {
+            if (v.len > 0) blocks.open = try ctx.allocator.dupe(u8, v);
         }
-        if (try r.optString(blocks_table, .{ .name = "close", .path = "[blocks] close" })) |v| {
-            if (v.len > 0) blocks.close = try allocator.dupe(u8, v);
+        if (try ctx.r.optString(blocks_table, rowKey(schema.blocks, "close"))) |v| {
+            if (v.len > 0) blocks.close = try ctx.allocator.dupe(u8, v);
         }
-        if (try r.optBool(blocks_table, .{ .name = "indentation", .path = "[blocks] indentation" })) |v| blocks.indentation = v;
+        if (try ctx.r.optBool(blocks_table, rowKey(schema.blocks, "indentation"))) |v| blocks.indentation = v;
     }
     return blocks;
 }
 
-fn parseCommentsSection(r: Reader, root: Node, allocator: std.mem.Allocator) GrammarError!CommentConfig {
+fn parseCommentsSection(ctx: LoadCtx, root: Node) GrammarError!CommentConfig {
     var comments = CommentConfig{};
-    if (try r.optTable(root, .{ .name = "comments", .path = "comments" })) |comments_node| {
+    if (try ctx.r.optTable(root, rowKey(schema.root, "comments"))) |comments_table| {
+        const comments_node = ctx.enter(schema.comments, comments_table);
         // Explicit [comments] section exists, so we start with empty config
         // (overrides defaults)
         comments = .{
@@ -810,31 +780,33 @@ fn parseCommentsSection(r: Reader, root: Node, allocator: std.mem.Allocator) Gra
         };
 
         // Parse line comment prefixes
-        const line_key: toml_access.Key = .{ .name = "line", .invalid = error.InvalidCommentLineType };
-        if (try r.optArray(comments_node, line_key)) |line_val| {
+        const line_key = rowKey(schema.comments, "line");
+        if (try ctx.r.optArray(comments_node, line_key)) |line_val| {
             if (line_val.len() > 16) return error.TooManyLinePrefixes;
 
             var line_prefixes: std.ArrayList([]const u8) = .empty;
             for (0..line_val.len()) |i| {
-                const prefix = try r.stringOf(line_val.at(i), line_key);
+                const prefix = try ctx.r.stringOf(line_val.at(i), line_key);
                 if (prefix.len == 0) continue; // Skip empty entries
                 if (prefix.len > 8) return error.CommentPrefixTooLong;
-                try line_prefixes.append(allocator, try allocator.dupe(u8, prefix));
+                try line_prefixes.append(ctx.allocator, try ctx.allocator.dupe(u8, prefix));
             }
-            comments.line_prefixes = try line_prefixes.toOwnedSlice(allocator);
+            comments.line_prefixes = try line_prefixes.toOwnedSlice(ctx.allocator);
         }
         // else: no line key -> line_prefixes stays empty (already set above)
 
         // Parse block comment delimiters
-        const has_open = comments_node.has("block_open");
-        const has_close = comments_node.has("block_close");
+        const open_key = rowKey(schema.comments, "block_open");
+        const close_key = rowKey(schema.comments, "block_close");
+        const has_open = comments_node.has(open_key.name);
+        const has_close = comments_node.has(close_key.name);
 
         if (has_open and !has_close) return error.UnpairedBlockDelimiter;
         if (!has_open and has_close) return error.UnpairedBlockDelimiter;
 
         if (has_open and has_close) {
-            const open = try r.reqString(comments_node, .{ .name = "block_open", .invalid = error.InvalidCommentBlockType }, error.InvalidCommentBlockType);
-            const close = try r.reqString(comments_node, .{ .name = "block_close", .invalid = error.InvalidCommentBlockType }, error.InvalidCommentBlockType);
+            const open = try ctx.r.reqString(comments_node, open_key, error.InvalidCommentBlockType);
+            const close = try ctx.r.reqString(comments_node, close_key, error.InvalidCommentBlockType);
 
             if (open.len == 0 and close.len == 0) {
                 // Both empty strings -> treat as absent (already null)
@@ -845,8 +817,8 @@ fn parseCommentsSection(r: Reader, root: Node, allocator: std.mem.Allocator) Gra
                     if (open.len > 8) return error.BlockDelimiterTooLong;
                     if (close.len > 8) return error.BlockDelimiterTooLong;
 
-                    comments.block_open = try allocator.dupe(u8, open);
-                    comments.block_close = try allocator.dupe(u8, close);
+                    comments.block_open = try ctx.allocator.dupe(u8, open);
+                    comments.block_close = try ctx.allocator.dupe(u8, close);
                 }
             }
         }
@@ -856,419 +828,31 @@ fn parseCommentsSection(r: Reader, root: Node, allocator: std.mem.Allocator) Gra
     return comments;
 }
 
-fn parseWeightsSection(r: Reader, root: Node) GrammarError!EvidenceWeights {
+fn parseWeightsSection(ctx: LoadCtx, root: Node) GrammarError!EvidenceWeights {
+    const r = ctx.r;
     var w = EvidenceWeights{};
-    if (try r.optTable(root, .{ .name = "weights", .path = "weights" })) |wn| {
-        if (try r.optNumber(wn, .{ .name = "keyword", .invalid = error.InvalidWeightValue })) |val| {
+    if (try r.optTable(root, rowKey(schema.root, "weights"))) |weights_node| {
+        const wn = ctx.enter(schema.weights, weights_node);
+        if (try r.optNumber(wn, rowKey(schema.weights, "keyword"))) |val| {
             if (val < 0.0) return error.InvalidWeightValue;
             w.keyword = val;
         }
-        if (try r.optNumber(wn, .{ .name = "identifier", .invalid = error.InvalidWeightValue })) |val| {
+        if (try r.optNumber(wn, rowKey(schema.weights, "identifier"))) |val| {
             if (val < 0.0) return error.InvalidWeightValue;
             w.identifier = val;
         }
-        if (try r.optNumber(wn, .{ .name = "symbol", .invalid = error.InvalidWeightValue })) |val| {
+        if (try r.optNumber(wn, rowKey(schema.weights, "symbol"))) |val| {
             if (val < 0.0) return error.InvalidWeightValue;
             w.symbol = val;
         }
-        if (try r.optNumber(wn, .{ .name = "block", .invalid = error.InvalidWeightValue })) |val| {
+        if (try r.optNumber(wn, rowKey(schema.weights, "block"))) |val| {
             if (val < 0.0) return error.InvalidWeightValue;
             w.block = val;
         }
-        if (try r.optNumber(wn, .{ .name = "relaxed_keyword", .invalid = error.InvalidWeightValue })) |val| {
+        if (try r.optNumber(wn, rowKey(schema.weights, "relaxed_keyword"))) |val| {
             if (val < 0.0) return error.InvalidWeightValue;
             w.relaxed_keyword = val;
         }
     }
     return w;
-}
-
-/// Formats a Grammar struct back into a TOML string.
-/// Used for round-trip testing.
-pub fn formatGrammar(grammar: Grammar, allocator: std.mem.Allocator) ![]const u8 {
-    var aw: std.Io.Writer.Allocating = .init(allocator);
-    const w = &aw.writer;
-    try writeLanguageSection(w, grammar);
-    try writeKeywordsSection(w, grammar);
-    try writePatternsSection(w, grammar);
-    try writeBlocksSection(w, grammar);
-    try writeCommentsSection(w, grammar);
-    try writeWeightsSection(w, grammar);
-    try writeTokensSection(w, grammar);
-    return aw.toOwnedSlice();
-}
-
-fn writeLanguageSection(w: anytype, grammar: Grammar) !void {
-    if (grammar.language == null and !grammar.prose_role) return;
-    try w.writeAll("[language]\n");
-    if (grammar.language) |name| {
-        try w.writeAll("name = \"");
-        try json_escape.writeTomlEscaped(w, name);
-        try w.writeAll("\"\n");
-    }
-    if (grammar.extensions.len > 0) {
-        try w.writeAll("extensions = [");
-        for (grammar.extensions, 0..) |ext, i| {
-            if (i > 0) try w.writeAll(", ");
-            try w.writeAll("\"");
-            try json_escape.writeTomlEscaped(w, ext);
-            try w.writeAll("\"");
-        }
-        try w.writeAll("]\n");
-    }
-    if (grammar.prose_role) try w.writeAll("role = \"prose\"\n");
-    try w.writeAll("\n");
-}
-
-fn writeKeywordsSection(w: anytype, grammar: Grammar) !void {
-    if (grammar.keyword_categories.len > 0) {
-        try w.writeAll("[keywords]\n");
-        for (grammar.keyword_categories) |cat| {
-            try w.writeAll(cat.name);
-            try w.writeAll(" = [");
-            for (cat.keywords, 0..) |kw, i| {
-                if (i > 0) try w.writeAll(", ");
-                try w.writeAll("\"");
-                try json_escape.writeTomlEscaped(w, kw);
-                try w.writeAll("\"");
-            }
-            try w.writeAll("]\n");
-        }
-        try w.writeAll("\n");
-    }
-}
-
-fn writePatternsSection(w: anytype, grammar: Grammar) !void {
-    for (grammar.patterns) |pattern| try writePattern(w, grammar, pattern);
-}
-
-fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
-    try w.writeAll("[[patterns]]\ntype = \"");
-    try json_escape.writeTomlEscaped(w, pattern.type_name);
-    try w.writeAll("\"\n");
-    try writeSequence(w, grammar, pattern);
-    if (pattern.position) |pos| {
-        switch (pos) {
-            .start => try w.writeAll("position = \"start\"\n"),
-        }
-    }
-    if (pattern.prior != 1.0) try w.print("prior = {d}\n", .{pattern.prior});
-    try writeConstraints(w, pattern);
-    try writeCaptureTables(w, pattern);
-    try writeCountTables(w, pattern);
-    try writeExtentTable(w, pattern);
-    try writeEmbedTable(w, pattern);
-    try w.writeAll("\n");
-}
-
-fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
-    try w.writeAll("sequence = [");
-    for (pattern.sequence, 0..) |elem, i| {
-        if (i > 0) try w.writeAll(", ");
-        try w.writeAll("\"");
-        const m = elem.matcher;
-        if (m.capture) |cap| {
-            // Capture: bare $field:KIND (the separator/suffix parameter form
-            // was removed; modifiers emit as [[patterns.capture]] tables).
-            try w.writeAll("$");
-            try json_escape.writeTomlEscaped(w, cap.field_name);
-            try w.writeAll(":");
-            if (m.kind == .one) {
-                switch (m.kind.one) {
-                    .identifier => try w.writeAll("IDENTIFIER"),
-                    .number => try w.writeAll("NUMBER"),
-                    .string => try w.writeAll("STRING"),
-                    else => {},
-                }
-            } else if (m.kind == .id) {
-                try json_escape.writeTomlEscaped(w, vocabKindName(grammar, m.kind.id));
-            }
-        } else switch (m.kind) {
-            .any => {},
-            .one => |k| switch (k) {
-                .identifier => switch (m.text) {
-                    .any => try w.writeAll("identifier"),
-                    .exact => |t| {
-                        try json_escape.writeTomlEscaped(w, t);
-                        try w.writeAll(":IDENTIFIER");
-                    },
-                },
-                .number => switch (m.text) {
-                    .any => try w.writeAll("number"),
-                    .exact => |t| {
-                        try json_escape.writeTomlEscaped(w, t);
-                        try w.writeAll(":NUMBER");
-                    },
-                },
-                .string => switch (m.text) {
-                    .any => try w.writeAll("string"),
-                    .exact => |t| {
-                        try json_escape.writeTomlEscaped(w, t);
-                        try w.writeAll(":STRING");
-                    },
-                },
-                .keyword => {
-                    if (m.text == .exact) try json_escape.writeTomlEscaped(w, m.text.exact);
-                },
-                .operator, .symbol, .delimiter => {
-                    if (m.text == .exact) try json_escape.writeTomlEscaped(w, m.text.exact);
-                },
-                else => {},
-            },
-            .punctuation => {
-                if (m.text == .exact) try json_escape.writeTomlEscaped(w, m.text.exact);
-            },
-            .id => |id| {
-                try json_escape.writeTomlEscaped(w, vocabKindName(grammar, id));
-            },
-        }
-        if (elem.is_optional) try w.writeAll("?");
-        try w.writeAll("\"");
-    }
-    try w.writeAll("]\n");
-}
-
-fn writeConstraints(w: anytype, pattern: Pattern) !void {
-    for (pattern.constraints) |constraint| {
-        try w.writeAll("\n[[patterns.constraints]]\n");
-        try w.writeAll("type = \"");
-        switch (constraint.type) {
-            .not => try w.writeAll("not"),
-        }
-        try w.writeAll("\"\n");
-        try w.print("depth = {d}\n", .{constraint.depth});
-        if (constraint.field) |field| {
-            try w.writeAll("field = \"");
-            try json_escape.writeTomlEscaped(w, field);
-            try w.writeAll("\"\n");
-        }
-        try w.writeAll("values = [");
-        for (constraint.values, 0..) |val, j| {
-            if (j > 0) try w.writeAll(", ");
-            try w.writeAll("\"");
-            try json_escape.writeTomlEscaped(w, val);
-            try w.writeAll("\"");
-        }
-        try w.writeAll("]\n");
-    }
-}
-
-fn writeCaptureTables(w: anytype, pattern: Pattern) !void {
-    captures: for (pattern.captures) |cap| {
-        if (cap.separator == null and cap.suffix_set == null) continue :captures;
-        try w.writeAll("\n[[patterns.capture]]\n");
-        try w.writeAll("field = \"");
-        try json_escape.writeTomlEscaped(w, cap.field_name);
-        try w.writeAll("\"\n");
-        if (cap.separator) |sep| {
-            try w.writeAll("separator = \"");
-            try json_escape.writeTomlEscaped(w, sep);
-            try w.writeAll("\"\n");
-        }
-        if (cap.suffix_set) |suf| {
-            try w.writeAll("suffix = \"");
-            try json_escape.writeTomlEscaped(w, suf);
-            try w.writeAll("\"\n");
-        }
-    }
-}
-
-fn writeCountTables(w: anytype, pattern: Pattern) !void {
-    for (pattern.count_specs) |spec| {
-        try w.writeAll("\n[[patterns.count]]\n");
-        try w.writeAll("field = \"");
-        try json_escape.writeTomlEscaped(w, spec.field);
-        try w.writeAll("\"\n");
-        try w.writeAll("open = \"");
-        try json_escape.writeTomlEscaped(w, spec.open);
-        try w.writeAll("\"\n");
-        try w.writeAll("close = \"");
-        try json_escape.writeTomlEscaped(w, spec.close);
-        try w.writeAll("\"\n");
-        try w.writeAll("separator = \"");
-        try json_escape.writeTomlEscaped(w, spec.separator);
-        try w.writeAll("\"\n");
-    }
-}
-
-fn writeExtentTable(w: anytype, pattern: Pattern) !void {
-    if (pattern.extent) |ext| {
-        try w.writeAll("\n[[patterns.extent]]\n");
-        try w.writeAll("field = \"");
-        try json_escape.writeTomlEscaped(w, ext.field);
-        try w.writeAll("\"\n");
-        switch (ext.mode) {
-            .balanced => |b| {
-                try w.writeAll("open = \"");
-                try json_escape.writeTomlEscaped(w, b.open);
-                try w.writeAll("\"\n");
-                try w.writeAll("close = \"");
-                try json_escape.writeTomlEscaped(w, b.close);
-                try w.writeAll("\"\n");
-            },
-            .terminator => |t| {
-                if (t.capture) |cap| {
-                    try w.writeAll("terminator_capture = \"");
-                    try json_escape.writeTomlEscaped(w, cap);
-                    try w.writeAll("\"\n");
-                } else {
-                    try w.writeAll("terminator = \"");
-                    try json_escape.writeTomlEscaped(w, t.terminator);
-                    try w.writeAll("\"\n");
-                }
-                if (t.at_column) |c| {
-                    try w.print("at_column = {d}\n", .{c});
-                }
-            },
-        }
-    }
-}
-
-fn writeEmbedTable(w: anytype, pattern: Pattern) !void {
-    const embed = pattern.embed orelse return;
-    try w.writeAll("\n[[patterns.embed]]\n");
-    if (embed.label) |label| {
-        try w.writeAll("label = \"");
-        try json_escape.writeTomlEscaped(w, label);
-        try w.writeAll("\"\n");
-    }
-    if (embed.from == .end) try w.writeAll("from = \"end\"\n");
-}
-
-fn writeBlocksSection(w: anytype, grammar: Grammar) !void {
-    if (grammar.blocks.open != null or grammar.blocks.close != null or grammar.blocks.indentation) {
-        try w.writeAll("[blocks]\n");
-        if (grammar.blocks.open) |open| {
-            try w.writeAll("open = \"");
-            try json_escape.writeTomlEscaped(w, open);
-            try w.writeAll("\"\n");
-        }
-        if (grammar.blocks.close) |close| {
-            try w.writeAll("close = \"");
-            try json_escape.writeTomlEscaped(w, close);
-            try w.writeAll("\"\n");
-        }
-        if (grammar.blocks.indentation) {
-            try w.writeAll("indentation = true\n");
-        }
-    }
-}
-
-fn writeCommentsSection(w: anytype, grammar: Grammar) !void {
-    // always serialize when present (even if equals default)
-    if (grammar.comments.line_prefixes.len > 0 or grammar.comments.block_open != null) {
-        try w.writeAll("\n[comments]\n");
-
-        // line prefixes
-        if (grammar.comments.line_prefixes.len > 0) {
-            try w.writeAll("line = [");
-            for (grammar.comments.line_prefixes, 0..) |prefix, i| {
-                if (i > 0) try w.writeAll(", ");
-                try w.writeAll("\"");
-                // Escape backslash and double-quote characters
-                try json_escape.writeTomlEscaped(w, prefix);
-                try w.writeAll("\"");
-            }
-            try w.writeAll("]\n");
-        }
-
-        // block delimiters
-        if (grammar.comments.block_open) |open| {
-            try w.writeAll("block_open = \"");
-            try json_escape.writeTomlEscaped(w, open);
-            try w.writeAll("\"\n");
-        }
-        if (grammar.comments.block_close) |close| {
-            try w.writeAll("block_close = \"");
-            try json_escape.writeTomlEscaped(w, close);
-            try w.writeAll("\"\n");
-        }
-    }
-}
-
-fn writeWeightsSection(w: anytype, grammar: Grammar) !void {
-    // only serialize when values differ from defaults
-    const defaults = EvidenceWeights{};
-    const wts = grammar.weights;
-    if (wts.keyword != defaults.keyword or
-        wts.identifier != defaults.identifier or
-        wts.symbol != defaults.symbol or
-        wts.block != defaults.block or
-        wts.relaxed_keyword != defaults.relaxed_keyword)
-    {
-        try w.writeAll("\n[weights]\n");
-        if (wts.keyword != defaults.keyword) {
-            try w.print("keyword = {d}\n", .{wts.keyword});
-        }
-        if (wts.identifier != defaults.identifier) {
-            try w.print("identifier = {d}\n", .{wts.identifier});
-        }
-        if (wts.symbol != defaults.symbol) {
-            try w.print("symbol = {d}\n", .{wts.symbol});
-        }
-        if (wts.block != defaults.block) {
-            try w.print("block = {d}\n", .{wts.block});
-        }
-        if (wts.relaxed_keyword != defaults.relaxed_keyword) {
-            try w.print("relaxed_keyword = {d}\n", .{wts.relaxed_keyword});
-        }
-    }
-}
-
-/// Writes a TOML key: bare when it is non-empty and made of `A-Za-z0-9_-`,
-/// otherwise a quoted, escaped string (kind and fragment names may hold
-/// spaces and dots).
-fn writeTomlKey(w: anytype, name: []const u8) !void {
-    var bare = name.len > 0;
-    for (name) |c| {
-        if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') bare = false;
-    }
-    if (bare) return w.writeAll(name);
-    try w.writeAll("\"");
-    try json_escape.writeTomlEscaped(w, name);
-    try w.writeAll("\"");
-}
-fn writeTokensSection(w: anytype, grammar: Grammar) !void {
-    const d = grammar.tokens_declared;
-    const has = d.preset_name != null or d.removes.len != 0 or d.kinds.len != 0 or d.frags.len != 0;
-    if (!has) return;
-    try w.writeAll("\n[tokens]\n");
-    if (d.preset_name) |name| {
-        try w.writeAll("extends = \"");
-        try json_escape.writeTomlEscaped(w, name);
-        try w.writeAll("\"\n");
-    }
-    if (d.removes.len != 0) {
-        try w.writeAll("remove = [");
-        for (d.removes, 0..) |name, i| {
-            if (i > 0) try w.writeAll(", ");
-            try w.writeAll("\"");
-            try json_escape.writeTomlEscaped(w, name);
-            try w.writeAll("\"");
-        }
-        try w.writeAll("]\n");
-    }
-    for (d.kinds) |dk| {
-        try writeTomlKey(w, dk.name);
-        try w.writeAll(" = ");
-        if (dk.class) |cls| {
-            try w.writeAll("{ match = [");
-            try token_parts.printPart(w, dk.part);
-            try w.writeAll("], class = \"");
-            try w.writeAll(@tagName(cls));
-            try w.writeAll("\" }\n");
-        } else {
-            try token_parts.printPart(w, dk.part);
-            try w.writeAll("\n");
-        }
-    }
-    if (d.frags.len != 0) {
-        try w.writeAll("\n[tokens.fragments]\n");
-        for (d.frags) |f| {
-            try writeTomlKey(w, f.name);
-            try w.writeAll(" = ");
-            try token_parts.printPart(w, f.part);
-            try w.writeAll("\n");
-        }
-    }
 }
