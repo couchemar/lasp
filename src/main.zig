@@ -1,3 +1,4 @@
+pub const agents_cmd = @import("cli/agents_cmd.zig");
 const build_options = @import("build_options");
 pub const calibrate = @import("cli/calibrate.zig");
 pub const cli = @import("cli/args.zig");
@@ -98,6 +99,7 @@ fn run(
         .parse_dir => try runParseDir(io, allocator, parsed, stdout),
         .calibrate => try calibrate.run(io, allocator, parsed, stdout),
         .regions => try regions_cmd.run(io, allocator, parsed, stdout),
+        .agents => try agents_cmd.run(stdout),
         .version => unreachable,
         .help => unreachable,
     }
@@ -366,6 +368,7 @@ test {
     _ = @import("cli/help_render_test.zig");
     _ = @import("cli/command_table_test.zig");
     _ = @import("cli/usage_docs_test.zig");
+    _ = @import("cli/agents_cmd_test.zig");
     _ = @import("cli/args_test.zig");
     _ = @import("grammar/compiler_test.zig");
     _ = @import("query/filter_test.zig");

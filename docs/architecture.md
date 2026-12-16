@@ -20,7 +20,7 @@ src/
  ├─ main.zig, main_test.zig   # CLI dispatch; integration tests and the .feature runner
  ├─ feature.zig, feature_test.zig  # test-only .feature model and decoding
  ├─ test_support.zig          # shared test fixtures (Sandbox, runLasp*, ...)
- ├─ cli/        args, command_table, help_render, usage_docs, diagnostics, source, grammar_set, pipeline, output, enclosing, calibrate
+ ├─ cli/        args, command_table, help_render, usage_docs, agents_cmd, diagnostics, source, grammar_set, pipeline, output, enclosing, calibrate
  ├─ evidence/   shape, specificity, calibration, weights_table (imports no src/cli/)
  ├─ grammar/    loader, types (shared dependency-free types), toml_access, compiler, token_parts,
  │              token_vocab, load_ctx (LoadCtx), grammar_schema (key Schema_Table, named module),
@@ -30,6 +30,7 @@ src/
  ├─ regions/    types, evidence, window, outcome, output (pure discovery model)
  └─ output/     json
 examples/grammars/   shipped example grammars (erlang, zig, ...)
+templates/           the consumer guide (AGENTS.lasp-consumer.md), embedded by `lasp agents`
 tests/features/      *.feature scenarios (one file per command) + gherkin.toml
 tests/fixtures/      sample sources, test grammars, cwd cases
 tests/quint/         Quint models of the region rules (regions_common, classify, relations,

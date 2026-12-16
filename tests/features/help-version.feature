@@ -112,6 +112,7 @@ Feature: help and usage output
         lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
         lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]
+        lasp agents
         lasp version
         lasp help
 
@@ -141,6 +142,7 @@ Feature: help and usage output
         lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
         lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]
+        lasp agents
         lasp version
         lasp help
 
@@ -205,6 +207,7 @@ Feature: help and usage output
         lasp enclosing <file|-> <line> [-g <grammar.toml> | --grammar-dir <dir>] [-n <type>] [--all] [--names-only] [--jsonl] [--field <name>] [--format <template>]
         lasp calibrate <corpus-dir> --grammar-dir <dir> [-o <path>]
         lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]
+        lasp agents
         lasp version
         lasp help
 
@@ -282,6 +285,10 @@ Feature: help and usage output
     When I run "help"
     Then the exit code is 0
     And stdout contains "lasp enclosing <file|-> <line>"
+  Scenario: general help lists the agents command
+    When I run "help"
+    Then the exit code is 0
+    And stdout contains "  lasp agents\n"
 
   Scenario: help lists the field and format flags
     When I run "parse --help"

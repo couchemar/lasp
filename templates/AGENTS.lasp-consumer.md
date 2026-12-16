@@ -2,7 +2,7 @@
 
 Guidance for AI coding agents working in this repository. This project uses **LASP**, a language-agnostic structural code parser, via a globally installed `lasp` binary.
 
-> This file is a template. Copy it into a project as `AGENTS.md` (or merge it into an existing one). It assumes `lasp` is on your `$PATH` and that project-specific grammars and feedback live under `.lasp/` in the project root.
+> Print this file with `lasp agents > AGENTS.md`: the text always matches the installed `lasp`. If `AGENTS.md` already has project text, print to a temporary file (`lasp agents > /tmp/lasp-agents.md`) and merge. It assumes `lasp` is on your `$PATH` and that project-specific grammars and feedback live under `.lasp/` in the project root.
 
 ## What LASP is
 
@@ -18,6 +18,7 @@ Use it to map a file's structure before editing, locate definitions and call sit
   ```
 - If the command is not found, install LASP and re-run the check before relying on it.
 - For command discovery and syntax help, use `lasp --help` or `lasp help`.
+- `lasp agents` prints this guide.
 
 ## Project layout for LASP
 
@@ -31,7 +32,7 @@ Store everything LASP-related under a `.lasp/` directory at the **project root**
  └─ ...
 ```
 
-- **Grammars**: `.lasp/grammars/<language>.toml`. Author or refine these as you encounter new languages or DSLs in the project. `examples/grammars/` ships a polyglot set (`markdown`, `prose`, `bash`, `python`, `html`, `css`, `javascript`, `typescript`, `c`, `java`, `json`, plus `zig`, `erlang`, `erlang_tokens`, `forth_tokens`, `markdown_tasks`); copy the ones you need into `.lasp/grammars/`. Set `[language] name` to the language (for example `name = "python"`), not the grammar's name: it is an opaque string shared by every grammar of that language, and multi-grammar records expose it as `language` / `{language}`. `--grammar-dir <dir>` on a single file runs every grammar in that directory with no `extensions` gate. Because this directory is the default grammar source, `-g`/`--grammar-dir` may be omitted: `lasp parse <file>` runs every grammar whose `[language] extensions` suffix-match the file (several matches → one `{file, grammar, language, events}` entry each; none → raw tokens), and `lasp parse-dir <dir>` behaves as if `--grammar-dir .lasp/grammars` were passed.
+- **Grammars**: `.lasp/grammars/<language>.toml`. Author or refine these as you encounter new languages or DSLs in the project. The LASP source repository ships example grammars under `examples/grammars/`; that path exists only in a LASP checkout, not in this project or in the `lasp` binary, so write the grammars you need from the "Writing a grammar" section below. Set `[language] name` to the language (for example `name = "python"`), not the grammar's name: it is an opaque string shared by every grammar of that language, and multi-grammar records expose it as `language` / `{language}`. `--grammar-dir <dir>` on a single file runs every grammar in that directory with no `extensions` gate. Because this directory is the default grammar source, `-g`/`--grammar-dir` may be omitted: `lasp parse <file>` runs every grammar whose `[language] extensions` suffix-match the file (several matches → one `{file, grammar, language, events}` entry each; none → raw tokens), and `lasp parse-dir <dir>` behaves as if `--grammar-dir .lasp/grammars` were passed.
 - **Feedback**: `.lasp/feedbacks/<YYYY-MM-DD>.md`. Record false positives, false negatives, wrong token kinds, or missing features so the grammar (or LASP itself) can be improved.
 
 Create the directories if they do not exist:
@@ -81,11 +82,11 @@ Read the raw source only when you need the actual code text (to edit it, or to r
 
 ## Commands
 
-### Raw tokens (no grammar) — explore an unknown file
+### Raw tokens — explore an unknown file
 ```bash
-lasp parse <file>
+lasp parse <file> --tokens
 ```
-Emits every token with kind and byte offsets. Use this to discover the token patterns that mark structural constructs before writing a grammar.
+Emits every token with kind and byte offsets. Plain `lasp parse <file>` does the same only when no default grammar in `.lasp/grammars` matches the file; with a matching default grammar it emits structural events, so pass `--tokens` to get tokens. Use this to discover the token patterns that mark structural constructs before writing a grammar.
 
 ### Structural parse (with grammar)
 ```bash
@@ -104,7 +105,26 @@ lasp parse <file> -g .lasp/grammars/<lang>.toml --tokens       # the grammar's o
 lasp parse <file> -g .lasp/grammars/<lang>.toml --provenance   # add "pattern": N (the producing pattern's index) to each JSON event
 ```
 Without a grammar, `parse` prints the default-profile tokens wrapped as `{ "tokens": [...] }` (one token object per line with `--jsonl`); `--tokens` prints the same stream explicitly and is rejected on `parse-dir`, `query` and `enclosing`.
-`--node` and `--names-only` compose, and both are silently ignored when no grammar is given (raw tokens are emitted instead). `--field <name>` prints one named field per event (captures, count/extent integer fields, `confidence`, `partial`, `matched`/`total` on partial events, `line`/`col`/`start`/`end`, `type`); `--format '<template>'` prints one line per event, where `{name}` is a placeholder, `{{`/`}}` are literal braces, and `{file}`/`{grammar}` are reserved placeholders resolved from the output entry (they shadow same-named captures). A field an event lacks is skipped by `--field` (no line, exit 0) and prints empty inside `--format`; an unknown name is absent, not an error. String values are JSON-escaped without quotes (`\n`, `\t`, `\"`, ...), so one event is one line; `--names-only` prints raw capture bytes. Unlike `--names-only`, `--field` and `--format` require a grammar: without one they exit 1 with `error: --field/--format requires a grammar`. `--field` and `--format` are mutually exclusive with each other and with `--names-only`/`--jsonl`. `--alternatives` is parse-only (rejected on `query`), off by default, and ignored by `--names-only`; when set, each event carries an `alternatives` array listing the same-region candidates that lost the tiebreak, each with only `type`, `confidence`, and captures. `--resemble` is also parse-only: it scores each token's partial membership against the grammar's own declared run-shaped `[tokens]` kinds and appends the best above-floor match as an advisory alternative (`"source": "resemblance"` + `resembled_kind`/`membership`). It implies alternatives collection, never changes the winner, and emits nothing when the flag is off. `--jsonl` emits one JSON value per line (no wrapper; `file`/`grammar` lead in dir mode), is mutually exclusive with `--names-only`/`--field`/`--format`, and is rejected on `version`/`help`.
+`--node` and `--names-only` compose. Without a grammar (none given and no matching default grammar) they exit 1 with `error: --node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars` (`--names-only` and `--provenance` give the same shape of error); `--node` with `--tokens` filters the token stream. `--field <name>` prints one named field per event (captures, count/extent integer fields, `confidence`, `partial`, `matched`/`total` on partial events, `line`/`col`/`start`/`end`, `type`); `--format '<template>'` prints one line per event, where `{name}` is a placeholder, `{{`/`}}` are literal braces, and `{file}`/`{grammar}` are reserved placeholders resolved from the output entry (they shadow same-named captures). A field an event lacks is skipped by `--field` (no line, exit 0) and prints empty inside `--format`; an unknown name is absent, not an error. String values are JSON-escaped without quotes (`\n`, `\t`, `\"`, ...), so one event is one line; `--names-only` prints raw capture bytes. Like `--names-only`, `--field` and `--format` need a grammar: without one they exit 1 with `error: --field has no effect on parse without a grammar; pass -g/--grammar or --grammar-dir` (`--format` likewise), and `query` without a grammar exits 1 with `error: query command requires --grammar/-g flag`. `--field` and `--format` are mutually exclusive with each other and with `--names-only`/`--jsonl`. `--alternatives` is parse-only (rejected on `query`), off by default, and ignored by `--names-only`; when set, each event carries an `alternatives` array listing the same-region candidates that lost the tiebreak, each with only `type`, `confidence`, and captures. `--resemble` is also parse-only: it scores each token's partial membership against the grammar's own declared run-shaped `[tokens]` kinds and appends the best above-floor match as an advisory alternative (`"source": "resemblance"` + `resembled_kind`/`membership`). It implies alternatives collection, never changes the winner, and emits nothing when the flag is off. `--jsonl` emits one JSON value per line (no wrapper; `file`/`grammar` lead in dir mode), is mutually exclusive with `--names-only`/`--field`/`--format`, and is rejected on `version`/`help`.
+
+Arguments and flags of `lasp parse` (generated from the command table):
+
+<!-- generated:flags parse -->
+| Argument / flag | Meaning |
+|---|---|
+| `<file\|->` | Source file path, or '-' to read from standard input |
+| `-g, --grammar <path>` | Grammar TOML file; without a grammar, raw tokens are printed |
+| `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
+| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `--names-only` | Print the first capture of each event, one per line (needs a grammar) |
+| `--jsonl` | Emit NDJSON (one JSON value per line) |
+| `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
+| `--format <template>` | Print one line per event from a template (e.g. {line} {name}) (needs a grammar) |
+| `--alternatives` | Emit candidate alternatives for every event (needs a grammar) |
+| `--resemble` | Annotate alternatives with grammar-projected token resemblance (needs a grammar) |
+| `--provenance` | Emit the pattern index as "pattern": N in JSON (needs a grammar) |
+| `--tokens` | Print the grammar's token stream instead of events |
+<!-- /generated:flags -->
 
 ### Region discovery
 ```bash
@@ -112,7 +132,20 @@ lasp regions <file> --grammar-dir .lasp/grammars
 lasp regions <file> --grammar-dir .lasp/grammars --jsonl --evidence
 lasp regions <file> --grammar-dir .lasp/grammars --param window=7 --weights .lasp/weights.toml
 ```
-`regions` runs every grammar over one file (no `extensions` gate) and reports contiguous regions as `explained`, `ambiguous`, `unknown` or `prose`, with per-candidate coverage, score and per-grammar coverage. A grammar with `[language] role = "prose"` detects prose instead of competing. `--param name=value` (repeatable) overrides thresholds, `--weights` selects a specificity table, and `--evidence` (only with `--jsonl`) adds a per-line record. `-g`, `--node`, `--names-only`, `--field`, `--format`, `--alternatives`, `--resemble` and `--provenance` are rejected. See AGENT_USAGE.md for the model and limits.
+`regions` runs every grammar over one file (no `extensions` gate) and reports contiguous regions as `explained`, `ambiguous`, `unknown` or `prose`, with per-candidate coverage, score and per-grammar coverage. A grammar with `[language] role = "prose"` detects prose instead of competing. `--param name=value` (repeatable) overrides thresholds, `--weights` selects a specificity table, and `--evidence` (only with `--jsonl`) adds a per-line record. `-g`, `--node`, `--names-only`, `--field`, `--format`, `--alternatives`, `--resemble` and `--provenance` are rejected. `lasp regions --help` lists its flags.
+
+Arguments and flags of `lasp regions` (generated from the command table):
+
+<!-- generated:flags regions -->
+| Argument / flag | Meaning |
+|---|---|
+| `<file\|->` | Source file path, or '-' to read from standard input |
+| `--grammar-dir <dir>` | Grammar directory (default: .lasp/grammars); every grammar runs |
+| `--weights <file>` | Specificity weights table (default: .lasp/weights.toml when present) |
+| `--param <name=value>` | Override a threshold; repeatable (window, min_cov, margin, ...) |
+| `--jsonl` | Emit NDJSON: one params record, then region records |
+| `--evidence` | With --jsonl, add one evidence record per non-blank line |
+<!-- /generated:flags -->
 
 ### Structural query (CSS-selector-inspired)
 ```bash
@@ -122,6 +155,23 @@ lasp query 'call[callee!="print"]' <file> -g .lasp/grammars/<lang>.toml
 lasp query '*[confidence>0.8]' <file> -g .lasp/grammars/<lang>.toml
 ```
 `query` takes a file, `-` (stdin), or a directory; a single file needs `-g` (or a matching default grammar), and supports `--names-only` and stdin.
+
+Arguments and flags of `lasp query` (generated from the command table):
+
+<!-- generated:flags query -->
+| Argument / flag | Meaning |
+|---|---|
+| `<selector>` | e.g. 'function', 'function[name="foo"]', '*[confidence>0.8]' |
+| `<file\|->` | Source file path, or '-' to read from standard input |
+| `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
+| `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
+| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `--names-only` | Print the first capture of each event, one per line |
+| `--jsonl` | Emit NDJSON (one JSON value per line) |
+| `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
+| `--format <template>` | Print one line per event from a template (e.g. {line} {name}) (needs a grammar) |
+| `--provenance` | Emit the pattern index as "pattern": N in JSON (needs a grammar) |
+<!-- /generated:flags -->
 
 | Selector | Meaning |
 |----------|---------|
@@ -136,9 +186,29 @@ lasp query '*[confidence>0.8]' <file> -g .lasp/grammars/<lang>.toml
 | `*[type="call"]` | `type` is a selector field, compared ASCII case-insensitively (`=`, `!=`, `~=`, `^=`, `$=`); a capture named `type` shadows it and compares case-sensitively |
 | `*[matched=3]` | `matched`/`total` are the partial-event sequence counts; absent on a full event, so this selects partials only |
 
+**Directory mode:** `lasp query <selector> <dir> --grammar-dir .lasp/grammars` walks the tree, evaluates the selector per matching file, and writes the same `{ "file", "grammar", "language", "events" }` records (`language` only when declared) as `parse-dir` — only pairs with at least one match, so an empty result is `[]` with exit 0. `--jsonl` writes the flattened one-record-per-event stream. `-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged.
+
+### Enclosing
+
 `lasp enclosing <file> <line>` prints the innermost event whose region covers a line (region = `start..@max(end, extent)`); add `--node function` so a nested `call` on the line does not win, and `--all` for the whole chain outermost first.
 
-**Directory mode:** `lasp query <selector> <dir> --grammar-dir .lasp/grammars` walks the tree, evaluates the selector per matching file, and writes the same `{ "file", "grammar", "language", "events" }` records (`language` only when declared) as `parse-dir` — only pairs with at least one match, so an empty result is `[]` with exit 0. `--jsonl` writes the flattened one-record-per-event stream. `-g`/`--grammar` and `--names-only` are rejected for a directory target; a missing path keeps the single-file error. Single-file `query` is unchanged.
+Arguments and flags of `lasp enclosing` (generated from the command table):
+
+<!-- generated:flags enclosing -->
+| Argument / flag | Meaning |
+|---|---|
+| `<file\|->` | Source file path, or '-' to read from standard input |
+| `<line>` | 1-based line number |
+| `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
+| `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
+| `-n, --node <type>` | Consider only events of this type (case-insensitive) |
+| `--all` | Print every containing event, outermost first |
+| `--names-only` | Print the first capture of each event, one per line |
+| `--jsonl` | Emit NDJSON (one JSON value per line) |
+| `--field <name>` | Print one field value per event (e.g. --field callee) |
+| `--format <template>` | Print one line per event from a template (e.g. {line} {name}) |
+| `--provenance` | Emit the pattern index as "pattern": N in JSON |
+<!-- /generated:flags -->
 
 ### Stdin
 Use `-` as the file path to read source from stdin:
@@ -152,14 +222,31 @@ lasp parse-dir <directory> --grammar-dir .lasp/grammars/
 ```
 Parses all files in a directory using grammars from the specified directory. Useful for batch analysis of an entire codebase. `--names-only` is not supported here: `parse-dir --names-only` exits 1 with `error: --names-only is not supported on parse-dir`. Use `--jsonl` and filter the records instead.
 
+Arguments and flags of `lasp parse-dir` (generated from the command table):
+
+<!-- generated:flags parse-dir -->
+| Argument / flag | Meaning |
+|---|---|
+| `<dir>` | Directory to parse |
+| `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
+| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `--jsonl` | Emit NDJSON (one JSON value per line) |
+| `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
+| `--format <template>` | Print one line per event from a template (e.g. {line} {name}) (needs a grammar) |
+| `--alternatives` | Emit candidate alternatives for every event (needs a grammar) |
+| `--resemble` | Annotate alternatives with grammar-projected token resemblance (needs a grammar) |
+| `--provenance` | Emit the pattern index as "pattern": N in JSON (needs a grammar) |
+<!-- /generated:flags -->
+
 A grammar's `[language] extensions` list decides which files it matches
 (suffix match on the basename): `extensions = [".erl"]` matches `foo.erl`,
 `sub/bar.erl`, not `foo.py`. Matching is recursive over subdirectories. Each
 matching `(file, grammar)` pair emits one `{ "file", "grammar", "events" }`
 object (with `language` after `grammar` when the grammar declares one) in a single JSON array; files matched by several grammars appear once
 per grammar, unmatched files are skipped silently, and `--node <type>` filters
-each entry's events. Without `--grammar-dir` the output is `[]` with exit
-zero — dir mode never reads its target as a single file.
+each entry's events. Without `--grammar-dir` the grammars in `.lasp/grammars`
+are used; when there are none the output is `[]` with exit zero (and a `hint:`
+line on stderr) — dir mode never reads its target as a single file.
 
 ### Help
 ```bash
@@ -169,6 +256,10 @@ lasp -h            # Same as help
 lasp parse --help  # Help for parse subcommand
 lasp query --help  # Help for query subcommand
 lasp parse-dir --help  # Help for parse-dir subcommand
+lasp enclosing --help  # Help for enclosing subcommand
+lasp regions --help    # Help for regions subcommand
+lasp calibrate --help  # Help for calibrate subcommand
+lasp agents --help     # Help for agents subcommand
 ```
 
 Help takes precedence over other flags: `lasp --help --version` shows help, not version. When no arguments are given (`lasp`), general help is printed to stderr and the exit code is 1 (exit codes: 0 success including no matches, 1 any error).
@@ -218,6 +309,34 @@ open = "{"
 close = "}"
 ```
 
+Keys of `[language]` (generated from the grammar key table):
+
+<!-- generated:keys language -->
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | Language association: a non-empty string naming the language, not the grammar. |
+| `extensions` | array of strings | File-name suffixes the grammar applies to in directory mode; absent or empty matches no files. |
+| `role` | string | `"prose"` marks a prose detector that never competes as a language. |
+<!-- /generated:keys -->
+
+Keys of `[keywords]`:
+
+<!-- generated:keys keywords -->
+| Key | Type | Meaning |
+|---|---|---|
+| `<category>` | array of strings | Any category name: a list of words that tokenize as keywords. |
+<!-- /generated:keys -->
+
+Keys of `[blocks]`:
+
+<!-- generated:keys blocks -->
+| Key | Type | Meaning |
+|---|---|---|
+| `open` | string | Block opening delimiter; empty means absent. |
+| `close` | string | Block closing delimiter; empty means absent. |
+| `indentation` | boolean | Indentation-based blocks; default false. |
+<!-- /generated:keys -->
+
 ### Sequence elements
 
 | Element | Matches |
@@ -247,6 +366,39 @@ arrow = { choice = ["->", "=>"] }
 [tokens.fragments]
 digits = { one_or_more = "0-9" }
 ```
+The `c_family` Preset, the vocabulary used when a grammar has no `[tokens]` (generated from the built-in file):
+
+<!-- generated:preset c_family -->
+```toml
+# The c_family Preset: the built-in C-family token profile as data.
+# Kinds are disjoint on the first byte, so declaration order and
+# longest match tokenize identically.
+[comments]
+line = ["//", "#"]
+block_open = "/*"
+block_close = "*/"
+
+[tokens]
+string     = { choice = [ { fragment = "dq_span" }, { fragment = "sq_span" } ] }
+number     = { match = [
+  { fragment = "digits" },
+  { optional = [ ".", { optional = { fragment = "digits" } } ] },
+] }
+identifier = { fragment = "ident" }
+operator   = { one_of = '+\-*/=<>!&|^%~' }
+delimiter  = { one_of = "(){}[]" }
+symbol     = { one_of = ",;:.@?" }
+
+[tokens.fragments]
+digits      = { one_or_more = "0-9" }
+ident_first = { one_of = "a-zA-Z_" }
+ident_rest  = { zero_or_more = "a-zA-Z0-9_" }
+ident       = [ { fragment = "ident_first" }, { fragment = "ident_rest" } ]
+dq_span     = [ "\"", { until = { close = "\"", escape = "\\" } } ]
+sq_span     = [ "'",  { until = { close = "'",  escape = "\\" } } ]
+```
+<!-- /generated:preset -->
+
 - Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-key table, with an optional `class = "..."` beside it. Parts: `text` (or a bare string), `one_of`, `zero_or_more`, `one_or_more` (char-set specs: literals and inclusive ASCII ranges `a-zA-Z0-9_`), `optional`, `choice`, `until` (`close`, optional one-byte `escape`; an unclosed run extends to EOF) and `fragment = "name"`.
 - Char-set specs: a `-` at the start or end of a spec, or written `\-`, is a literal; `\\` is a literal backslash; any other `\` use is an error. Specs are byte-based: a range with a non-ASCII endpoint (`a-é`) is rejected. In TOML, double the backslash: `one_of = "a-zA-Z0-9_\\-"`.
 - Matching is longest-match across kinds; ties go to the earlier kind in vocabulary order (new kinds in written order, then inherited Preset kinds). A byte no kind claims advances one byte silently.
@@ -344,6 +496,15 @@ line = ["%"]            # e.g. Erlang; use ["--"] for Lua/SQL/Haskell
 block_open = "{-"
 block_close = "-}"
 ```
+Keys of `[comments]` (generated from the grammar key table):
+
+<!-- generated:keys comments -->
+| Key | Type | Meaning |
+|---|---|---|
+| `line` | array of strings | Line comment prefixes; empty entries are skipped. |
+| `block_open` | string | Block comment opener; needs `block_close`. |
+| `block_close` | string | Block comment closer; needs `block_open`. |
+<!-- /generated:keys -->
 
 ### Configurable confidence weights (optional)
 ```toml
@@ -354,6 +515,17 @@ symbol = 0.15
 block = 0.3
 relaxed_keyword = 0.1
 ```
+Keys of `[weights]` (generated from the grammar key table):
+
+<!-- generated:keys weights -->
+| Key | Type | Meaning |
+|---|---|---|
+| `keyword` | number | Weight of a matched keyword; default 0.5. |
+| `identifier` | number | Weight of a matched identifier; default 0.2. |
+| `symbol` | number | Weight of a matched symbol, operator or custom kind; default 0.2. |
+| `block` | number | Weight of a block; default 0.3. |
+| `relaxed_keyword` | number | Weight of an identifier accepted for a keyword; default 0.1. |
+<!-- /generated:keys -->
 
 ### Per-pattern prior (optional)
 A `prior` key on a pattern multiplies its confidence: `final = clamp(evidence × prior, 0, 1)`. Range `(0.0, 2.0]`, default `1.0` (no-op). Use it to soft-demote a likely-false interpretation (below `1.0`) or boost a weak-but-likely one (above `1.0`) without hard blacklists — a strong-enough demotion drops the match below the `0.3` filter.

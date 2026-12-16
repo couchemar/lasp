@@ -163,6 +163,13 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     exe.root_module.addImport("grammar_schema", grammar_schema_module);
+    // The consumer guide that `lasp agents` prints: a non-Zig file is the root
+    // of one shared module, embedded with `@embedFile("agents_template")`, so
+    // the printed text is the checked-in file and no copy exists.
+    const agents_template_module = b.createModule(.{
+        .root_source_file = b.path("templates/AGENTS.lasp-consumer.md"),
+    });
+    exe.root_module.addImport("agents_template", agents_template_module);
     // The generated blocks of AGENT_USAGE.md: the marker parser and the drift
     // check, shared by the drift test and the generator.
     const usage_docs_module = b.createModule(.{
@@ -173,6 +180,11 @@ pub fn build(b: *std.Build) void {
     usage_docs_module.addImport("command_table", command_table_module);
     usage_docs_module.addImport("help_render", help_render_module);
     usage_docs_module.addImport("grammar_schema", grammar_schema_module);
+    // The built-in token profile (a TOML file, the root of its own module) for
+    // the `preset` block kind.
+    usage_docs_module.addImport("preset_c_family", b.createModule(.{
+        .root_source_file = b.path("src/grammar/presets/c_family.toml"),
+    }));
     const docs_generator = b.addExecutable(.{
         .name = "gen_usage_docs",
         .root_module = b.createModule(.{
@@ -185,13 +197,13 @@ pub fn build(b: *std.Build) void {
     const docs_run = b.addRunArtifact(docs_generator);
     docs_run.setCwd(b.path("."));
     docs_run.has_side_effects = true;
-    const docs_step = b.step("docs", "Rewrite the generated flag and key tables of AGENT_USAGE.md from the command and grammar key tables");
+    const docs_step = b.step("docs", "Rewrite the generated blocks of the reference and the consumer guide from the command table, the grammar key table and the token Preset");
     docs_step.dependOn(&docs_run.step);
     const docs_check_run = b.addRunArtifact(docs_generator);
     docs_check_run.addArg("--check");
     docs_check_run.setCwd(b.path("."));
     docs_check_run.has_side_effects = true;
-    const docs_check_step = b.step("docs-check", "Fail when a generated block of AGENT_USAGE.md differs from the command or grammar key table");
+    const docs_check_step = b.step("docs-check", "Fail when a generated block of the reference or the consumer guide differs from the command table, the grammar key table or the token Preset");
     docs_check_step.dependOn(&docs_check_run.step);
 
     // Test step — runs all inline tests across the project.
@@ -207,6 +219,7 @@ pub fn build(b: *std.Build) void {
     test_module.addImport("help_render", help_render_module);
     test_module.addImport("usage_docs", usage_docs_module);
     test_module.addImport("grammar_schema", grammar_schema_module);
+    test_module.addImport("agents_template", agents_template_module);
     test_module.addOptions("build_options", version_options);
     const main_tests = b.addTest(.{
         .root_module = test_module,
@@ -239,6 +252,7 @@ pub fn build(b: *std.Build) void {
     features_module.addImport("help_render", help_render_module);
     features_module.addImport("usage_docs", usage_docs_module);
     features_module.addImport("grammar_schema", grammar_schema_module);
+    features_module.addImport("agents_template", agents_template_module);
     features_module.addOptions("build_options", features_options);
     const features_tests = b.addTest(.{
         .root_module = features_module,

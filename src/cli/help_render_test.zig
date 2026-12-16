@@ -136,7 +136,6 @@ test "help names every visible row: cell and summary" {
             const text = comptime render.commandHelp(spec);
             try testing.expect(text.len > 0);
             const rows = comptime render.visibleFlags(spec);
-            try testing.expect(rows.len > 0);
             inline for (rows) |f| {
                 const row = comptime render.flagRow(spec, f);
                 try testing.expect(row.cell.len > 0);
@@ -193,7 +192,9 @@ test "help layout: the global flags footer ends every command's flags" {
         if (!spec.global) {
             const text = comptime render.commandHelp(spec);
             try testing.expect(std.mem.indexOf(u8, text, "\n\nGlobal flags:\n  -V, --version  Print the version and exit\n  -h, --help     Print help and exit\n") != null);
-            try testing.expect(std.mem.startsWith(u8, text, "lasp " ++ spec.name ++ " - " ++ spec.summary ++ "\n\nUsage:\n  " ++ spec.usage ++ "\n\nArguments:\n"));
+            // The first section after the usage is the first one the command has.
+            const first_section = if (spec.positionals.len > 0) "Arguments:\n" else if ((comptime render.visibleFlags(spec)).len > 0) "Flags:\n" else "Global flags:\n";
+            try testing.expect(std.mem.startsWith(u8, text, "lasp " ++ spec.name ++ " - " ++ spec.summary ++ "\n\nUsage:\n  " ++ spec.usage ++ "\n\n" ++ first_section));
         }
     }
     const enclosing = comptime render.commandHelp(commandNamed("enclosing"));
@@ -202,9 +203,6 @@ test "help layout: the global flags footer ends every command's flags" {
 
 test "needs_grammar rows carry the automatic annotation and no other row does" {
     inline for (table.command_specs) |spec| {
-        if (!spec.global) {
-            try testing.expect((comptime render.visibleFlags(spec)).len > 0);
-        }
         inline for (comptime render.visibleFlags(spec)) |f| {
             const row = comptime render.flagRow(spec, f);
             var needs = false;

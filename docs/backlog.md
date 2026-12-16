@@ -337,6 +337,14 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 - **Grammar error messages without a path**: 48 `GrammarError` variants print a fixed message with no key path. Two empty-path rules coexist (12 detail rows fall back to the fixed message, 6 print the template anyway), `KindClassConflict` prints the path twice, and display paths come in two styles (`[language] name` versus `patterns[].type`). Unify them with one Scenario per case first.
 - **`grammar_schema.als` has no key list**: the Alloy model checks cross-field rules (reserved names, extent modes, embed rules) and has no key set and no instance replay, so nothing ties it to the Schema_Table. Options: a model-held key set replayed against the table (new instances, decoder and law), or a key list generated into the model (needs an exception to the `// Source:` rule). Not started.
 
+## Follow-ups from agents-subcommand (unspecced)
+
+- **Guard for the consumer guide's prose.** The generated blocks keep the guide's tables current; the hand-written prose has no guard. Eight statements had gone stale before `lasp agents` shipped: `--node`/`--names-only`/`--field`/`--format` described as silently ignored or with an error message that exists nowhere in `src/`, `parse-dir` described as always `[]` without `--grammar-dir`, `parse <file>` described as printing tokens although a matching default grammar emits events, a path (`examples/grammars/`) and a document (`AGENT_USAGE.md`) a consumer project does not have, an incomplete help-topic list, and a "this file is a template" note. Options: (G1) a test that runs every fenced `lasp ...` line of the guide through `parseArgs` (needs a small shell-word splitter and rules for `|`, `>` and placeholders; catches removed or renamed flags and commands, not message text or behavior); (G2) a test that every `error: ...` string quoted in the guide occurs in a scenario or in `src/` (catches message drift; false positives on example output). Neither is built.
+- **Error-message list and event-field list as generated blocks.** Neither is table-backed: `formatCliError` is a `switch`, grammar messages are `diagnostics.zig` rows in a module that imports `types.zig` (not std-only), and event fields come from `json.zig` code. Each needs its table first.
+- **Fold the Preset marker of `docs/grammar-dsl.md` into the `preset` block kind** of `usage_docs`, so one marker parser serves every generated document.
+- **Embed the shipped example grammars** so a consumer can print one (the guide can only say they exist in the LASP repository).
+- **Name the offending token in `error: unrecognized flag`** for every command.
+
 ## Follow-ups from main-test-split (unspecced)
 
 - **`parse-dir --names-only` with a real format**: the combination is now rejected (`NamesOnlyOnParseDir`). A per-file names listing needs a defined output format (for example `file:name` lines); not specced.

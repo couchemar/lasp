@@ -84,6 +84,9 @@ $L parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir
 $L parse tests/fixtures/sample.erl --grammar-dir tests/fixtures/grammars_dir
 # Measure how specific each pattern is to its language, from a labeled corpus
 $L calibrate tests/fixtures/calibrate/corpus --grammar-dir tests/fixtures/calibrate/grammars
+
+# Print the AGENTS.md guide for a project that uses lasp (to a file, or to stdout)
+$L agents > /tmp/lasp-agents.md
 ```
 
 Without `-g` or `--grammar-dir`, LASP loads the grammars in `.lasp/grammars` of the current directory. Source can come from stdin with `-` in place of the file. `lasp help` lists every command, and `lasp <command> --help` lists that command's arguments and flags.
@@ -190,6 +193,7 @@ Regenerate both graphs after changing imports or calls: `nix develop --command m
 
 ```text
 src/cli/               argument parsing, commands, output selection
+templates/             the consumer guide that `lasp agents` prints
 src/evidence/          pattern shape categories, weights table writer and loader
 src/grammar/           TOML loader and automaton compiler
 src/parser/            tokenizer, engine, events
@@ -213,4 +217,4 @@ docs/                  architecture, grammar DSL, testing and Zig conventions, b
 - [AGENTS.md](AGENTS.md): contributing and required checks
 - [docs/](docs/architecture.md): architecture, grammar DSL, testing, conventions and the backlog
 - [CHANGELOG.md](CHANGELOG.md): release history
-- [templates/AGENTS.lasp-consumer.md](templates/AGENTS.lasp-consumer.md): template for projects that use LASP
+- [templates/AGENTS.lasp-consumer.md](templates/AGENTS.lasp-consumer.md): the guide for projects that use LASP; `lasp agents` prints it

@@ -186,22 +186,58 @@ test "renderMarkdown: header, one row per key in order, escapes, determinism" {
     try testing.expectEqual(schema.weights.keys.len + 2, std.mem.count(u8, weights, "\n"));
 }
 
-test "AGENT_USAGE.md generated blocks match the command table" {
-    const text = try std.Io.Dir.cwd().readFileAlloc(testing.io, "AGENT_USAGE.md", testing.allocator, .limited(8 << 20));
-    defer testing.allocator.free(text);
-    var buf: [1024]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    switch (try usage_docs.check(testing.allocator, text)) {
+test "preset block: a fenced TOML body, the c_family id only, idempotent regeneration" {
+    const body = usage_docs.expectedBody(.preset, "c_family").?;
+    try testing.expect(std.mem.startsWith(u8, body, "```toml\n"));
+    try testing.expect(std.mem.endsWith(u8, body, "\n```\n"));
+    try testing.expect(std.mem.indexOf(u8, body, "[tokens]") != null);
+    try testing.expect(usage_docs.expectedBody(.preset, "other") == null);
+    const text = "<!-- generated:preset c_family -->\nold\n<!-- /generated:preset -->\n";
+    const once = switch (try usage_docs.regenerate(testing.allocator, text)) {
+        .text => |t| t,
+        .problem => return error.ExpectedText,
+    };
+    defer testing.allocator.free(once);
+    try testing.expect(std.mem.indexOf(u8, once, body) != null);
+    const twice = switch (try usage_docs.regenerate(testing.allocator, once)) {
+        .text => |t| t,
+        .problem => return error.ExpectedText,
+    };
+    defer testing.allocator.free(twice);
+    try testing.expectEqualStrings(once, twice);
+    switch (try usage_docs.check(testing.allocator, once)) {
         .current => {},
-        .problem => |p| {
-            try usage_docs.formatProblem(&w, "AGENT_USAGE.md", p);
-            std.debug.print("{s}", .{w.buffered()});
-            return error.GeneratedBlockProblem;
-        },
-        .drift => |d| {
-            try usage_docs.formatDrift(&w, "AGENT_USAGE.md", d);
-            std.debug.print("{s}", .{w.buffered()});
-            return error.GeneratedBlockOutOfDate;
-        },
+        else => return error.ExpectedCurrent,
+    }
+}
+test "a preset marker with another id is an unknown_id problem" {
+    const p = try splitProblem("<!-- generated:preset nope -->\n<!-- /generated:preset -->\n");
+    try testing.expectEqual(usage_docs.ProblemKind.unknown_id, p.kind);
+    try testing.expectEqual(@as(usize, 1), p.line);
+}
+test "targets lists the reference and the consumer guide" {
+    try testing.expectEqual(2, usage_docs.targets.len);
+    try testing.expectEqualStrings("AGENT_USAGE.md", usage_docs.targets[0]);
+    try testing.expectEqualStrings("templates/AGENTS.lasp-consumer.md", usage_docs.targets[1]);
+}
+test "generated blocks of every target match the tables" {
+    for (usage_docs.targets) |path| {
+        const text = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, testing.allocator, .limited(8 << 20));
+        defer testing.allocator.free(text);
+        var buf: [1024]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&buf);
+        switch (try usage_docs.check(testing.allocator, text)) {
+            .current => {},
+            .problem => |p| {
+                try usage_docs.formatProblem(&w, path, p);
+                std.debug.print("{s}", .{w.buffered()});
+                return error.GeneratedBlockProblem;
+            },
+            .drift => |d| {
+                try usage_docs.formatDrift(&w, path, d);
+                std.debug.print("{s}", .{w.buffered()});
+                return error.GeneratedBlockOutOfDate;
+            },
+        }
     }
 }

@@ -387,11 +387,12 @@ LASP provides built-in help for discoverability:
 .bin/lasp -h            # Same as help
 .bin/lasp parse --help  # Help for parse subcommand
 .bin/lasp query --help  # Help for query subcommand
+.bin/lasp agents --help # Help for agents subcommand
 ```
 
 Help is rendered from the command table (`command_specs` in `src/cli/command_table.zig`), so `lasp <command> --help` lists exactly the arguments and flags that command accepts, one description per flag, in the sections `Usage:`, `Arguments:`, `Flags:` and `Global flags:` (`-V`, `--version` and `-h`, `--help`, which every command accepts), followed by the command's notes. A flag that has no effect without a grammar ends with `(needs a grammar)`. The general help lists the usage lines, the global flags and a pointer to `lasp <command> --help`.
 
-The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written. The key tables of the grammar sections `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` under "Writing a Grammar" are generated the same way from the grammar key table (`src/grammar/grammar_schema.zig`, the table the loader reads its keys through), between `<!-- generated:keys <section> -->` and `<!-- /generated:keys -->`; limits and rules stay in the prose around them.
+The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written. The key tables of the grammar sections `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` under "Writing a Grammar" are generated the same way from the grammar key table (`src/grammar/grammar_schema.zig`, the table the loader reads its keys through), between `<!-- generated:keys <section> -->` and `<!-- /generated:keys -->`; limits and rules stay in the prose around them. The consumer guide `templates/AGENTS.lasp-consumer.md` (printed by `lasp agents`) holds blocks of the same kinds, plus `<!-- generated:preset c_family -->` (the built-in token profile); `zig build docs` and `zig build docs-check` handle both documents.
 
 Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. The one exception is the first token: it must be a command, `--help`/`-h` or `--version`/`-V`. An unknown word with a help flag (`.bin/lasp explain --help`) is `error: unrecognized command`, and a leading flag that is not one of those (`.bin/lasp -g x --help`, `.bin/lasp -g x parse`) is `error: expected a command before -g`, naming the flag. Both exit 1. When no arguments are given (`.bin/lasp`), general help is printed to stderr and the exit code is 1 (see Exit Codes below).
 
@@ -646,6 +647,12 @@ The effective weight of a pattern is its measured weight when the table has one 
 
 - Specificity between related languages (JavaScript and TypeScript, C and Java) is not separated: vocabulary they share lowers the weight of patterns distinctive to either.
 - Generic `call` and `assignment` patterns get low weight, which can make a language whose grammar has mostly such patterns look weak.
+
+## `lasp agents`
+
+`lasp agents` prints the AGENTS.md guide for projects that use LASP to standard output and exits 0. It reads no file and no stdin and writes nothing but stdout; redirect it to write the file: `lasp agents > AGENTS.md` (if `AGENTS.md` already holds project text, print to a temporary file and merge, because the shell truncates the target first). The printed text is `templates/AGENTS.lasp-consumer.md`, embedded at build time, byte for byte, including the `<!-- generated:... -->` marker lines, which are invisible when the Markdown is rendered. The generated blocks inside it are rewritten by `zig build docs` (see "Help").
+
+The command takes no arguments and no flags besides `-V`/`--version` and `-h`/`--help`. Anything else, such as `lasp agents extra-arg`, `lasp agents --jsonl` or `lasp agents -g x`, is `error: unrecognized flag` with exit 1 and empty stdout. A reader that closes the pipe early (`lasp agents | head -1`) is a clean exit 0.
 
 ## `lasp regions`
 
@@ -1334,7 +1341,7 @@ LASP uses two exit codes.
 | Code | Meaning |
 |------|---------|
 | 0 | Success: output written, including a `parse`, `query` or `enclosing` with no matches (empty result), `help`/`--help`/`-h`, `version`/`--version`/`-V`, and a downstream reader closing the pipe early (EPIPE) |
-| 1 | Any error: no arguments, unknown command or flag, missing file, grammar or directory, malformed grammar, bad selector, conflicting flags, other stdout write failures. The message is one `error: ...` line on stderr (no arguments prints the help text) |
+| 1 | Any error: no arguments, unknown command or flag (including any extra argument or flag on `lasp agents`), missing file, grammar or directory, malformed grammar, bad selector, conflicting flags, other stdout write failures. The message is one `error: ...` line on stderr (no arguments prints the help text) |
 
 A `parse`, `query` or `enclosing` with no matches exits 0, unlike `grep`. Scripts should test the output (for example `| wc -l`), not the exit code.
 

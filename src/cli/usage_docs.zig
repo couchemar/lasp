@@ -1,6 +1,7 @@
-//! The generated blocks of AGENT_USAGE.md: the one marker parser, the splice that
-//! rewrites block bodies and the drift check. The generator (`zig build docs`,
-//! `zig build docs-check`) and the drift test in `zig build test` both call
+//! The generated blocks of the Generated_Documents (`targets`: AGENT_USAGE.md
+//! and the consumer guide): the one marker parser, the splice that rewrites
+//! block bodies and the drift check. The generator (`zig build docs`,
+//! `zig build docs-check`) and the drift tests in `zig build test` both call
 //! `check` and `regenerate`; nothing else finds a marker.
 //!
 //! A block is
@@ -17,9 +18,17 @@ const std = @import("std");
 const table = @import("command_table");
 
 /// What a block renders. `flags` is a command's argument and flag table,
-/// `keys` a grammar section's key table from the Schema_Table.
-pub const Kind = enum { flags, keys };
+/// `keys` a grammar section's key table from the Schema_Table, `preset` the
+/// built-in token profile (id `c_family`) as a fenced TOML block.
+pub const Kind = enum { flags, keys, preset };
+/// The built-in token profile file, embedded through a build module so this
+/// module stays std-only.
+const preset_c_family = @embedFile("preset_c_family");
+const preset_id = "c_family";
 
+/// The Generated_Documents, relative to the repository root: the one list the
+/// generator and the drift test loop over.
+pub const targets = [_][]const u8{ "AGENT_USAGE.md", "templates/AGENTS.lasp-consumer.md" };
 /// The command that rewrites the blocks (named by the drift message).
 pub const regenerate_command = "zig build docs";
 
@@ -102,7 +111,8 @@ fn knownId(kind: Kind, id: []const u8) bool {
 }
 
 /// The rendering of a block: what its body must equal. Null for an unknown id
-/// (a command with a flag table for `flags`, a Schema_Table id for `keys`).
+/// (a command with a flag table for `flags`, a Schema_Table id for `keys`,
+/// `c_family` for `preset`).
 pub fn expectedBody(kind: Kind, id: []const u8) ?[]const u8 {
     switch (kind) {
         .flags => inline for (table.command_specs) |spec| {
@@ -114,6 +124,9 @@ pub fn expectedBody(kind: Kind, id: []const u8) ?[]const u8 {
             if (std.mem.eql(u8, t.id, id)) {
                 return comptime schema.renderMarkdown(t);
             }
+        },
+        .preset => if (std.mem.eql(u8, id, preset_id)) {
+            return "```toml\n" ++ preset_c_family ++ "```\n";
         },
     }
     return null;
