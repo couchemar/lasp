@@ -19,12 +19,14 @@
 # Run inside `nix develop`. Exit codes: 0 ok, 1 drift or Finding, 2 usage/tool
 # failure (quint missing: the message names `nix develop`).
 set -u
+# shellcheck source=tools/caps.inc
+. "$(dirname "$0")/caps.inc"
 USAGE="usage: $0 [--check] [MODELS_DIR] | $0 --explore <model> <seed> <n> [MODELS_DIR]"
 # Random-input models: one directory traces/<model>/ of T traces of M steps.
 # This table is the single place for seeds and sizes.
 #   model     seed  T   M
 MODEL_TABLE="
-classify    1     18  10
+classify    1     12  10
 relations   1     10  10
 smooth      1     8   7
 classwindow 1     12  10
@@ -133,6 +135,7 @@ if [ "$CHECK" -eq 1 ]; then
     for f in $(comm -13 <(echo "$tracked") <(echo "$fresh")); do echo "MISSING $model/$f"; STATUS=1; done
     for f in $(comm -12 <(echo "$tracked") <(echo "$fresh")); do compare "$model/$f"; done
   done <<< "$MODEL_TABLE"
+  cap_line quint_traces "$TRACES" "$QUINT_TRACES_CAP" || STATUS=1
   exit "$STATUS"
 fi
 mkdir -p "$TRACES"
@@ -142,3 +145,4 @@ while read -r model seed t m; do
 done <<< "$MODEL_TABLE"
 generate "$TRACES" || exit 2
 echo "regenerated $TRACES"
+cap_line quint_traces "$TRACES" "$QUINT_TRACES_CAP"

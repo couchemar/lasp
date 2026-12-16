@@ -371,4 +371,6 @@ test {
     _ = @import("cli/pipeline_test.zig");
     _ = @import("cli/diagnostics_test.zig");
     _ = @import("parser/events_test.zig");
+    _ = @import("test_registration_test.zig");
+    _ = @import("caps_test.zig");
 }

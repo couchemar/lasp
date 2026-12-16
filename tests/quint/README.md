@@ -91,7 +91,9 @@ gets a failing unit test first.
 
 ## Trace size cap
 
-The checked-in traces under `traces/` stay within 1 MiB (1,048,576 bytes) in
-total, so diffs stay small and the replay stays fast. They use 964,430 bytes now
-(92%). Witness traces never go there. Regenerate traces with
-`tools/quint_traces.sh`; the seeds and sizes are the table at its top.
+The checked-in traces under `traces/` stay within the cap in `tools/caps.inc`
+(`QUINT_TRACES_CAP`), so diffs stay small and the replay stays fast. Current
+usage is printed by `./tools/quint_traces.sh --check` (last line) and by
+`./tools/gates.sh --only caps`; this README states no usage number. Witness
+traces never go there. Regenerate traces with `tools/quint_traces.sh`; the
+seeds and sizes are the table at its top.

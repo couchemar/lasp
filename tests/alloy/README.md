@@ -20,8 +20,10 @@ Commands (reports, not gates; `zig build test` is the gate and never needs Alloy
 
 ```bash
 ./tools/alloy_check.sh               # check all models, Mutants, Witnesses, and // Source: lint
+./tools/alloy_check.sh <model>.als   # one model only; add --command '<pattern>' for one command group
 ./tools/alloy_arch_check.sh          # check live src/**/*.zig @import edges against architecture.als
-./tools/alloy_instances.sh --check   # verify checked-in instances match models and stay <= 512 KiB
+./tools/alloy_instances.sh --check   # verify checked-in instances match models and stay <= cap (tools/caps.inc)
+./tools/alloy_instances.sh --check --model <name>  # pinned commands of one model only
 ```
 
 ## Model rules: assertions, Mutants, and Witnesses
@@ -41,4 +43,4 @@ If an Alloy assertion fails (`SAT`) on the real design, a Mutant unexpectedly pa
 
 ## Instance size cap
 
-Checked-in JSON solutions under `instances/` stay within 512 KiB (524,288 bytes) in total so diffs stay small and `zig build test` stays fast. Regenerate them with `./tools/alloy_instances.sh`, which exports each pinned command with `alloy6 exec -t xml` and converts it to JSON with `python3` (both come from `nix develop`). Only `intervals.als` commands are pinned; the other models are checked by `./tools/alloy_check.sh` alone.
+Checked-in JSON solutions under `instances/` stay within 512 KiB (524,288 bytes) in total so diffs stay small and `zig build test` stays fast. Regenerate them with `./tools/alloy_instances.sh`, which exports each pinned command with `alloy6 exec -t xml` and converts it to JSON with `python3` (both come from `nix develop`). Pinned commands are the `intervals.als` witnesses/Mutants and the six `token_vocab` Witnesses (see the PINNED list in the script); the other models are checked by `./tools/alloy_check.sh` alone.

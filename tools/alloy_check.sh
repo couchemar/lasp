@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Alloy 6 model checks for LASP structural, schema, and cursor models. A report
 # like tools/quint_check.sh, NOT a gate: zig build test never calls it.
-# Usage: ./tools/alloy_check.sh [MODELS_DIR]   (default tests/alloy)
+# Usage: ./tools/alloy_check.sh [--command <pattern>] [MODELS_DIR|<model>.als]
+#        (default dir tests/alloy; a single .als file runs just that model.
+#        --command passes an alloy6 exec -c pattern, e.g. 'Mutant*', and prints
+#        `partial run: -c <pattern>` so a partial run cannot be mistaken for a full one.)
 # Run inside `nix develop` (alloy6 comes from the dev shell).
 #
 # Per model (.als):
@@ -14,7 +17,20 @@
 #
 # Exit codes: 0 every check as expected, 1 a verdict or lint failed, 2 alloy6/files missing.
 set -u
-MODELS="${1:-tests/alloy}"
+CMD_PATTERN='*'
+POSITIONAL=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --command)
+      [ $# -ge 2 ] || { echo "error: --command needs a pattern" >&2; exit 2; }
+      CMD_PATTERN="$2"; shift ;;
+    --command=*) CMD_PATTERN="${1#--command=}"; [ -n "$CMD_PATTERN" ] || { echo "error: --command needs a pattern" >&2; exit 2; } ;;
+    -*) echo "error: unknown flag: $1" >&2; exit 2 ;;
+    *) [ -z "$POSITIONAL" ] || { echo "error: unexpected argument: $1" >&2; exit 2; }; POSITIONAL="$1" ;;
+  esac
+  shift
+done
+MODELS="${POSITIONAL:-tests/alloy}"
 FAILED=0
 
 if ! command -v alloy6 >/dev/null 2>&1; then
@@ -22,20 +38,25 @@ if ! command -v alloy6 >/dev/null 2>&1; then
   exit 2
 fi
 
-if [ ! -d "$MODELS" ]; then
-  echo "error: model directory not found: $MODELS" >&2
+if [ -f "$MODELS" ]; then
+  ALS_FILES=("$MODELS")
+elif [ -d "$MODELS" ]; then
+  shopt -s nullglob
+  ALS_FILES=("$MODELS"/*.als)
+  shopt -u nullglob
+else
+  echo "error: model or directory not found: $MODELS" >&2
   exit 2
 fi
-
-shopt -s nullglob
-ALS_FILES=("$MODELS"/*.als)
-shopt -u nullglob
 if [ "${#ALS_FILES[@]}" -eq 0 ]; then
   echo "error: no .als files found in $MODELS" >&2
   exit 2
 fi
 
 echo "alloy6 $(alloy6 version 2>/dev/null | head -n1)"
+if [ "$CMD_PATTERN" != '*' ]; then
+  echo "partial run: -c $CMD_PATTERN"
+fi
 
 lint_sources() {
   local file="$1" report
@@ -120,7 +141,7 @@ for f in "${ALS_FILES[@]}"; do
     echo "SKIP  $f (library/policy module with no standalone commands)"
     continue
   fi
-  exec_out="$(alloy6 exec -f -o "$out_dir" -c '*' -t json "$f" 2>&1 </dev/null)"
+  exec_out="$(alloy6 exec -f -o "$out_dir" -c "$CMD_PATTERN" -t json "$f" 2>&1 </dev/null)"
   rc=$?
   if [ "$rc" -ne 0 ] || [ ! -f "$out_dir/receipt.json" ]; then
     echo "FAIL  exec $f (exit $rc)"

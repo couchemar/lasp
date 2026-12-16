@@ -39,11 +39,11 @@ tests/alloy/         Alloy models of structural rules (intervals, engine_cursor,
                      cli_flags, architecture, token_vocab; *.als) + README.md
 tests/alloy/instances/ checked-in Alloy JSON solutions (instances/<model>/), replayed by
                      src/alloy_replay_test.zig (decoder: src/alloy_decode_test_helpers.zig)
-tools/       dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,
+tools/       gate runner (gates.sh, gates.catalog), caps.inc (the one cap source), dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,
                      import_cycles, dep_graph, callers, union_reads, scale_check, ...) and
                      gen_usage_docs.zig (the generator behind `zig build docs` / `docs-check`)
 ```
-- Tests for a module live in sibling `<module>_test.zig` files; shared builders in `<module>_test_helpers.zig`. A `_test_helpers` module is never imported by the production module it serves. Modules that still hold inline tests are listed in `backlog.md`.
+- Tests for a module live in sibling `<module>_test.zig` files; shared builders in `<module>_test_helpers.zig`. A `_test_helpers` module is never imported by the production module it serves. Modules that still hold inline tests are listed in `backlog.md`. Registration in `src/main.zig`'s test block is enforced by `src/test_registration_test.zig`.
 
 ## Spec guidance: model complex logic first
 Rule in `AGENTS.md` "Model complex logic first". When writing a spec:
@@ -64,6 +64,7 @@ Rule in `AGENTS.md` "Model complex logic first". When writing a spec:
 4. Events are position-based; consumers read source ranges lazily.
 5. Default output is deterministic and byte-identical when an opt-in flag (`--alternatives`, `--resemble`, `--jsonl`) is off.
 6. The module import graph is acyclic (`tools/import_cycles.sh`); shared types go in dependency-free modules such as `src/grammar/types.zig` and `src/query/types.zig`.
+7. Cap values: `tools/caps.inc` (the one place; scripts and the runner source it, `src/caps_test.zig` reads it).
 
 ## Cross-cutting one-place rules
 Each fact is computed or written in exactly one place; new cases reuse it.

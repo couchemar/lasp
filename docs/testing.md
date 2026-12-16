@@ -4,7 +4,7 @@ Tests verify structural correctness: the parser's output must faithfully represe
 ## Where tests live
 - Tests for a module go in a sibling `<module>_test.zig`; shared builders go in `<module>_test_helpers.zig`. A `_test_helpers` module is never imported by the production module it serves.
 - Some modules still hold inline `test` blocks (see `backlog.md`). Keep new tests in siblings.
-- `main.zig` is the single test module root (see `build.zig`). Its unnamed test blocks (`refAllDecls` plus explicit `_ = @import(...)` lines, including `main_test.zig` and each `*_test.zig`) discover tests. A new `*_test.zig` must be registered there, or `zig build test` silently skips it.
+- `main.zig` is the single test module root (see `build.zig`). Its unnamed test blocks (`refAllDecls` plus explicit `_ = @import(...)` lines, including `main_test.zig` and each `*_test.zig`) discover tests. A new `*_test.zig` must be registered there; `src/test_registration_test.zig` enforces it in `zig build test` and fails naming the missing import.
 - CLI integration tests (spawning `lasp`, `Sandbox` temp dirs) live in `src/main_test.zig`. Shared fixtures (`Sandbox`, `runLasp*`, `makeParseDirFixture`, ...) live in `src/test_support.zig`.
 - Black-box CLI behavior belongs in `tests/features/*.feature`, one file per command. Scenarios never write files. Tests that write files, close a pipe early (EPIPE), pass an argument with a space, need an absolute path, or loop over many generated grammars stay in Zig.
 - Zig 0.16: `std.testing.io` provides an `Io` instance. API patterns are in `zig-conventions.md`.
@@ -52,3 +52,58 @@ test "property: my property" {
 - `tests/fixtures/grammars/`: test grammars, including intentionally invalid ones (`malformed.toml`, `invalid_position.toml`, `bad_prior.toml`).
 - `examples/grammars/`: shipped `zig.toml`, `erlang.toml`.
 - Include intentionally broken or partial code for robustness tests, and grammars crafted for edge cases.
+
+## Verification budget
+
+One command runs the gate table and writes the record (JSON + Markdown +
+per-check logs under `.gates/`): `tools/gates.sh` (catalog:
+`tools/gates.catalog`; `--list` is exact). Cite a result as the record path
+plus its Tree_Id, never retyped; a result for another Tree_Id is stale
+(`tools/gates.sh --verify <record.json>`). Numbers below are stated budgets,
+not measurements; measured times live in the records (`tools/gates.sh
+--only <id>` re-reads one check).
+
+| Layer | What it gates | Cost |
+|---|---|---|
+| `.feature` scenarios + unit/property tests (`zig build test`) | CLI behavior and contracts | the default tier's bulk; see the record |
+| Quint models + replay | region decision logic | cheap checks are gates; see `tools/gates.sh --models` |
+| Alloy models + replay | structural invariants | per-model forms below |
+| Report scripts (`tools/*.sh` reports) | nothing (advisory) | `--reports` tier |
+
+**One form per law.** A law gets one executable form: a model plus replay
+when it has interacting thresholds, precedence rules, or relates two runs;
+a minish property when a brute-force reference implementation is the oracle;
+both only when the property cites the model law by name. A law that only
+restates a minish property or a definition is dropped, not modeled. Each
+law has a Mutant; a Witness is an example, not a law.
+
+**Caps.** Stored artifacts are capped in exactly one file, `tools/caps.inc`
+(Quint traces and Alloy instances). Warn at `CAP_WARN_PERCENT`, fail above
+100%. At warn: do not add a model or raise a trace count; first regenerate
+with fewer traces, raise the cap by a reviewed number in `tools/caps.inc`,
+or retire a trace set whose law has a minish property. A cap is never raised
+in the same change that crosses it without a line in the notes saying why.
+Read current usage with `tools/gates.sh --only caps` (this section states no
+usage numbers).
+
+**Time.** The default run's stated budget is 4 minutes, set in one place
+(`DEFAULT_TIER_BUDGET_SECONDS` in `tools/caps.inc`) and compared with the sum
+of the default checks' wall times; a single gate over 10 minutes must have a
+per-model or per-command form (the catalog's `limit_seconds` column). Either
+overrun is listed under "Over budget" in the record, a finding and never a
+failure by itself. A partial run (`--only`, or a skipped default check) does
+not compare the default tier.
+
+**Gate or report.** A check is a gate when it needs no tool outside `zig`,
+`git` and `python3`, or when it is cheap and guards a stored artifact the
+suite replays (traces, instances). It is a report when it needs Quint, Alloy
+or Java and is slow, or when it measures rather than decides. `zig build
+test` never needs Quint, Alloy, Java or Node.
+
+**Per-model runs.** After editing `tests/alloy/<m>.als`:
+`tools/alloy_check.sh tests/alloy/<m>.als` and, when `<m>` has pinned
+commands, `tools/alloy_instances.sh --check --model <m>`. After editing a
+Quint model: `tools/quint_check.sh` and `tools/quint_traces.sh --check`.
+The 14 UNSAT law proofs of `token_vocab.als` are a report, run in the
+background when that model changes; its Mutants and Witnesses take seconds
+(`tools/alloy_check.sh --command 'Mutant*' tests/alloy/token_vocab.als`).

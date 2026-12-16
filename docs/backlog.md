@@ -23,6 +23,9 @@ Closed by the token-vocabulary work (see `CHANGELOG.md`): the sigil-prefix and n
 
 ## Open Issues (not yet specced)
 
+- **Mutant audit leftovers (verification-budget task 4.4).** These laws have no evident Mutant (no dedicated falsifying check by name or obvious pairing): engine_cursor `AlwaysTerminates`; cli_flags `ForbidsAndConflictsAreReachable`, `RejectedFlagsAreParseOnlyAnnotations`, `HelpNamesEveryAcceptedFlag`, `HelpNamesNoRejectedOrForbiddenFlag`; intervals `RegionEndCheckImpliedByBoundaries`; architecture `PolicyForbidsEvidenceToCli` (only the generic `MutantLayerViolation` stands near it). Deferred: writing Mutants is model-first work with its own Alloy runs.
+
+
 These surfaced in dogfooding evaluations and remain unaddressed. Problem statements are
 self-contained; no spec exists for any of them yet.
 

@@ -2,7 +2,9 @@
 # Export and drift-check the pinned Alloy solutions that `zig build test` replays
 # (src/alloy_replay_test.zig). A report like tools/quint_traces.sh, NOT a gate:
 # zig build test never calls it and never needs Alloy or Java.
-# Usage: ./tools/alloy_instances.sh [--check] [INSTANCES_DIR]   (default tests/alloy/instances)
+# Usage: ./tools/alloy_instances.sh [--check] [--model <name>] [INSTANCES_DIR]
+#        (default instances dir tests/alloy/instances). With --model, only that
+#        model's pinned commands run (the cap total still covers the whole dir).
 # Run inside `nix develop` (alloy6 comes from the dev shell).
 #
 #   (no flag)  Re-run every pinned command and write <INSTANCES_DIR>/<model>/<command>.json.
@@ -20,7 +22,7 @@
 # is listed, with an empty list for an empty field.
 #
 # Both modes enforce the OD5 cap: all files under INSTANCES_DIR together must stay at
-# or below 512 KiB (524288 bytes).
+# or below the Alloy instances cap in tools/caps.inc.
 #
 # Pinned commands (model:command). The replay table in src/alloy_replay_test.zig must
 # name exactly these files; a pinned command with no replay case, or the reverse, is
@@ -49,18 +51,37 @@ PINNED=(
   "token_vocab:witnessMergeOnlyCycle"
 )
 MODELS="tests/alloy"
-CAP=524288
+# shellcheck source=tools/caps.inc
+. "$(dirname "$0")/caps.inc"
+CAP="$ALLOY_INSTANCES_CAP"
 CHECK=0
 INSTANCES="tests/alloy/instances"
 FAILED=0
 
-for arg in "$@"; do
-  case "$arg" in
+MODEL_FILTER=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --check) CHECK=1 ;;
-    -*) echo "error: unknown flag: $arg" >&2; exit 2 ;;
-    *) INSTANCES="$arg" ;;
+    --model)
+      [ $# -ge 2 ] || { echo "error: --model needs a model name" >&2; exit 2; }
+      MODEL_FILTER="$2"; shift ;;
+    --model=*) MODEL_FILTER="${1#--model=}"; [ -n "$MODEL_FILTER" ] || { echo "error: --model needs a model name" >&2; exit 2; } ;;
+    -*) echo "error: unknown flag: $1" >&2; exit 2 ;;
+    *) INSTANCES="$1" ;;
   esac
+  shift
 done
+if [ -n "$MODEL_FILTER" ]; then
+  FILTERED=()
+  for entry in "${PINNED[@]}"; do
+    [ "${entry%%:*}" = "$MODEL_FILTER" ] && FILTERED+=("$entry")
+  done
+  if [ "${#FILTERED[@]}" -eq 0 ]; then
+    echo "error: unknown model: $MODEL_FILTER" >&2
+    exit 2
+  fi
+  PINNED=("${FILTERED[@]}")
+fi
 
 for tool in alloy6 python3; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -84,12 +105,17 @@ echo "alloy6 $(alloy6 version 2>/dev/null | head -n1)"
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
-# Run every pinned model once; solutions land in $TMP_ROOT/<model>/<command>-solution-0.xml.
-for model in "${MODEL_NAMES[@]}"; do
-  if ! alloy6 exec -f -o "$TMP_ROOT/$model" -c '*' -t xml "$MODELS/$model.als" >"$TMP_ROOT/$model.log" 2>&1 </dev/null; then
-    echo "FAIL  exec $MODELS/$model.als"
-    head -n 20 "$TMP_ROOT/$model.log"
-    exit 1
+# Run one pinned command at a time (a whole-model run also proves the UNSAT
+# laws, which is alloy_check.sh's job and costs minutes); solutions land in
+# $TMP_ROOT/<model>/<command>-solution-0.xml.
+for entry in "${PINNED[@]}"; do
+  model="${entry%%:*}"
+  command="${entry#*:}"
+  mkdir -p "$TMP_ROOT/$model/$command.d"
+  if ! alloy6 exec -f -o "$TMP_ROOT/$model/$command.d" -c "$command" -t xml "$MODELS/$model.als" >"$TMP_ROOT/$model-$command.log" 2>&1 </dev/null; then
+    echo "FAIL  exec $MODELS/$model.als -c $command"
+    head -n 20 "$TMP_ROOT/$model-$command.log"
+    FAILED=1
   fi
 done
 
@@ -151,7 +177,7 @@ PY
 for entry in "${PINNED[@]}"; do
   model="${entry%%:*}"
   command="${entry#*:}"
-  xml="$TMP_ROOT/$model/$command-solution-0.xml"
+  xml="$TMP_ROOT/$model/$command.d/$command-solution-0.xml"
   fresh="$TMP_ROOT/$model/$command.json"
   target="$INSTANCES/$model/$command.json"
   if [ ! -f "$xml" ]; then
@@ -184,6 +210,9 @@ done
 if [ -d "$INSTANCES" ]; then
   while IFS= read -r found; do
     rel="${found#"$INSTANCES"/}"
+    if [ -n "$MODEL_FILTER" ] && [ "${rel%%/*}" != "$MODEL_FILTER" ]; then
+      continue
+    fi
     pinned=0
     for entry in "${PINNED[@]}"; do
       if [ "$rel" = "${entry%%:*}/${entry#*:}.json" ]; then pinned=1; fi
