@@ -7,6 +7,7 @@ digraph lasp_deps {
     label="cli";
     style="rounded";
     color="#cccccc";
+    "cli/agents_cmd" [label="cli/agents_cmd"];
     "cli/args" [label="cli/args"];
     "cli/calibrate" [label="cli/calibrate"];
     "cli/command_table" [label="cli/command_table"];
@@ -54,6 +55,7 @@ digraph lasp_deps {
     label="parser";
     style="rounded";
     color="#cccccc";
+    "parser/comment_run_index" [label="parser/comment_run_index"];
     "parser/engine" [label="parser/engine"];
     "parser/events" [label="parser/events"];
     "parser/recognizer" [label="parser/recognizer"];
@@ -177,6 +179,7 @@ digraph lasp_deps {
   "grammar/token_vocab" -> "parser/recognizer";
   "grammar/token_vocab" -> "parser/tokenizer";
   "grammar/toml_access" -> "grammar/types";
+  "main" -> "cli/agents_cmd";
   "main" -> "cli/args";
   "main" -> "cli/calibrate";
   "main" -> "cli/diagnostics";
@@ -204,9 +207,11 @@ digraph lasp_deps {
   "output/json" -> "parser/events";
   "output/json" -> "parser/tokenizer";
   "output/json" -> "query/evaluator";
+  "parser/comment_run_index" -> "parser/tokenizer";
   "parser/engine" -> "grammar/compiler";
   "parser/engine" -> "grammar/loader";
   "parser/engine" -> "grammar/token_vocab";
+  "parser/engine" -> "parser/comment_run_index";
   "parser/engine" -> "parser/events";
   "parser/engine" -> "parser/resemblance";
   "parser/engine" -> "parser/scan_index";
@@ -214,6 +219,7 @@ digraph lasp_deps {
   "parser/events" -> "parser/tokenizer";
   "parser/resemblance" -> "grammar/token_parts";
   "parser/resemblance" -> "grammar/token_vocab";
+  "parser/scan_index" -> "parser/comment_run_index";
   "parser/scan_index" -> "parser/tokenizer";
   "parser/tokenizer" -> "grammar/types";
   "query/evaluator" -> "parser/events";
