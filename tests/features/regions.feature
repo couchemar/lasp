@@ -18,6 +18,11 @@ Feature: regions discovery
     And stdout contains "\"outcome\":\"unknown\""
     And stdout does not contain "\"outcome\":\"ambiguous\""
     And stderr is empty
+  Scenario: doc comment bytes are credited as comment bytes
+    When I run "regions tests/fixtures/regions/sources/doc_comments_only.sh --grammar-dir tests/fixtures/regions/grammars_doc --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"candidates\":[{\"language\":\"hashdoc\",\"coverage\":1.00,"
+    And stderr is empty
   Scenario: candidates hidden by a swallowed string are listed as unobservable
     When I run "regions tests/fixtures/regions/sources/apostrophe.txt --grammar-dir tests/fixtures/regions/grammars --jsonl --evidence"
     Then the exit code is 0

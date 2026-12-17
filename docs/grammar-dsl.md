@@ -17,7 +17,7 @@ Keywords are injected into the tokenizer's keyword table at runtime.
 
 Each `[[patterns]]` entry has `type` (the emitted event kind) and `sequence` (ordered token matchers: quoted strings are keywords or punctuation, `"identifier"` is any identifier token). The parenthesized capture form `$field:KIND(sep=...)` is removed (`ParenthesizedCaptureParam`); use `[[patterns.capture]]` tables.
 
-Reserved names: a capture or count/extent `field` named like a key the serializer writes itself (`reserved_event_keys` in `src/grammar/types.zig`) is `ReservedCaptureName`/`ReservedFieldName`; the list is in `AGENT_USAGE.md` ("Reserved field names").
+Reserved names: a capture or count/extent/leading-comment `field` named like a key the serializer writes itself (`reserved_event_keys` in `src/grammar/types.zig`) is `ReservedCaptureName`/`ReservedFieldName`; the list is in `AGENT_USAGE.md` ("Reserved field names").
 
 ## Partial matches
 Partial matching is on by default, with no grammar key. Rules and JSON fields (`partial`, `matched`, `total`) are in `AGENT_USAGE.md` ("Partial structural events"). Extra details:
@@ -58,6 +58,19 @@ Syntax is in `AGENT_USAGE.md`. Rules not repeated there:
 - Empty strings are treated as absent (as in `[blocks]`); `block_open` without `block_close` is `UnpairedBlockDelimiter`.
 - Comment recognition runs before string tokenization, so a `'` inside a `%` comment does not open a spurious string.
 - Omitting the section gives the C-style default (`line = ["//", "#"]`, block `/* */`).
+
+### Comment kinds (`[comments.kinds]`)
+- A named kind is a `comment` token whose `kind_id` is `1 + index` of the kind in table order (0 is the plain kind). `tryMatchComment` is the one place a kind is decided: longest prefix across `line` (id 0), each kind's prefixes and `block_open` (id 0). Equal-length matching prefixes are the same text, which the loader rejects across lists (`CommentPrefixConflict`), so no tie rule remains between lists.
+- Limits: 8 kinds (`TooManyCommentKinds`); each list follows the `line` rules (`TooManyLinePrefixes`, `CommentPrefixTooLong`, `InvalidCommentLineType` for a non-string entry); a non-table `kinds`, a non-array value or a name outside 1-32 bytes is `InvalidCommentKinds`; a name equal to `extends`, `remove`, `fragments` or a Class name is `ReservedKindName`, one equal to a `[tokens]` kind is `DuplicateKindName` (the existing kind-name rules; their messages still say `[tokens]`).
+- Visibility: the engine skips named-kind comments unless a pattern names the kind (`kind_name` bare element, `$x:kind_name` capture, `text:kind_name`), the opt-in rule `string` tokens already follow. Patterns are parsed before `[comments]` (error precedence), so the loader reads the kind names with a side-effect-free pre-pass; a malformed `kinds` table is reported by the full `[comments]` parse, in its original place. A kind element weighs 0 in the confidence score.
+- Regions credit named-kind bytes as comment bytes (`tok.kind == .comment`).
+
+### Leading comment tables (`[[patterns.leading_comment]]`)
+Syntax and output are in `AGENT_USAGE.md`. Details:
+- Validation, in pattern phase E (after captures, counts, extent and embed): `InvalidLeadingComment` (missing or wrong-typed `kind`/`field`, lengths, empty or long `join`, a non-table element), `TooManyLeadingComments` (more than 4), `DuplicateLeadingCommentField` (a capture, count, extent or earlier table field), `ReservedFieldName`. After `[comments]` is parsed, `kind` resolves to its id and prefix list; an undeclared kind is `UnknownCommentKind`.
+- Lookup: `src/parser/comment_run_index.zig` builds, in one pass per distinct (kind id, join), the runs of Standalone comments of the kind on consecutive lines and, per token, the latest run that started before it. A candidate's lookup is O(1): the run attaches when its last line is the line above the match's first token. A run's text is joined once and shared by every event that reads it. `ScanStats` counts builds, lookups and `comment_run_bytes`; under `comptime count` each lookup is compared with the backward-scan reference `referenceCommentRun`.
+- Attachment happens in `bufferCandidate` after the integer fields are built, so the field never changes constraints, confidence, extents or selection; a pattern without tables takes no new code path.
+- Edge cases: a run at EOF or one that ends on the match line attaches to nothing; two tables with the same kind and different joins get separate indexes; a match that starts on a comment line of the run has no run above it.
 
 ## Tokens Section (`[tokens]`)
 A grammar's token language is a **Vocabulary**: an ordered list of **kinds** plus a table of named **fragments**. Without `[tokens]`, the shipped `c_family` Preset applies whole. With `[tokens]`, the grammar **replaces** the Preset (starts from nothing) unless it says `extends = "c_family"` - the only shipped Preset name (`UnknownPreset` lists the available names). A change to the built-in profile is a change to the Preset file; a rule the DSL cannot express is a DSL gap, not new Zig code.

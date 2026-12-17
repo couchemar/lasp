@@ -1,4 +1,4 @@
-tests/fixtures/public_api/expected_depth3.txt tests/fixtures/public_api/sample.zig
+tests/fixtures/public_api/sample.zig
   //! Sample module for tools/public_api.sh.
   fact  (line 6)
     Factorial.

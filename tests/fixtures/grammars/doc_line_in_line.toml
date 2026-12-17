@@ -1,0 +1,9 @@
+[keywords]
+function = ["fn", "pub"]
+
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER"]
+
+[comments]
+line = ["//", "///"]

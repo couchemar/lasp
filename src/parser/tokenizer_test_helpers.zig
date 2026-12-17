@@ -35,6 +35,47 @@ pub fn expectTokensWithConfig(source: []const u8, keyword_table: ?[]const []cons
     }
 }
 
+/// Test-only copy of `tryMatchComment` as it was before named comment kinds:
+/// the end offset of the comment at `start`, longest prefix among
+/// `line_prefixes` (ties by array order) and the block opener; ignores `kinds`.
+/// The "old versus new" reference for configs without kinds.
+pub fn referenceTryMatchComment(source: []const u8, start: usize, config: CommentConfig) ?usize {
+    if (start >= source.len) return null;
+    var best_match: ?usize = null;
+    var best_len: usize = 0;
+    var best_priority: u32 = 0;
+    for (config.line_prefixes, 0..) |prefix, idx| {
+        if (std.mem.startsWith(u8, source[start..], prefix)) {
+            var pos = start + prefix.len;
+            while (pos < source.len and source[pos] != '\n') : (pos += 1) {}
+            const priority = @as(u32, @intCast(idx));
+            if (prefix.len > best_len or (prefix.len == best_len and priority < best_priority)) {
+                best_len = prefix.len;
+                best_priority = priority;
+                best_match = pos;
+            }
+        }
+    }
+    if (config.block_open) |open| {
+        if (std.mem.startsWith(u8, source[start..], open)) {
+            const priority = @as(u32, @intCast(config.line_prefixes.len)) + 1;
+            var end: usize = source.len;
+            if (config.block_close) |close| {
+                var pos = start + open.len;
+                while (pos + close.len <= source.len) : (pos += 1) {
+                    if (std.mem.startsWith(u8, source[pos..], close)) {
+                        end = pos + close.len;
+                        break;
+                    }
+                }
+            }
+            if (open.len > best_len or (open.len == best_len and priority < best_priority)) {
+                best_match = end;
+            }
+        }
+    }
+    return best_match;
+}
 pub fn findTokenByText(source: []const u8, tokens: []const Token, text: []const u8) ?Token {
     for (tokens) |tok| {
         if (std.mem.eql(u8, source[tok.start..@min(tok.end, source.len)], text)) return tok;

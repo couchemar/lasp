@@ -60,7 +60,7 @@ fn isStructKind(el: loader.SequenceElement, vocab: *const token_vocab.Vocabulary
     return switch (el.matcher.kind) {
         .one => |k| k == .string or k == .number,
         .id => |id| spanKind(id, vocab),
-        .any, .punctuation => false,
+        .any, .punctuation, .comment_kind => false,
     };
 }
 

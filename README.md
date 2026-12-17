@@ -71,6 +71,9 @@ $L enclosing src/cli/args.zig 200 -g $G
 $L query 'pub_function' src/cli/args.zig -g $G --field name
 $L query 'pub_function' src/cli/args.zig -g $G --format '{file}:{line} {name}'
 
+# The `///` doc comment above each public function (a leading comment field)
+$L query 'pub_function' src/cli/args.zig -g $G --format '{name}: {doc}'
+
 # One JSON object per line (works with parse, parse-dir, query, enclosing)
 $L parse tests/fixtures/sample.zig -g $G --jsonl
 
@@ -118,7 +121,7 @@ open = "{"
 close = "}"
 ```
 
-`$name:IDENTIFIER` captures the identifier into the event field `name`. `[keywords]` declares the words that start a construct. The `extent` table adds an integer field, `body_end`, holding the byte offset of the matching `}`. [AGENT_USAGE.md](AGENT_USAGE.md#writing-a-grammar) documents the rest of the grammar format: `[tokens]` (kinds built from parts and fragments, `extends` the `c_family` Preset, longest match across kinds), `[comments]`, count and extent tables, `prior`, same-type unions, constraints, and reserved field names.
+`$name:IDENTIFIER` captures the identifier into the event field `name`. `[keywords]` declares the words that start a construct. The `extent` table adds an integer field, `body_end`, holding the byte offset of the matching `}`. [AGENT_USAGE.md](AGENT_USAGE.md#writing-a-grammar) documents the rest of the grammar format: `[tokens]` (kinds built from parts and fragments, `extends` the `c_family` Preset, longest match across kinds), `[comments]` (with named comment kinds such as `///` doc comments), count, extent and leading comment tables, `prior`, same-type unions, constraints, and reserved field names.
 
 ## Example output
 

@@ -44,7 +44,9 @@ visible:
 
 - **Type names**: a token is written with its vocabulary kind name (`ident`, `punct`,
   or an inherited Preset kind such as `identifier`/`number`); `comment`, `newline`
-  and `indent` keep built-in names. A keyword overlay token stays `keyword`.
+  and `indent` keep built-in names. A comment of a named kind (`[comments.kinds]`) is
+  written with that kind's name (`doc`, `module_doc`). A keyword overlay token stays
+  `keyword`.
 - **Framings**: one grammar gives the bare `{ "tokens": [...] }` document; several
   grammars (Default_Search or `--grammar-dir`) give one record per grammar in filename
   order, `{ "file", "grammar", "language"?, "tokens": [...] }` (`language` only when the
@@ -1013,12 +1015,29 @@ block_close = "-}"
 - `line`: up to 16 prefixes, each 1–8 chars; a line comment runs to end-of-line.
 - `block_open`/`block_close`: 1–8 chars, must be supplied together (one alone is an error); unclosed block comments extend to EOF.
 
+**Named comment kinds** (`[comments.kinds]`) map a kind name you choose to its line prefixes:
+
+```toml
+[comments]
+line = ["//", "////"]     # plain comments
+[comments.kinds]
+doc = ["///"]             # Zig/Rust doc comments
+module_doc = ["//!"]
+todo = ["// TODO"]
+```
+
+- The longest matching prefix across `line`, every kind and `block_open` decides a comment's kind. Above, `////` is plain (longer than `///`), `// TODO` is `todo` (longer than `//`).
+- At most 8 kinds; each list follows the `line` rules (16 entries, 1–8 chars, empty entries skipped). A prefix may appear in one list only and must differ from `block_open` (`[comments] a prefix is listed twice, ...`). A kind name is 1–32 bytes and must not be `extends`, `remove`, `fragments`, a Class name or a `[tokens]` kind name.
+- `--tokens` prints a named-kind comment with its kind name. The engine still skips it while matching, unless a pattern names the kind: a bare `doc` element or a `$text:doc` capture (the comment's text, prefix included). Naming a kind makes its tokens visible to every pattern, so a doc line inside a pattern's span can then break the match (the same rule as `string`). A bare word equal to a kind name means the kind, not a keyword.
+- To attach a multi-line comment run to the construct below it, use a leading comment table instead (next sections).
+
 The keys of `[comments]` (generated from the grammar key table):
 
 <!-- generated:keys comments -->
 | Key | Type | Meaning |
 |---|---|---|
 | `line` | array of strings | Line comment prefixes; empty entries are skipped. |
+| `kinds` | table | Named comment kinds: kind name to prefix list; the longest matching prefix across `line` and all kinds decides the kind. |
 | `block_open` | string | Block comment opener; needs `block_close`. |
 | `block_close` | string | Block comment closer; needs `block_open`. |
 <!-- /generated:keys -->
@@ -1077,7 +1096,7 @@ suffix = "!?"
 
 Attaches separator/suffix span behavior to a bare capture (the removed `$field:KIND(sep=...)` form). `field` must name a capture; one table per field; at least one of `separator`/`suffix` (1–8 bytes).
 ### Reserved field names
-A capture name (`$name:KIND`) or an integer field name (`[[patterns.count]]` or `[[patterns.extent]]` `field`) must not equal a key LASP writes into an event object itself: `type`, `start`, `end`, `line`, `col`, `confidence`, `partial`, `matched`, `total`, `unclosed`, `pattern`, `block_start`, `block_end`, `alternatives`, `source`, `resembled_kind`, `membership`, `file`, `grammar`, `language`. Such a name would produce a duplicate JSON key, so the grammar fails to load with `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (captures) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count and extent fields).
+A capture name (`$name:KIND`), an integer field name (`[[patterns.count]]` or `[[patterns.extent]]` `field`) or a leading comment field (`[[patterns.leading_comment]]` `field`) must not equal a key LASP writes into an event object itself: `type`, `start`, `end`, `line`, `col`, `confidence`, `partial`, `matched`, `total`, `unclosed`, `pattern`, `block_start`, `block_end`, `alternatives`, `source`, `resembled_kind`, `membership`, `file`, `grammar`, `language`. Such a name would produce a duplicate JSON key, so the grammar fails to load with `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (captures) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count, extent and leading comment fields).
 
 ### Count tables (`[[patterns.count]]`)
 
@@ -1110,6 +1129,33 @@ close = "}"
 - **Unclosed extents**: an event whose extent ran to EOF (no close, no `open` after the match, or no terminator) also carries `"unclosed": true`, printed after the partial keys and before captures. Closed events have no `unclosed` key at all, so the output stays byte-identical for them. The field is queryable (`[unclosed="true"]`), printable (`--field unclosed`, `--format '{unclosed}'`), and never set on `--alternatives` entries. The extent field of an unclosed event keeps its value: it stays the source length (EOF), so `unclosed` is the only signal that the region did not close.
 - Validation: mode conflict (`terminator` with `open`/`close`: `cannot combine terminator with open/close`; `terminator_capture` with either: `cannot combine terminator_capture with terminator or open/close`) / missing mode / half-balanced / `field` empty or >64 bytes / delimiter empty or >8 bytes / `at_column` without terminator or outside 0–65535 / field collision with captures·counts / >1 table per pattern — each a load-time grammar error.
 - No extent table ⇒ byte-identical output.
+
+### Leading comment tables (`[[patterns.leading_comment]]`)
+Attaches the run of comments of one named kind that ends on the line directly above a match, as a string field you name:
+```toml
+[comments]
+line = ["//", "////"]
+[comments.kinds]
+doc = ["///"]
+
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+
+[[patterns.leading_comment]]
+kind = "doc"        # a key of [comments.kinds]
+field = "doc"       # the event field
+# join = "\n"       # optional, 1–8 bytes, default a newline
+```
+```bash
+lasp parse f.zig -g zig.toml --field doc                     # the joined text, one escaped line per event
+lasp query 'pub_function[doc~="allocator"]' f.zig -g zig.toml
+```
+- **Run**: comments of `kind` that each start their line (only whitespace before them) on consecutive lines, the last one on the line above the match's first token. A blank line, a plain comment, a comment of another kind or code ends the run; a trailing comment (`x; /// t`) never joins one. Only line comments form runs.
+- **Text**: per line, the kind's longest matching prefix and one following space are removed, and a trailing `\r`; the rest stays verbatim. Lines are joined with `join`. A lone `///` is an empty line.
+- **Output**: a string field after the pattern's captures, in table order; absent when there is no run. It is a capture for every consumer: JSON events, `--field`, `--format`, `query` conditions (an event without the field fails `[doc~="x"]` and passes `[doc!="x"]`), partial events and `--alternatives` entries. `--names-only` prints it when the pattern has no capture of its own. The text never influences matching, constraints, confidence or the winner.
+- **Validation** (load errors): `kind` and `field` required strings (`kind` 1–32 bytes, `field` 1–64 bytes), `join` 1–8 bytes, at most 4 tables per pattern; a `field` equal to a capture, count, extent or earlier leading comment field, or a reserved name, is rejected; a `kind` not in `[comments.kinds]` is `[[patterns.leading_comment]] kind is not declared in [comments.kinds]`.
+- No table ⇒ byte-identical output. The shipped `examples/grammars/zig.toml` attaches `doc` (`///`) to `function`, `pub_function`, `struct` and `enum`.
 
 ### Pattern provenance (`--provenance`, `pattern`)
 

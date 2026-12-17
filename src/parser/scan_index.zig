@@ -1,3 +1,4 @@
+const comment_run_index = @import("comment_run_index.zig");
 const std = @import("std");
 const tokenizer = @import("tokenizer.zig");
 const Token = tokenizer.Token;
@@ -228,14 +229,36 @@ const TermEntry = struct {
     index: TerminatorIndex,
 };
 
+const CommentRunEntry = struct {
+    key: comment_run_index.RunKey,
+    index: comment_run_index.CommentRunIndex,
+};
+
 /// Per-parse cache: one index per distinct spec, built lazily on first use.
 pub const ScanCache = struct {
     balanced_entries: std.ArrayList(Entry) = .empty,
     terminator_entries: std.ArrayList(TermEntry) = .empty,
+    comment_run_entries: std.ArrayList(CommentRunEntry) = .empty,
 
     /// Number of indexes built so far (one per distinct spec used).
     pub fn builtCount(self: *const ScanCache) usize {
-        return self.balanced_entries.items.len + self.terminator_entries.items.len;
+        return self.balanced_entries.items.len + self.terminator_entries.items.len + self.comment_run_entries.items.len;
+    }
+
+    /// The CommentRunIndex of `key` (one per distinct kind and join). Mutable:
+    /// a run's text is memoized in the index on first use.
+    pub fn commentRun(
+        self: *ScanCache,
+        allocator: std.mem.Allocator,
+        tokens: []const Token,
+        key: comment_run_index.RunKey,
+    ) !*comment_run_index.CommentRunIndex {
+        for (self.comment_run_entries.items) |*e| {
+            if (e.key.kind_id == key.kind_id and std.mem.eql(u8, e.key.join, key.join))
+                return &e.index;
+        }
+        try self.comment_run_entries.append(allocator, .{ .key = key, .index = try comment_run_index.build(allocator, tokens, key) });
+        return &self.comment_run_entries.items[self.comment_run_entries.items.len - 1].index;
     }
 
     pub fn balanced(

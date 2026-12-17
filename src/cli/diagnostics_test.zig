@@ -229,9 +229,9 @@ test "grammar messages: validateRows names each bad-table case" {
     try expectProblem(diag_mod.validateRows(diag_mod.rows[1..]), .missing_variant, "InvalidToml");
 
     // Duplicate row: append a second InvalidToml row.
-    var duplicate: [72]diag_mod.Row = undefined;
-    for (0..71) |i| duplicate[i] = diag_mod.rows[i];
-    duplicate[71] = diag_mod.rows[0];
+    var duplicate: [diag_mod.rows.len + 1]diag_mod.Row = undefined;
+    for (0..diag_mod.rows.len) |i| duplicate[i] = diag_mod.rows[i];
+    duplicate[diag_mod.rows.len] = diag_mod.rows[0];
     try expectProblem(diag_mod.validateRows(&duplicate), .duplicate_variant, "InvalidToml");
 
     var bad = diag_mod.rows;
@@ -267,8 +267,8 @@ test "grammar messages: fill replaces each placeholder once, without rescanning"
     try testing.expect(diag_mod.fill(&small, "x={path}", &d) == null);
 }
 
-test "grammar messages: 71 rows, 23 detail forms, 48 path-less variants" {
-    try testing.expectEqual(@as(usize, 71), diag_mod.rows.len);
+test "grammar messages: 78 rows, 23 detail forms, 55 path-less variants" {
+    try testing.expectEqual(@as(usize, 78), diag_mod.rows.len);
     var details: usize = 0;
     for (diag_mod.rows) |row| {
         switch (row.detail) {
@@ -277,5 +277,5 @@ test "grammar messages: 71 rows, 23 detail forms, 48 path-less variants" {
         }
     }
     try testing.expectEqual(@as(usize, 23), details);
-    try testing.expectEqual(@as(usize, 48), diag_mod.rows.len - details);
+    try testing.expectEqual(@as(usize, 55), diag_mod.rows.len - details);
 }

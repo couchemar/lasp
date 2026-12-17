@@ -496,12 +496,33 @@ line = ["%"]            # e.g. Erlang; use ["--"] for Lua/SQL/Haskell
 block_open = "{-"
 block_close = "-}"
 ```
+Name kinds of comment with `[comments.kinds]` (kind name to prefixes; the longest matching prefix across `line` and all kinds decides the kind), and attach the run of one kind directly above a match as a field with `[[patterns.leading_comment]]`:
+```toml
+[comments]
+line = ["//", "////"]
+[comments.kinds]
+doc = ["///"]
+module_doc = ["//!"]
+
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"           # optional join = "\n" (default)
+```
+- `--tokens` prints a named-kind comment with its kind name; patterns skip it unless one names the kind (`doc` or `$text:doc`).
+- The field holds the run's lines, prefix and one space removed, joined with `join`. A blank line, a plain comment, another kind or code ends the run; trailing comments never join. Absent when there is no run; usable in `--field`, `--format` and `query` (`pub_function[doc~="allocator"]`).
+- Load errors: at most 8 kinds, a prefix in one list only, kind names not reserved/Class/`[tokens]` names; per pattern at most 4 tables, `kind` must be a key of `[comments.kinds]`, `field` unique and not reserved.
+
 Keys of `[comments]` (generated from the grammar key table):
 
 <!-- generated:keys comments -->
 | Key | Type | Meaning |
 |---|---|---|
 | `line` | array of strings | Line comment prefixes; empty entries are skipped. |
+| `kinds` | table | Named comment kinds: kind name to prefix list; the longest matching prefix across `line` and all kinds decides the kind. |
 | `block_open` | string | Block comment opener; needs `block_close`. |
 | `block_close` | string | Block comment closer; needs `block_open`. |
 <!-- /generated:keys -->

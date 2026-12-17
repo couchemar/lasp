@@ -1,0 +1,50 @@
+[keywords]
+function = ["fn", "pub"]
+struct = ["struct"]
+
+[comments]
+line = ["//", "////"]
+
+[comments.kinds]
+doc = ["///"]
+module_doc = ["//!"]
+todo = ["// TODO"]
+
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+join = " "
+
+[[patterns.leading_comment]]
+kind = "todo"
+field = "todo"
+
+[[patterns]]
+type = "function_alias"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+prior = 0.9
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+join = " "
+
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns]]
+type = "struct"
+sequence = ["$name:IDENTIFIER", "=", "struct"]
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"

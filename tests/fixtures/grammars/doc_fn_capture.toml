@@ -1,0 +1,9 @@
+[keywords]
+function = ["fn", "pub"]
+[[patterns]]
+type = "doc_fn"
+sequence = ["$text:doc", "pub", "fn", "$name:IDENTIFIER"]
+[comments]
+line = ["//"]
+[comments.kinds]
+doc = ["///"]

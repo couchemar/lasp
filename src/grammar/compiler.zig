@@ -81,7 +81,8 @@ pub fn matchesTransition(matcher: ComposableMatcher, kind: TokenKind, text: []co
         .any => true,
         .one => |k| kind == k,
         .punctuation => kind == .operator or kind == .symbol or kind == .delimiter,
-        .id => |id| kind_id == id,
+        .id => |id| kind != .comment and kind_id == id,
+        .comment_kind => |id| kind == .comment and kind_id == id,
     };
     const text_ok = switch (matcher.text) {
         .any => true,
@@ -180,6 +181,7 @@ pub fn matchersEqual(a: ComposableMatcher, b: ComposableMatcher) bool {
         .one => |ka| ka == b.kind.one,
         .punctuation => true,
         .id => |id| id == b.kind.id,
+        .comment_kind => |id| id == b.kind.comment_kind,
     } and switch (a.text) {
         .any => b.text == .any,
         .exact => |ta| b.text == .exact and std.mem.eql(u8, ta, b.text.exact),

@@ -25,7 +25,7 @@ src/
  ├─ grammar/    loader, types (shared dependency-free types), toml_access, compiler, token_parts,
  │              token_vocab, load_ctx (LoadCtx), grammar_schema (key Schema_Table, named module),
  │              grammar_print_test_helpers (test-side printer), presets/ (the embedded c_family Preset)
- ├─ parser/     tokenizer, recognizer (kind matcher), engine, events, resemblance, scan_index
+ ├─ parser/     tokenizer, recognizer (kind matcher), engine, events, resemblance, scan_index, comment_run_index
  ├─ query/      types, filter, parser, evaluator
  ├─ regions/    types, evidence, window, outcome, output (pure discovery model)
  └─ output/     json
@@ -76,6 +76,7 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - Grammar keys of the flat sections: one Schema_Table (`src/grammar/grammar_schema.zig`); the loader's `Key` values and the key tables of `AGENT_USAGE.md` come from its rows.
 - Grammar error messages: one table of rows in `src/cli/diagnostics.zig`, one renderer, checked at compile time against `GrammarError`.
 - Match facts: `originAt` / `tailAfter`; `StructuralEvent` is built in one place.
+- Comment kind: `tryMatchComment` (longest prefix); kind name to id: the grammar's one `CommentConfig.kinds` list; opt-in visibility: `visibleKinds`; comment run adjacency and text: `comment_run_index.zig`.
 - JSON strings: `writeJsonString`. Event and token objects: `writeEventObject` / `writeTokenObject` for every framing.
 - Output framing and trailing newline: `output.write`.
 - Query fields: `resolveField`; numeric comparison: `numericCompare`.

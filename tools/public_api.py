@@ -12,14 +12,12 @@ export, extern), because the grammar's `pub fn` pattern misses those forms.
 This includes `pub fn` inside struct/enum/union bodies. The name printed is
 the plain function name, not container-qualified (the grammar gives no cheap
 and correct container name).
-Docstring: taken from LASP's token stream (`parse --tokens --jsonl`), not
-from text scanning. It is the maximal run of consecutive `comment` tokens that
-start their line and begin with `///` (not `////`), ending on the line right
-above the function line; `///` and one following space are removed. A `///`
-inside a string literal is no comment token, so it is never a docstring. A
-leading run of `//!` comment tokens from line 1 is the module header.
-(Grammar patterns cannot match comments: the engine drops them, see
-docs/backlog.md.)
+Docstring: the `doc` field of the event, attached by the Zig grammar's
+`[[patterns.leading_comment]]` tables (the run of `///` lines directly above
+the definition, prefix and one space removed, lines joined with a newline). A
+`///` inside a string literal is no comment token, so it is never a
+docstring. The module header is the run of `module_doc` tokens (`//!`) from
+line 1, read from `parse --tokens --jsonl --node module_doc`.
 Call attribution (shared rule of reachable.py): a call belongs to the nearest
 preceding start among function definitions and top-level declarations
 (tests/fixtures/grammars/zig_toplevel.toml); a call after a top-level
@@ -59,46 +57,20 @@ def run(lasp, args):
     return [json.loads(line) for line in p.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
 
 
-def comment_lines(lasp, f, src):
-    """Line number -> comment text, for `comment` tokens that start their line.
-    The tokenizer decides what a comment is, so `///` inside a string literal
-    never appears here."""
-    out = {}
-    for t in run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--tokens", "--jsonl"]):
-        if t.get("type") != "comment":
-            continue
-        ls = src.rfind(b"\n", 0, t["start"]) + 1
-        if src[ls:t["start"]].strip() == b"":
-            out[t["line"]] = src[t["start"]:t["end"]].decode("utf-8", "replace")
-    return out
-
-
 def strip_prefix(text, prefix):
     body = text[len(prefix):]
     return body[1:] if body.startswith(" ") else body
 
 
-def is_doc(text):
-    return text.startswith("///") and not text.startswith("////")
-
-
-def docstring(comments, line_no):
-    """Consecutive `///` comment tokens ending on the line above line_no."""
-    out = []
-    i = line_no - 1
-    while i in comments and is_doc(comments[i]):
-        out.append(strip_prefix(comments[i], "///"))
-        i -= 1
-    out.reverse()
-    return out
-
-
-def module_header(comments):
-    """Leading `//!` comment tokens from line 1."""
+def module_header(lasp, f, src):
+    """The run of `module_doc` tokens (`//!`) on consecutive lines from line 1."""
+    lines = {}
+    for t in run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--tokens", "--jsonl", "--node", "module_doc"]):
+        lines[t["line"]] = src[t["start"]:t["end"]].decode("utf-8", "replace").rstrip("\r")
     out = []
     i = 1
-    while i in comments and comments[i].startswith("//!"):
-        out.append(strip_prefix(comments[i], "//!"))
+    while i in lines:
+        out.append(strip_prefix(lines[i], "//!"))
         i += 1
     return out
 
@@ -120,7 +92,6 @@ def main():
     for f in files:
         with open(f, "rb") as fh:
             src = fh.read()
-        comments = comment_lines(lasp, f, src)
         regions = sorted((e["start"], e["body_end"]) for e in run(lasp, ["parse", f, "-g", TEST_BLOCK_GRAMMAR, "--jsonl"]) if "body_end" in e)
         rstarts = [r[0] for r in regions]
 
@@ -140,7 +111,8 @@ def main():
                     ls = src.rfind(b"\n", 0, e["start"]) + 1
                     is_pub = PUB_PREFIX.match(src[ls:e["start"]]) is not None
                 if is_pub:
-                    file_pubs.append((e["line"], e["name"], docstring(comments, e["line"])))
+                    doc = e.get("doc")
+                    file_pubs.append((e["line"], e["name"], doc.split("\n") if doc is not None else []))
         for e in run(lasp, ["parse", f, "-g", TOPLEVEL_GRAMMAR, "--jsonl"]):
             if not in_test(e["start"]):
                 file_defs.append((e["start"], None))
@@ -156,7 +128,7 @@ def main():
             if e["callee"] not in edges[caller]:
                 edges[caller].append(e["callee"])
         if file_pubs:
-            publics.append((f, module_header(comments), file_pubs))
+            publics.append((f, module_header(lasp, f, src), file_pubs))
 
     def site(name):
         sites = sorted(defs[name])

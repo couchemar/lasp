@@ -289,6 +289,7 @@ fn writePattern(w: anytype, grammar: Grammar, pattern: Pattern) !void {
     try writeCountTables(w, pattern);
     try writeExtentTable(w, pattern);
     try writeEmbedTable(w, pattern);
+    try writeLeadingComments(w, pattern);
     try w.writeAll("\n");
 }
 
@@ -313,6 +314,8 @@ fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
                 }
             } else if (m.kind == .id) {
                 try writeTomlEscaped(w, loader.vocabKindName(grammar, m.kind.id));
+            } else if (m.kind == .comment_kind) {
+                try writeTomlEscaped(w, grammar.comments.kinds[m.kind.comment_kind - 1].name);
             }
         } else switch (m.kind) {
             .any => {},
@@ -351,6 +354,9 @@ fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
             },
             .id => |id| {
                 try writeTomlEscaped(w, loader.vocabKindName(grammar, id));
+            },
+            .comment_kind => |id| {
+                try writeTomlEscaped(w, grammar.comments.kinds[id - 1].name);
             },
         }
         if (elem.is_optional) try w.writeAll("?");
@@ -455,6 +461,19 @@ fn writeExtentTable(w: anytype, pattern: Pattern) !void {
     }
 }
 
+fn writeLeadingComments(w: anytype, pattern: Pattern) !void {
+    for (pattern.comment_runs) |spec| {
+        try w.writeAll("\n[[patterns.leading_comment]]\n");
+        try w.writeAll("kind = \"");
+        try writeTomlEscaped(w, spec.kind);
+        try w.writeAll("\"\nfield = \"");
+        try writeTomlEscaped(w, spec.field);
+        try w.writeAll("\"\njoin = \"");
+        try writeTomlEscaped(w, spec.join);
+        try w.writeAll("\"\n");
+    }
+}
+
 fn writeEmbedTable(w: anytype, pattern: Pattern) !void {
     const embed = pattern.embed orelse return;
     try w.writeAll("\n[[patterns.embed]]\n");
@@ -487,21 +506,11 @@ fn writeBlocksSection(w: anytype, grammar: Grammar) !void {
 
 fn writeCommentsSection(w: anytype, grammar: Grammar) !void {
     // always serialize when present (even if equals default)
-    if (grammar.comments.line_prefixes.len > 0 or grammar.comments.block_open != null) {
+    const c = grammar.comments;
+    if (c.line_prefixes.len > 0 or c.kinds.len > 0 or c.block_open != null) {
         try w.writeAll("\n[comments]\n");
 
-        // line prefixes
-        if (grammar.comments.line_prefixes.len > 0) {
-            try w.writeAll("line = [");
-            for (grammar.comments.line_prefixes, 0..) |prefix, i| {
-                if (i > 0) try w.writeAll(", ");
-                try w.writeAll("\"");
-                // Escape backslash and double-quote characters
-                try writeTomlEscaped(w, prefix);
-                try w.writeAll("\"");
-            }
-            try w.writeAll("]\n");
-        }
+        try writePrefixList(w, "line", c.line_prefixes);
 
         // block delimiters
         if (grammar.comments.block_open) |open| {
@@ -514,7 +523,37 @@ fn writeCommentsSection(w: anytype, grammar: Grammar) !void {
             try writeTomlEscaped(w, close);
             try w.writeAll("\"\n");
         }
+
+        // named kinds: a sub-table after the section's own keys
+        if (c.kinds.len > 0) try w.writeAll("\n[comments.kinds]\n");
+        for (c.kinds) |kind| {
+            try w.writeAll("\"");
+            try writeTomlEscaped(w, kind.name);
+            try w.writeAll("\" = [");
+            for (kind.prefixes, 0..) |prefix, i| {
+                if (i > 0) try w.writeAll(", ");
+                try w.writeAll("\"");
+                try writeTomlEscaped(w, prefix);
+                try w.writeAll("\"");
+            }
+            try w.writeAll("]\n");
+        }
     }
+}
+
+/// `key = ["a", "b"]`, omitted when `prefixes` is empty.
+fn writePrefixList(w: anytype, key: []const u8, prefixes: []const []const u8) !void {
+    if (prefixes.len == 0) return;
+    try w.writeAll(key);
+    try w.writeAll(" = [");
+    for (prefixes, 0..) |prefix, i| {
+        if (i > 0) try w.writeAll(", ");
+        try w.writeAll("\"");
+        // Escape backslash and double-quote characters
+        try writeTomlEscaped(w, prefix);
+        try w.writeAll("\"");
+    }
+    try w.writeAll("]\n");
 }
 
 fn writeWeightsSection(w: anytype, grammar: Grammar) !void {

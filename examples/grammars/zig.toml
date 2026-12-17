@@ -8,6 +8,15 @@ struct = ["struct", "enum", "union"]
 import = ["@import"]
 control = ["if", "else", "while", "for", "switch", "return", "break", "continue"]
 
+# `///` documents the declaration below it, `//!` the module; `////` is a
+# plain comment (the longest prefix decides the kind).
+[comments]
+line = ["//", "////"]
+
+[comments.kinds]
+doc = ["///"]
+module_doc = ["//!"]
+
 [[patterns]]
 type = "function"
 sequence = ["fn", "$name:IDENTIFIER", "("]
@@ -16,6 +25,10 @@ sequence = ["fn", "$name:IDENTIFIER", "("]
 field = "body_end"
 open = "{"
 close = "}"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
 
 [[patterns]]
 type = "pub_function"
@@ -26,6 +39,10 @@ field = "body_end"
 open = "{"
 close = "}"
 
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
 [[patterns]]
 type = "struct"
 sequence = ["$name:IDENTIFIER", "=", "struct"]
@@ -35,6 +52,10 @@ field = "body_end"
 open = "{"
 close = "}"
 
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
 [[patterns]]
 type = "enum"
 sequence = ["$name:IDENTIFIER", "=", "enum"]
@@ -43,6 +64,10 @@ sequence = ["$name:IDENTIFIER", "=", "enum"]
 field = "body_end"
 open = "{"
 close = "}"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
 
 [[patterns]]
 type = "call"

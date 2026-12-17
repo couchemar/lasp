@@ -76,6 +76,7 @@ pub const Pattern = struct {
     count_specs: []const CountSpec = &.{},
     extent: ?ExtentSpec = null,
     embed: ?EmbedSpec = null,
+    comment_runs: []const CommentRunSpec = &.{},
 };
 
 /// Kind axis: a resolved reference, not a per-kind variant. The fixed default Kind_Table
@@ -85,6 +86,8 @@ pub const KindRef = union(enum) {
     one: TokenKind,
     punctuation,
     id: usize,
+    /// A named comment kind: matches a `comment` token with this `kind_id`.
+    comment_kind: usize,
 };
 
 pub const TextConstraint = union(enum) {
@@ -130,6 +133,18 @@ pub const CountSpec = struct {
     separator: []const u8,
 };
 
+/// A [[patterns.leading_comment]] table: attaches the run of comments of kind
+/// `kind` that ends on the line above a match as the string field `field`,
+/// the lines joined with `join`. `kind_id` and `prefixes` are resolved from
+/// `[comments.kinds]` after the comments section is parsed.
+pub const CommentRunSpec = struct {
+    field: []const u8,
+    kind: []const u8,
+    join: []const u8,
+    kind_id: usize = 0,
+    prefixes: []const []const u8 = &.{},
+};
+
 /// A [[patterns.extent]] table mode: balanced `open`/`close` pair scanning or a
 /// `terminator` token (optionally constrained to a column).
 pub const ExtentMode = union(enum) {
@@ -168,6 +183,7 @@ pub const BlockConfig = struct {
 };
 
 pub const CommentConfig = types.CommentConfig;
+pub const CommentKind = types.CommentKind;
 pub const GrammarError = types.GrammarError;
 
 const delimiter_chars = "(){}[]";
@@ -194,11 +210,15 @@ fn resolveKind(name: []const u8) ?KindRef {
 }
 
 /// Resolves a kind name against the default table first, then the grammar's
-/// resolved [tokens] vocabulary. Unknown name → null.
-fn vocabKindRef(name: []const u8, vocab: *const token_vocab.Vocabulary) ?KindRef {
+/// resolved [tokens] vocabulary, then the `[comments.kinds]` names
+/// (`comment_kinds[i]` is kind id `i + 1`). Unknown name → null.
+fn vocabKindRef(name: []const u8, vocab: *const token_vocab.Vocabulary, comment_kinds: []const []const u8) ?KindRef {
     if (resolveKind(name)) |r| return r;
     for (vocab.kinds, 0..) |def, id| {
         if (std.mem.eql(u8, def.name, name)) return .{ .id = id };
+    }
+    for (comment_kinds, 0..) |ck, i| {
+        if (std.mem.eql(u8, ck, name)) return .{ .comment_kind = i + 1 };
     }
     return null;
 }
@@ -215,7 +235,11 @@ pub fn vocabKindName(grammar: Grammar, id: usize) []const u8 {
 /// written; the output layer receives the resolved names.
 pub fn tokenTypeName(grammar: Grammar, tok: Token) []const u8 {
     return switch (tok.kind) {
-        .comment, .newline, .indent, .keyword => tokenizer.tokenKindName(tok.kind),
+        .comment => if (tok.kind_id > 0 and tok.kind_id <= grammar.comments.kinds.len)
+            grammar.comments.kinds[tok.kind_id - 1].name
+        else
+            tokenizer.tokenKindName(tok.kind),
+        .newline, .indent, .keyword => tokenizer.tokenKindName(tok.kind),
         else => vocabKindName(grammar, tok.kind_id),
     };
 }
@@ -223,9 +247,9 @@ pub fn tokenTypeName(grammar: Grammar, tok: Token) []const u8 {
 /// Parses the tail of a $field:KIND sequence element: only bare "KIND" is
 /// accepted (single-token capture); any `(` is rejected. Separator/suffix
 /// behavior comes from `[[patterns.capture]]` tables, not from the tail.
-fn parseCaptureTail(tail: []const u8, vocab: *const token_vocab.Vocabulary) GrammarError!KindRef {
+fn parseCaptureTail(tail: []const u8, vocab: *const token_vocab.Vocabulary, comment_kinds: []const []const u8) GrammarError!KindRef {
     if (std.mem.indexOfScalar(u8, tail, '(') != null) return error.ParenthesizedCaptureParam;
-    return vocabKindRef(tail, vocab) orelse error.InvalidKindName;
+    return vocabKindRef(tail, vocab, comment_kinds) orelse error.InvalidKindName;
 }
 
 /// Parses and validates the optional `[[patterns.extent]]` table on a pattern.
@@ -350,6 +374,12 @@ const SequenceElementResult = struct {
 /// Parses a single pattern sequence string into a SequenceElement.
 /// Handles trailing `?` suffix for optional elements.
 pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.mem.Allocator, vocab: *const token_vocab.Vocabulary) GrammarError!SequenceElementResult {
+    return parseSequenceElementK(raw, position, allocator, vocab, &.{});
+}
+
+/// `parseSequenceElementV` with the grammar's `[comments.kinds]` names as a
+/// second source of kind references (`comment_kinds[i]` is kind id `i + 1`).
+pub fn parseSequenceElementK(raw: []const u8, position: usize, allocator: std.mem.Allocator, vocab: *const token_vocab.Vocabulary, comment_kinds: []const []const u8) GrammarError!SequenceElementResult {
     // Check for trailing `?` suffix (optional element)
     var s = raw;
     var optional = false;
@@ -364,7 +394,7 @@ pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.me
         if (colon_idx < 2) return error.InvalidCaptureFormat; // need at least $x
         const field_name = try allocator.dupe(u8, s[1..colon_idx]);
         const tail = s[colon_idx + 1 ..];
-        const kind = try parseCaptureTail(tail, vocab);
+        const kind = try parseCaptureTail(tail, vocab, comment_kinds);
         const cap = Capture{
             .field_name = field_name,
             .position = position,
@@ -389,6 +419,11 @@ pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.me
                 return .{ .element = .{ .matcher = .{ .kind = .{ .id = id } }, .is_optional = optional }, .capture = null };
             }
         }
+        for (comment_kinds, 0..) |name, i| {
+            if (std.mem.eql(u8, s, name)) {
+                return .{ .element = .{ .matcher = .{ .kind = .{ .comment_kind = i + 1 } }, .is_optional = optional }, .capture = null };
+            }
+        }
     }
     // EXACT KIND matching (Name:KIND) — not starting with '$'
     if (s[0] != '$') {
@@ -396,7 +431,7 @@ pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.me
             if (colon_idx > 0) {
                 const kind_name = s[colon_idx + 1 ..];
                 if (kind_name.len == 0) return error.InvalidKindName;
-                const kind = vocabKindRef(kind_name, vocab) orelse return error.InvalidKindName;
+                const kind = vocabKindRef(kind_name, vocab, comment_kinds) orelse return error.InvalidKindName;
                 const exact_text = try allocator.dupe(u8, s[0..colon_idx]);
                 return .{ .element = .{ .matcher = .{ .kind = kind, .text = .{ .exact = exact_text } }, .is_optional = optional }, .capture = null };
             }
@@ -443,16 +478,19 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
     const language = try parseLanguageSection(ctx, root);
     const keyword_table = try parseKeywordsSection(ctx, root);
     const tokens_vocab = try loadTokens(ctx, root, keyword_table);
-    const patterns = try parsePatternsSection(ctx, root, &tokens_vocab);
+    const comment_kinds = commentKindNames(ctx, root);
+    const parsed_patterns = try parsePatternsSection(ctx, root, &tokens_vocab, comment_kinds);
     const blocks = try parseBlocksSection(ctx, root);
-    const comments = try parseCommentsSection(ctx, root);
+    const comments = try parseCommentsSection(ctx, root, &tokens_vocab);
+    const weights = try parseWeightsSection(ctx, root);
+    const patterns = try resolveLeadingKinds(ctx.allocator, parsed_patterns, comments);
 
     return Grammar{
         .language = language.name,
         .keyword_table = keyword_table,
         .patterns = patterns,
         .blocks = blocks,
-        .weights = try parseWeightsSection(ctx, root),
+        .weights = weights,
         .comments = comments,
         .tokens = tokens_vocab,
         .extensions = language.extensions,
@@ -528,20 +566,38 @@ fn parsePatternsSection(
     ctx: LoadCtx,
     root: Node,
     tokens_vocab: *const token_vocab.Vocabulary,
+    comment_kinds: []const []const u8,
 ) GrammarError![]const Pattern {
     const patterns_list = try ctx.r.reqTableArray(root, rowKey(schema.root, "patterns"), error.MissingPatterns);
     var patterns: std.ArrayList(Pattern) = .empty;
 
     for (0..patterns_list.len()) |pattern_idx| {
-        try patterns.append(ctx.allocator, try parsePattern(ctx, patterns_list.at(pattern_idx), tokens_vocab));
+        try patterns.append(ctx.allocator, try parsePattern(ctx, patterns_list.at(pattern_idx), tokens_vocab, comment_kinds));
     }
     return try patterns.toOwnedSlice(ctx.allocator);
+}
+
+/// The keys of `[comments.kinds]` in table order (kind id = index + 1), read
+/// without raising: an ill-shaped table yields none and the full parse of
+/// `[comments]` reports it later, in its original place. Patterns are parsed
+/// before `[comments]`, so references to a kind need the names first.
+fn commentKindNames(ctx: LoadCtx, root: Node) []const []const u8 {
+    const comments_table = (ctx.r.optTable(root, rowKey(schema.root, "comments")) catch return &.{}) orelse return &.{};
+    const kinds_key = rowKey(schema.comments, "kinds");
+    const kinds_table = (ctx.r.optTable(comments_table, kinds_key) catch return &.{}) orelse return &.{};
+    var names: std.ArrayList([]const u8) = .empty;
+    var it = ctx.r.tableEntries(kinds_table, kinds_key) catch return &.{};
+    while (it.next()) |entry| {
+        names.append(ctx.allocator, ctx.allocator.dupe(u8, entry.key) catch return &.{}) catch return &.{};
+    }
+    return names.items;
 }
 
 fn parsePattern(
     ctx: LoadCtx,
     pattern_table: Node,
     tokens_vocab: *const token_vocab.Vocabulary,
+    comment_kinds: []const []const u8,
 ) GrammarError!Pattern {
     const type_name = if (try ctx.r.optString(pattern_table, .{ .name = "type", .path = "patterns[].type" })) |t|
         try ctx.allocator.dupe(u8, t)
@@ -557,7 +613,7 @@ fn parsePattern(
 
     for (0..seq_val.len()) |idx| {
         const item = try ctx.r.stringItemOf(seq_val.at(idx), seq_key);
-        const result = try parseSequenceElementV(item, idx, ctx.allocator, tokens_vocab);
+        const result = try parseSequenceElementK(item, idx, ctx.allocator, tokens_vocab, comment_kinds);
         try matchers.append(ctx.allocator, result.element);
         if (result.capture) |cap| {
             try rejectReserved(ctx.r, cap.field_name, error.ReservedCaptureName);
@@ -577,7 +633,12 @@ fn parsePattern(
     const extent_spec = try parseExtentSpec(ctx, pattern_table, captures.items, count_specs);
     const embed_spec = try parseEmbedSpec(ctx, pattern_table, captures.items, extent_spec);
 
+    // Phase E: [[patterns.leading_comment]] tables (after every other field
+    // source, so collisions with captures, counts and the extent are all visible).
+    const comment_runs = try parseLeadingComments(ctx, pattern_table, captures.items, count_specs, extent_spec);
+
     return .{
+        .comment_runs = comment_runs,
         .type_name = type_name,
         .sequence = try matchers.toOwnedSlice(ctx.allocator),
         .captures = try captures.toOwnedSlice(ctx.allocator),
@@ -681,6 +742,70 @@ fn parseCountTables(
     return try count_specs.toOwnedSlice(ctx.allocator);
 }
 
+/// A `[[patterns.leading_comment]]` string of 1 to `max` bytes; wrong type,
+/// empty or too long is `InvalidLeadingComment`. Absent is null.
+fn leadingString(ctx: LoadCtx, table: Node, comptime name: []const u8, max: usize) GrammarError!?[]const u8 {
+    const v = (try ctx.r.optString(table, .{ .name = name, .path = "patterns[].leading_comment." ++ name, .invalid = error.InvalidLeadingComment })) orelse return null;
+    if (v.len == 0 or v.len > max) return error.InvalidLeadingComment;
+    return try ctx.allocator.dupe(u8, v);
+}
+
+fn parseLeadingComments(
+    ctx: LoadCtx,
+    pattern_table: Node,
+    captures: []const Capture,
+    count_specs: []const CountSpec,
+    extent: ?ExtentSpec,
+) GrammarError![]const CommentRunSpec {
+    const tables = (try ctx.r.optTableArray(pattern_table, .{ .name = "leading_comment", .path = "patterns[].leading_comment", .invalid = error.InvalidLeadingComment })) orelse return &.{};
+    if (tables.len() > 4) return error.TooManyLeadingComments;
+    var specs: std.ArrayList(CommentRunSpec) = .empty;
+    for (0..tables.len()) |idx| {
+        const lt = tables.at(idx);
+        const kind = (try leadingString(ctx, lt, "kind", 32)) orelse return error.InvalidLeadingComment;
+        const field = (try leadingString(ctx, lt, "field", 64)) orelse return error.InvalidLeadingComment;
+        try rejectReserved(ctx.r, field, error.ReservedFieldName);
+        for (captures) |cap| {
+            if (std.mem.eql(u8, cap.field_name, field)) return error.DuplicateLeadingCommentField;
+        }
+        for (count_specs) |spec| {
+            if (std.mem.eql(u8, spec.field, field)) return error.DuplicateLeadingCommentField;
+        }
+        if (extent) |ext| {
+            if (std.mem.eql(u8, ext.field, field)) return error.DuplicateLeadingCommentField;
+        }
+        for (specs.items) |spec| {
+            if (std.mem.eql(u8, spec.field, field)) return error.DuplicateLeadingCommentField;
+        }
+        const join = (try leadingString(ctx, lt, "join", 8)) orelse "\n";
+        try specs.append(ctx.allocator, .{ .field = field, .kind = kind, .join = join });
+    }
+    return specs.toOwnedSlice(ctx.allocator);
+}
+
+/// Fills `kind_id` and `prefixes` of every `[[patterns.leading_comment]]`
+/// from `[comments.kinds]`; a kind that is not declared there is
+/// `UnknownCommentKind`. Runs after the patterns and the comments are parsed,
+/// so the order in which existing errors win is unchanged.
+fn resolveLeadingKinds(allocator: std.mem.Allocator, patterns: []const Pattern, comments: CommentConfig) GrammarError![]const Pattern {
+    const out = try allocator.alloc(Pattern, patterns.len);
+    for (patterns, out) |p, *o| {
+        o.* = p;
+        if (p.comment_runs.len == 0) continue;
+        const runs = try allocator.alloc(CommentRunSpec, p.comment_runs.len);
+        for (p.comment_runs, runs) |spec, *r| {
+            r.* = spec;
+            const id = for (comments.kinds, 1..) |k, kid| {
+                if (std.mem.eql(u8, k.name, spec.kind)) break kid;
+            } else return error.UnknownCommentKind;
+            r.kind_id = id;
+            r.prefixes = comments.kinds[id - 1].prefixes;
+        }
+        o.comment_runs = runs;
+    }
+    return out;
+}
+
 fn parsePatternPosition(r: Reader, pattern_table: Node) GrammarError!?PositionConstraint {
     if (try r.optString(pattern_table, .{ .name = "position", .path = "patterns[].position", .invalid = error.InvalidPositionValue })) |pos_val| {
         if (std.mem.eql(u8, pos_val, "start")) return .start;
@@ -767,7 +892,7 @@ fn parseBlocksSection(ctx: LoadCtx, root: Node) GrammarError!BlockConfig {
     return blocks;
 }
 
-fn parseCommentsSection(ctx: LoadCtx, root: Node) GrammarError!CommentConfig {
+fn parseCommentsSection(ctx: LoadCtx, root: Node, vocab: *const token_vocab.Vocabulary) GrammarError!CommentConfig {
     var comments = CommentConfig{};
     if (try ctx.r.optTable(root, rowKey(schema.root, "comments"))) |comments_table| {
         const comments_node = ctx.enter(schema.comments, comments_table);
@@ -779,21 +904,11 @@ fn parseCommentsSection(ctx: LoadCtx, root: Node) GrammarError!CommentConfig {
             .block_close = null, // Will be set below if block keys exist
         };
 
-        // Parse line comment prefixes
+        // Line comment prefixes, then the named kinds (same list rules); an
+        // absent key leaves the list empty (already set above).
         const line_key = rowKey(schema.comments, "line");
-        if (try ctx.r.optArray(comments_node, line_key)) |line_val| {
-            if (line_val.len() > 16) return error.TooManyLinePrefixes;
-
-            var line_prefixes: std.ArrayList([]const u8) = .empty;
-            for (0..line_val.len()) |i| {
-                const prefix = try ctx.r.stringOf(line_val.at(i), line_key);
-                if (prefix.len == 0) continue; // Skip empty entries
-                if (prefix.len > 8) return error.CommentPrefixTooLong;
-                try line_prefixes.append(ctx.allocator, try ctx.allocator.dupe(u8, prefix));
-            }
-            comments.line_prefixes = try line_prefixes.toOwnedSlice(ctx.allocator);
-        }
-        // else: no line key -> line_prefixes stays empty (already set above)
+        comments.line_prefixes = try parsePrefixList(ctx, comments_node, line_key, line_key);
+        comments.kinds = try parseCommentKinds(ctx, comments_node, vocab);
 
         // Parse block comment delimiters
         const open_key = rowKey(schema.comments, "block_open");
@@ -823,9 +938,85 @@ fn parseCommentsSection(ctx: LoadCtx, root: Node) GrammarError!CommentConfig {
             }
         }
         // else: no block keys -> null (already set above)
+
+        try rejectPrefixConflicts(comments);
     }
     // else: no [comments] section -> use default CommentConfig{}
     return comments;
+}
+
+/// `[comments.kinds]`: kind name to prefix list, at most 8 kinds in table
+/// order (kind id = index + 1). Names are 1-32 bytes, not reserved (`extends`,
+/// `remove`, `fragments`, a Class name) and not a `[tokens]` kind name.
+fn parseCommentKinds(ctx: LoadCtx, comments_node: Node, vocab: *const token_vocab.Vocabulary) GrammarError![]const CommentKind {
+    const key = rowKey(schema.comments, "kinds");
+    const kinds_table = (try ctx.r.optTable(comments_node, key)) orelse return &.{};
+    var kinds: std.ArrayList(CommentKind) = .empty;
+    var it = try ctx.r.tableEntries(kinds_table, key);
+    while (it.next()) |entry| {
+        if (kinds.items.len >= 8) return error.TooManyCommentKinds;
+        if (entry.key.len == 0 or entry.key.len > 32) return error.InvalidCommentKinds;
+        const list_key: toml_access.Key = .{ .name = entry.key, .invalid = error.InvalidCommentKinds };
+        const item_key: toml_access.Key = .{ .name = entry.key, .invalid = error.InvalidCommentLineType };
+        const prefixes = try parsePrefixList(ctx, kinds_table, list_key, item_key);
+        try checkCommentKindName(ctx, entry.key, vocab);
+        try kinds.append(ctx.allocator, .{ .name = try ctx.allocator.dupe(u8, entry.key), .prefixes = prefixes });
+    }
+    return kinds.toOwnedSlice(ctx.allocator);
+}
+
+/// A comment kind name must stay unambiguous in patterns, by the existing
+/// kind-name rules: a reserved word (`extends`, `remove`, `fragments`) or a
+/// Class name is `ReservedKindName`, a `[tokens]` kind name is
+/// `DuplicateKindName`; the diagnostic names the kind.
+fn checkCommentKindName(ctx: LoadCtx, name: []const u8, vocab: *const token_vocab.Vocabulary) GrammarError!void {
+    for (token_vocab.reserved_names ++ token_vocab.class_names) |reserved| {
+        if (std.mem.eql(u8, reserved, name)) {
+            ctx.diag().set(name, .string, 0, 0);
+            return error.ReservedKindName;
+        }
+    }
+    for (vocab.kinds) |def| {
+        if (std.mem.eql(u8, def.name, name)) {
+            ctx.diag().set(name, .string, 0, 0);
+            return error.DuplicateKindName;
+        }
+    }
+}
+
+/// One prefix text belongs to one list: the same prefix in two lists (`line`
+/// and the kinds), or equal to the block opener, is `CommentPrefixConflict`.
+fn rejectPrefixConflicts(comments: CommentConfig) GrammarError!void {
+    for (comments.kinds, 0..) |kind, ki| {
+        for (kind.prefixes) |p| {
+            for (comments.line_prefixes) |line| {
+                if (std.mem.eql(u8, p, line)) return error.CommentPrefixConflict;
+            }
+            if (comments.block_open) |open| {
+                if (std.mem.eql(u8, p, open)) return error.CommentPrefixConflict;
+            }
+            for (comments.kinds[ki + 1 ..]) |other| {
+                for (other.prefixes) |q| {
+                    if (std.mem.eql(u8, p, q)) return error.CommentPrefixConflict;
+                }
+            }
+        }
+    }
+}
+
+/// A `[comments]` prefix list (`line`, or one kind of `kinds`): at most 16
+/// entries, each 1-8 bytes, empty entries skipped. Empty when the key is absent.
+fn parsePrefixList(ctx: LoadCtx, comments_node: Node, key: toml_access.Key, item_key: toml_access.Key) GrammarError![]const []const u8 {
+    const val = try ctx.r.optArray(comments_node, key) orelse return &.{};
+    if (val.len() > 16) return error.TooManyLinePrefixes;
+    var prefixes: std.ArrayList([]const u8) = .empty;
+    for (0..val.len()) |i| {
+        const prefix = try ctx.r.stringOf(val.at(i), item_key);
+        if (prefix.len == 0) continue; // Skip empty entries
+        if (prefix.len > 8) return error.CommentPrefixTooLong;
+        try prefixes.append(ctx.allocator, try ctx.allocator.dupe(u8, prefix));
+    }
+    return prefixes.toOwnedSlice(ctx.allocator);
 }
 
 fn parseWeightsSection(ctx: LoadCtx, root: Node) GrammarError!EvidenceWeights {

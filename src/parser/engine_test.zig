@@ -7142,3 +7142,198 @@ test "region_end: a same-type union gives each event its own alternative's regio
         }
     }
 }
+
+// --- doc-comments: visibility (Requirement 3) ---
+const doc_fn_grammar =
+    \\[keywords]
+    \\function = ["fn", "pub"]
+    \\[[patterns]]
+    \\type = "doc_fn"
+    \\sequence = ["doc", "pub", "fn", "$name:IDENTIFIER"]
+    \\[comments]
+    \\line = ["//"]
+    \\[comments.kinds]
+    \\doc = ["///"]
+;
+test "comment kind element: zero weight in max and matched score, confidence 1.0 (Requirement 3.6)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const r = try charParse(arena.allocator(), doc_fn_grammar, "/// d\npub fn f() {}\n", false, false);
+    try testing.expectEqual(@as(usize, 1), r.events.len);
+    try expectCharEvent(r.events[0], "doc_fn", 0, 14, 1, 0);
+    try testing.expectEqual(@as(f32, 1.0), r.events[0].confidence);
+}
+test "named comment tokens stay invisible when no pattern names them (Requirement 3.2)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const g =
+        \\[keywords]
+        \\function = ["fn", "pub"]
+        \\[[patterns]]
+        \\type = "two"
+        \\sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+        \\[comments.kinds]
+        \\doc = ["///"]
+    ;
+    // A named comment inside the match does not break it.
+    const r = try charParse(arena.allocator(), g, "pub fn\n/// d\nf(", false, false);
+    try testing.expectEqual(@as(usize, 1), r.events.len);
+    try testing.expectEqual(@as(usize, 1), r.events[0].captures.len);
+    try testing.expectEqualStrings("f", r.events[0].captures[0].value);
+}
+
+// --- doc-comments: CommentRunIndex counters and selection independence (Requirement 4.6, 7) ---
+const doc_table_grammar =
+    \\[keywords]
+    \\function = ["fn"]
+    \\[[patterns]]
+    \\type = "fn"
+    \\sequence = ["fn", "$n:IDENTIFIER"]
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "again"
+    \\[comments]
+    \\line = ["//"]
+    \\[comments.kinds]
+    \\doc = ["///"]
+;
+fn namedCommentBytes(tokens: []const Token) usize {
+    var n: usize = 0;
+    for (tokens) |t| {
+        if (t.kind == .comment and t.kind_id > 0) n += t.end - t.start;
+    }
+    return n;
+}
+test "comment run counters: one build per distinct key, one lookup per candidate and table, bounded text bytes (Requirement 7.3)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src = "/// one\n/// two\nfn a fn b\n\nfn c\n/// three\nfn d\n";
+    const r = try countParse(a, doc_table_grammar, src, false);
+    try testing.expectEqual(@as(usize, 4), r.candidates);
+    // Both tables share (kind, join): one index, one pass of tokens.len.
+    try testing.expectEqual(r.tokens, r.stats.index_visits);
+    // One counted lookup per accepted candidate per table.
+    try testing.expectEqual(@as(usize, 4 * 2), r.stats.lookup_count);
+    // Each run's text is built once ("one\ntwo", "three").
+    try testing.expectEqual(@as(usize, "one\ntwo".len + "three".len), r.stats.comment_run_bytes);
+    const grammar = try loader.parseGrammar(doc_table_grammar, a);
+    const tokens = try tv.tokenize(src, &grammar.tokens, grammar.keyword_table, grammar.comments, a, null);
+    try testing.expect(r.stats.comment_run_bytes <= namedCommentBytes(tokens));
+}
+test "comment run counters: adversarial 10 000-line run and 10 000 matches on one line stay linear (Requirement 7.4)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const n = 10_000;
+    var src: std.ArrayList(u8) = .empty;
+    for (0..n) |_| try src.appendSlice(a, "/// x\n");
+    for (0..n) |_| try src.appendSlice(a, "fn a ");
+    const grammar_one =
+        \\[keywords]
+        \\function = ["fn"]
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["fn", "$n:IDENTIFIER"]
+        \\[[patterns.leading_comment]]
+        \\kind = "doc"
+        \\field = "doc"
+        \\[comments.kinds]
+        \\doc = ["///"]
+    ;
+    const r = try countParse(a, grammar_one, src.items, false);
+    try testing.expectEqual(@as(usize, n), r.candidates);
+    try testing.expectEqual(r.tokens, r.stats.index_visits);
+    try testing.expectEqual(@as(usize, n), r.stats.lookup_count);
+    // The 10 000-line text is built once: n bytes of "x" plus n - 1 joins.
+    try testing.expectEqual(@as(usize, 2 * n - 1), r.stats.comment_run_bytes);
+    try testing.expect(r.stats.comment_run_bytes <= n * "/// x".len);
+}
+/// `grammar_source` without its `[[patterns.leading_comment]]` tables.
+fn withoutLeadingTables(a: std.mem.Allocator, grammar_source: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var it = std.mem.splitScalar(u8, grammar_source, '\n');
+    var skipping = false;
+    while (it.next()) |line| {
+        if (std.mem.startsWith(u8, line, "[[patterns.leading_comment]]")) {
+            skipping = true;
+            continue;
+        }
+        if (skipping and (std.mem.startsWith(u8, line, "kind") or std.mem.startsWith(u8, line, "field") or std.mem.startsWith(u8, line, "join"))) continue;
+        skipping = false;
+        try out.appendSlice(a, line);
+        try out.append(a, '\n');
+    }
+    return out.items;
+}
+const doc_select_grammar =
+    \\[keywords]
+    \\function = ["fn", "pub"]
+    \\[[patterns]]
+    \\type = "pub_fn"
+    \\sequence = ["pub", "fn", "$n:IDENTIFIER", "("]
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\[[patterns]]
+    \\type = "fn"
+    \\sequence = ["fn", "$n:IDENTIFIER", "("]
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = " "
+    \\[[patterns]]
+    \\type = "call"
+    \\sequence = ["$c:IDENTIFIER", "("]
+    \\[comments]
+    \\line = ["//"]
+    \\[comments.kinds]
+    \\doc = ["///"]
+;
+const doc_select_lines = [_][]const u8{ "/// a", "/// b c", "", "pub fn f(", "fn g(", "pub fn", "h(", "// p", "x /// t" };
+fn expectSameSelection(with: []const StructuralEvent, without: []const StructuralEvent) !void {
+    try testing.expectEqual(without.len, with.len);
+    for (with, without) |x, y| {
+        try testing.expectEqualStrings(y.type_name, x.type_name);
+        try testing.expectEqual(y.start, x.start);
+        try testing.expectEqual(y.end, x.end);
+        try testing.expectEqual(y.line, x.line);
+        try testing.expectEqual(y.col, x.col);
+        try testing.expectEqual(y.confidence, x.confidence);
+        try testing.expectEqual(y.partial, x.partial);
+        try testing.expectEqual(y.int_fields.len, x.int_fields.len);
+        // The pattern's own captures come first and are unchanged; doc fields follow.
+        try testing.expect(x.captures.len >= y.captures.len);
+        try expectCapturesEqual(y.captures, x.captures[0..y.captures.len]);
+        try testing.expectEqual(y.alternatives.len, x.alternatives.len);
+        for (x.alternatives, y.alternatives) |ax, ay| {
+            try testing.expectEqualStrings(ay.type_name, ax.type_name);
+            try testing.expectEqual(ay.confidence, ax.confidence);
+            try testing.expectEqual(ay.pattern_index, ax.pattern_index);
+        }
+    }
+}
+// Feature: doc-comments, Property 4: doc tables never change which events are selected
+test "property: removing every leading comment table leaves the event list unchanged (Requirement 4.6)" {
+    try minish.check(testing.allocator, comptime gen.list(u8, gen.intRange(u8, 0, doc_select_lines.len - 1), 0, 16), struct {
+        fn prop(picks: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var src: std.ArrayList(u8) = .empty;
+            for (picks) |p| {
+                try src.appendSlice(a, doc_select_lines[p]);
+                try src.append(a, '\n');
+            }
+            const plain = try withoutLeadingTables(a, doc_select_grammar);
+            for ([_]bool{ false, true }) |alts| {
+                const with = try charParse(a, doc_select_grammar, src.items, false, alts);
+                const without = try charParse(a, plain, src.items, false, alts);
+                try expectSameSelection(with.events, without.events);
+            }
+        }
+    }.prop, .{ .num_runs = 300 });
+}

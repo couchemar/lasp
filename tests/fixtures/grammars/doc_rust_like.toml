@@ -1,0 +1,21 @@
+[keywords]
+function = ["fn", "pub"]
+
+[comments]
+line = ["//", "////"]
+
+[comments.kinds]
+doc = ["///"]
+inner = ["//!"]
+
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns.leading_comment]]
+kind = "inner"
+field = "inner"

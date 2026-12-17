@@ -1,0 +1,5 @@
+[[patterns]]
+type = "fn"
+sequence = ["fn", "$name:IDENTIFIER"]
+[comments.kinds]
+string = ["///"]

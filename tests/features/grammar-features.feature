@@ -580,3 +580,206 @@ Feature: grammar features end to end
     Then the exit code is 0
     And stdout contains "\"type\": \"t\""
     And stderr is empty
+  Scenario: the zig grammar keeps // and //// as the plain comment kind
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g examples/grammars/zig.toml --tokens --jsonl --node comment"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 }
+      { "type": "comment", "start": 25, "end": 34, "line": 4, "col": 0 }
+      """
+    And stderr is empty
+  Scenario: a grammar without comment kinds gives every comment prefix the comment kind
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g tests/fixtures/grammars/doc_comment_element.toml --tokens --jsonl --node comment"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 }
+      { "type": "comment", "start": 9, "end": 16, "line": 2, "col": 0 }
+      { "type": "comment", "start": 17, "end": 24, "line": 3, "col": 0 }
+      { "type": "comment", "start": 25, "end": 34, "line": 4, "col": 0 }
+      """
+    And stderr is empty
+  Scenario: a pattern element named comment loads and matches nothing
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g tests/fixtures/grammars/doc_comment_element.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+  Scenario: comment kinds tokenize under their grammar-chosen names
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g tests/fixtures/grammars/doc_line_tokens.toml --tokens --jsonl"
+    Then the exit code is 0
+    And stdout contains "{ \"type\": \"doc\", \"start\": 9, \"end\": 16, \"line\": 2, \"col\": 0 }"
+    And stdout contains "{ \"type\": \"module_doc\", \"start\": 17, \"end\": 24, \"line\": 3, \"col\": 0 }"
+    And stderr is empty
+  Scenario: a named comment kind is selected by name with --node
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g tests/fixtures/grammars/doc_line_tokens.toml --tokens --jsonl --node doc"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "doc", "start": 9, "end": 16, "line": 2, "col": 0 }
+      """
+    And stderr is empty
+  Scenario: a comments section without kinds prints only the comment kind
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g tests/fixtures/grammars/doc_line_in_line.toml --tokens --jsonl --node module_doc"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+  Scenario: a longer plain prefix beats a shorter kind prefix
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g tests/fixtures/grammars/doc_line_tokens.toml --tokens --jsonl --node comment"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 }
+      { "type": "comment", "start": 25, "end": 34, "line": 4, "col": 0 }
+      """
+    And stderr is empty
+  Scenario: comment kinds without a pattern that names them leave events unchanged
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g tests/fixtures/grammars/doc_line_tokens.toml --names-only"
+    Then the exit code is 0
+    And stdout is "f\n"
+    And stderr is empty
+  Scenario: a comment kind element matches the comment line above a function
+    When I run "parse tests/fixtures/doc_fn_sample.zig -g tests/fixtures/grammars/doc_fn_element.toml --format {type}:{name}:{line}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      doc_fn:a:1
+      doc_fn:b:5
+      """
+    And stderr is empty
+  Scenario: a comment kind element consumes the function so pub_function is absent
+    When I run "query pub_function tests/fixtures/doc_fn_sample.zig -g tests/fixtures/grammars/doc_fn_element.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+  Scenario: a capture of a comment kind keeps the prefix
+    When I run "parse tests/fixtures/doc_fn_sample.zig -g tests/fixtures/grammars/doc_fn_capture.toml --format {text}|{name}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      /// one|a
+      /// second|b
+      """
+    And stderr is empty
+  Scenario: a leading comment table attaches the comment run above a match as a field
+    When I run "parse tests/fixtures/doc_leading.zig -g tests/fixtures/grammars/doc_zig_like.toml --jsonl --node pub_function"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "pub_function", "start": 94, "end": 105, "line": 6, "confidence": 1.00, "col": 0, "name": "add", "doc": "Adds two numbers.\nUses the allocator \"a\"." }
+      { "type": "pub_function", "start": 178, "end": 191, "line": 12, "confidence": 1.00, "col": 0, "name": "blank" }
+      { "type": "pub_function", "start": 242, "end": 255, "line": 16, "confidence": 1.00, "col": 0, "name": "plain" }
+      { "type": "pub_function", "start": 309, "end": 321, "line": 20, "confidence": 1.00, "col": 0, "name": "four" }
+      { "type": "pub_function", "start": 365, "end": 379, "line": 23, "confidence": 1.00, "col": 0, "name": "module" }
+      { "type": "pub_function", "start": 416, "end": 432, "line": 26, "confidence": 1.00, "col": 0, "name": "trailing" }
+      { "type": "pub_function", "start": 600, "end": 620, "line": 38, "confidence": 1.00, "col": 0, "name": "undocumented" }
+      { "type": "pub_function", "start": 658, "end": 664, "line": 41, "confidence": 0.71, "col": 0, "partial": true, "matched": 2, "total": 4, "doc": "A partial declaration." }
+      """
+    And stderr is empty
+  Scenario: --field prints the attached text and skips events without it
+    When I run "parse tests/fixtures/doc_leading.zig -g tests/fixtures/grammars/doc_zig_like.toml --field doc"
+    Then the exit code is 0
+    And stdout is:
+      """
+      Adds two numbers.\nUses the allocator \"a\".
+      Documented helper, joined with a space.
+      A_documented_struct.
+      A partial declaration.
+      """
+    And stderr is empty
+  Scenario: --format renders an attached field
+    When I run "parse tests/fixtures/doc_leading.zig -g tests/fixtures/grammars/doc_zig_like.toml --node struct --format {name}|{doc}"
+    Then the exit code is 0
+    And stdout is "Point|A_documented_struct.\n"
+    And stderr is empty
+  Scenario: query filters on an attached field
+    When I run "query pub_function[doc~=\"allocator\"] tests/fixtures/doc_leading.zig -g tests/fixtures/grammars/doc_zig_like.toml --names-only"
+    Then the exit code is 0
+    And stdout is "add\n"
+    And stderr is empty
+  Scenario: query compares an attached field for equality
+    When I run "query struct[doc=\"A_documented_struct.\"] tests/fixtures/doc_leading.zig -g tests/fixtures/grammars/doc_zig_like.toml --names-only"
+    Then the exit code is 0
+    And stdout is "Point\n"
+    And stderr is empty
+  Scenario: an event without the attached field matches a not-equal condition
+    When I run "query pub_function[doc!=\"x\"] tests/fixtures/doc_leading.zig -g tests/fixtures/grammars/doc_zig_like.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      add
+      blank
+      plain
+      four
+      module
+      trailing
+      undocumented
+      A partial declaration.
+      """
+    And stderr is empty
+  Scenario: a second table of another kind attaches its own field
+    When I run "parse tests/fixtures/doc_leading.zig -g tests/fixtures/grammars/doc_zig_like.toml --field todo"
+    Then the exit code is 0
+    And stdout is ": tidy up\n"
+    And stderr is empty
+  Scenario: alternatives carry the attached field of their own pattern
+    When I run "parse tests/fixtures/doc_leading.zig -g tests/fixtures/grammars/doc_zig_like.toml --alternatives --node function --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 491, "end": 501, "line": 30, "confidence": 1.00, "col": 0, "name": "helper", "doc": "Documented helper, joined with a space.", "alternatives": [ { "type": "function_alias", "confidence": 0.90, "name": "helper", "doc": "Documented helper, joined with a space." } ] }
+      { "type": "function", "start": 529, "end": 538, "line": 33, "confidence": 1.00, "col": 0, "name": "later", "todo": ": tidy up", "alternatives": [ { "type": "function_alias", "confidence": 0.90, "name": "later" } ] }
+      """
+    And stderr is empty
+  Scenario: --names-only on a pattern without captures prints the attached text
+    When I run "parse tests/fixtures/doc_fn_sample.zig -g tests/fixtures/grammars/doc_no_capture.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      one
+      first
+      second
+      """
+    And stderr is empty
+  Scenario: the shipped zig grammar attaches doc to public functions
+    When I run "query pub_function[doc~=\"allocator\"] tests/fixtures/doc_leading.zig -g examples/grammars/zig.toml --field doc"
+    Then the exit code is 0
+    And stdout is:
+      """
+      Adds two numbers.\nUses the allocator \"a\".
+      """
+    And stderr is empty
+  Scenario: the shipped zig grammar tokenizes module comments as module_doc
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g examples/grammars/zig.toml --tokens --jsonl --node module_doc"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "module_doc", "start": 17, "end": 24, "line": 3, "col": 0 }
+      """
+    And stderr is empty
+  Scenario: kind and field names are the grammar's own in a second language
+    When I run "parse tests/fixtures/doc_rust_like.rs -g tests/fixtures/grammars/doc_rust_like.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 16, "end": 25, "line": 2, "confidence": 1.00, "col": 0, "name": "first", "inner": "Crate docs." }
+      { "type": "function", "start": 49, "end": 60, "line": 5, "confidence": 1.00, "col": 4, "name": "add_one", "doc": "Adds one." }
+      """
+    And stderr is empty
+  Scenario: a prefix listed twice in line gives the comment kind for both
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g tests/fixtures/grammars/doc_line_in_line.toml --tokens --jsonl --node comment"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 }
+      { "type": "comment", "start": 9, "end": 16, "line": 2, "col": 0 }
+      { "type": "comment", "start": 17, "end": 24, "line": 3, "col": 0 }
+      { "type": "comment", "start": 25, "end": 34, "line": 4, "col": 0 }
+      """
+    And stderr is empty

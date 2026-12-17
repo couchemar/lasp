@@ -4,8 +4,10 @@ const testing = std.testing;
 const minish = @import("minish");
 const ta = @import("../grammar/toml_access.zig");
 const tv = @import("../grammar/token_vocab.zig");
+const types = @import("../grammar/types.zig");
 const tz = @import("tokenizer.zig");
 const CommentConfig = tz.CommentConfig;
+const CommentKind = types.CommentKind;
 const TokenKind = tz.TokenKind;
 const Token = tz.Token;
 const isWhitespace = tz.isWhitespace;
@@ -1505,4 +1507,203 @@ test "property: token starts strictly increase with start < end for both tokeniz
             }
         }
     }.prop, .{ .num_runs = 500 });
+}
+
+// --- doc-comments: named comment kinds (Requirement 2) ---
+
+const doc_k: []const CommentKind = &.{
+    .{ .name = "doc", .prefixes = &.{"///"} },
+    .{ .name = "module_doc", .prefixes = &.{"//!"} },
+};
+const doc_k_four: []const CommentKind = &.{.{ .name = "four", .prefixes = &.{"////"} }};
+const doc_k_slash: []const CommentKind = &.{.{ .name = "slashes", .prefixes = &.{"//"} }};
+const doc_k_bang: []const CommentKind = &.{.{ .name = "bang", .prefixes = &.{"//!"} }};
+const doc_k_two_len: []const CommentKind = &.{.{ .name = "doc", .prefixes = &.{ "//>", "//>>>" } }};
+
+/// Configs the loader accepts: no prefix appears in two lists or equals the block opener.
+const doc_cfgs = [_]CommentConfig{
+    .{ .line_prefixes = &.{ "//", "////" }, .kinds = doc_k, .block_open = "/*", .block_close = "*/" },
+    .{ .line_prefixes = &.{"//"}, .kinds = doc_k_four, .block_open = null, .block_close = null },
+    .{ .line_prefixes = &.{"/"}, .kinds = doc_k_slash, .block_open = "/!", .block_close = "!/" },
+    .{ .line_prefixes = &.{}, .kinds = doc_k_bang, .block_open = "/*", .block_close = "*/" },
+    .{ .line_prefixes = &.{"//"}, .kinds = doc_k_two_len, .block_open = null, .block_close = null },
+};
+/// Bytes the random comment inputs are made of.
+const doc_alphabet = "/!*>a \n";
+
+test "tryMatchComment: the longest declared prefix decides the kind (Requirement 2.2, 2.4)" {
+    // `kind` is the expected kind id (0 plain, 1.. named), null for no comment.
+    const Case = struct { src: []const u8, cfg: usize, kind: ?usize, end: usize };
+    const cases = [_]Case{
+        .{ .src = "// plain", .cfg = 0, .kind = 0, .end = 8 },
+        .{ .src = "/// doc\nx", .cfg = 0, .kind = 1, .end = 7 },
+        .{ .src = "//// four", .cfg = 0, .kind = 0, .end = 9 },
+        .{ .src = "//! mod", .cfg = 0, .kind = 2, .end = 7 },
+        .{ .src = "/* b */x", .cfg = 0, .kind = 0, .end = 7 },
+        .{ .src = "x // no", .cfg = 0, .kind = null, .end = 0 },
+        .{ .src = "//// four", .cfg = 1, .kind = 1, .end = 9 },
+        .{ .src = "// x", .cfg = 2, .kind = 1, .end = 4 },
+        .{ .src = "/ x", .cfg = 2, .kind = 0, .end = 3 },
+        .{ .src = "/// x", .cfg = 3, .kind = null, .end = 0 },
+        .{ .src = "//>>> x", .cfg = 4, .kind = 1, .end = 7 },
+        .{ .src = "//> x", .cfg = 4, .kind = 1, .end = 5 },
+        .{ .src = "// x", .cfg = 4, .kind = 0, .end = 4 },
+    };
+    for (cases) |c| {
+        const got = tz.tryMatchComment(c.src, 0, doc_cfgs[c.cfg]);
+        if (c.kind) |want| {
+            try testing.expect(got != null);
+            try testing.expectEqual(want, got.?.kind_id);
+            try testing.expectEqual(c.end, got.?.end);
+        } else try testing.expect(got == null);
+    }
+}
+
+test "tokenize: named kinds emit comment tokens carrying the kind id (Requirement 2.4, 2.7)" {
+    const src = "// plain\n/// doc\n//! mod\n//// four\n";
+    const toks = try tokenize(src, null, doc_cfgs[0], testing.allocator);
+    defer testing.allocator.free(toks);
+    var ids: [4]usize = undefined;
+    var n: usize = 0;
+    for (toks) |t| {
+        if (t.kind != .comment) continue;
+        ids[n] = t.kind_id;
+        n += 1;
+    }
+    try testing.expectEqual(@as(usize, 4), n);
+    try testing.expectEqualSlices(usize, &.{ 0, 1, 2, 0 }, &ids);
+}
+
+/// A comment-kind chooser: the kind id of the comment at `start`, or null.
+const KindFn = fn ([]const u8, usize, CommentConfig) ?usize;
+
+fn implKind(source: []const u8, start: usize, cfg: CommentConfig) ?usize {
+    return if (tz.tryMatchComment(source, start, cfg)) |c| c.kind_id else null;
+}
+
+/// Brute-force oracle of Requirement 2.2: the kind id of the longest declared
+/// prefix that matches at `start` (`line` and the block opener plain, kind
+/// `i` is id `i + 1`).
+fn oracleKind(source: []const u8, start: usize, cfg: CommentConfig) ?usize {
+    const rest = source[start..];
+    var best_len: usize = 0;
+    var best: ?usize = null;
+    for (cfg.line_prefixes) |p| {
+        if (std.mem.startsWith(u8, rest, p) and p.len > best_len) {
+            best_len = p.len;
+            best = 0;
+        }
+    }
+    for (cfg.kinds, 1..) |k, id| {
+        for (k.prefixes) |p| {
+            if (std.mem.startsWith(u8, rest, p) and p.len > best_len) {
+                best_len = p.len;
+                best = id;
+            }
+        }
+    }
+    if (cfg.block_open) |o| {
+        if (std.mem.startsWith(u8, rest, o) and o.len > best_len) best = 0;
+    }
+    return best;
+}
+
+/// Mutant: the shortest matching prefix decides the kind.
+fn mutantShortestKind(source: []const u8, start: usize, cfg: CommentConfig) ?usize {
+    const rest = source[start..];
+    var best_len: usize = std.math.maxInt(usize);
+    var best: ?usize = null;
+    for (cfg.line_prefixes) |p| {
+        if (std.mem.startsWith(u8, rest, p) and p.len < best_len) {
+            best_len = p.len;
+            best = 0;
+        }
+    }
+    for (cfg.kinds, 1..) |k, id| {
+        for (k.prefixes) |p| {
+            if (std.mem.startsWith(u8, rest, p) and p.len < best_len) {
+                best_len = p.len;
+                best = id;
+            }
+        }
+    }
+    if (cfg.block_open) |o| {
+        if (std.mem.startsWith(u8, rest, o) and o.len < best_len) best = 0;
+    }
+    return best;
+}
+
+/// Mutant: a matching `line` prefix wins whatever its length (the plain list
+/// beats the kinds, as if `line` won every tie).
+fn mutantLineWinsKind(source: []const u8, start: usize, cfg: CommentConfig) ?usize {
+    const rest = source[start..];
+    for (cfg.line_prefixes) |p| {
+        if (std.mem.startsWith(u8, rest, p)) return 0;
+    }
+    return oracleKind(source, start, cfg);
+}
+
+/// Property of Requirement 2.2 over random inputs and the accepted configs:
+/// `impl` gives the oracle's kind at every position.
+fn kindProperty(comptime impl: KindFn) type {
+    return struct {
+        fn prop(v: struct { u8, []const u8 }) !void {
+            var buf: [32]u8 = undefined;
+            const n = @min(v[1].len, buf.len);
+            for (v[1][0..n], 0..) |b, k| buf[k] = doc_alphabet[b];
+            const source = buf[0..n];
+            const cfg = doc_cfgs[v[0]];
+            for (0..source.len) |i| {
+                if (impl(source, i, cfg) != oracleKind(source, i, cfg)) return error.KindDiffersFromOracle;
+            }
+        }
+    };
+}
+const kind_input_gen = gen.tuple2(
+    u8,
+    []const u8,
+    gen.intRange(u8, 0, doc_cfgs.len - 1),
+    gen.list(u8, gen.intRange(u8, 0, doc_alphabet.len - 1), 0, 32),
+);
+
+// Feature: doc-comments, Property 1: the longest declared prefix decides the comment kind
+test "property: comment kind equals the longest-prefix oracle (Requirement 2.2)" {
+    try minish.check(testing.allocator, comptime kind_input_gen, kindProperty(implKind).prop, .{ .num_runs = 300 });
+}
+
+test "property mutants: shortest-wins and line-wins kinds fail the oracle property (Requirement 12.3)" {
+    try testing.expectError(error.KindDiffersFromOracle, minish.check(testing.allocator, comptime kind_input_gen, kindProperty(mutantShortestKind).prop, .{ .num_runs = 300, .seed = 7 }));
+    try testing.expectError(error.KindDiffersFromOracle, minish.check(testing.allocator, comptime kind_input_gen, kindProperty(mutantLineWinsKind).prop, .{ .num_runs = 300, .seed = 7 }));
+}
+
+// Feature: doc-comments, Property 2: without kinds the comment decision is the old one
+test "property: a config without kinds matches the pre-change tryMatchComment (Requirement 2.6)" {
+    const plain_cfgs = [_]CommentConfig{
+        CommentConfig.default,
+        .{ .line_prefixes = &.{ "//", "////", "/" }, .block_open = "/*", .block_close = "*/" },
+        .{ .line_prefixes = &.{"!"}, .block_open = null, .block_close = null },
+    };
+    try minish.check(testing.allocator, comptime gen.tuple2(
+        u8,
+        []const u8,
+        gen.intRange(u8, 0, plain_cfgs.len - 1),
+        gen.list(u8, gen.intRange(u8, 0, doc_alphabet.len - 1), 0, 32),
+    ), struct {
+        fn prop(v: struct { u8, []const u8 }) !void {
+            var buf: [32]u8 = undefined;
+            const n = @min(v[1].len, buf.len);
+            for (v[1][0..n], 0..) |b, k| buf[k] = doc_alphabet[b];
+            const source = buf[0..n];
+            const cfg = plain_cfgs[v[0]];
+            for (0..source.len) |i| {
+                const new = tz.tryMatchComment(source, i, cfg);
+                const old = H.referenceTryMatchComment(source, i, cfg);
+                try testing.expectEqual(old == null, new == null);
+                if (new) |c| {
+                    try testing.expectEqual(@as(usize, 0), c.kind_id);
+                    try testing.expectEqual(old.?, c.end);
+                }
+            }
+        }
+    }.prop, .{ .num_runs = 300 });
 }

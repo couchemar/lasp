@@ -101,8 +101,9 @@ const rows = [_]Row{
 
     // [comments]: line, block_open, block_close.
     .{ .table = "comments", .key = "line", .order = 1, .snippet = "[comments]\nline = \"x\"\n\n" ++ plain_pattern, .expected = error.InvalidCommentLineType },
-    .{ .table = "comments", .key = "block_open", .order = 2, .snippet = "[comments]\nblock_open = 1\nblock_close = \"*/\"\n\n" ++ plain_pattern, .expected = error.InvalidCommentBlockType },
-    .{ .table = "comments", .key = "block_close", .order = 3, .snippet = "[comments]\nblock_open = \"/*\"\nblock_close = 1\n\n" ++ plain_pattern, .expected = error.InvalidCommentBlockType },
+    .{ .table = "comments", .key = "kinds", .order = 2, .snippet = "[comments]\nkinds = \"x\"\n\n" ++ plain_pattern, .expected = error.InvalidCommentKinds },
+    .{ .table = "comments", .key = "block_open", .order = 3, .snippet = "[comments]\nblock_open = 1\nblock_close = \"*/\"\n\n" ++ plain_pattern, .expected = error.InvalidCommentBlockType },
+    .{ .table = "comments", .key = "block_close", .order = 4, .snippet = "[comments]\nblock_open = \"/*\"\nblock_close = 1\n\n" ++ plain_pattern, .expected = error.InvalidCommentBlockType },
 
     // [weights]: keyword, identifier, symbol, block, relaxed_keyword.
     .{ .table = "weights", .key = "keyword", .order = 1, .snippet = "[weights]\nkeyword = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
@@ -165,7 +166,7 @@ test "grammar keys: every Key literal and presence check" {
             return err;
         };
     }
-    try testing.expectEqual(@as(usize, 49), typed);
+    try testing.expectEqual(@as(usize, 50), typed);
     try testing.expectEqual(@as(usize, 11), presence);
 }
 
@@ -288,7 +289,7 @@ test "grammar keys: the Schema_Table key set equals the inventory for the covere
         }
     }
     try testing.expectEqual(covered, schema_rows);
-    try testing.expectEqual(@as(usize, 21), schema_rows);
+    try testing.expectEqual(@as(usize, 22), schema_rows);
 }
 
 test "grammar keys: LoadCtx.key equals the literal each row replaced" {

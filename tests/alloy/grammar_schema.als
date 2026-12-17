@@ -53,6 +53,15 @@ sig EmbedSpec {
   labelCap: lone Capture
 }
 
+// A `[[patterns.leading_comment]]` table: attaches a comment run as a string field.
+sig CommentRunSpec {
+  crfield: one Name
+}
+// A named comment kind of `[comments.kinds]`.
+sig CommentKind {
+  ckname: one Name
+}
+
 sig Elem {
   refKindName: lone Name,
   isLiteralWord: one Bool,
@@ -64,30 +73,33 @@ sig Pattern {
   elems: some Elem,
   counts: set CountSpec,
   extent: lone ExtentSpec,
-  embed: lone EmbedSpec
+  embed: lone EmbedSpec,
+  runs: set CommentRunSpec
 }
 
 one sig Grammar {
   vocab: set VocabKind,
+  ckinds: set CommentKind,
   patterns: some Pattern
 }
 
 abstract sig Check {}
 one sig ReservedKeys, DupCaptureNames, DupCountFields, CaptureVsCount, ExtentVsFields,
         EmbedNeedsExtent, EmbedLabelCapture, ExtentModeConflict, TerminatorCaptureConflict,
-        ExtentModeMissing, TermCaptureIsCapture, ClassNameConflict extends Check {}
+        ExtentModeMissing, TermCaptureIsCapture, ClassNameConflict, DupCommentRunFields,
+        DupCommentKindNames, CommentKindVsTokenKind, CommentKindVsClass extends Check {}
 
 fun capsOf[p: Pattern]: set Capture {
   p.elems.capture
 }
 
-fun fname: (Capture + CountSpec + ExtentSpec) -> Name {
-  cname + cfield + efield
+fun fname: (Capture + CountSpec + ExtentSpec + CommentRunSpec) -> Name {
+  cname + cfield + efield + crfield
 }
 
 // The attributes of an event that become output keys.
-fun fieldAtoms[p: Pattern]: set (Capture + CountSpec + ExtentSpec) {
-  capsOf[p] + p.counts + p.extent
+fun fieldAtoms[p: Pattern]: set (Capture + CountSpec + ExtentSpec + CommentRunSpec) {
+  capsOf[p] + p.counts + p.extent + p.runs
 }
 
 fun extentSources[e: ExtentSpec]: set univ {
@@ -135,6 +147,24 @@ pred loaderAccepts[en: set Check] {
     (all p: Grammar.patterns, e: p.extent | some extentSources[e])
   TermCaptureIsCapture in en implies
     (all p: Grammar.patterns, e: p.extent | e.termCapture in capsOf[p])
+  DupCommentRunFields in en implies
+    (all p: Grammar.patterns | {
+      all disj d1, d2: p.runs | d1.crfield != d2.crfield
+      no (p.runs.crfield & (capsOf[p].cname + p.counts.cfield + p.extent.efield))
+    })
+  DupCommentKindNames in en implies
+    (all disj k1, k2: Grammar.ckinds | k1.ckname != k2.ckname)
+  CommentKindVsTokenKind in en implies
+    no (Grammar.ckinds.ckname & Grammar.vocab.kname)
+  CommentKindVsClass in en implies
+    no (Grammar.ckinds.ckname & VocabClass.clname)
+}
+// Comment-kind names are unique, differ from every `[tokens]` kind name and from every Class
+// name, so a bare word or `$x:kind` resolves to one kind.
+pred commentKindNamesSound {
+  all disj k1, k2: Grammar.ckinds | k1.ckname != k2.ckname
+  no (Grammar.ckinds.ckname & Grammar.vocab.kname)
+  no (Grammar.ckinds.ckname & VocabClass.clname)
 }
 
 // Output keys of an event never collide with each other or with a serializer key.
@@ -196,6 +226,39 @@ assert MutantNoDupCaptureCheck {
 // Source: alloy-models spec requirements Requirement 4, criterion 1 (key-uniqueness)
 assert MutantNoDupCountCheck {
   loaderAccepts[Check - DupCountFields] implies outputKeysSound
+}
+
+// Leading-comment fields are output keys too: unique among a pattern's capture, count, extent and leading-comment fields, and not reserved.
+// Source: docs/grammar-dsl.md "Reserved names" and doc-comments spec requirements Requirement 8, criteria 1 and 2 (DuplicateLeadingCommentField, ReservedFieldName for a leading-comment field)
+assert CommentRunFieldsUniqueAndUnreserved {
+  loaderAccepts[Check] implies
+    (all p: Grammar.patterns | {
+      all disj a, b: fieldAtoms[p] | some ((a + b) & p.runs) implies a.fname != b.fname
+      no (p.runs.crfield & ReservedSet.reserved)
+    })
+}
+
+// Mutant: the loader accepts a leading-comment field without the duplicate check.
+// Source: doc-comments spec requirements Requirement 8, criterion 1 (DuplicateLeadingCommentField)
+assert MutantNoDupCommentRunCheck {
+  loaderAccepts[Check - DupCommentRunFields] implies outputKeysSound
+}
+
+// Source: doc-comments spec requirements Requirement 2, criterion 8 (comment-kind names are unique, not reserved and distinct from `[tokens]` kind names)
+assert CommentKindNamesAreUnambiguous {
+  loaderAccepts[Check] implies commentKindNamesSound
+}
+
+// Mutant: a comment kind may reuse a `[tokens]` kind name.
+// Source: doc-comments spec requirements Requirement 2, criterion 8
+assert MutantNoCommentKindVsTokenCheck {
+  loaderAccepts[Check - CommentKindVsTokenKind] implies commentKindNamesSound
+}
+
+// Mutant: two comment kinds may share a name.
+// Source: doc-comments spec requirements Requirement 2, criterion 8
+assert MutantNoDupCommentKindCheck {
+  loaderAccepts[Check - DupCommentKindNames] implies commentKindNamesSound
 }
 
 // Source: region-hints spec requirements decision D1 and Requirement 1, criterion 2 (an embed pattern must declare an extent)
@@ -303,6 +366,11 @@ check MutantNoExtentFieldCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 Exten
 check MutantNoCaptureCountCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check MutantNoDupCaptureCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check MutantNoDupCountCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check CommentRunFieldsUniqueAndUnreserved for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 2 CommentRunSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check MutantNoDupCommentRunCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 2 CommentRunSpec, 4 Elem, 2 Pattern, 0 VocabKind
+check CommentKindNamesAreUnambiguous for 3 but 4 Name, 2 VocabClass, 2 VocabKind, 2 CommentKind, 1 Capture, 1 CountSpec, 1 ExtentSpec, 1 EmbedSpec, 1 Elem, 1 Pattern
+check MutantNoCommentKindVsTokenCheck for 3 but 4 Name, 2 VocabClass, 2 VocabKind, 2 CommentKind, 1 Capture, 1 CountSpec, 1 ExtentSpec, 1 EmbedSpec, 1 Elem, 1 Pattern
+check MutantNoDupCommentKindCheck for 3 but 4 Name, 2 VocabClass, 2 VocabKind, 2 CommentKind, 1 Capture, 1 CountSpec, 1 ExtentSpec, 1 EmbedSpec, 1 Elem, 1 Pattern
 check EmbedHasInteriorEnd for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check MutantNoEmbedNeedsExtent for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind
 check MutantNoExtentModeMissingCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 0 VocabKind

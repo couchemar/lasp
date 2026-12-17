@@ -1194,6 +1194,11 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\open = "{"
     \\close = "}"
     \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
     \\[[patterns]]
     \\type = "pub_function"
     \\sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
@@ -1202,6 +1207,11 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\field = "body_end"
     \\open = "{"
     \\close = "}"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
     \\
     \\[[patterns]]
     \\type = "struct"
@@ -1212,6 +1222,11 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\open = "{"
     \\close = "}"
     \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
     \\[[patterns]]
     \\type = "enum"
     \\sequence = ["$name:IDENTIFIER", "=", "enum"]
@@ -1220,6 +1235,11 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\field = "body_end"
     \\open = "{"
     \\close = "}"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
     \\
     \\[[patterns]]
     \\type = "call"
@@ -1230,9 +1250,11 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\close = "}"
     \\
     \\[comments]
-    \\line = ["//", "#"]
-    \\block_open = "/*"
-    \\block_close = "*/"
+    \\line = ["//", "////"]
+    \\
+    \\[comments.kinds]
+    \\"doc" = ["///"]
+    \\"module_doc" = ["//!"]
     \\
     },
     .{ .path = "tests/fixtures/grammars/charset_escape.toml", .rendered =

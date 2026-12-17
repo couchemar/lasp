@@ -742,6 +742,29 @@ test "property: comment config round-trip" {
     }.prop, .{ .num_runs = 100 });
 }
 
+test "formatGrammar: round-trip with comment kinds (doc-comments D13)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    for ([_][]const u8{
+        "[comments]\nline = [\"//\", \"////\"]\n\n[comments.kinds]\ndoc = [\"///\", \"//>\"]\nmodule_doc = [\"//!\"]\n\n",
+        "[comments.kinds]\nhash = [\"##\"]\n\n",
+    }) |head| {
+        const src = try std.fmt.allocPrint(alloc, "{s}[[patterns]]\ntype = \"t\"\nsequence = [\"(\"]\n", .{head});
+        const g = try parseGrammar(src, alloc);
+        const printed = try print_helpers.formatGrammar(.{ .grammar = g }, alloc);
+        const back = try parseGrammar(printed, alloc);
+        try testing.expectEqual(g.comments.line_prefixes.len, back.comments.line_prefixes.len);
+        for (g.comments.line_prefixes, back.comments.line_prefixes) |x, y| try testing.expectEqualStrings(x, y);
+        try testing.expectEqual(g.comments.kinds.len, back.comments.kinds.len);
+        for (g.comments.kinds, back.comments.kinds) |x, y| {
+            try testing.expectEqualStrings(x.name, y.name);
+            try testing.expectEqual(x.prefixes.len, y.prefixes.len);
+            for (x.prefixes, y.prefixes) |p, q| try testing.expectEqualStrings(p, q);
+        }
+    }
+}
+
 // Feature: configurable-comment-prefixes, Property 7: Unpaired Block Delimiter Rejection
 // **Validates: Requirements 1.5**
 test "property: unpaired block delimiter rejection" {
@@ -2122,6 +2145,127 @@ test "parseGrammar: invalid line type returns InvalidCommentLineType" {
     const result = parseGrammar(source, arena.allocator());
     try testing.expectError(error.InvalidCommentLineType, result);
 }
+test "parseGrammar: [comments.kinds] parses in table order, empty entries skipped (Requirement 2.1)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const g = try parseGrammar("[comments]\nline = [\"//\", \"////\"]\n\n[comments.kinds]\ndoc = [\"///\", \"\", \"//>\"]\ntodo = [\"// TODO\"]\n\n" ++ plain_pat, a);
+    try testing.expectEqual(@as(usize, 2), g.comments.kinds.len);
+    try testing.expectEqualStrings("doc", g.comments.kinds[0].name);
+    try testing.expectEqual(@as(usize, 2), g.comments.kinds[0].prefixes.len);
+    try testing.expectEqualStrings("///", g.comments.kinds[0].prefixes[0]);
+    try testing.expectEqualStrings("//>", g.comments.kinds[0].prefixes[1]);
+    try testing.expectEqualStrings("todo", g.comments.kinds[1].name);
+    // An explicit section without kinds, and an absent section, have none (Requirement 2.6).
+    const g2 = try parseGrammar("[comments]\nline = [\"//\"]\n\n" ++ plain_pat, a);
+    try testing.expectEqual(@as(usize, 0), g2.comments.kinds.len);
+    const g3 = try parseGrammar(plain_pat, a);
+    try testing.expectEqual(@as(usize, 0), g3.comments.kinds.len);
+}
+test "parseGrammar: a bare word or $x:kind equal to a comment kind name is the kind (Requirement 3.1)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const g = try parseGrammar("[comments.kinds]\ndoc = [\"///\"]\ntodo = [\"// TODO\"]\n\n[[patterns]]\ntype = \"d\"\nsequence = [\"todo\", \"$t:doc\", \"doc:doc\"]\n", a);
+    try testing.expectEqual(@as(usize, 2), g.patterns[0].sequence[0].matcher.kind.comment_kind);
+    try testing.expect(g.patterns[0].sequence[0].matcher.text == .any);
+    try testing.expectEqual(@as(usize, 1), g.patterns[0].sequence[1].matcher.kind.comment_kind);
+    try testing.expectEqualStrings("t", g.patterns[0].captures[0].field_name);
+    try testing.expectEqual(@as(usize, 1), g.patterns[0].sequence[2].matcher.kind.comment_kind);
+    try testing.expect(g.patterns[0].sequence[2].matcher.text == .exact);
+    // Without the kind, `doc` stays a keyword literal and `$t:doc` is an invalid kind name.
+    const g2 = try parseGrammar("[[patterns]]\ntype = \"d\"\nsequence = [\"doc\"]\n", a);
+    try testing.expect(g2.patterns[0].sequence[0].matcher.kind.one == .keyword);
+    try expectLoadErrorWith(error.InvalidKindName, "", "[[patterns]]\ntype = \"d\"\nsequence = [\"$t:doc\"]\n", "");
+}
+const kinds_head = "[comments]\nline = [\"//\"]\n\n[comments.kinds]\ndoc = [\"///\"]\nmodule_doc = [\"//!\"]\n\n";
+const doc_pat = "[[patterns]]\ntype = \"fn\"\nsequence = [\"fn\", \"$name:IDENTIFIER\"]\n";
+test "parseGrammar: [[patterns.leading_comment]] loads and resolves its kind; join defaults to a newline (Requirement 4.1)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const g = try parseGrammar(kinds_head ++ doc_pat ++ "\n[[patterns.leading_comment]]\nkind = \"doc\"\nfield = \"doc\"\n\n[[patterns.leading_comment]]\nkind = \"module_doc\"\nfield = \"module\"\njoin = \" \"\n", a);
+    const specs = g.patterns[0].comment_runs;
+    try testing.expectEqual(@as(usize, 2), specs.len);
+    try testing.expectEqualStrings("doc", specs[0].field);
+    try testing.expectEqualStrings("doc", specs[0].kind);
+    try testing.expectEqual(@as(usize, 1), specs[0].kind_id);
+    try testing.expectEqualStrings("///", specs[0].prefixes[0]);
+    try testing.expectEqualStrings("\n", specs[0].join);
+    try testing.expectEqualStrings("module", specs[1].field);
+    try testing.expectEqual(@as(usize, 2), specs[1].kind_id);
+    try testing.expectEqualStrings(" ", specs[1].join);
+    // No table: no specs.
+    const g2 = try parseGrammar(kinds_head ++ doc_pat, a);
+    try testing.expectEqual(@as(usize, 0), g2.patterns[0].comment_runs.len);
+}
+test "parseGrammar: [[patterns.leading_comment]] errors, one per variant (Requirement 8.1, 8.2)" {
+    const t = "\n[[patterns.leading_comment]]\n";
+    const long_field = "f" ** 65;
+    const h = kinds_head;
+    // InvalidLeadingComment: kind missing, wrong type, empty, too long.
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "field = \"doc\"\n");
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = 1\nfield = \"doc\"\n");
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"\"\nfield = \"doc\"\n");
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"" ++ ("k" ** 33) ++ "\"\nfield = \"doc\"\n");
+    // InvalidLeadingComment: field missing, wrong type, empty, too long.
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"doc\"\n");
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"doc\"\nfield = 1\n");
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"\"\n");
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"" ++ long_field ++ "\"\n");
+    // InvalidLeadingComment: join wrong type, empty, 9 bytes.
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"doc\"\njoin = 1\n");
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"doc\"\njoin = \"\"\n");
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"doc\"\njoin = \"123456789\"\n");
+    // InvalidLeadingComment: a non-table element.
+    try expectLoadErrorWith(error.InvalidLeadingComment, h, doc_pat, "leading_comment = [1]\n");
+    // TooManyLeadingComments: five tables.
+    try expectLoadErrorWith(error.TooManyLeadingComments, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"a\"\n" ++ t ++ "kind = \"doc\"\nfield = \"b\"\n" ++ t ++ "kind = \"doc\"\nfield = \"c\"\n" ++ t ++ "kind = \"doc\"\nfield = \"d\"\n" ++ t ++ "kind = \"doc\"\nfield = \"e\"\n");
+    // DuplicateLeadingCommentField: a capture, a count field, the extent field, an earlier table.
+    try expectLoadErrorWith(error.DuplicateLeadingCommentField, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"name\"\n");
+    try expectLoadErrorWith(error.DuplicateLeadingCommentField, h, doc_pat, "\n[[patterns.count]]\nfield = \"n\"\nopen = \"(\"\nclose = \")\"\nseparator = \",\"\n" ++ t ++ "kind = \"doc\"\nfield = \"n\"\n");
+    try expectLoadErrorWith(error.DuplicateLeadingCommentField, h, doc_pat, "\n[[patterns.extent]]\nfield = \"body\"\nopen = \"{\"\nclose = \"}\"\n" ++ t ++ "kind = \"doc\"\nfield = \"body\"\n");
+    try expectLoadErrorWith(error.DuplicateLeadingCommentField, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"doc\"\n" ++ t ++ "kind = \"module_doc\"\nfield = \"doc\"\n");
+    // ReservedFieldName: a serializer key.
+    try expectLoadErrorWith(error.ReservedFieldName, h, doc_pat, t ++ "kind = \"doc\"\nfield = \"type\"\n");
+    // UnknownCommentKind: a kind outside [comments.kinds], and no [comments] at all.
+    try expectLoadErrorWith(error.UnknownCommentKind, h, doc_pat, t ++ "kind = \"other\"\nfield = \"doc\"\n");
+    try expectLoadErrorWith(error.UnknownCommentKind, "", doc_pat, t ++ "kind = \"doc\"\nfield = \"doc\"\n");
+}
+test "formatGrammar: round-trip with leading comment tables (doc-comments D13)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const g = try parseGrammar(kinds_head ++ doc_pat ++ "\n[[patterns.leading_comment]]\nkind = \"doc\"\nfield = \"doc\"\n\n[[patterns.leading_comment]]\nkind = \"module_doc\"\nfield = \"m\"\njoin = \" \\\" \"\n", a);
+    const printed = try print_helpers.formatGrammar(.{ .grammar = g }, a);
+    const back = try parseGrammar(printed, a);
+    const x = g.patterns[0].comment_runs;
+    const y = back.patterns[0].comment_runs;
+    try testing.expectEqual(x.len, y.len);
+    for (x, y) |p, q| {
+        try testing.expectEqualStrings(p.field, q.field);
+        try testing.expectEqualStrings(p.kind, q.kind);
+        try testing.expectEqualStrings(p.join, q.join);
+        try testing.expectEqual(p.kind_id, q.kind_id);
+    }
+}
+test "parseGrammar: [comments.kinds] errors (Requirement 2.1, 2.5, 2.8)" {
+    const many = "[comments.kinds]\nk1 = [\"a\"]\nk2 = [\"b\"]\nk3 = [\"c\"]\nk4 = [\"d\"]\nk5 = [\"e\"]\nk6 = [\"f\"]\nk7 = [\"g\"]\nk8 = [\"h\"]\nk9 = [\"i\"]\n\n";
+    try expectLoadErrorWith(error.TooManyLinePrefixes, "[comments.kinds]\ndoc = [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\", \"i\", \"j\", \"k\", \"l\", \"m\", \"n\", \"o\", \"p\", \"q\"]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.CommentPrefixTooLong, "[comments.kinds]\ndoc = [\"123456789\"]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.InvalidCommentKinds, "[comments.kinds]\ndoc = \"///\"\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.InvalidCommentLineType, "[comments.kinds]\ndoc = [1]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.InvalidCommentKinds, "[comments]\nkinds = 1\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.InvalidCommentKinds, "[comments.kinds]\n\"" ++ ("k" ** 33) ++ "\" = [\"a\"]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.TooManyCommentKinds, many, plain_pat, "");
+    try expectLoadErrorWith(error.CommentPrefixConflict, "[comments]\nline = [\"//\", \"///\"]\n\n[comments.kinds]\ndoc = [\"///\"]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.CommentPrefixConflict, "[comments.kinds]\na = [\"///\"]\nb = [\"///\"]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.CommentPrefixConflict, "[comments]\nblock_open = \"/*\"\nblock_close = \"*/\"\n\n[comments.kinds]\ndoc = [\"/*\"]\n\n", plain_pat, "");
+    // Names: a Class name and a reserved word are ReservedKindName; a [tokens] kind name is DuplicateKindName.
+    try expectLoadErrorWith(error.ReservedKindName, "[comments.kinds]\nstring = [\"///\"]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.ReservedKindName, "[comments.kinds]\nextends = [\"///\"]\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.DuplicateKindName, "[tokens]\nword = { one_or_more = \"a-z\" }\n\n[comments.kinds]\nword = [\"///\"]\n\n", plain_pat, "");
+}
 test "parseGrammar: [language] extensions parses into Grammar.extensions" {
     const source =
         \\[language]
@@ -2709,6 +2853,7 @@ fn matcherTag(m: ComposableMatcher) u8 {
         },
         .punctuation => 2,
         .id => 7,
+        .comment_kind => 8,
     };
     const text_tag: u8 = switch (m.text) {
         .any => 0,

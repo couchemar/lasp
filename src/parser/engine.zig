@@ -1,3 +1,4 @@
+const comment_run_index = @import("comment_run_index.zig");
 const compiler = @import("../grammar/compiler.zig");
 const events_mod = @import("events.zig");
 const loader = @import("../grammar/loader.zig");
@@ -90,33 +91,52 @@ pub const BlockStack = struct {
     }
 };
 
-/// Returns true for token kinds the engine should skip.
-fn shouldSkip(kind: TokenKind) bool {
-    return switch (kind) {
-        .newline, .indent, .comment, .string => true,
+/// Token kinds that take part in matching only when a pattern names them.
+const Visible = struct {
+    strings: bool,
+    /// Bit `k` set: named comment kind id `k + 1` is referenced by a pattern
+    /// (the loader allows at most 8 kinds).
+    comment_kinds: u8,
+};
+
+/// Returns true for tokens the engine should skip under `visible`.
+fn shouldSkip(token: Token, visible: Visible) bool {
+    return switch (token.kind) {
+        .newline, .indent => true,
+        .comment => token.kind_id == 0 or token.kind_id > 8 or (visible.comment_kinds >> @intCast(token.kind_id - 1)) & 1 == 0,
+        .string => !visible.strings,
         else => false,
     };
 }
 
-/// True when any pattern sequence references the string kind: a bare
-/// `string`/`STRING` matcher, or a vocabulary kind reference whose Class is
-/// string. In that case string tokens participate in matching; otherwise
-/// they are skipped exactly as before, preserving byte-identity.
-fn grammarUsesString(patterns: []const loader.Pattern, vocab: ?*const token_vocab.Vocabulary) bool {
+/// The one computation of the opt-in visible kinds, made once per parse.
+/// `comment_kinds` has a bit for every named comment kind a pattern
+/// references. `strings` is true when any pattern sequence references the
+/// string kind: a bare `string`/`STRING` matcher, or a vocabulary kind
+/// reference whose Class is string. Those tokens then participate in
+/// matching; otherwise they are skipped exactly as before, preserving
+/// byte-identity.
+fn visibleKinds(patterns: []const loader.Pattern, vocab: ?*const token_vocab.Vocabulary) Visible {
+    var visible: Visible = .{ .strings = false, .comment_kinds = 0 };
     for (patterns) |p| {
         for (p.sequence) |elem| {
             switch (elem.matcher.kind) {
-                .one => |k| if (k == .string) return true,
+                .one => |k| {
+                    if (k == .string) visible.strings = true;
+                },
+                .comment_kind => |id| {
+                    if (id >= 1 and id <= 8) visible.comment_kinds |= @as(u8, 1) << @intCast(id - 1);
+                },
                 .id => |id| {
                     if (vocab) |v| {
-                        if (v.kinds.len > id and v.kinds[id].class == .string) return true;
+                        if (v.kinds.len > id and v.kinds[id].class == .string) visible.strings = true;
                     }
                 },
                 else => {},
             }
         }
     }
-    return false;
+    return visible;
 }
 
 /// Computes the max possible confidence score for a pattern's matchers.
@@ -134,6 +154,7 @@ fn patternMaxScore(sequence: []const loader.SequenceElement, weights: loader.Evi
             },
             .punctuation => weights.symbol,
             .id => weights.symbol,
+            .comment_kind => 0.0,
         };
     }
     return total;
@@ -171,8 +192,10 @@ pub const ScanStats = struct {
     partial_visits: usize = 0,
     /// Tokens visited while building Scan_Index entries (one pass per distinct spec).
     index_visits: usize = 0,
-    /// Scan_Index lookups made by `buildIntFields`.
+    /// Scan_Index lookups made by `buildIntFields` and CommentRunIndex lookups made by `withLeadingComments`.
     lookup_count: usize = 0,
+    /// Joined comment text bytes built by the CommentRunIndex (each run at most once per key).
+    comment_run_bytes: usize = 0,
 };
 
 /// Facts about the first token of the current match, recorded once.
@@ -257,6 +280,35 @@ pub fn referenceSearchFrom(tokens: []const Token, last_matched_end: usize) usize
     var search_from: usize = 0;
     while (search_from < tokens.len and tokens[search_from].start < last_matched_end) : (search_from += 1) {}
     return search_from;
+}
+
+/// Test-only reference of the CommentRunIndex lookup: a backward scan from the
+/// match's first token. A qualifying comment token on the match line
+/// continues the run there, so the maximal run does not end above the match
+/// (null). Otherwise it collects Standalone comment tokens of kind `kind_id`
+/// on consecutive lines ending at `origin_line - 1`. The "old versus new"
+/// reference for `withLeadingComments` under `count` and for the index
+/// property test.
+pub fn referenceCommentRun(tokens: []const Token, origin_index: usize, origin_line: usize, kind_id: usize) ?comment_run_index.RunRange {
+    var j: usize = origin_index + 1;
+    while (j > 0 and tokens[j - 1].line == origin_line) : (j -= 1) {
+        if (comment_run_index.qualifies(tokens, j - 1, kind_id)) return null;
+    }
+    var expected: usize = origin_line -| 1;
+    var out: ?comment_run_index.RunRange = null;
+    while (j > 0 and expected > 0) : (j -= 1) {
+        const k = j - 1;
+        const t = tokens[k];
+        if (t.kind == .newline or t.kind == .indent) continue;
+        if (t.line != expected or !comment_run_index.qualifies(tokens, k, kind_id)) break;
+        const idx: u32 = @intCast(k);
+        // Read the old end first: assigning a struct literal to `out` that
+        // reads `out` would alias the result location.
+        const last: u32 = if (out) |o| o.last_tok else idx;
+        out = .{ .first_tok = idx, .last_tok = last };
+        expected -= 1;
+    }
+    return out;
 }
 
 /// Line of the match's first token: the tokenizer stamped it, and token starts
@@ -909,7 +961,7 @@ pub fn parseImpl(
     };
 
     var i: usize = 0;
-    const include_strings = grammarUsesString(st.patterns, st.vocab);
+    const visible = visibleKinds(st.patterns, st.vocab);
     while (i < st.tokens.len) : (i += 1) {
         const token = st.tokens[i];
         const text = st.source[token.start..token.end];
@@ -926,7 +978,7 @@ pub fn parseImpl(
             }
         }
 
-        if (shouldSkip(token.kind) and !(include_strings and token.kind == .string)) continue;
+        if (shouldSkip(token, visible)) continue;
 
         // Push to lookback before st.automaton stepping
         st.lookback.push(text);
@@ -1097,6 +1149,40 @@ fn buildIntFields(
     }
     return .{ .fields = try fields.toOwnedSlice(env.allocator), .region_end = region_end, .unclosed = unclosed };
 }
+/// The pattern's captures followed by one string field per
+/// `[[patterns.leading_comment]]` table whose run exists directly above the
+/// match (tables with no run add nothing). One CommentRunIndex lookup per
+/// table; the joined text is built once per run and shared. Under `count`
+/// the lookup is compared with the backward-scan reference.
+fn withLeadingComments(
+    comptime count: bool,
+    env: BufferEnv,
+    pattern: loader.Pattern,
+    origin: MatchOrigin,
+    captures: []const CaptureEntry,
+) ![]const CaptureEntry {
+    const origin_line = origin.line;
+    var out: std.ArrayList(CaptureEntry) = .empty;
+    try out.appendSlice(env.allocator, captures);
+    for (pattern.comment_runs) |spec| {
+        const key = comment_run_index.RunKey{ .kind_id = spec.kind_id, .join = spec.join };
+        const before = env.scan.builtCount();
+        const idx = try env.scan.commentRun(env.allocator, env.tokens, key);
+        countIndexUse(count, env, before);
+        const run = idx.lookupRun(origin.token_index, origin_line);
+        if (comptime count) {
+            const ref = referenceCommentRun(env.tokens, origin.token_index, origin_line, spec.kind_id);
+            std.debug.assert((run == null) == (ref == null));
+            if (run) |r| std.debug.assert(std.meta.eql(idx.range(r), ref.?));
+        }
+        const r = run orelse continue;
+        const bytes: ?*usize = if (comptime count) &env.stats.comment_run_bytes else null;
+        const value = try idx.text(env.allocator, env.tokens, env.source, key, spec.prefixes, r, bytes);
+        try out.append(env.allocator, .{ .field_name = spec.field, .value = value });
+    }
+    return out.toOwnedSlice(env.allocator);
+}
+
 /// Checks constraints (position) and confidence,
 /// then buffers a candidate event if all checks pass. Used for the normal
 /// (non-optional-skip) code path.
@@ -1142,10 +1228,17 @@ pub fn bufferCandidate(
     else
         .{ .fields = &.{}, .region_end = null, .unclosed = false };
 
+    // Attached comment fields come after every selection input is final, so
+    // they never influence constraints, confidence, extents or the winner.
+    const final_captures = if (pattern) |p|
+        (if (p.comment_runs.len > 0) try withLeadingComments(count, env, p, view.origin, event_captures) else event_captures)
+    else
+        event_captures;
+
     std.debug.assert(event_info.pattern_index < env.patterns.len);
     const event = StructuralEvent{
         .type_name = event_info.type_name,
-        .captures = event_captures,
+        .captures = final_captures,
         .int_fields = built.fields,
         .unclosed = built.unclosed,
         .region_end = built.region_end,

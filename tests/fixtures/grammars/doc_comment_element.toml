@@ -1,0 +1,6 @@
+[keywords]
+function = ["fn", "pub"]
+
+[[patterns]]
+type = "commented_fn"
+sequence = ["comment", "pub", "fn", "$name:IDENTIFIER"]

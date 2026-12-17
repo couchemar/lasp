@@ -351,8 +351,15 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 
 ## Follow-ups from public-api-tool (unspecced)
 - **One shared call-attribution helper**: `tools/public_api.py`, `tools/reachable.py`, `tools/callers.sh` and `tools/dep_graph.sh --functions` each re-implement "a call belongs to the nearest preceding function or top-level declaration start in the same file" and the test-block filter. A small shared Python module could serve all four. Separately, `callers.sh --exclude-tests` on a whole tree such as `src` takes minutes (its jq test-region filter is quadratic); a smaller directory finishes in seconds.
-- **Comments are invisible to patterns**: lasp emits `comment` tokens (`--tokens`) but the engine drops them before matching, so a grammar cannot produce doc-comment events (a pattern such as `["comment", "pub", "fn", "$name:IDENTIFIER"]` yields nothing, and `[comments]` prefixes always swallow `///` when `//` is declared). `tools/public_api.py` therefore joins the token stream to the events by line. Options: an opt-in `[comments]` key that keeps selected prefixes (for example doc comments) as matchable tokens, or a `comment` token element in patterns.
 - **Container-qualified names** (`Box.get`) in the public-API listing need a cheap enclosing-container fact from the Zig grammar; today names are plain.
+
+## Follow-ups from doc-comments (unspecced)
+Closed by this change: "Comments are invisible to patterns" (named comment kinds in `[comments.kinds]`, visible to a pattern that names them, and `[[patterns.leading_comment]]` attaching a run as a field; `tools/public_api.py` reads the field).
+- **Comments as `[tokens]` kinds (B2).** Comments would become ordinary vocabulary kinds and `[comments]` sugar over them, which also covers block doc comments and per-grammar comment kinds. Prerequisites: a newline-preserving line-comment form in the `[tokens]` DSL (`until` consumes its close today, so a line comment cannot end before its `\n`; a part that keeps its close or a negated char set), and a Preset that carries comments (the `c_family` Preset has none, and a declared `[tokens]` replaces the whole vocabulary by default). It also needs a Class `comment` and a model-first update of `tests/alloy/token_vocab.als` and its pinned instances. Named kinds already ride on `kind == .comment` plus a kind id, which B2 would produce too.
+- **Block doc comments** (`/** */` in C, Java, JavaScript, TypeScript): a second block opener in `[comments]`, a leading-`*` stripping rule and a run end line computed from the token's bytes.
+- **Module-level runs on the file** (`//!` attached to the file, not to a construct) and **gaps** between a run and its construct (attribute and decorator lines; a `max_gap` key).
+- **Trailing and after-placement comments**, Python `"""` docstrings (a string, not a comment), and attaching Erlang `-doc` attributes.
+- **Existence condition in `query`** (`[doc]`): a missing field already makes `[doc~="x"]` false and `[doc!="x"]` true; there is no form that tests presence alone.
 
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 

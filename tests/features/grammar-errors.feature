@@ -285,3 +285,48 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid '[[patterns.extent]] terminator_capture': it must name a capture of the pattern: tests/fixtures/grammars_err/terminator_capture_not_capture.toml\n"
+  Scenario: a leading comment table without a kind is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/doc_table_invalid.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.leading_comment]] must declare non-empty kind (1-32 bytes) and field (1-64 bytes) strings; join is an optional 1-8 byte string: tests/fixtures/grammars_err/doc_table_invalid.toml\n"
+  Scenario: more than four leading comment tables is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/doc_table_too_many.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: too many [[patterns.leading_comment]] tables (max 4): tests/fixtures/grammars_err/doc_table_too_many.toml\n"
+  Scenario: a leading comment field named like a capture is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/doc_table_duplicate.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.leading_comment]] field duplicates a capture, count, extent or earlier leading comment field: tests/fixtures/grammars_err/doc_table_duplicate.toml\n"
+  Scenario: a leading comment field named like an event key is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/doc_table_reserved.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid field name 'type': reserved for an event field: tests/fixtures/grammars_err/doc_table_reserved.toml\n"
+  Scenario: a leading comment kind that is not in comments.kinds is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/doc_prefix_not_declared.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.leading_comment]] kind is not declared in [comments.kinds]: tests/fixtures/grammars_err/doc_prefix_not_declared.toml\n"
+  Scenario: a kind prefix that is also a line prefix is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/doc_prefix_conflict.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [comments] a prefix is listed twice, in `line` and a kind or in two kinds, or equals the block opener: tests/fixtures/grammars_err/doc_prefix_conflict.toml\n"
+  Scenario: a comment kind whose value is not an array is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comment_kinds_invalid.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [comments.kinds] must be a table of kind name (1-32 bytes) to an array of prefix strings: tests/fixtures/grammars_err/comment_kinds_invalid.toml\n"
+  Scenario: more than eight comment kinds is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comment_kinds_too_many.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [comments.kinds] too many kinds (max 8): tests/fixtures/grammars_err/comment_kinds_too_many.toml\n"
+  Scenario: a comment kind named like a Class is a load error
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comment_kind_reserved.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] kind name \"string\" is reserved (extends, remove, fragments): tests/fixtures/grammars_err/comment_kind_reserved.toml\n"

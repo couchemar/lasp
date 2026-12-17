@@ -4,8 +4,19 @@
 //! these, so they live here to keep the module import graph acyclic.
 
 const std = @import("std");
+/// A grammar-named kind of line comment (`[comments.kinds]`): its name and
+/// the prefixes that make a comment of that kind.
+pub const CommentKind = struct {
+    name: []const u8,
+    prefixes: []const []const u8,
+};
+
 pub const CommentConfig = struct {
     line_prefixes: []const []const u8 = &.{ "//", "#" },
+    /// Named kinds; a comment is of the kind owning its longest matching
+    /// prefix across `line_prefixes`, every kind and the block opener. Token
+    /// `kind_id` is `1 + index` here, 0 for the plain kind.
+    kinds: []const CommentKind = &.{},
     block_open: ?[]const u8 = "/*",
     block_close: ?[]const u8 = "*/",
 
@@ -37,6 +48,13 @@ pub const GrammarError = error{
     UnpairedBlockDelimiter,
     CommentPrefixTooLong,
     TooManyLinePrefixes,
+    CommentPrefixConflict,
+    InvalidCommentKinds,
+    TooManyCommentKinds,
+    InvalidLeadingComment,
+    TooManyLeadingComments,
+    DuplicateLeadingCommentField,
+    UnknownCommentKind,
     BlockDelimiterTooLong,
     InvalidTokenSection,
     DuplicateKindName,

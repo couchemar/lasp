@@ -125,6 +125,10 @@ fn sameKind(a: loader.KindRef, b: loader.KindRef) bool {
             .id => |y| x == y,
             else => false,
         },
+        .comment_kind => |x| switch (b) {
+            .comment_kind => |y| x == y,
+            else => false,
+        },
     };
 }
 
@@ -161,7 +165,8 @@ fn sameExtentMode(a: loader.ExtentMode, b: loader.ExtentMode) bool {
 }
 
 /// Decision D4: same sequence element by element ignoring capture names, and
-/// the same count and extent specs.
+/// the same count and extent specs. Leading comment tables (`comment_runs`)
+/// are ignored: an attached field never changes a pattern's region.
 fn samePattern(a: loader.Pattern, b: loader.Pattern) bool {
     if (a.sequence.len != b.sequence.len) return false;
     for (a.sequence, b.sequence) |x, y| {

@@ -1,0 +1,13 @@
+[keywords]
+function = ["fn", "pub"]
+
+[comments.kinds]
+doc = ["///"]
+
+[[patterns]]
+type = "pub_fn"
+sequence = ["pub", "fn"]
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"

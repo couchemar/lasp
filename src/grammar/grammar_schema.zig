@@ -76,6 +76,7 @@ pub const blocks = Table{ .id = "blocks", .header = "[blocks]", .keys = &.{
 
 pub const comments = Table{ .id = "comments", .header = "[comments]", .keys = &.{
     .{ .name = "line", .kind = .string_array, .err = "InvalidCommentLineType", .doc = "Line comment prefixes; empty entries are skipped." },
+    .{ .name = "kinds", .kind = .table, .err = "InvalidCommentKinds", .doc = "Named comment kinds: kind name to prefix list; the longest matching prefix across `line` and all kinds decides the kind." },
     .{ .name = "block_open", .kind = .string, .err = "InvalidCommentBlockType", .doc = "Block comment opener; needs `block_close`." },
     .{ .name = "block_close", .kind = .string, .err = "InvalidCommentBlockType", .doc = "Block comment closer; needs `block_open`." },
 } };

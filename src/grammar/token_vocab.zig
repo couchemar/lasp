@@ -97,7 +97,7 @@ pub fn buildDispatch(kinds: []const Kind) Dispatch {
     return d;
 }
 
-const reserved_names = [_][]const u8{ "extends", "remove", "fragments" };
+pub const reserved_names = [_][]const u8{ "extends", "remove", "fragments" };
 
 fn diagFail(diag: *ta.Diagnostic, path: []const u8, err: GrammarError) GrammarError {
     diag.set(path, .table, 0, 0);

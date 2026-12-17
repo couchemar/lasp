@@ -1,0 +1,12 @@
+[language]
+name = "hashdoc"
+extensions = [".sh"]
+[keywords]
+echo = ["echo"]
+[[patterns]]
+type = "call"
+sequence = ["echo", "$arg:IDENTIFIER"]
+[comments]
+line = ["#"]
+[comments.kinds]
+x = ["##"]

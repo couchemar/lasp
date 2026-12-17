@@ -36,49 +36,56 @@ pub const Token = struct {
     end: usize,
     line: usize,
     col: usize,
-    /// Index into the grammar's `Vocabulary` kinds for content tokens; 0 for
-    /// structural tokens.
+    /// Index into the grammar's `Vocabulary` kinds for content tokens; for a
+    /// `comment` token, `1 + index` into `CommentConfig.kinds` (0 = plain).
+    /// 0 for other structural tokens.
     kind_id: usize = 0,
 };
 
+/// A matched comment: its end offset (exclusive) and its kind id (0 = plain,
+/// else `1 + index` into `CommentConfig.kinds`).
+pub const Comment = struct { end: usize, kind_id: usize };
+
 /// Try to match a comment starting at position `start` in `source`.
-/// Returns `null` if no comment matches at this position, or the end position
-/// (exclusive) of the comment.
-/// Implements longest-match semantics: returns the match with longest prefix.
-/// For ties of equal length, prefers line prefixes over block delimiter.
-fn tryMatchComment(source: []const u8, start: usize, config: CommentConfig) ?usize {
+/// Returns `null` if no comment matches at this position.
+/// The one place a comment's kind is decided: the longest prefix among the
+/// line prefixes, every named kind's prefixes and the block opener wins, and
+/// the comment has the kind owning that prefix. For ties of equal length
+/// (identical prefixes; the loader rejects one in two lists), the earlier
+/// entry wins, line prefixes before kinds before the block delimiter.
+pub fn tryMatchComment(source: []const u8, start: usize, config: CommentConfig) ?Comment {
     // Short-circuit if we're at EOF
     if (start >= source.len) return null;
 
     var best_match: ?usize = null;
     var best_len: usize = 0;
     var best_priority: u32 = 0; // Lower number = higher priority (0=line[0], 1=line[1], ..., large=block)
+    var best_id: usize = 0;
 
-    // Check all line comment prefixes first (in array order, lower priority number)
-    for (config.line_prefixes, 0..) |prefix, idx| {
-        if (std.mem.startsWith(u8, source[start..], prefix)) {
-            // Found a line comment - scan to end of line or EOF
-            var pos = start + prefix.len;
-            while (pos < source.len and source[pos] != '\n') : (pos += 1) {}
-            // Include the newline in the comment? No - line comment ends at newline exclusive
-            const end = pos; // Don't include newline
-
-            // Priority: idx (0 for first line prefix, 1 for second, etc.)
-            const priority = @as(u32, @intCast(idx));
-
-            // Check if this is better than current best
-            // Longer prefix wins, or same length and lower priority number wins
-            const is_better = if (prefix.len > best_len) true else if (prefix.len == best_len and priority < best_priority) true else false;
-
-            if (is_better) {
-                best_len = prefix.len;
-                best_priority = priority;
-                best_match = end;
+    // Plain line prefixes first (id 0), then each kind's prefixes (id 1 + index), in array order
+    var priority: u32 = 0;
+    var list_idx: usize = 0;
+    while (list_idx <= config.kinds.len) : (list_idx += 1) {
+        const list = if (list_idx == 0) config.line_prefixes else config.kinds[list_idx - 1].prefixes;
+        for (list) |prefix| {
+            defer priority += 1;
+            if (std.mem.startsWith(u8, source[start..], prefix)) {
+                // A line comment ends before the newline or at EOF.
+                var pos = start + prefix.len;
+                while (pos < source.len and source[pos] != '\n') : (pos += 1) {}
+                // Longer prefix wins, or same length and lower priority number wins
+                if (prefix.len > best_len or (prefix.len == best_len and priority < best_priority)) {
+                    best_len = prefix.len;
+                    best_priority = priority;
+                    best_match = pos;
+                    best_id = list_idx;
+                }
             }
         }
     }
 
     // Check block comment (has lower priority than all line prefixes)
+    const block_priority = priority + 1;
     if (config.block_open) |open| {
         if (std.mem.startsWith(u8, source[start..], open)) {
             const open_len = open.len;
@@ -93,18 +100,13 @@ fn tryMatchComment(source: []const u8, start: usize, config: CommentConfig) ?usi
                         // Found closing delimiter
                         const end = pos + close.len;
                         found_close = true;
-                        // Block priority is after all line prefixes
-                        const priority = @as(u32, @intCast(config.line_prefixes.len)) + 1;
-
-                        // Check if this is better than current best
                         // Longer prefix wins, or same length and this has lower priority number
                         // (but block always has higher priority number than line prefixes)
-                        const is_better = if (open_len > best_len) true else if (open_len == best_len and priority < best_priority) true else false;
-
-                        if (is_better) {
+                        if (open_len > best_len or (open_len == best_len and block_priority < best_priority)) {
                             best_len = open_len;
-                            best_priority = priority;
+                            best_priority = block_priority;
                             best_match = end;
+                            best_id = 0;
                         }
                         break;
                     }
@@ -115,18 +117,18 @@ fn tryMatchComment(source: []const u8, start: usize, config: CommentConfig) ?usi
             if (!found_close) {
                 // No closing delimiter found - extend to EOF
                 const end = source.len;
-                const priority = @as(u32, @intCast(config.line_prefixes.len)) + 1;
-
-                if (open_len > best_len or (open_len == best_len and priority < best_priority)) {
+                if (open_len > best_len or (open_len == best_len and block_priority < best_priority)) {
                     best_len = open_len;
-                    best_priority = priority;
+                    best_priority = block_priority;
                     best_match = end;
+                    best_id = 0;
                 }
             }
         }
     }
 
-    return best_match;
+    const end = best_match orelse return null;
+    return .{ .end = end, .kind_id = best_id };
 }
 
 // --- Character classification helpers ---
@@ -231,8 +233,8 @@ pub const Scanner = struct {
 
         self.at_line_start = false;
 
-        if (tryMatchComment(source, self.i, self.comments)) |end| {
-            try self.emit(.comment, self.i, end, 0);
+        if (tryMatchComment(source, self.i, self.comments)) |comment| {
+            try self.emit(.comment, self.i, comment.end, comment.kind_id);
             return true;
         }
         return false;

@@ -1,0 +1,7 @@
+[[patterns]]
+type = "fn"
+sequence = ["fn", "$name:IDENTIFIER"]
+[comments]
+line = ["//", "///"]
+[comments.kinds]
+doc = ["///"]
