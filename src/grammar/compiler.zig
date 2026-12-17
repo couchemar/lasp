@@ -1,3 +1,4 @@
+const automaton_mod = @import("../automaton.zig");
 const loader = @import("loader.zig");
 const std = @import("std");
 const tokenizer = @import("../parser/tokenizer.zig");
@@ -10,171 +11,150 @@ const TokenKind = tokenizer.TokenKind;
 
 // --- Data Types ---
 
-pub const Transition = struct {
-    matcher: ComposableMatcher,
-    next_state: usize,
-    /// Sequence-element index this transition consumes.
-    seq_index: usize,
-    capture: ?Capture = null,
-    is_optional: bool = false,
-};
-
-pub const EventInfo = struct {
-    type_name: []const u8,
-    pattern_index: usize,
-};
-
-pub const State = struct {
-    transitions: []const Transition,
-    events: []const EventInfo = &.{},
-    /// Pattern indices whose sequence path passes through this state.
-    patterns: []const usize = &.{},
-};
-
-pub const CaptureValue = struct {
-    field_name: []const u8,
-    value: []const u8,
-    separator: ?[]const u8 = null,
-    suffix_set: ?[]const u8 = null,
-};
-
-pub const MatchResult = enum {
+pub const MatchQuality = enum {
     no_match,
     full_match,
     relaxed_match,
 };
 
-pub const Automaton = struct {
-    states: []const State,
-
-    /// Check if a token matches a transition from the given state.
-    pub fn step(self: Automaton, state_idx: usize, token: Token, source: []const u8) ?struct {
-        next: usize,
-        capture: ?CaptureValue,
-        match_quality: MatchResult,
-        seq_index: usize,
-    } {
-        const state = self.states[state_idx];
-        const text = source[token.start..token.end];
-
-        for (state.transitions) |tr| {
-            const quality = matchesTransition(tr.matcher, token.kind, text, token.kind_id);
-            if (quality != .no_match) {
-                const cap: ?CaptureValue = if (tr.capture) |c|
-                    .{
-                        .field_name = c.field_name,
-                        .value = text,
-                        .separator = c.separator,
-                        .suffix_set = c.suffix_set,
-                    }
-                else
-                    null;
-                return .{ .next = tr.next_state, .capture = cap, .match_quality = quality, .seq_index = tr.seq_index };
-            }
-        }
-        return null;
-    }
+pub const TokenView = struct {
+    kind: TokenKind,
+    kind_id: usize,
+    text: []const u8,
 };
 
-pub fn matchesTransition(matcher: ComposableMatcher, kind: TokenKind, text: []const u8, kind_id: usize) MatchResult {
-    const kind_ok = switch (matcher.kind) {
+pub fn tokenView(token: Token, text: []const u8) TokenView {
+    return .{ .kind = token.kind, .kind_id = token.kind_id, .text = text };
+}
+
+pub const LaspMatcher = struct {
+    kind: loader.KindRef,
+    text: loader.TextConstraint,
+    has_capture: bool,
+};
+
+fn matchesKindText(mkind: loader.KindRef, mtext: loader.TextConstraint, kind: TokenKind, text: []const u8, kind_id: usize) MatchQuality {
+    const kind_ok = switch (mkind) {
         .any => true,
         .one => |k| kind == k,
         .punctuation => kind == .operator or kind == .symbol or kind == .delimiter,
         .id => |id| kind != .comment and kind_id == id,
         .comment_kind => |id| kind == .comment and kind_id == id,
     };
-    const text_ok = switch (matcher.text) {
+    const text_ok = switch (mtext) {
         .any => true,
         .exact => |t| std.mem.eql(u8, text, t),
     };
     if (kind_ok and text_ok) return .full_match;
     // Relaxed keyword fallback: a keyword-kind exact-text matcher also matches an
     // identifier token of equal text, at reduced confidence (preserved behavior).
-    if (matcher.kind == .one and matcher.kind.one == .keyword and matcher.text == .exact and
-        kind == .identifier and std.mem.eql(u8, text, matcher.text.exact)) return .relaxed_match;
+    if (mkind == .one and mkind.one == .keyword and mtext == .exact and
+        kind == .identifier and std.mem.eql(u8, text, mtext.exact)) return .relaxed_match;
     return .no_match;
 }
 
-// --- Mutable builder types used during compilation ---
+pub fn matchesTransition(matcher: ComposableMatcher, kind: TokenKind, text: []const u8, kind_id: usize) MatchQuality {
+    return matchesKindText(matcher.kind, matcher.text, kind, text, kind_id);
+}
 
-const MutableState = struct {
-    transitions: std.ArrayList(Transition),
-    events: std.ArrayList(EventInfo),
-    patterns: std.ArrayList(usize) = .empty,
+pub const LaspSpec = struct {
+    pub const Matcher = LaspMatcher;
+    pub const Token = TokenView;
+    pub const Quality = MatchQuality;
 
-    fn init() MutableState {
-        return .{ .transitions = .empty, .events = .empty };
+    pub fn match(m: Matcher, tok: TokenView) ?Quality {
+        const result = matchesKindText(m.kind, m.text, tok.kind, tok.text, tok.kind_id);
+        return switch (result) {
+            .full_match => .full_match,
+            .relaxed_match => .relaxed_match,
+            .no_match => null,
+        };
+    }
+
+    pub fn matchersEqual(a: Matcher, b: Matcher) bool {
+        return laspMatchersEqual(a, b);
+    }
+};
+
+pub const Core = automaton_mod.Automaton(LaspSpec);
+
+pub const StepHit = struct {
+    next_state: usize,
+    seq_index: usize,
+    quality: MatchQuality,
+};
+
+pub const Automaton = struct {
+    core: Core,
+    state_captures: []const ?Capture,
+
+    pub const State = Core.State;
+    pub const Transition = Core.Transition;
+    pub const SkipStepResult = Core.SkipStepResult;
+
+    pub fn step(self: Automaton, state_idx: usize, token: TokenView) ?StepHit {
+        const hit = self.core.step(state_idx, token) orelse return null;
+        return .{
+            .next_state = hit.next_state,
+            .seq_index = hit.seq_index,
+            .quality = hit.quality,
+        };
+    }
+
+    pub fn stepSkipOptional(self: Automaton, state_idx: usize, token: TokenView) Core.SkipStepResult {
+        return self.core.stepSkipOptional(state_idx, token);
+    }
+
+    pub fn isTerminal(self: Automaton, state_idx: usize) bool {
+        return self.core.isTerminal(state_idx);
+    }
+
+    pub fn terminalsAt(self: Automaton, state_idx: usize) []const usize {
+        return self.core.terminalsAt(state_idx);
+    }
+
+    pub fn passingPatternsAt(self: Automaton, state_idx: usize) []const usize {
+        return self.core.passingPatternsAt(state_idx);
+    }
+
+    pub fn captureAt(self: Automaton, state_idx: usize) ?Capture {
+        return self.state_captures[state_idx];
     }
 };
 
 /// Compiles a list of patterns into a deterministic prefix trie automaton.
-/// Reuses shared prefix states across patterns.
 pub fn compile(patterns: []const Pattern, allocator: std.mem.Allocator) !Automaton {
-    var builder: std.ArrayList(MutableState) = .empty;
-
-    // State 0 = root (no event)
-    try builder.append(allocator, MutableState.init());
-
-    for (patterns, 0..) |pattern, pattern_index| {
-        var current: usize = 0;
-
-        // Walk/create path through trie
-        for (pattern.sequence, 0..) |elem, seq_idx| {
-            const matcher = elem.matcher;
-            const existing = findTransition(builder.items[current].transitions.items, matcher, elem.is_optional);
-            if (existing) |next_state| {
-                current = next_state;
-            } else {
-                // Create new state
-                const new_state = builder.items.len;
-                try builder.append(allocator, MutableState.init());
-
-                // Determine capture for this transition
-                const cap = findCaptureAtPosition(pattern.captures, seq_idx);
-
-                try builder.items[current].transitions.append(allocator, .{
-                    .matcher = matcher,
-                    .next_state = new_state,
-                    .capture = cap,
-                    .is_optional = elem.is_optional,
-                    .seq_index = seq_idx,
-                });
-                current = new_state;
-            }
-            try builder.items[current].patterns.append(allocator, pattern_index);
+    const inputs = try allocator.alloc(Core.PatternInput, patterns.len);
+    for (patterns, inputs) |pattern, *out| {
+        const elems = try allocator.alloc(Core.Element, pattern.sequence.len);
+        for (pattern.sequence, elems) |seq_elem, *e| {
+            e.* = .{
+                .matcher = .{
+                    .kind = seq_elem.matcher.kind,
+                    .text = seq_elem.matcher.text,
+                    .has_capture = seq_elem.matcher.capture != null,
+                },
+                .is_optional = seq_elem.is_optional,
+            };
         }
-
-        // Mark terminal state
-        try builder.items[current].events.append(allocator, .{
-            .type_name = pattern.type_name,
-            .pattern_index = pattern_index,
-        });
+        out.* = .{ .elements = elems };
     }
 
-    // Freeze mutable states into const slices
-    var states: std.ArrayList(State) = .empty;
-    for (builder.items) |*ms| {
-        try states.append(allocator, .{
-            .transitions = try ms.transitions.toOwnedSlice(allocator),
-            .events = try ms.events.toOwnedSlice(allocator),
-            .patterns = try ms.patterns.toOwnedSlice(allocator),
-        });
+    const core = try Core.compile(inputs, allocator);
+
+    const state_captures = try allocator.alloc(?Capture, core.states.len);
+    @memset(state_captures, null);
+    for (core.states) |st| {
+        for (st.transitions) |tr| {
+            const owner = core.passingPatternsAt(tr.next_state)[0];
+            state_captures[tr.next_state] = findCaptureAtPosition(patterns[owner].captures, tr.seq_index);
+        }
     }
 
-    return .{ .states = try states.toOwnedSlice(allocator) };
+    return .{ .core = core, .state_captures = state_captures };
 }
 
-fn findTransition(transitions: []const Transition, matcher: ComposableMatcher, is_optional: bool) ?usize {
-    for (transitions) |tr| {
-        if (matchersEqual(tr.matcher, matcher) and tr.is_optional == is_optional) return tr.next_state;
-    }
-    return null;
-}
-
-pub fn matchersEqual(a: ComposableMatcher, b: ComposableMatcher) bool {
-    // Compare kind (tag + payload), text (tag + bytes), and capture-presence only —
-    // not capture field names, preserving pre-feature trie-sharing.
+pub fn laspMatchersEqual(a: LaspMatcher, b: LaspMatcher) bool {
     if (std.meta.activeTag(a.kind) != std.meta.activeTag(b.kind)) return false;
     return switch (a.kind) {
         .any => true,
@@ -185,7 +165,7 @@ pub fn matchersEqual(a: ComposableMatcher, b: ComposableMatcher) bool {
     } and switch (a.text) {
         .any => b.text == .any,
         .exact => |ta| b.text == .exact and std.mem.eql(u8, ta, b.text.exact),
-    } and (a.capture != null) == (b.capture != null);
+    } and a.has_capture == b.has_capture;
 }
 
 fn findCaptureAtPosition(captures: []const Capture, position: usize) ?Capture {

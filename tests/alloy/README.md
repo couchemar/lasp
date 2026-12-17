@@ -14,6 +14,7 @@ Alloy tools inside `nix develop`.
 | `cli_flags.als` | `command_specs` flags, `ForbidSpec` vs `FlagKind.reject`, the help visibility rule |
 | `architecture.als` | module layering policy (checked against live `@import` facts via `tools/alloy_arch_check.sh`) |
 | `token_vocab.als` | token vocabulary resolution (Preset extend/replace, overrides, removals), fragment merge and late binding, implicit keyword kind, and the `first`/`longest` winner rule |
+| `automaton.als` | the generic prefix-trie automaton (`src/automaton.zig`): trie shape, passing patterns, first-creator capture ownership, `step` priority, and the greedy `stepSkipOptional` chain |
 | `instances/<model>/` | checked-in JSON solutions of `intervals.als` commands, replayed against the real code by `zig build test` (`src/alloy_replay_test.zig`) |
 
 Commands (reports, not gates; `zig build test` is the gate and never needs Alloy or Java):
@@ -43,4 +44,4 @@ If an Alloy assertion fails (`SAT`) on the real design, a Mutant unexpectedly pa
 
 ## Instance size cap
 
-Checked-in JSON solutions under `instances/` stay within 512 KiB (524,288 bytes) in total so diffs stay small and `zig build test` stays fast. Regenerate them with `./tools/alloy_instances.sh`, which exports each pinned command with `alloy6 exec -t xml` and converts it to JSON with `python3` (both come from `nix develop`). Pinned commands are the `intervals.als` witnesses/Mutants and the six `token_vocab` Witnesses (see the PINNED list in the script); the other models are checked by `./tools/alloy_check.sh` alone.
+Checked-in JSON solutions under `instances/` stay within 512 KiB (524,288 bytes) in total so diffs stay small and `zig build test` stays fast. Regenerate them with `./tools/alloy_instances.sh`, which exports each pinned command with `alloy6 exec -t xml` and converts it to JSON with `python3` (both come from `nix develop`). Pinned commands are the `intervals.als` witnesses/Mutants , the six `token_vocab` Witnesses, and the two `automaton` Witnesses (`witnessSkipOptionalTerminalUnconsumed`, `witnessGreedyFirstOptionalShadowing`) (see the PINNED list in the script); the other models are checked by `./tools/alloy_check.sh` alone.

@@ -11,11 +11,15 @@ const tokenizer = @import("tokenizer.zig");
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 const Automaton = compiler.Automaton;
-const CaptureValue = compiler.CaptureValue;
-const MatchResult = compiler.MatchResult;
+const MatchQuality = compiler.MatchQuality;
 const StructuralEvent = events_mod.StructuralEvent;
 const CaptureEntry = events_mod.CaptureEntry;
 const TokenMatcher = loader.TokenMatcher;
+
+const EventInfo = struct {
+    type_name: []const u8,
+    pattern_index: usize,
+};
 
 // --- LookbackBuffer: dynamically-sized circular buffer ---
 
@@ -233,7 +237,7 @@ pub const MatchView = struct {
     prev_token: ?[]const u8,
     kinds: []const TokenKind,
     texts: []const []const u8,
-    qualities: []const MatchResult,
+    qualities: []const MatchQuality,
     captures: []const CaptureEntry,
     /// Sequence indices of the matched elements, in match order.
     positions: []const usize,
@@ -541,14 +545,6 @@ pub fn parse(cfg: ParseConfig, allocator: std.mem.Allocator) ![]StructuralEvent 
     return parseImpl(false, cfg, allocator, &throwaway);
 }
 
-/// The outcome of trying to advance past optional transitions.
-const SkipOutcome = struct {
-    skipped: bool,
-    /// A terminal was reached by skipping optionals without consuming the token.
-    terminal_unconsumed: bool,
-    next_i: usize,
-};
-
 /// Read-only inputs of one parse run.
 pub const ParseConfig = struct {
     automaton: Automaton,
@@ -566,7 +562,7 @@ pub const ParseConfig = struct {
 pub const MatchState = struct {
     kinds: std.ArrayList(TokenKind) = .empty,
     texts: std.ArrayList([]const u8) = .empty,
-    qualities: std.ArrayList(MatchResult) = .empty,
+    qualities: std.ArrayList(MatchQuality) = .empty,
     positions: std.ArrayList(usize) = .empty,
 };
 
@@ -710,7 +706,11 @@ pub const ParseState = struct {
     fn bufferTerminal(self: *ParseState, comptime count: bool, env: BufferEnv, min_evidence: bool) !bool {
         var any_buffered = false;
         const v = self.view();
-        for (self.automaton.states[self.state].events) |event_info| {
+        for (self.automaton.terminalsAt(self.state)) |pattern_index| {
+            const event_info = EventInfo{
+                .type_name = env.patterns[pattern_index].type_name,
+                .pattern_index = pattern_index,
+            };
             const buffered = if (min_evidence)
                 try bufferCandidateWithMinEvidence(count, env, &self.candidates, event_info, v)
             else
@@ -720,63 +720,29 @@ pub const ParseState = struct {
         return any_buffered;
     }
 
-    /// Advances past optional transitions. On success the token was matched, or a
-    /// terminal was reached by skipping optionals without consuming the token.
-    fn skipOptionals(self: *ParseState, env: BufferEnv, token: Token, text: []const u8, i: usize) !SkipOutcome {
-        var skipped = false;
-        var terminal_unconsumed = false;
+    /// Records one matched token (normal step, optional-skip match, or root retry).
+    fn recordMatchedToken(self: *ParseState, env: BufferEnv, hit: anytype, token: Token, text: []const u8, i: usize) !usize {
+        self.state = hit.next_state;
+        try self.matched.kinds.append(self.allocator, token.kind);
+        try self.matched.texts.append(self.allocator, text);
+        try self.matched.qualities.append(self.allocator, hit.quality);
+        try self.matched.positions.append(self.allocator, hit.seq_index);
+        self.tail = tailAfter(self.tokens, i, null);
+
         var next_i = i;
-        if (self.state > 0) {
-            var skip_state = self.state;
-            while (true) {
-                const current_transitions = self.automaton.states[skip_state].transitions;
-                var found_optional = false;
-                for (current_transitions) |tr| {
-                    if (tr.is_optional) {
-                        // Skip this optional element (record nothing for it)
-                        skip_state = tr.next_state;
-                        found_optional = true;
-                        break;
-                    }
-                }
-                if (!found_optional) break;
-
-                // Check if the new state is a terminal state
-                if (self.automaton.states[skip_state].events.len > 0) {
-                    self.state = skip_state;
-                    skipped = true;
-                    terminal_unconsumed = true;
-                    break;
-                }
-
-                // Try matching the current token from the new state
-                if (self.automaton.step(skip_state, token, self.source)) |skip_step_result| {
-                    self.state = skip_step_result.next;
-                    try self.matched.kinds.append(self.allocator, token.kind);
-                    try self.matched.texts.append(self.allocator, text);
-                    try self.matched.qualities.append(self.allocator, skip_step_result.match_quality);
-                    try self.matched.positions.append(self.allocator, skip_step_result.seq_index);
-                    self.tail = tailAfter(self.tokens, i, null);
-
-                    if (skip_step_result.capture) |cap| {
-                        try self.pending_captures.append(self.allocator, .{
-                            .field_name = cap.field_name,
-                            .value = cap.value,
-                        });
-                        if (cap.separator != null or cap.suffix_set != null) {
-                            const span = spanScan(env, i, cap.separator, cap.suffix_set);
-                            self.matched.texts.items[self.matched.texts.items.len - 1] = span.value;
-                            self.tail = tailAfter(self.tokens, i, span);
-                            next_i = span.next_index - 1;
-                        }
-                    }
-                    skipped = true;
-                    break;
-                }
-                // Token still doesn't match — continue skipping if more optionals
+        if (self.automaton.captureAt(hit.next_state)) |cap| {
+            try self.pending_captures.append(self.allocator, .{
+                .field_name = cap.field_name,
+                .value = text,
+            });
+            if (cap.separator != null or cap.suffix_set != null) {
+                const span = spanScan(env, i, cap.separator, cap.suffix_set);
+                self.matched.texts.items[self.matched.texts.items.len - 1] = span.value;
+                self.tail = tailAfter(self.tokens, i, span);
+                next_i = span.next_index - 1;
             }
         }
-        return .{ .skipped = skipped, .terminal_unconsumed = terminal_unconsumed, .next_i = next_i };
+        return next_i;
     }
 
     /// Ends the region and retries the current token from the root. Returns the
@@ -796,31 +762,14 @@ pub const ParseState = struct {
         var next_i = i;
 
         // Re-try the current token from state 0 — it might start a new match
-        if (self.automaton.step(0, token, self.source)) |retry_result| {
+        const token_view = compiler.tokenView(token, text);
+        if (self.automaton.step(0, token_view)) |retry_result| {
             self.origin = originAt(self.tokens, i);
             self.match_start_prev_token = saved_prev;
-            self.state = retry_result.next;
-            try self.matched.kinds.append(self.allocator, token.kind);
-            try self.matched.texts.append(self.allocator, text);
-            try self.matched.qualities.append(self.allocator, retry_result.match_quality);
-            try self.matched.positions.append(self.allocator, retry_result.seq_index);
-            self.tail = tailAfter(self.tokens, i, null);
-
-            if (retry_result.capture) |cap| {
-                try self.pending_captures.append(self.allocator, .{
-                    .field_name = cap.field_name,
-                    .value = cap.value,
-                });
-                if (cap.separator != null or cap.suffix_set != null) {
-                    const span = spanScan(env, i, cap.separator, cap.suffix_set);
-                    self.matched.texts.items[self.matched.texts.items.len - 1] = span.value;
-                    self.tail = tailAfter(self.tokens, i, span);
-                    next_i = span.next_index - 1;
-                }
-            }
+            next_i = try self.recordMatchedToken(env, retry_result, token, text, i);
 
             // Check if this immediately reaches a terminal state
-            if (self.automaton.states[self.state].events.len > 0) {
+            if (self.automaton.isTerminal(self.state)) {
                 if (!try self.bufferTerminal(count, env, false)) self.clearRegion();
             }
         }
@@ -860,35 +809,15 @@ fn applyStep(comptime count: bool, st: *ParseState, input: StepInput, step_resul
     const i = input.i;
     const saved_prev = input.saved_prev;
     const env = input.env;
-    const allocator = input.allocator;
     if (st.state == 0) {
         // Starting a new match — flush any buffered candidates from previous region
         try st.flushCandidates(count);
         st.origin = originAt(st.tokens, i);
         st.match_start_prev_token = saved_prev;
     }
-    st.state = step_result.next;
-    try st.matched.kinds.append(allocator, token.kind);
-    try st.matched.texts.append(allocator, text);
-    try st.matched.qualities.append(allocator, step_result.match_quality);
-    try st.matched.positions.append(allocator, step_result.seq_index);
-    st.tail = tailAfter(st.tokens, i, null);
+    const next_i = try st.recordMatchedToken(env, step_result, token, text, i);
 
-    var next_i = i;
-    if (step_result.capture) |cap| {
-        try st.pending_captures.append(allocator, .{
-            .field_name = cap.field_name,
-            .value = cap.value,
-        });
-        if (cap.separator != null or cap.suffix_set != null) {
-            const span = spanScan(env, i, cap.separator, cap.suffix_set);
-            st.matched.texts.items[st.matched.texts.items.len - 1] = span.value;
-            st.tail = tailAfter(st.tokens, i, span);
-            next_i = span.next_index - 1;
-        }
-    }
-
-    if (st.automaton.states[st.state].events.len > 0) {
+    if (st.automaton.isTerminal(st.state)) {
         const any_buffered = try st.bufferTerminal(count, env, false);
         if (!any_buffered) {
             // Constraint check failed — flush any existing candidates and reset
@@ -911,22 +840,34 @@ fn applySkip(comptime count: bool, st: *ParseState, input: SkipInput) !SkipStepO
     const i = input.i;
     const saved_prev = input.saved_prev;
     const env = input.env;
-    const outcome = try st.skipOptionals(env, token, text, i);
-    var next_i = outcome.next_i;
-    var retry_from_root = !outcome.skipped;
-    if (outcome.skipped) {
-        if (st.automaton.states[st.state].events.len > 0) {
-            const any_buffered = try st.bufferTerminal(count, env, true);
-            if (!any_buffered and !outcome.terminal_unconsumed) {
-                // The region ends without a full candidate: a proper prefix becomes partial.
-                try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
-                try st.flushCandidates(count);
-                st.clearRegion();
-                return .{ .next_i = next_i, .restart = true };
+    const token_view = compiler.tokenView(token, text);
+    const skip_result = st.automaton.stepSkipOptional(st.state, token_view);
+    var next_i = i;
+    var retry_from_root = false;
+    switch (skip_result) {
+        .matched => |hit| {
+            next_i = try st.recordMatchedToken(env, hit, token, text, i);
+            if (st.automaton.isTerminal(st.state)) {
+                const any_buffered = try st.bufferTerminal(count, env, true);
+                if (!any_buffered) {
+                    // The region ends without a full candidate: a proper prefix becomes partial.
+                    try bufferPartialCandidates(count, env, &st.candidates, st.automaton, st.state, st.view());
+                    try st.flushCandidates(count);
+                    st.clearRegion();
+                    return .{ .next_i = next_i, .restart = true };
+                }
             }
-            // Skipping did not consume the triggering token; retry it from the root.
-            if (outcome.terminal_unconsumed) retry_from_root = true;
-        }
+        },
+        .terminal_unconsumed => |t| {
+            st.state = t.state;
+            // The skip stopped at a terminal without consuming the token: buffer its
+            // events (the result does not matter), then retry the token from the root.
+            _ = try st.bufferTerminal(count, env, true);
+            retry_from_root = true;
+        },
+        .no_match => {
+            retry_from_root = true;
+        },
     }
     if (retry_from_root) {
         if (st.state > 0 and !regionHasFull(st.candidates.items)) {
@@ -990,7 +931,8 @@ pub fn parseImpl(
         // Read-only buffering context for this token.
         const env = st.makeEnv();
 
-        if (st.automaton.step(st.state, token, st.source)) |step_result| {
+        const token_view = compiler.tokenView(token, text);
+        if (st.automaton.step(st.state, token_view)) |step_result| {
             const outcome = try applyStep(count, &st, .{ .token = token, .text = text, .i = i, .saved_prev = saved_prev, .env = env, .allocator = allocator }, step_result);
             i = outcome.next_i;
             if (outcome.reset) continue;
@@ -1191,7 +1133,7 @@ pub fn bufferCandidate(
     comptime count: bool,
     env: BufferEnv,
     candidates: *std.ArrayList(CandidateEvent),
-    event_info: compiler.EventInfo,
+    event_info: EventInfo,
     view: MatchView,
 ) !bool {
     const allocator = env.allocator;
@@ -1261,7 +1203,7 @@ pub fn bufferCandidate(
     return true;
 }
 
-fn candidatePattern(env: BufferEnv, event_info: compiler.EventInfo) ?loader.Pattern {
+fn candidatePattern(env: BufferEnv, event_info: EventInfo) ?loader.Pattern {
     if (event_info.pattern_index < env.patterns.len) return env.patterns[event_info.pattern_index];
     return findPattern(env.patterns, event_info.type_name);
 }
@@ -1318,7 +1260,7 @@ pub fn bufferCandidateWithMinEvidence(
     comptime count: bool,
     env: BufferEnv,
     candidates: *std.ArrayList(CandidateEvent),
-    event_info: compiler.EventInfo,
+    event_info: EventInfo,
     view: MatchView,
 ) !bool {
     const pattern = if (event_info.pattern_index < env.patterns.len)
@@ -1384,10 +1326,10 @@ fn matchedIndexOf(positions: []const usize, seq_index: usize) ?usize {
     return null;
 }
 
-/// True when `events` holds a terminal for pattern `pattern_index`.
-fn hasEventFor(events: []const compiler.EventInfo, pattern_index: usize) bool {
-    for (events) |ev| {
-        if (ev.pattern_index == pattern_index) return true;
+/// True when `terminals` holds pattern `pattern_index`.
+fn hasEventFor(terminals: []const usize, pattern_index: usize) bool {
+    for (terminals) |id| {
+        if (id == pattern_index) return true;
     }
     return false;
 }
@@ -1408,13 +1350,13 @@ fn bufferPartialCandidates(
     view: MatchView,
 ) !void {
     if (state == 0 or regionHasFull(candidates.items)) return;
-    const node = automaton.states[state];
-    for (node.patterns) |pattern_index| {
-        if (hasEventFor(node.events, pattern_index)) continue;
+    const terminals = automaton.terminalsAt(state);
+    for (automaton.passingPatternsAt(state)) |pattern_index| {
+        if (hasEventFor(terminals, pattern_index)) continue;
         if (comptime count) env.stats.partial_visits += 1;
         const pattern = env.patterns[pattern_index];
         if (!hasRequiredMatch(pattern, view.positions)) continue;
-        const event_info = compiler.EventInfo{ .type_name = pattern.type_name, .pattern_index = pattern_index };
+        const event_info = EventInfo{ .type_name = pattern.type_name, .pattern_index = pattern_index };
         // Only optional elements remain: the region-end candidate is a full event.
         if (allRequiredMatched(pattern, view.positions)) {
             _ = try bufferCandidate(count, env, candidates, event_info, view);

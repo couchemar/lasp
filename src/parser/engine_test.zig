@@ -24,7 +24,7 @@ const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 const Automaton = compiler.Automaton;
 const CaptureValue = compiler.CaptureValue;
-const MatchResult = compiler.MatchResult;
+const MatchQuality = compiler.MatchQuality;
 const StructuralEvent = events_mod.StructuralEvent;
 const CaptureEntry = events_mod.CaptureEntry;
 const TokenMatcher = loader.TokenMatcher;
@@ -3829,12 +3829,12 @@ test "property: identical-sequence union coexists via the shadowing fix" {
                 .{ .type_name = "same", .sequence = &seq_b, .captures = &.{.{ .field_name = "b", .position = 0 }} },
             };
             const automaton = try compiler.compile(patterns, alloc);
-            const term = automaton.states[1];
-            try testing.expectEqual(@as(usize, 2), term.events.len);
-            try testing.expectEqual(@as(usize, 0), term.events[0].pattern_index);
-            try testing.expectEqual(@as(usize, 1), term.events[1].pattern_index);
-            try testing.expectEqualStrings("same", term.events[0].type_name);
-            try testing.expectEqualStrings("same", term.events[1].type_name);
+            const term = automaton.core.states[1];
+            try testing.expectEqual(@as(usize, 2), term.terminals.len);
+            try testing.expectEqual(@as(usize, 0), term.terminals[0]);
+            try testing.expectEqual(@as(usize, 1), term.terminals[1]);
+            try testing.expectEqualStrings("same", patterns[term.terminals[0]].type_name);
+            try testing.expectEqualStrings("same", patterns[term.terminals[1]].type_name);
 
             const items = [_]TestTokenItem{tokenItem(.identifier, value)};
             const stream = try buildStream(alloc, &items);
@@ -4965,9 +4965,10 @@ fn flushForTest(
     alloc: std.mem.Allocator,
 ) !void {
     var stats: ScanStats = .{};
+    const empty_automaton = try compiler.compile(&.{}, alloc);
     var st: ParseState = .{
         .allocator = alloc,
-        .automaton = .{ .states = &.{} },
+        .automaton = empty_automaton,
         .tokens = &.{},
         .source = "",
         .patterns = &.{},
@@ -6126,7 +6127,7 @@ test "bufferCandidateWithMinEvidence: rejects no required element, otherwise for
     };
     const kinds = [_]TokenKind{.keyword};
     const texts = [_][]const u8{"fn"};
-    const qualities = [_]MatchResult{.full_match};
+    const qualities = [_]MatchQuality{.full_match};
     const view = MatchView{
         .origin = originAt(&unit_tokens, 0),
         .tail = tailAfter(&unit_tokens, 0, null),

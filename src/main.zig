@@ -371,6 +371,8 @@ test {
     _ = @import("cli/usage_docs_test.zig");
     _ = @import("cli/agents_cmd_test.zig");
     _ = @import("cli/args_test.zig");
+    _ = @import("automaton_test.zig");
+    _ = @import("automaton_reference_test.zig");
     _ = @import("grammar/compiler_test.zig");
     _ = @import("query/filter_test.zig");
     _ = @import("cli/pipeline_test.zig");

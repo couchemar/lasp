@@ -49,6 +49,8 @@ PINNED=(
   "token_vocab:witnessImplicitKeywordFirst"
   "token_vocab:witnessFragmentOverrideThroughFragment"
   "token_vocab:witnessMergeOnlyCycle"
+  "automaton:witnessSkipOptionalTerminalUnconsumed"
+  "automaton:witnessGreedyFirstOptionalShadowing"
 )
 MODELS="tests/alloy"
 # shellcheck source=tools/caps.inc

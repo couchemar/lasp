@@ -87,6 +87,7 @@ digraph lasp_deps {
     label="root";
     style="rounded";
     color="#cccccc";
+    "automaton" [label="automaton"];
     "feature" [label="feature"];
     "main" [label="main"];
   }
@@ -159,6 +160,7 @@ digraph lasp_deps {
   "feature" -> "grammar/token_vocab";
   "feature" -> "parser/engine";
   "feature" -> "parser/events";
+  "grammar/compiler" -> "automaton";
   "grammar/compiler" -> "grammar/loader";
   "grammar/compiler" -> "parser/tokenizer";
   "grammar/load_ctx" -> "grammar/toml_access";

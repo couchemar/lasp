@@ -7,15 +7,25 @@ const tokenizer = @import("../parser/tokenizer.zig");
 
 const Automaton = compiler.Automaton;
 const ComposableMatcher = loader.ComposableMatcher;
-const MatchResult = compiler.MatchResult;
+const MatchQuality = compiler.MatchQuality;
 const Pattern = loader.Pattern;
 const State = compiler.State;
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 const compile = compiler.compile;
 const gen = minish.gen;
-const matchersEqual = compiler.matchersEqual;
+const laspMatchersEqual = compiler.laspMatchersEqual;
 const matchesTransition = compiler.matchesTransition;
+const tokenView = compiler.tokenView;
+fn stepSrc(automaton: Automaton, state: usize, token: Token, source: []const u8) ?compiler.StepHit {
+    return automaton.step(state, tokenView(token, source[token.start..token.end]));
+}
+fn matchersEqual(a: ComposableMatcher, b: ComposableMatcher) bool {
+    return laspMatchersEqual(
+        .{ .kind = a.kind, .text = a.text, .has_capture = a.capture != null },
+        .{ .kind = b.kind, .text = b.text, .has_capture = b.capture != null },
+    );
+}
 
 test "compile: single pattern produces correct state count" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -34,12 +44,12 @@ test "compile: single pattern produces correct state count" {
     }};
 
     const automaton = try compile(patterns, alloc);
-    try testing.expectEqual(@as(usize, 4), automaton.states.len);
+    try testing.expectEqual(@as(usize, 4), automaton.core.states.len);
     // Root has no event
-    try testing.expectEqual(@as(usize, 0), automaton.states[0].events.len);
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[0].terminals.len);
     // Terminal state has event
-    try testing.expectEqual(@as(usize, 1), automaton.states[3].events.len);
-    try testing.expectEqualStrings("function", automaton.states[3].events[0].type_name);
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[3].terminals.len);
+    try testing.expectEqualStrings("function", patterns[automaton.terminalsAt(3)[0]].type_name);
 }
 
 test "compile: shared prefix" {
@@ -74,11 +84,11 @@ test "compile: shared prefix" {
     const automaton = try compile(patterns, alloc);
     // root → (fn) → state1 → (id) → state2 → (( or {) → state3 or state4
     // 5 states total: root, after-fn, after-id, after-(, after-{
-    try testing.expectEqual(@as(usize, 5), automaton.states.len);
+    try testing.expectEqual(@as(usize, 5), automaton.core.states.len);
     // Root has 1 transition (fn)
-    try testing.expectEqual(@as(usize, 1), automaton.states[0].transitions.len);
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[0].transitions.len);
     // State after identifier has 2 transitions (divergence)
-    try testing.expectEqual(@as(usize, 2), automaton.states[2].transitions.len);
+    try testing.expectEqual(@as(usize, 2), automaton.core.states[2].transitions.len);
 }
 
 test "compile: empty patterns produces root-only automaton" {
@@ -86,9 +96,9 @@ test "compile: empty patterns produces root-only automaton" {
     defer arena.deinit();
 
     const automaton = try compile(&.{}, arena.allocator());
-    try testing.expectEqual(@as(usize, 1), automaton.states.len);
-    try testing.expectEqual(@as(usize, 0), automaton.states[0].events.len);
-    try testing.expectEqual(@as(usize, 0), automaton.states[0].transitions.len);
+    try testing.expectEqual(@as(usize, 1), automaton.core.states.len);
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[0].terminals.len);
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[0].transitions.len);
 }
 
 test "step: matching token returns next state" {
@@ -105,9 +115,9 @@ test "step: matching token returns next state" {
     const source = "fn";
     const token = Token{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 };
 
-    const result = automaton.step(0, token, source);
+    const result = stepSrc(automaton, 0, token, source);
     try testing.expect(result != null);
-    try testing.expectEqual(@as(usize, 1), result.?.next);
+    try testing.expectEqual(@as(usize, 1), result.?.next_state);
 }
 
 test "step: matching identifier_literal returns next state" {
@@ -124,13 +134,13 @@ test "step: matching identifier_literal returns next state" {
     const source = "Config";
     const token = Token{ .kind = .identifier, .start = 0, .end = 6, .line = 1, .col = 0 };
 
-    const result = automaton.step(0, token, source);
+    const result = stepSrc(automaton, 0, token, source);
     try testing.expect(result != null);
-    try testing.expectEqual(@as(usize, 1), result.?.next);
+    try testing.expectEqual(@as(usize, 1), result.?.next_state);
 
     const fail_source = "Other";
     const fail_token = Token{ .kind = .identifier, .start = 0, .end = 5, .line = 1, .col = 0 };
-    const fail_result = automaton.step(0, fail_token, fail_source);
+    const fail_result = stepSrc(automaton, 0, fail_token, fail_source);
     try testing.expect(fail_result == null);
 }
 
@@ -148,7 +158,7 @@ test "step: non-matching token returns null" {
     const source = "let";
     const token = Token{ .kind = .keyword, .start = 0, .end = 3, .line = 1, .col = 0 };
 
-    const result = automaton.step(0, token, source);
+    const result = stepSrc(automaton, 0, token, source);
     try testing.expect(result == null);
 }
 
@@ -169,16 +179,16 @@ test "step: capture returns value" {
     const source = "fn add";
 
     // Step 1: match "fn"
-    const r1 = automaton.step(0, .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 }, source);
+    const r1 = stepSrc(automaton, 0, .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 }, source);
     try testing.expect(r1 != null);
-    try testing.expect(r1.?.capture == null);
+    try testing.expect(automaton.captureAt(r1.?.next_state) == null);
 
     // Step 2: match identifier "add" with capture
-    const r2 = automaton.step(r1.?.next, .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 }, source);
+    const r2 = stepSrc(automaton, r1.?.next_state, .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 }, source);
     try testing.expect(r2 != null);
-    try testing.expect(r2.?.capture != null);
-    try testing.expectEqualStrings("name", r2.?.capture.?.field_name);
-    try testing.expectEqualStrings("add", r2.?.capture.?.value);
+    const cap = automaton.captureAt(r2.?.next_state).?;
+    try testing.expectEqualStrings("name", cap.field_name);
+    try testing.expectEqualStrings("add", source[3..6]);
 }
 
 // --- Property Tests ---
@@ -213,13 +223,13 @@ test "property: automaton structural invariants" {
             const automaton = try compile(patterns, alloc);
 
             // (a) Root has no event
-            try testing.expectEqual(@as(usize, 0), automaton.states[0].events.len);
+            try testing.expectEqual(@as(usize, 0), automaton.core.states[0].terminals.len);
 
             // (b) No state has duplicate matchers
-            for (automaton.states) |state| {
+            for (automaton.core.states) |state| {
                 for (state.transitions, 0..) |tr_a, i| {
                     for (state.transitions[i + 1 ..]) |tr_b| {
-                        try testing.expect(!matchersEqual(tr_a.matcher, tr_b.matcher));
+                        try testing.expect(!laspMatchersEqual(tr_a.matcher, tr_b.matcher));
                     }
                 }
             }
@@ -253,12 +263,12 @@ test "property: pattern path correctness" {
             // Walk the path: should be exactly pattern_len transitions to terminal
             var state: usize = 0;
             for (0..pattern_len) |_| {
-                try testing.expectEqual(@as(usize, 1), automaton.states[state].transitions.len);
-                state = automaton.states[state].transitions[0].next_state;
+                try testing.expectEqual(@as(usize, 1), automaton.core.states[state].transitions.len);
+                state = automaton.core.states[state].transitions[0].next_state;
             }
             // Terminal state
-            try testing.expectEqual(@as(usize, 1), automaton.states[state].events.len);
-            try testing.expectEqualStrings("test_type", automaton.states[state].events[0].type_name);
+            try testing.expectEqual(@as(usize, 1), automaton.core.states[state].terminals.len);
+            try testing.expectEqualStrings("test_type", patterns[automaton.terminalsAt(state)[0]].type_name);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -293,11 +303,11 @@ test "property: prefix sharing" {
             // Walk shared prefix: each state should have exactly 1 transition
             var state: usize = 0;
             for (0..prefix_len) |_| {
-                try testing.expectEqual(@as(usize, 1), automaton.states[state].transitions.len);
-                state = automaton.states[state].transitions[0].next_state;
+                try testing.expectEqual(@as(usize, 1), automaton.core.states[state].transitions.len);
+                state = automaton.core.states[state].transitions[0].next_state;
             }
             // Divergence point: should have 2 transitions
-            try testing.expectEqual(@as(usize, 2), automaton.states[state].transitions.len);
+            try testing.expectEqual(@as(usize, 2), automaton.core.states[state].transitions.len);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -331,27 +341,27 @@ test "preservation: non-colliding grammars terminal state carries one event and 
             const automaton = try compile(patterns, alloc);
 
             // Root has no event
-            try testing.expectEqual(@as(usize, 0), automaton.states[0].events.len);
+            try testing.expectEqual(@as(usize, 0), automaton.core.states[0].terminals.len);
 
             // Walk to terminal a
             var state_a: usize = 0;
             for (seq1.items) |elem| {
-                const step_res = automaton.step(state_a, .{ .kind = if (elem.matcher.kind == .punctuation) .delimiter else .keyword, .start = 0, .end = if (elem.matcher.kind == .punctuation) 1 else 6, .line = 1, .col = 0 }, if (elem.matcher.kind == .punctuation) "(" else "shared");
+                const step_res = stepSrc(automaton, state_a, .{ .kind = if (elem.matcher.kind == .punctuation) .delimiter else .keyword, .start = 0, .end = if (elem.matcher.kind == .punctuation) 1 else 6, .line = 1, .col = 0 }, if (elem.matcher.kind == .punctuation) "(" else "shared");
                 try testing.expect(step_res != null);
-                state_a = step_res.?.next;
+                state_a = step_res.?.next_state;
             }
-            try testing.expectEqual(@as(usize, 1), automaton.states[state_a].events.len);
-            try testing.expectEqualStrings("pattern_a", automaton.states[state_a].events[0].type_name);
+            try testing.expectEqual(@as(usize, 1), automaton.core.states[state_a].terminals.len);
+            try testing.expectEqualStrings("pattern_a", patterns[automaton.terminalsAt(state_a)[0]].type_name);
 
             // Walk to terminal b
             var state_b: usize = 0;
             for (seq2.items) |elem| {
-                const step_res = automaton.step(state_b, .{ .kind = if (elem.matcher.kind == .punctuation) .delimiter else .keyword, .start = 0, .end = if (elem.matcher.kind == .punctuation) 1 else 6, .line = 1, .col = 0 }, if (elem.matcher.kind == .punctuation) "{" else "shared");
+                const step_res = stepSrc(automaton, state_b, .{ .kind = if (elem.matcher.kind == .punctuation) .delimiter else .keyword, .start = 0, .end = if (elem.matcher.kind == .punctuation) 1 else 6, .line = 1, .col = 0 }, if (elem.matcher.kind == .punctuation) "{" else "shared");
                 try testing.expect(step_res != null);
-                state_b = step_res.?.next;
+                state_b = step_res.?.next_state;
             }
-            try testing.expectEqual(@as(usize, 1), automaton.states[state_b].events.len);
-            try testing.expectEqualStrings("pattern_b", automaton.states[state_b].events[0].type_name);
+            try testing.expectEqual(@as(usize, 1), automaton.core.states[state_b].terminals.len);
+            try testing.expectEqualStrings("pattern_b", patterns[automaton.terminalsAt(state_b)[0]].type_name);
             try testing.expect(state_a != state_b);
         }
     }.prop, .{ .num_runs = 100 });
@@ -393,28 +403,28 @@ test "property: identical-sequence patterns retain all events on shared terminal
             const automaton = try compile(patterns, alloc);
 
             // Root has 0 events
-            try testing.expectEqual(@as(usize, 0), automaton.states[0].events.len);
+            try testing.expectEqual(@as(usize, 0), automaton.core.states[0].terminals.len);
 
             // Walk to terminal
             var state: usize = 0;
             for (0..seq_len) |_| {
-                try testing.expectEqual(@as(usize, 1), automaton.states[state].transitions.len);
-                state = automaton.states[state].transitions[0].next_state;
+                try testing.expectEqual(@as(usize, 1), automaton.core.states[state].transitions.len);
+                state = automaton.core.states[state].transitions[0].next_state;
             }
 
             // Shared terminal state must retain both events in grammar order
-            const term = automaton.states[state];
-            try testing.expectEqual(@as(usize, 2), term.events.len);
-            try testing.expectEqualStrings(type_a, term.events[0].type_name);
-            try testing.expectEqual(@as(usize, 0), term.events[0].pattern_index);
-            try testing.expectEqualStrings(type_b, term.events[1].type_name);
-            try testing.expectEqual(@as(usize, 1), term.events[1].pattern_index);
+            const term = automaton.core.states[state];
+            try testing.expectEqual(@as(usize, 2), term.terminals.len);
+            try testing.expectEqualStrings(type_a, patterns[term.terminals[0]].type_name);
+            try testing.expectEqual(@as(usize, 0), term.terminals[0]);
+            try testing.expectEqualStrings(type_b, patterns[term.terminals[1]].type_name);
+            try testing.expectEqual(@as(usize, 1), term.terminals[1]);
 
             // Structural invariants: no state has duplicate transitions, root has 0 events
-            for (automaton.states) |st| {
+            for (automaton.core.states) |st| {
                 for (st.transitions, 0..) |tr_a, i| {
                     for (st.transitions[i + 1 ..]) |tr_b| {
-                        try testing.expect(!matchersEqual(tr_a.matcher, tr_b.matcher));
+                        try testing.expect(!laspMatchersEqual(tr_a.matcher, tr_b.matcher));
                     }
                 }
             }
@@ -432,25 +442,25 @@ test "property: matchesTransition correctness for keyword_literal" {
             const matcher: ComposableMatcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = keyword_text } };
 
             // Case 1: kind=.keyword, text matches → full_match
-            try testing.expectEqual(MatchResult.full_match, matchesTransition(matcher, .keyword, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.full_match, matchesTransition(matcher, .keyword, keyword_text, 0));
 
             // Case 2: kind=.identifier, text matches → relaxed_match
-            try testing.expectEqual(MatchResult.relaxed_match, matchesTransition(matcher, .identifier, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.relaxed_match, matchesTransition(matcher, .identifier, keyword_text, 0));
 
             // Case 3: kind=.identifier, text does NOT match → no_match
-            try testing.expectEqual(MatchResult.no_match, matchesTransition(matcher, .identifier, "ZZZZZ_NOMATCH", 0));
+            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .identifier, "ZZZZZ_NOMATCH", 0));
 
             // Case 4: other kinds → no_match
-            try testing.expectEqual(MatchResult.no_match, matchesTransition(matcher, .delimiter, keyword_text, 0));
-            try testing.expectEqual(MatchResult.no_match, matchesTransition(matcher, .symbol, keyword_text, 0));
-            try testing.expectEqual(MatchResult.no_match, matchesTransition(matcher, .string, keyword_text, 0));
-            try testing.expectEqual(MatchResult.no_match, matchesTransition(matcher, .number, keyword_text, 0));
-            try testing.expectEqual(MatchResult.no_match, matchesTransition(matcher, .operator, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .delimiter, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .symbol, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .string, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .number, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .operator, keyword_text, 0));
         }
     }.prop, .{ .num_runs = 100 });
 }
 
-// Feature: probabilistic-confidence-scoring: step returns match_quality
+// Feature: probabilistic-confidence-scoring: step returns quality
 test "step: keyword match returns full_match quality" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -465,9 +475,9 @@ test "step: keyword match returns full_match quality" {
     const source = "fn";
     const token = Token{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 };
 
-    const result = automaton.step(0, token, source);
+    const result = stepSrc(automaton, 0, token, source);
     try testing.expect(result != null);
-    try testing.expectEqual(MatchResult.full_match, result.?.match_quality);
+    try testing.expectEqual(MatchQuality.full_match, result.?.quality);
 }
 
 test "step: identifier matching keyword_literal returns relaxed_match quality" {
@@ -485,9 +495,9 @@ test "step: identifier matching keyword_literal returns relaxed_match quality" {
     // Token kind is .identifier but text matches "fn"
     const token = Token{ .kind = .identifier, .start = 0, .end = 2, .line = 1, .col = 0 };
 
-    const result = automaton.step(0, token, source);
+    const result = stepSrc(automaton, 0, token, source);
     try testing.expect(result != null);
-    try testing.expectEqual(MatchResult.relaxed_match, result.?.match_quality);
+    try testing.expectEqual(MatchQuality.relaxed_match, result.?.quality);
 }
 
 test "step: non-keyword non-identifier token does not match keyword_literal" {
@@ -505,7 +515,7 @@ test "step: non-keyword non-identifier token does not match keyword_literal" {
     // Token kind is .delimiter — should not match keyword_literal
     const token = Token{ .kind = .delimiter, .start = 0, .end = 2, .line = 1, .col = 0 };
 
-    const result = automaton.step(0, token, source);
+    const result = stepSrc(automaton, 0, token, source);
     try testing.expect(result == null);
 }
 
@@ -536,28 +546,28 @@ test "compile: two identical-sequence patterns produce shared terminal state wit
     const automaton = try compile(patterns, alloc);
 
     // Root state 0 has 0 events
-    try testing.expectEqual(@as(usize, 0), automaton.states[0].events.len);
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[0].terminals.len);
 
     // Terminal state should have 2 events in grammar order
-    try testing.expectEqual(@as(usize, 1), automaton.states[0].transitions.len);
-    const state_1 = automaton.states[0].transitions[0].next_state;
-    try testing.expectEqual(@as(usize, 1), automaton.states[state_1].transitions.len);
-    const terminal_state = automaton.states[state_1].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[0].transitions.len);
+    const state_1 = automaton.core.states[0].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[state_1].transitions.len);
+    const terminal_state = automaton.core.states[state_1].transitions[0].next_state;
 
-    const term = automaton.states[terminal_state];
-    try testing.expectEqual(@as(usize, 2), term.events.len);
+    const term = automaton.core.states[terminal_state];
+    try testing.expectEqual(@as(usize, 2), term.terminals.len);
 
     // Event 0: function
-    try testing.expectEqualStrings("function", term.events[0].type_name);
-    try testing.expectEqual(@as(usize, 0), term.events[0].pattern_index);
-    try testing.expectEqual(@as(usize, 1), patterns[term.events[0].pattern_index].captures.len);
-    try testing.expectEqualStrings("name", patterns[term.events[0].pattern_index].captures[0].field_name);
+    try testing.expectEqualStrings("function", patterns[term.terminals[0]].type_name);
+    try testing.expectEqual(@as(usize, 0), term.terminals[0]);
+    try testing.expectEqual(@as(usize, 1), patterns[term.terminals[0]].captures.len);
+    try testing.expectEqualStrings("name", patterns[term.terminals[0]].captures[0].field_name);
 
     // Event 1: call
-    try testing.expectEqualStrings("call", term.events[1].type_name);
-    try testing.expectEqual(@as(usize, 1), term.events[1].pattern_index);
-    try testing.expectEqual(@as(usize, 1), patterns[term.events[1].pattern_index].captures.len);
-    try testing.expectEqualStrings("callee", patterns[term.events[1].pattern_index].captures[0].field_name);
+    try testing.expectEqualStrings("call", patterns[term.terminals[1]].type_name);
+    try testing.expectEqual(@as(usize, 1), term.terminals[1]);
+    try testing.expectEqual(@as(usize, 1), patterns[term.terminals[1]].captures.len);
+    try testing.expectEqualStrings("callee", patterns[term.terminals[1]].captures[0].field_name);
 }
 
 test "compile: single pattern terminal carries exactly one event and root zero" {
@@ -574,10 +584,10 @@ test "compile: single pattern terminal carries exactly one event and root zero" 
     }};
 
     const automaton = try compile(patterns, alloc);
-    try testing.expectEqual(@as(usize, 0), automaton.states[0].events.len);
-    try testing.expectEqual(@as(usize, 1), automaton.states[1].events.len);
-    try testing.expectEqualStrings("function", automaton.states[1].events[0].type_name);
-    try testing.expectEqual(@as(usize, 0), automaton.states[1].events[0].pattern_index);
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[0].terminals.len);
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[1].terminals.len);
+    try testing.expectEqualStrings("function", patterns[automaton.terminalsAt(1)[0]].type_name);
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[1].terminals[0]);
 }
 
 test "compile: shared-prefix patterns create distinct terminals each with one event" {
@@ -606,19 +616,19 @@ test "compile: shared-prefix patterns create distinct terminals each with one ev
 
     const automaton = try compile(patterns, alloc);
     // Root state
-    try testing.expectEqual(@as(usize, 0), automaton.states[0].events.len);
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[0].terminals.len);
 
     // State 1 is shared "fn"
-    const fn_state = automaton.states[0].transitions[0].next_state;
-    try testing.expectEqual(@as(usize, 0), automaton.states[fn_state].events.len);
-    try testing.expectEqual(@as(usize, 2), automaton.states[fn_state].transitions.len);
+    const fn_state = automaton.core.states[0].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[fn_state].terminals.len);
+    try testing.expectEqual(@as(usize, 2), automaton.core.states[fn_state].transitions.len);
 
-    const term_a = automaton.states[fn_state].transitions[0].next_state;
-    const term_b = automaton.states[fn_state].transitions[1].next_state;
+    const term_a = automaton.core.states[fn_state].transitions[0].next_state;
+    const term_b = automaton.core.states[fn_state].transitions[1].next_state;
     try testing.expect(term_a != term_b);
 
-    try testing.expectEqual(@as(usize, 1), automaton.states[term_a].events.len);
-    try testing.expectEqual(@as(usize, 1), automaton.states[term_b].events.len);
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[term_a].terminals.len);
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[term_b].terminals.len);
 }
 
 // Feature: same-type-pattern-union, Unit: identical-sequence same-type alternatives land
@@ -646,14 +656,14 @@ test "compile: identical-sequence same-type alternatives land on one terminal in
     };
 
     const automaton = try compile(patterns, alloc);
-    const term = automaton.states[1];
-    try testing.expectEqual(@as(usize, 2), term.events.len);
-    try testing.expectEqualStrings("same", term.events[0].type_name);
-    try testing.expectEqual(@as(usize, 0), term.events[0].pattern_index);
-    try testing.expectEqualStrings("a", patterns[term.events[0].pattern_index].captures[0].field_name);
-    try testing.expectEqualStrings("same", term.events[1].type_name);
-    try testing.expectEqual(@as(usize, 1), term.events[1].pattern_index);
-    try testing.expectEqualStrings("b", patterns[term.events[1].pattern_index].captures[0].field_name);
+    const term = automaton.core.states[1];
+    try testing.expectEqual(@as(usize, 2), term.terminals.len);
+    try testing.expectEqualStrings("same", patterns[term.terminals[0]].type_name);
+    try testing.expectEqual(@as(usize, 0), term.terminals[0]);
+    try testing.expectEqualStrings("a", patterns[term.terminals[0]].captures[0].field_name);
+    try testing.expectEqualStrings("same", patterns[term.terminals[1]].type_name);
+    try testing.expectEqual(@as(usize, 1), term.terminals[1]);
+    try testing.expectEqualStrings("b", patterns[term.terminals[1]].captures[0].field_name);
 }
 
 // Feature: operator-token-matching, Unit: matchesTransition punctuation matching
@@ -759,7 +769,7 @@ test "property: punctuation matching is single-token and exact" {
             const kind = all_kinds[vals[1]];
             const m: ComposableMatcher = .{ .kind = .punctuation, .text = .{ .exact = &[1]u8{c} } };
             const is_punct_kind = kind == .operator or kind == .symbol or kind == .delimiter;
-            const expected: MatchResult = if (is_punct_kind) .full_match else .no_match;
+            const expected: MatchQuality = if (is_punct_kind) .full_match else .no_match;
             try testing.expect(matchesTransition(m, kind, &[1]u8{c}, 0) == expected);
             try testing.expect(matchesTransition(m, kind, "x", 0) == .no_match);
         }
@@ -780,7 +790,8 @@ test "matchesTransition: number matcher matches numeric tokens only" {
 }
 
 test "matchersEqual: number matchers equal each other, never other variants" {
-    try testing.expect(matchersEqual(.{ .kind = .{ .one = .number } }, .{ .kind = .{ .one = .number } }));
+    const num_m: ComposableMatcher = .{ .kind = .{ .one = .number } };
+    try testing.expect(matchersEqual(num_m, num_m));
     const variants = [_]ComposableMatcher{
         .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } },
         .{ .kind = .punctuation, .text = .{ .exact = "(" } },
@@ -789,25 +800,26 @@ test "matchersEqual: number matchers equal each other, never other variants" {
         .{ .kind = .{ .one = .identifier }, .text = .{ .exact = "Config" } },
     };
     for (variants) |v| {
-        try testing.expect(!matchersEqual(v, .{ .kind = .{ .one = .number } }));
-        try testing.expect(!matchersEqual(.{ .kind = .{ .one = .number } }, v));
+        try testing.expect(!matchersEqual(v, num_m));
+        try testing.expect(!matchersEqual(num_m, v));
     }
 }
 
 test "automaton step: number matcher advances one token with no capture" {
-    const auto = Automaton{ .states = &.{
-        .{ .transitions = &.{.{
-            .matcher = .{ .kind = .{ .one = .number } },
-            .next_state = 1,
-            .seq_index = 0,
-        }}, .events = &.{} },
-        .{ .transitions = &.{}, .events = &.{} },
-    } };
-    const res = auto.step(0, .{ .kind = .number, .start = 0, .end = 2, .line = 1, .col = 0 }, "42");
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const patterns = &[_]Pattern{.{
+        .type_name = "num",
+        .sequence = &.{.{ .matcher = .{ .kind = .{ .one = .number } } }},
+        .captures = &.{},
+    }};
+    const auto = try compile(patterns, alloc);
+    const res = stepSrc(auto, 0, .{ .kind = .number, .start = 0, .end = 2, .line = 1, .col = 0 }, "42");
     try testing.expect(res != null);
-    try testing.expectEqual(@as(usize, 1), res.?.next);
-    try testing.expect(res.?.capture == null);
-    const no = auto.step(0, .{ .kind = .identifier, .start = 0, .end = 2, .line = 1, .col = 0 }, "42");
+    try testing.expectEqual(@as(usize, 1), res.?.next_state);
+    try testing.expect(auto.captureAt(res.?.next_state) == null);
+    const no = stepSrc(auto, 0, .{ .kind = .identifier, .start = 0, .end = 2, .line = 1, .col = 0 }, "42");
     try testing.expect(no == null);
 }
 
@@ -827,7 +839,7 @@ test "property: number matcher matches numeric tokens only, by kind, without cap
         fn prop(vals: struct { u8, []const u8 }) !void {
             const kind = kinds[vals[0]];
             const m: ComposableMatcher = .{ .kind = .{ .one = .number } };
-            const expected: MatchResult = if (kind == .number) .full_match else .no_match;
+            const expected: MatchQuality = if (kind == .number) .full_match else .no_match;
             try testing.expect(matchesTransition(m, kind, vals[1], 0) == expected);
         }
     }.prop, .{ .num_runs = 100 });
@@ -884,27 +896,30 @@ test "compile: parameterized capture transition carries sep/suffix" {
         .captures = &.{.{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = "!?" }},
     }};
     const automaton = try compile(patterns, alloc);
-    const cap = automaton.states[0].transitions[0].capture.?;
+    const cap = automaton.captureAt(1).?;
     try testing.expectEqualStrings("name", cap.field_name);
     try testing.expectEqualStrings(".", cap.separator.?);
     try testing.expectEqualStrings("!?", cap.suffix_set.?);
 }
 
 test "automaton step: surfaces capture metadata on the transition" {
-    const auto = Automaton{ .states = &.{
-        .{ .transitions = &.{.{
-            .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = null } },
-            .next_state = 1,
-            .seq_index = 0,
-            .capture = .{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = null },
-        }}, .events = &.{} },
-        .{ .transitions = &.{}, .events = &.{} },
-    } };
-    const res = auto.step(0, .{ .kind = .identifier, .start = 0, .end = 1, .line = 1, .col = 0 }, "A");
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const patterns = &[_]Pattern{.{
+        .type_name = "t",
+        .sequence = &.{
+            .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = null } } },
+        },
+        .captures = &.{.{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = null }},
+    }};
+    const auto = try compile(patterns, alloc);
+    const res = stepSrc(auto, 0, .{ .kind = .identifier, .start = 0, .end = 1, .line = 1, .col = 0 }, "A");
     try testing.expect(res != null);
-    try testing.expectEqualStrings("A", res.?.capture.?.value);
-    try testing.expectEqualStrings(".", res.?.capture.?.separator.?);
-    try testing.expect(res.?.capture.?.suffix_set == null);
+    const cap = auto.captureAt(res.?.next_state).?;
+    try testing.expectEqualStrings("name", cap.field_name);
+    try testing.expectEqualStrings(".", cap.separator.?);
+    try testing.expect(cap.suffix_set == null);
 }
 
 test "compile: records pattern indices per state and seq_index on step" {
@@ -935,20 +950,20 @@ test "compile: records pattern indices per state and seq_index on step" {
     const automaton = try compile(patterns, alloc);
 
     // Root records nothing; every state on a pattern's path records it.
-    try testing.expectEqual(@as(usize, 0), automaton.states[0].patterns.len);
-    const state_a = automaton.states[0].transitions[0].next_state;
-    try testing.expectEqual(@as(usize, 2), automaton.states[state_a].patterns.len);
-    const state_b = automaton.states[state_a].transitions[0].next_state;
-    try testing.expectEqual(@as(usize, 2), automaton.states[state_b].patterns.len);
+    try testing.expectEqual(@as(usize, 0), automaton.core.states[0].patterns.len);
+    const state_a = automaton.core.states[0].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 2), automaton.core.states[state_a].patterns.len);
+    const state_b = automaton.core.states[state_a].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 2), automaton.core.states[state_b].patterns.len);
     // Only the longer pattern continues past "b".
-    const state_c = automaton.states[state_b].transitions[0].next_state;
-    try testing.expectEqual(@as(usize, 1), automaton.states[state_c].patterns.len);
-    try testing.expectEqual(@as(usize, 1), automaton.states[state_c].patterns[0]);
+    const state_c = automaton.core.states[state_b].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[state_c].patterns.len);
+    try testing.expectEqual(@as(usize, 1), automaton.core.states[state_c].patterns[0]);
 
     // seq_index is the sequence position of the matched transition.
-    const r1 = automaton.step(0, .{ .kind = .keyword, .start = 0, .end = 1, .line = 1, .col = 0 }, "a");
+    const r1 = stepSrc(automaton, 0, .{ .kind = .keyword, .start = 0, .end = 1, .line = 1, .col = 0 }, "a");
     try testing.expectEqual(@as(usize, 0), r1.?.seq_index);
-    const r2 = automaton.step(state_a, .{ .kind = .keyword, .start = 0, .end = 1, .line = 1, .col = 0 }, "b");
+    const r2 = stepSrc(automaton, state_a, .{ .kind = .keyword, .start = 0, .end = 1, .line = 1, .col = 0 }, "b");
     try testing.expectEqual(@as(usize, 1), r2.?.seq_index);
 }
 
@@ -988,17 +1003,17 @@ test "compile: optional and required transitions with same matcher stay distinct
 
     // After "a" both automatons must offer two "b" transitions: one required,
     // one optional. Order must not change the set.
-    const state_a_req = a_req.states[0].transitions[0].next_state;
-    const state_a_opt = a_opt.states[0].transitions[0].next_state;
-    try testing.expectEqual(@as(usize, 2), a_req.states[state_a_req].transitions.len);
-    try testing.expectEqual(@as(usize, 2), a_opt.states[state_a_opt].transitions.len);
+    const state_a_req = a_req.core.states[0].transitions[0].next_state;
+    const state_a_opt = a_opt.core.states[0].transitions[0].next_state;
+    try testing.expectEqual(@as(usize, 2), a_req.core.states[state_a_req].transitions.len);
+    try testing.expectEqual(@as(usize, 2), a_opt.core.states[state_a_opt].transitions.len);
 
     var req_optional_count: usize = 0;
-    for (a_req.states[state_a_req].transitions) |tr| {
+    for (a_req.core.states[state_a_req].transitions) |tr| {
         if (tr.is_optional) req_optional_count += 1;
     }
     var opt_optional_count: usize = 0;
-    for (a_opt.states[state_a_opt].transitions) |tr| {
+    for (a_opt.core.states[state_a_opt].transitions) |tr| {
         if (tr.is_optional) opt_optional_count += 1;
     }
     try testing.expectEqual(@as(usize, 1), req_optional_count);
@@ -1008,14 +1023,16 @@ test "compile: optional and required transitions with same matcher stay distinct
     // Step "a" then check that exactly one of the two "b" edges is optional in
     // both builds, and that the optional edge leads to a terminal carrying only
     // the "aopt" event.
-    const trs_req = a_req.states[state_a_req].transitions;
+    const trs_req = a_req.core.states[state_a_req].transitions;
     for (trs_req) |tr| {
         if (tr.is_optional) {
-            try testing.expectEqual(@as(usize, 1), a_req.states[tr.next_state].events.len);
-            try testing.expectEqualStrings("aopt", a_req.states[tr.next_state].events[0].type_name);
+            try testing.expectEqual(@as(usize, 1), a_req.core.states[tr.next_state].terminals.len);
+            const opt_pat = a_req.terminalsAt(tr.next_state)[0];
+            try testing.expectEqualStrings("aopt", required_first[opt_pat].type_name);
         } else {
-            try testing.expectEqual(@as(usize, 1), a_req.states[tr.next_state].events.len);
-            try testing.expectEqualStrings("ab", a_req.states[tr.next_state].events[0].type_name);
+            try testing.expectEqual(@as(usize, 1), a_req.core.states[tr.next_state].terminals.len);
+            const req_pat = a_req.terminalsAt(tr.next_state)[0];
+            try testing.expectEqualStrings("ab", required_first[req_pat].type_name);
         }
     }
 }

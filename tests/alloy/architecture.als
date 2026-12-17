@@ -18,7 +18,7 @@
 // Not modeled: imports of non-module targets (`std`, `build_options`), test blocks versus
 // production code inside one file (the extractor sees every `@import`), re-exports.
 abstract sig Module {}
-sig Evidence, Regions, Output, Cli, GrammarAny, QueryTypes, TestModule, MainRoot in Module {}
+sig AutomatonCore, Evidence, Regions, Output, Cli, GrammarAny, QueryTypes, TestModule, MainRoot in Module {}
 sig GrammarTypes, GrammarLoader in GrammarAny {}
 
 // Each rule is stated as the set of edges that break it (`bad*`), so the live check can name the
@@ -47,35 +47,44 @@ pred TypesDependencyFree[imp: Module -> Module] { no badTypesDependencyFree[imp]
 // Rule 6. The import graph is acyclic: an edge a -> b lies on a cycle when b reaches a.
 fun badAcyclic[imp: Module -> Module]: Module -> Module { imp & ~(*imp) }
 pred Acyclic[imp: Module -> Module] { no badAcyclic[imp] }
+// Rule 7. The automaton core imports no other module of the tree (std-only).
+fun badAutomatonDependencyFree[imp: Module -> Module]: Module -> Module {
+  imp & (AutomatonCore -> Module)
+}
+pred AutomatonDependencyFree[imp: Module -> Module] { no badAutomatonDependencyFree[imp] }
 pred Layering[imp: Module -> Module] {
   EvidenceNoCli[imp] and RegionsNoGrammar[imp] and RegionsNoCli[imp] and OutputNoLoader[imp]
-  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp]
+  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp] and AutomatonDependencyFree[imp]
 }
 
 // Mutated policies: each drops exactly one rule (or widens the exception).
 pred LayeringWithoutEvidenceRule[imp: Module -> Module] {
   RegionsNoGrammar[imp] and RegionsNoCli[imp] and OutputNoLoader[imp]
-  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp]
+  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp] and AutomatonDependencyFree[imp]
 }
 pred LayeringWithoutRegionsGrammarRule[imp: Module -> Module] {
   EvidenceNoCli[imp] and RegionsNoCli[imp] and OutputNoLoader[imp]
-  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp]
+  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp] and AutomatonDependencyFree[imp]
 }
 pred LayeringWithoutOutputRule[imp: Module -> Module] {
   EvidenceNoCli[imp] and RegionsNoGrammar[imp] and RegionsNoCli[imp]
-  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp]
+  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp] and AutomatonDependencyFree[imp]
 }
 pred LayeringTestExceptionForEveryone[imp: Module -> Module] {
   EvidenceNoCli[imp] and RegionsNoGrammar[imp] and RegionsNoCli[imp] and OutputNoLoader[imp]
-  and TypesDependencyFree[imp] and Acyclic[imp]
+  and TypesDependencyFree[imp] and Acyclic[imp] and AutomatonDependencyFree[imp]
 }
 pred LayeringTypesMayImport[imp: Module -> Module] {
   EvidenceNoCli[imp] and RegionsNoGrammar[imp] and RegionsNoCli[imp] and OutputNoLoader[imp]
-  and ProductionNoTest[imp] and Acyclic[imp]
+  and ProductionNoTest[imp] and Acyclic[imp] and AutomatonDependencyFree[imp]
 }
 pred LayeringWithoutAcyclicity[imp: Module -> Module] {
   EvidenceNoCli[imp] and RegionsNoGrammar[imp] and RegionsNoCli[imp] and OutputNoLoader[imp]
-  and ProductionNoTest[imp] and TypesDependencyFree[imp]
+  and ProductionNoTest[imp] and TypesDependencyFree[imp] and AutomatonDependencyFree[imp]
+}
+pred LayeringWithoutAutomatonRule[imp: Module -> Module] {
+  EvidenceNoCli[imp] and RegionsNoGrammar[imp] and RegionsNoCli[imp] and OutputNoLoader[imp]
+  and ProductionNoTest[imp] and TypesDependencyFree[imp] and Acyclic[imp]
 }
 
 // Source: architecture.md "Module map" (the evidence directory imports no cli directory) and
@@ -106,6 +115,11 @@ assert PolicyMakesTypesModulesSinks {
 assert PolicyForbidsMutualImports {
   all imp: Module -> Module | Layering[imp] => no m, n: Module | m != n and m -> n in imp and n -> m in imp
 }
+// Source: self-contained-automaton requirements 1.1, 4.1 and design D1/D6
+// (Core_Automaton is a std-only module with zero internal module imports).
+assert PolicyMakesAutomatonCoreSink {
+  all imp: Module -> Module | Layering[imp] => no imp & (AutomatonCore -> Module)
+}
 
 // Source: architecture.md "Module map" (evidence imports no cli). Dropping the rule lets an
 // evidence -> cli edge through the policy: the kill of the evidence assertion.
@@ -131,6 +145,11 @@ assert MutantTypesImportViolation {
 // Source: architecture.md invariant 6 (acyclic import graph).
 assert MutantCycleViolation {
   all imp: Module -> Module | LayeringWithoutAcyclicity[imp] => no m: Module | m in m.^imp
+}
+// Source: self-contained-automaton requirements 1.1, 4.1 and design D6
+// (dropping the automaton dependency-free rule lets AutomatonCore import other modules).
+assert MutantAutomatonCoreImportViolation {
+  all imp: Module -> Module | LayeringWithoutAutomatonRule[imp] => no imp & (AutomatonCore -> Module)
 }
 
 // Source: architecture.md "Module map" and invariant 6. The policy is satisfiable and not vacuous:
@@ -166,9 +185,11 @@ check PolicyForbidsOutputToLoader for 6 Module
 check PolicyAllowsOnlyMainToImportTests for 6 Module
 check PolicyMakesTypesModulesSinks for 6 Module
 check PolicyForbidsMutualImports for 6 Module
+check PolicyMakesAutomatonCoreSink for 6 Module
 check MutantLayerViolation for 6 Module
 check MutantRegionsGrammarViolation for 6 Module
 check MutantOutputLoaderViolation for 6 Module
 check MutantTestExceptionForEveryone for 6 Module
 check MutantTypesImportViolation for 6 Module
 check MutantCycleViolation for 6 Module
+check MutantAutomatonCoreImportViolation for 6 Module

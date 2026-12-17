@@ -18,8 +18,10 @@ Source bytes → Tokenizer → Structural Index → Automaton Engine → Events 
 ```
 src/
  ├─ main.zig, main_test.zig   # CLI dispatch; integration tests and the .feature runner
+ ├─ automaton.zig            # std-only generic prefix-trie automaton (Core_Automaton)
  ├─ feature.zig, feature_test.zig  # test-only .feature model and decoding
  ├─ test_support.zig          # shared test fixtures (Sandbox, runLasp*, ...)
+ ├─ automaton_reference_test_helpers.zig  # test-only frozen reference automaton (compile/step/skipOptionals)
  ├─ cli/        args, command_table, help_render, usage_docs, agents_cmd, diagnostics, source, grammar_set, pipeline, output, enclosing, calibrate
  ├─ evidence/   shape, specificity, calibration, weights_table (imports no src/cli/)
  ├─ grammar/    loader, types (shared dependency-free types), toml_access, compiler, token_parts,
@@ -38,7 +40,7 @@ tests/quint/         Quint models of the region rules (regions_common, classify,
 tests/quint/traces/  checked-in ITF JSON, one directory per model (traces/<model>/),
                      replayed by src/regions/quint_replay_test.zig
 tests/alloy/         Alloy models of structural rules (intervals, engine_cursor, grammar_schema,
-                     cli_flags, architecture, token_vocab; *.als) + README.md
+                     cli_flags, architecture, token_vocab, automaton; *.als) + README.md
 tests/alloy/instances/ checked-in Alloy JSON solutions (instances/<model>/), replayed by
                      src/alloy_replay_test.zig (decoder: src/alloy_decode_test_helpers.zig)
 tools/       gate runner (gates.sh, gates.catalog), caps.inc (the one cap source), dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,

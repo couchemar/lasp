@@ -94,11 +94,10 @@ test "compiler: terminal events index the patterns in file order" {
     , a);
     const automaton = try compiler.compile(grammar.patterns, a);
     var seen: usize = 0;
-    for (automaton.states) |state| {
-        for (state.events) |info| {
-            const want = try std.fmt.allocPrint(a, "t{d}", .{info.pattern_index});
-            try testing.expectEqualStrings(want, info.type_name);
-            try testing.expectEqualStrings(grammar.patterns[info.pattern_index].type_name, info.type_name);
+    for (automaton.core.states) |state| {
+        for (state.terminals) |pattern_index| {
+            const want = try std.fmt.allocPrint(a, "t{d}", .{pattern_index});
+            try testing.expectEqualStrings(want, grammar.patterns[pattern_index].type_name);
             seen += 1;
         }
     }

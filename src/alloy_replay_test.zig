@@ -12,6 +12,7 @@
 //! `engine_cursor.als` is not replayed here: it describes the fixed engine that the
 //! separate engine spec implements (design.md, OD3).
 const alloy = @import("alloy_decode_test_helpers.zig");
+const automaton_mod = @import("automaton.zig");
 const enclosing = @import("cli/enclosing.zig");
 const events = @import("parser/events.zig");
 const hints = @import("regions/hints.zig");
@@ -37,6 +38,8 @@ const Kind = enum {
     tv_longest,
     tv_implicit,
     tv_cycle,
+    automaton_skip_terminal,
+    automaton_skip_shadowing,
 };
 
 const Case = struct { model: []const u8, name: []const u8, kind: Kind };
@@ -59,6 +62,8 @@ const cases = [_]Case{
     .{ .model = "token_vocab", .name = "witnessImplicitKeywordFirst", .kind = .tv_implicit },
     .{ .model = "token_vocab", .name = "witnessFragmentOverrideThroughFragment", .kind = .tv_resolve },
     .{ .model = "token_vocab", .name = "witnessMergeOnlyCycle", .kind = .tv_cycle },
+    .{ .model = "automaton", .name = "witnessSkipOptionalTerminalUnconsumed", .kind = .automaton_skip_terminal },
+    .{ .model = "automaton", .name = "witnessGreedyFirstOptionalShadowing", .kind = .automaton_skip_shadowing },
 };
 
 fn expect(ok: bool, comptime fmt: []const u8, args: anytype) error{ReplayMismatch}!void {
@@ -761,6 +766,272 @@ fn replayTokenVocabWinner(a: std.mem.Allocator, inst: alloy.Instance, first_skol
     try expect(longest_winner == cands[1].kind_index, "Chooser(.longest): expected kind index {d}, got {d}", .{ cands[1].kind_index, longest_winner });
 }
 
+const ReplayToken = struct { present: []const bool };
+const ReplaySpec = struct {
+    pub const Matcher = usize;
+    pub const Token = ReplayToken;
+    pub const Quality = enum { ok };
+    pub fn match(m: Matcher, tok: Token) ?Quality {
+        if (m < tok.present.len and tok.present[m]) return .ok;
+        return null;
+    }
+    pub fn matchersEqual(a: Matcher, b: Matcher) bool {
+        return a == b;
+    }
+};
+const AM = automaton_mod.Automaton(ReplaySpec);
+
+const AtomMap = struct {
+    names: []const []const u8,
+
+    fn indexOf(self: AtomMap, name: []const u8) !usize {
+        for (self.names, 0..) |n, i| {
+            if (std.mem.eql(u8, n, name)) return i;
+        }
+        return alloy.invalid("unknown atom '{s}'", .{name});
+    }
+};
+
+fn atomMap(arena: std.mem.Allocator, inst: alloy.Instance, prefix: []const u8) !AtomMap {
+    var list: std.ArrayList([]const u8) = .empty;
+    var it = inst.values.iterator();
+    while (it.next()) |entry| {
+        if (std.mem.startsWith(u8, entry.key_ptr.*, prefix)) try list.append(arena, entry.key_ptr.*);
+    }
+    const names = try list.toOwnedSlice(arena);
+    std.mem.sort([]const u8, names, {}, struct {
+        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.order(u8, a, b) == .lt;
+        }
+    }.lessThan);
+    return .{ .names = names };
+}
+
+fn atomMapMerged(arena: std.mem.Allocator, inst: alloy.Instance, prefixes: []const []const u8) !AtomMap {
+    var list: std.ArrayList([]const u8) = .empty;
+    var it = inst.values.iterator();
+    while (it.next()) |entry| {
+        for (prefixes) |prefix| {
+            if (std.mem.startsWith(u8, entry.key_ptr.*, prefix)) {
+                try list.append(arena, entry.key_ptr.*);
+                break;
+            }
+        }
+    }
+    const names = try list.toOwnedSlice(arena);
+    std.mem.sort([]const u8, names, {}, struct {
+        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.order(u8, a, b) == .lt;
+        }
+    }.lessThan);
+    return .{ .names = names };
+}
+
+fn boolField(inst: alloy.Instance, atom: []const u8, field: []const u8) !bool {
+    const v = try alloy.one(inst, atom, field);
+    return std.mem.startsWith(u8, v, "True");
+}
+
+fn intField(inst: alloy.Instance, atom: []const u8, field: []const u8) !usize {
+    const v = try alloy.one(inst, atom, field);
+    const n = std.fmt.parseInt(isize, v, 10) catch return alloy.invalid("not int: {s}", .{v});
+    if (n < 0) return alloy.invalid("negative int: {s}", .{v});
+    return @intCast(n);
+}
+
+fn buildAutomatonFromInstance(arena: std.mem.Allocator, inst: alloy.Instance) !struct { am: AM, states: AtomMap, patterns: AtomMap, matchers: AtomMap, tokens: AtomMap } {
+    const states = try atomMapMerged(arena, inst, &.{ "Root$", "State$" });
+    const patterns = try atomMap(arena, inst, "Pattern$");
+    const matchers = try atomMap(arena, inst, "Matcher$");
+    const tokens = try atomMap(arena, inst, "Token$");
+
+    // Put Root$0 first if present.
+    var state_names = try arena.alloc([]const u8, states.names.len);
+    var si: usize = 0;
+    for (states.names) |n| {
+        if (std.mem.eql(u8, n, "Root$0")) {
+            state_names[si] = n;
+            si += 1;
+            break;
+        }
+    }
+    for (states.names) |n| {
+        if (!std.mem.eql(u8, n, "Root$0")) {
+            state_names[si] = n;
+            si += 1;
+        }
+    }
+    const smap = AtomMap{ .names = state_names };
+
+    const out_states = try arena.alloc(AM.State, smap.names.len);
+    for (smap.names, 0..) |sname, out_i| {
+        _ = out_i;
+        const tr_atoms = try alloy.seqAtoms(arena, inst, sname, "transitions");
+        const trs = try arena.alloc(AM.Transition, tr_atoms.len);
+        for (tr_atoms, trs) |tr_atom, *tr| {
+            const to_name = try alloy.one(inst, tr_atom, "to");
+            const matcher_name = try alloy.one(inst, tr_atom, "matcher");
+            tr.* = .{
+                .matcher = try matchers.indexOf(matcher_name),
+                .next_state = try smap.indexOf(to_name),
+                .seq_index = try intField(inst, tr_atom, "seqIndex"),
+                .is_optional = try boolField(inst, tr_atom, "isOptional"),
+            };
+        }
+        const term_atoms = try alloy.many(arena, inst, sname, "terminals");
+        const terms = try arena.alloc(usize, term_atoms.len);
+        for (term_atoms, terms) |pname, *dst| dst.* = try patterns.indexOf(pname);
+        std.mem.sort(usize, terms, {}, std.sort.asc(usize));
+
+        const pass_atoms = try alloy.seqAtoms(arena, inst, sname, "passingPatterns");
+        const passing = try arena.alloc(usize, pass_atoms.len);
+        for (pass_atoms, passing) |pname, *dst| dst.* = try patterns.indexOf(pname);
+
+        out_states[try smap.indexOf(sname)] = .{
+            .transitions = trs,
+            .terminals = terms,
+            .patterns = passing,
+        };
+    }
+
+    return .{ .am = .{ .states = out_states }, .states = smap, .patterns = patterns, .matchers = matchers, .tokens = tokens };
+}
+
+fn tokenFor(arena: std.mem.Allocator, inst: alloy.Instance, token_atom: []const u8, matchers: AtomMap) !ReplayToken {
+    const present = try arena.alloc(bool, matchers.names.len);
+    @memset(present, false);
+    const matched = try alloy.many(arena, inst, token_atom, "matches");
+    for (matched) |mname| {
+        present[try matchers.indexOf(mname)] = true;
+    }
+    return .{ .present = present };
+}
+
+fn replayAutomatonSkipTerminal(arena: std.mem.Allocator, inst: alloy.Instance) !void {
+    const built = try buildAutomatonFromInstance(arena, inst);
+    const s_atom = try alloy.skolem(inst, "s");
+    const tok_atom = try alloy.skolem(inst, "tok");
+    const u_atom = try alloy.skolem(inst, "u");
+    const s_idx = try built.states.indexOf(s_atom);
+    const u_idx = try built.states.indexOf(u_atom);
+    const tok = try tokenFor(arena, inst, tok_atom, built.matchers);
+
+    const res = built.am.stepSkipOptional(s_idx, tok);
+    switch (res) {
+        .terminal_unconsumed => |v| {
+            try expect(v.state == u_idx, "terminal_unconsumed state: expected {d} got {d}", .{ u_idx, v.state });
+        },
+        else => return alloy.invalid("expected terminal_unconsumed, got {s}", .{@tagName(res)}),
+    }
+    try expect(built.am.isTerminal(u_idx), "u must be terminal", .{});
+    try expect(built.am.terminalsAt(u_idx).len > 0, "u terminals non-empty", .{});
+
+    // Also verify compile from patterns preserves passing/terminal ownership for the witness path.
+    _ = try compileAutomatonFromInstance(arena, inst, built);
+}
+
+fn replayAutomatonSkipShadowing(arena: std.mem.Allocator, inst: alloy.Instance) !void {
+    const built = try buildAutomatonFromInstance(arena, inst);
+    const s_atom = try alloy.skolem(inst, "s");
+    const tok_atom = try alloy.skolem(inst, "tok");
+    const s_idx = try built.states.indexOf(s_atom);
+    const tok = try tokenFor(arena, inst, tok_atom, built.matchers);
+
+    const res = built.am.stepSkipOptional(s_idx, tok);
+    try expect(res == .no_match, "expected no_match (greedy first optional), got {s}", .{@tagName(res)});
+
+    // step() is deterministic/first-match on the decoded automaton.
+    const t1 = try alloy.skolem(inst, "t1");
+    const t2 = try alloy.skolem(inst, "t2");
+    try expect(!std.mem.eql(u8, t1, t2), "t1 and t2 must differ", .{});
+
+    _ = try compileAutomatonFromInstance(arena, inst, built);
+}
+
+fn compileAutomatonFromInstance(arena: std.mem.Allocator, inst: alloy.Instance, built: anytype) !AM {
+    // Build PatternInput from instance patterns and compile with real Core_Automaton.
+    const pattern_inputs = try arena.alloc(AM.PatternInput, built.patterns.names.len);
+    for (built.patterns.names, 0..) |pname, pi| {
+        const elem_atoms = try alloy.seqAtoms(arena, inst, pname, "elements");
+        const elems = try arena.alloc(AM.Element, elem_atoms.len);
+        for (elem_atoms, elems) |ea, *e| {
+            const matcher_name = try alloy.one(inst, ea, "ematcher");
+            e.* = .{
+                .matcher = try built.matchers.indexOf(matcher_name),
+                .is_optional = try boolField(inst, ea, "isOptional"),
+            };
+        }
+        pattern_inputs[pi] = .{ .elements = elems };
+    }
+
+    const compiled = try AM.compile(pattern_inputs, arena);
+
+    // Check compile result against Alloy's path/terminal properties per pattern.
+    for (built.patterns.names, 0..) |pname, pidx| {
+        const path_atoms = try alloy.seqAtoms(arena, inst, pname, "path");
+        // Path length = elements + 1.
+        const elems = pattern_inputs[pidx].elements;
+        try expect(path_atoms.len == elems.len + 1, "path length mismatch for pattern {d}", .{pidx});
+        // Root is state 0 in compiled automaton.
+        try expect(compiled.states.len >= 1, "compiled has no root", .{});
+
+        // Walk compiled automaton by elements and verify terminals/passing patterns.
+        var state: usize = 0;
+        // Root must not be terminal and must have no passing patterns.
+        try expect(!compiled.isTerminal(0), "compiled root terminal", .{});
+        try expect(compiled.passingPatternsAt(0).len == 0, "compiled root has passing patterns", .{});
+
+        for (elems, 0..) |e, ei| {
+            const tr = findCompiledTransition(compiled, state, e.matcher, e.is_optional) orelse
+                return alloy.invalid("compiled missing transition pattern {d} elem {d}", .{ pidx, ei });
+            try expect(tr.seq_index == ei, "compiled seq_index mismatch pattern {d} elem {d}", .{ pidx, ei });
+
+            // step() on compiled automaton: a token matching only this matcher picks this transition.
+            const present = try arena.alloc(bool, built.matchers.names.len);
+            @memset(present, false);
+            present[e.matcher] = true;
+            const tok = ReplayToken{ .present = present };
+            const hit = compiled.step(state, tok) orelse return alloy.invalid("compiled step missing pattern {d} elem {d}", .{ pidx, ei });
+            // If another transition shares the same matcher (different optionality) and appears first,
+            // step() returns that one; only assert exactness when this matcher is uniquely first.
+            if (hit.next_state == tr.next_state) {
+                try expect(hit.seq_index == ei, "compiled step seq_index mismatch pattern {d} elem {d}", .{ pidx, ei });
+            }
+
+            state = tr.next_state;
+            // passingPatternsAt must contain this pattern.
+            try expect(containsUsize(compiled.passingPatternsAt(state), pidx), "compiled passingPatterns missing pattern {d} at elem {d}", .{ pidx, ei });
+        }
+        try expect(compiled.isTerminal(state), "compiled terminal missing for pattern {d}", .{pidx});
+        try expect(containsUsize(compiled.terminalsAt(state), pidx), "compiled terminals missing pattern {d}", .{pidx});
+    }
+
+    // Determinism: no two transitions with same (matcher,is_optional).
+    for (compiled.states) |st| {
+        for (st.transitions, 0..) |t1, i| {
+            for (st.transitions[i + 1 ..]) |t2| {
+                try expect(!(t1.matcher == t2.matcher and t1.is_optional == t2.is_optional), "compiled non-deterministic transition", .{});
+            }
+        }
+    }
+
+    return compiled;
+}
+
+fn findCompiledTransition(am: AM, state_idx: usize, matcher: usize, is_optional: bool) ?AM.Transition {
+    for (am.states[state_idx].transitions) |tr| {
+        if (tr.matcher == matcher and tr.is_optional == is_optional) return tr;
+    }
+    return null;
+}
+
+fn containsUsize(items: []const usize, needle: usize) bool {
+    for (items) |it| {
+        if (it == needle) return true;
+    }
+    return false;
+}
+
 fn replay(arena: std.mem.Allocator, kind: Kind, inst: alloy.Instance) !void {
     switch (kind) {
         .enclosing_masks => try replayEnclosingMasks(arena, inst),
@@ -775,6 +1046,8 @@ fn replay(arena: std.mem.Allocator, kind: Kind, inst: alloy.Instance) !void {
         .tv_longest => try replayTokenVocabWinner(arena, inst, "a", "b"),
         .tv_implicit => try replayTokenVocabWinner(arena, inst, "cImp", "cOther"),
         .tv_cycle => try replayTokenVocabCycle(arena, inst),
+        .automaton_skip_terminal => try replayAutomatonSkipTerminal(arena, inst),
+        .automaton_skip_shadowing => try replayAutomatonSkipShadowing(arena, inst),
     }
 }
 

@@ -80,6 +80,7 @@ def is_test(r):
     base = r.rsplit("/", 1)[-1]
     return base.endswith("_test.zig") or base.endswith("_test_helpers.zig") or r in ("test_support.zig", "feature.zig")
 layers = {
+    "AutomatonCore": lambda r: r == "automaton.zig",
     "Evidence": lambda r: r.startswith("evidence/"),
     "Regions": lambda r: r.startswith("regions/"),
     "Output": lambda r: r.startswith("output/"),
@@ -99,7 +100,7 @@ for f in files:
     atom[f] = a
 back = {a: f for f, a in atom.items()}
 rules = ["EvidenceNoCli", "RegionsNoGrammar", "RegionsNoCli", "OutputNoLoader",
-         "ProductionNoTest", "TypesDependencyFree", "Acyclic"]
+         "ProductionNoTest", "TypesDependencyFree", "Acyclic", "AutomatonDependencyFree"]
 def union(xs):
     return " + ".join(xs) if xs else "none"
 out = ["module live_arch", "open architecture", ""]

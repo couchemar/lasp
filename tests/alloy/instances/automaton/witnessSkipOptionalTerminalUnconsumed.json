@@ -1,0 +1,271 @@
+{
+ "command": "Run witnessSkipOptionalTerminalUnconsumed for 4 but 3 Pattern, 2 Capture, 4 Matcher, 2 Token, 4 Elem, 7 State, 8 Transition, 2 Name",
+ "instances": [
+  {
+   "skolems": {
+    "$witnessSkipOptionalTerminalUnconsumed_s": {
+     "arity": 1,
+     "data": [
+      [
+       "State$1"
+      ]
+     ]
+    },
+    "$witnessSkipOptionalTerminalUnconsumed_tok": {
+     "arity": 1,
+     "data": [
+      [
+       "Token$0"
+      ]
+     ]
+    },
+    "$witnessSkipOptionalTerminalUnconsumed_u": {
+     "arity": 1,
+     "data": [
+      [
+       "State$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Capture$0": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ],
+     "csep": [],
+     "csuffix": [],
+     "owner": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "pos": [
+      [
+       "1"
+      ]
+     ]
+    },
+    "Elem$0": {
+     "ematcher": [
+      [
+       "Matcher$1"
+      ]
+     ],
+     "isOptional": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "False$0": {},
+    "Matcher$0": {},
+    "Matcher$1": {},
+    "Name$0": {},
+    "Pattern$0": {
+     "elements": [
+      [
+       "0",
+       "Elem$0"
+      ],
+      [
+       "1",
+       "Elem$0"
+      ]
+     ],
+     "path": [
+      [
+       "0",
+       "Root$0"
+      ],
+      [
+       "1",
+       "State$1"
+      ],
+      [
+       "2",
+       "State$0"
+      ]
+     ]
+    },
+    "Pattern$1": {
+     "elements": [
+      [
+       "0",
+       "Elem$0"
+      ]
+     ],
+     "path": [
+      [
+       "0",
+       "Root$0"
+      ],
+      [
+       "1",
+       "State$1"
+      ]
+     ]
+    },
+    "Pattern$2": {
+     "elements": [
+      [
+       "0",
+       "Elem$0"
+      ]
+     ],
+     "path": [
+      [
+       "0",
+       "Root$0"
+      ],
+      [
+       "1",
+       "State$1"
+      ]
+     ]
+    },
+    "Root$0": {
+     "passingPatterns": [],
+     "terminals": [],
+     "transitions": [
+      [
+       "0",
+       "Transition$0"
+      ]
+     ]
+    },
+    "State$0": {
+     "passingPatterns": [
+      [
+       "0",
+       "Pattern$0"
+      ]
+     ],
+     "terminals": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "transitions": []
+    },
+    "State$1": {
+     "passingPatterns": [
+      [
+       "0",
+       "Pattern$0"
+      ],
+      [
+       "1",
+       "Pattern$1"
+      ],
+      [
+       "2",
+       "Pattern$2"
+      ]
+     ],
+     "terminals": [
+      [
+       "Pattern$1"
+      ],
+      [
+       "Pattern$2"
+      ]
+     ],
+     "transitions": [
+      [
+       "0",
+       "Transition$1"
+      ]
+     ]
+    },
+    "Token$0": {
+     "matches": [
+      [
+       "Matcher$0"
+      ]
+     ]
+    },
+    "Transition$0": {
+     "capture": [],
+     "from": [
+      [
+       "Root$0"
+      ]
+     ],
+     "isOptional": [
+      [
+       "True$0"
+      ]
+     ],
+     "matcher": [
+      [
+       "Matcher$1"
+      ]
+     ],
+     "seqIndex": [
+      [
+       "0"
+      ]
+     ],
+     "to": [
+      [
+       "State$1"
+      ]
+     ]
+    },
+    "Transition$1": {
+     "capture": [
+      [
+       "Capture$0"
+      ]
+     ],
+     "from": [
+      [
+       "State$1"
+      ]
+     ],
+     "isOptional": [
+      [
+       "True$0"
+      ]
+     ],
+     "matcher": [
+      [
+       "Matcher$1"
+      ]
+     ],
+     "seqIndex": [
+      [
+       "1"
+      ]
+     ],
+     "to": [
+      [
+       "State$0"
+      ]
+     ]
+    },
+    "True$0": {},
+    "pOrd/Ord$0": {
+     "First": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "Next": [
+      [
+       "Pattern$0",
+       "Pattern$1"
+      ],
+      [
+       "Pattern$1",
+       "Pattern$2"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}
