@@ -51,6 +51,10 @@ PINNED=(
   "token_vocab:witnessMergeOnlyCycle"
   "automaton:witnessSkipOptionalTerminalUnconsumed"
   "automaton:witnessGreedyFirstOptionalShadowing"
+  "engine_cursor:witnessPositionRejectionKeepsLonger"
+  "engine_cursor:witnessRewindFindsInnerMatch"
+  "engine_cursor:MutantNoEofRewindDropsTailMatch"
+  "engine_cursor:MutantCurrentPrefixRejectDropsLonger"
 )
 MODELS="tests/alloy"
 # shellcheck source=tools/caps.inc

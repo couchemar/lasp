@@ -109,6 +109,11 @@ pub const Automaton = struct {
         return self.core.isTerminal(state_idx);
     }
 
+    /// True when `state_idx` has at least one outgoing transition, optional edges included.
+    pub fn hasTransitions(self: Automaton, state_idx: usize) bool {
+        return self.core.hasTransitions(state_idx);
+    }
+
     pub fn terminalsAt(self: Automaton, state_idx: usize) []const usize {
         return self.core.terminalsAt(state_idx);
     }

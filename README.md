@@ -154,7 +154,7 @@ LASP reports constructs that are cut off. When the input ends, or a token cannot
 { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "unclosed": true, "name": "add", "body_end": 6 } ] }
 ```
 
-A partial needs at least two matched elements, one of them a literal word (a keyword or an exact-text element), so a lone identifier never becomes one. A full match in the same place always wins over a partial. A construct whose block never closes is a full event with `"unclosed": true`, and its extent field reaches the end of the file. Select or exclude these with `query '*[partial="true"]'` and `query '*[unclosed="true"]'`; [AGENT_USAGE.md](AGENT_USAGE.md) has the full rules.
+A partial needs at least two matched elements, one of them a literal word (a keyword or an exact-text element), so a lone identifier never becomes one. A full match in the same place always wins over a partial. A partial consumes no input: after a cut-off attempt LASP resumes at the token after the attempt's first element, so a construct that starts inside it is still found. A construct whose block never closes is a full event with `"unclosed": true`, and its extent field reaches the end of the file. Select or exclude these with `query '*[partial="true"]'` and `query '*[unclosed="true"]'`; [AGENT_USAGE.md](AGENT_USAGE.md) has the full rules.
 
 ## Region discovery
 

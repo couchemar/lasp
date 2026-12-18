@@ -34,8 +34,8 @@ test "property: my property" {
 
 ## Correctness properties
 1. **Determinism**: same input + same grammar gives identical output.
-2. **Linearity**: parse time scales linearly with token count.
-3. **Completeness**: every grammar pattern that appears in the input at an automaton reset boundary (State 0) produces an event.
+2. **Linearity**: parse time scales linearly with token count. Work counters (`ScanStats`) are the gate, not timing: `step_visits <= (L + 2) * N` with `L` the longest pattern sequence, linear growth per doubling, and an adversarial input that really rewinds (`rewinds > 0`).
+3. **Completeness**: every grammar pattern whose match starts at a token that no earlier emitted full event covers (and no span capture of a failed attempt consumed) produces an event, also when it starts inside a failed attempt or behind a rejected shorter terminal. `tests/alloy/engine_cursor.als` states the rule and its pinned instances replay against the engine.
 4. **No false positives**: events are emitted only when the full pattern sequence matches.
 5. **Position accuracy**: event start/end reference source byte offsets.
 6. **Confidence bounds**: all confidence scores are in [0.0, 1.0].

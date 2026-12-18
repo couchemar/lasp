@@ -10,7 +10,7 @@ Source bytes → Tokenizer → Structural Index → Automaton Engine → Events 
 ```
 
 - Tokenizer: language-agnostic; keywords, comments and optionally the whole token vocabulary (`[tokens]`) come from the grammar.
-- Grammar loader and compiler: TOML grammar to a deterministic prefix-trie automaton. No backtracking; mismatch resets to the root.
+- Grammar loader and compiler: TOML grammar to a deterministic prefix-trie automaton. No backtracking in the automaton; on a failed attempt the engine resumes from the root at a token after the attempt's start.
 - Engine: follows transitions, buffers candidate events, picks one winner per region, emits events as a stream (not a tree).
 - `--resemble` adds advisory candidates between candidate production and winner selection. It never changes the tokenizer, automaton or match loop.
 
@@ -62,7 +62,7 @@ Rule in `AGENTS.md` "Model complex logic first". When writing a spec:
 - CLI-first, composable, query rather than parse-only; see `project-overview.md`.
 
 ## Key Invariants
-1. Parsing is O(N) in token count for matching and per-candidate bookkeeping: line, scan start and `--resemble` region come from recorded `MatchOrigin`/`MatchTail` facts, not token rescans, and count/extent regions come from a per-parse `Scan_Index` built in one pass per distinct spec. No backtracking, no recursion in the engine loop.
+1. Parsing is linear in token count for a fixed grammar: matching visits each token at most `L + 2` times (`L` the longest pattern sequence; a failed attempt rewinds at most to the token after its start, and attempt origins strictly increase), and per-candidate bookkeeping is O(1): line, scan start and `--resemble` region come from recorded `MatchOrigin`/`MatchTail` facts, not token rescans, and count/extent regions come from a per-parse `Scan_Index` built in one pass per distinct spec. No backtracking in the automaton, no recursion in the engine loop.
 2. Grammar files are the single source of language knowledge; the binary is language-agnostic.
 3. Tokens reference source bytes by index; no string copying in the hot path.
 4. Events are position-based; consumers read source ranges lazily.

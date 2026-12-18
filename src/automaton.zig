@@ -150,6 +150,11 @@ pub fn Automaton(comptime Spec: type) type {
             return self.states[state_idx].terminals.len > 0;
         }
 
+        /// True when `state_idx` has at least one outgoing transition, optional edges included.
+        pub fn hasTransitions(self: Self, state_idx: usize) bool {
+            return self.states[state_idx].transitions.len > 0;
+        }
+
         pub fn terminalsAt(self: Self, state_idx: usize) []const usize {
             return self.states[state_idx].terminals;
         }

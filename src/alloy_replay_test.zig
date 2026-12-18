@@ -1,24 +1,29 @@
 //! Replays checked-in Alloy solutions (`tests/alloy/instances/`, exported from
-//! `tests/alloy/intervals.als` and `tests/alloy/token_vocab.als` by
+//! `tests/alloy/intervals.als`, `tests/alloy/token_vocab.als`,
+//! `tests/alloy/automaton.als` and `tests/alloy/engine_cursor.als` by
 //! `tools/alloy_instances.sh`) against the real code: `enclosing`, `hints`,
-//! `buildCandidates`, `resolveVocabulary` and the `Chooser`. Test-only; no
-//! Alloy, Java or network at `zig build test` time.
+//! `buildCandidates`, `resolveVocabulary`, the `Chooser`, the automaton, and the
+//! engine. Test-only; no Alloy, Java or network at `zig build test` time.
 //! Every input is rebuilt from the instance (events become byte ranges over a
-//! source of `x\n` lines, hosts become `HostEvent`s, grammars become TOML), and
-//! every expectation is read from the instance: a skolem, a field, or a law the
-//! assertion states. The test holds no copy of a model constant. A disagreement
-//! is a Finding for the user, never an edit to an instance.
-//!
-//! `engine_cursor.als` is not replayed here: it describes the fixed engine that the
-//! separate engine spec implements (design.md, OD3).
+//! source of `x\n` lines, hosts become `HostEvent`s, grammars become TOML, tries
+//! become patterns over keyword/delimiter tokens; an `engine_cursor` state with
+//! both terminal flags becomes a free and a start-only pattern over one sequence,
+//! and its full events are compared with the static origin chain
+//! `staticResume`/`staticBestEnd`), and every expectation is read
+//! from the instance: a skolem, a field, or a law the assertion states. The test
+//! holds no copy of a model constant. A disagreement is a Finding for the user,
+//! never an edit to an instance.
 const alloy = @import("alloy_decode_test_helpers.zig");
 const automaton_mod = @import("automaton.zig");
+const compiler = @import("grammar/compiler.zig");
 const enclosing = @import("cli/enclosing.zig");
+const engine = @import("parser/engine.zig");
 const events = @import("parser/events.zig");
 const hints = @import("regions/hints.zig");
 const loader = @import("grammar/loader.zig");
 const regions_cmd = @import("cli/regions_cmd.zig");
 const std = @import("std");
+const tokenizer = @import("parser/tokenizer.zig");
 const types = @import("regions/types.zig");
 
 const instances_dir = "tests/alloy/instances";
@@ -40,6 +45,7 @@ const Kind = enum {
     tv_cycle,
     automaton_skip_terminal,
     automaton_skip_shadowing,
+    engine_cursor_expected,
 };
 
 const Case = struct { model: []const u8, name: []const u8, kind: Kind };
@@ -64,6 +70,10 @@ const cases = [_]Case{
     .{ .model = "token_vocab", .name = "witnessMergeOnlyCycle", .kind = .tv_cycle },
     .{ .model = "automaton", .name = "witnessSkipOptionalTerminalUnconsumed", .kind = .automaton_skip_terminal },
     .{ .model = "automaton", .name = "witnessGreedyFirstOptionalShadowing", .kind = .automaton_skip_shadowing },
+    .{ .model = "engine_cursor", .name = "witnessPositionRejectionKeepsLonger", .kind = .engine_cursor_expected },
+    .{ .model = "engine_cursor", .name = "witnessRewindFindsInnerMatch", .kind = .engine_cursor_expected },
+    .{ .model = "engine_cursor", .name = "MutantNoEofRewindDropsTailMatch", .kind = .engine_cursor_expected },
+    .{ .model = "engine_cursor", .name = "MutantCurrentPrefixRejectDropsLonger", .kind = .engine_cursor_expected },
 };
 
 fn expect(ok: bool, comptime fmt: []const u8, args: anytype) error{ReplayMismatch}!void {
@@ -1032,6 +1042,200 @@ fn containsUsize(items: []const usize, needle: usize) bool {
     return false;
 }
 
+fn symText(atom: []const u8) []const u8 {
+    if (std.mem.startsWith(u8, atom, "A$")) return "a";
+    if (std.mem.startsWith(u8, atom, "B$")) return "b";
+    if (std.mem.startsWith(u8, atom, "C$")) return "c";
+    if (std.mem.startsWith(u8, atom, "X$")) return "x";
+    if (std.mem.startsWith(u8, atom, "Open$")) return "{";
+    if (std.mem.startsWith(u8, atom, "Close$")) return "}";
+    return "?";
+}
+
+fn symKind(atom: []const u8) tokenizer.TokenKind {
+    if (std.mem.startsWith(u8, atom, "Open$") or std.mem.startsWith(u8, atom, "Close$")) return .delimiter;
+    return .keyword;
+}
+
+fn buildSourceAndTokens(a: std.mem.Allocator, inst: alloy.Instance, pos_atoms: []const []const u8) !struct { source: []const u8, tokens: []tokenizer.Token } {
+    var buf: std.ArrayList(u8) = .empty;
+    const tokens = try a.alloc(tokenizer.Token, pos_atoms.len);
+    var line: u32 = 1;
+    var col: u32 = 0;
+    for (pos_atoms, 0..) |p_atom, i| {
+        const sym = try alloy.one(inst, p_atom, "sym");
+        const at_line_start = isTrue(try alloy.one(inst, p_atom, "atLineStart"));
+        if (i == 0) {
+            if (!at_line_start) {
+                // Model allows first token to be "not at line start"; add a leading
+                // space so the engine sees col > 0.
+                try buf.append(a, ' ');
+                col = 1;
+            }
+        } else if (at_line_start) {
+            try buf.append(a, '\n');
+            line += 1;
+            col = 0;
+        } else {
+            try buf.append(a, ' ');
+            col += 1;
+        }
+        const text = symText(sym);
+        const start: usize = buf.items.len;
+        try buf.appendSlice(a, text);
+        const end: usize = buf.items.len;
+        tokens[i] = .{
+            .kind = symKind(sym),
+            .start = start,
+            .end = end,
+            .line = line,
+            .col = col,
+            .kind_id = 0,
+        };
+        col += @intCast(text.len);
+    }
+    return .{ .source = try buf.toOwnedSlice(a), .tokens = tokens };
+}
+
+fn statePath(
+    a: std.mem.Allocator,
+    inst: alloy.Instance,
+    states: []const []const u8,
+    target: []const u8,
+) ![]const []const u8 {
+    // Walk back from `target` to the root (the first state); `edge` rows are `[sym, state]`.
+    const root = try alloy.one(inst, "stateOrd/Ord$0", "First");
+    var rev: std.ArrayList([]const u8) = .empty;
+    var cur = target;
+    while (!std.mem.eql(u8, cur, root)) {
+        const step = try predecessorEdge(inst, states, cur) orelse return alloy.invalid("no predecessor for state {s}", .{cur});
+        try rev.append(a, step.sym);
+        cur = step.from;
+    }
+    std.mem.reverse([]const u8, rev.items);
+    return rev.items;
+}
+
+/// The edge `from.edge[sym] = to`, if any state has one.
+fn predecessorEdge(inst: alloy.Instance, states: []const []const u8, to: []const u8) !?struct { from: []const u8, sym: []const u8 } {
+    for (states) |s_atom| {
+        for (try alloy.tuples(inst, s_atom, "edge")) |row| {
+            if (std.mem.eql(u8, try alloy.tupleAtom(row, 2), to)) return .{ .from = s_atom, .sym = try alloy.tupleFirst(row) };
+        }
+    }
+    return null;
+}
+
+/// The engine_cursor trie as patterns: each accepting state spells its path
+/// from the root. The model accepts a state when `termFree` holds, or when
+/// `termStartOnly` holds and the origin is at a line start, so a state with
+/// both flags becomes two patterns over the same sequence (one free, one
+/// `position = "start"`); the compiler merges them into one terminal.
+fn engineCursorPatterns(a: std.mem.Allocator, inst: alloy.Instance, state_atoms: []const []const u8) ![]const loader.Pattern {
+    var patterns: std.ArrayList(loader.Pattern) = .empty;
+    for (state_atoms) |s_atom| {
+        const term_free = isTrue(try alloy.one(inst, s_atom, "termFree"));
+        const term_start_only = isTrue(try alloy.one(inst, s_atom, "termStartOnly"));
+        if (!term_free and !term_start_only) continue;
+        const sym_path = try statePath(a, inst, state_atoms, s_atom);
+        const seq = try a.alloc(loader.SequenceElement, sym_path.len);
+        for (sym_path, 0..) |sym, i| {
+            const kind: loader.KindRef = if (symKind(sym) == .delimiter) .punctuation else .{ .one = .keyword };
+            seq[i] = .{ .matcher = .{ .kind = kind, .text = .{ .exact = symText(sym) } } };
+        }
+        if (term_free) try patterns.append(a, .{
+            .type_name = try std.fmt.allocPrint(a, "free_{s}", .{s_atom}),
+            .sequence = seq,
+            .captures = &.{},
+        });
+        if (term_start_only) try patterns.append(a, .{
+            .type_name = try std.fmt.allocPrint(a, "start_{s}", .{s_atom}),
+            .sequence = seq,
+            .captures = &.{},
+            .position = .start,
+        });
+    }
+    return patterns.items;
+}
+
+/// One emitted full event as model positions: start and end token, and the
+/// token of the enclosing block opener.
+const CursorEvent = struct {
+    start: usize,
+    end: usize,
+    block_start: ?usize,
+};
+
+/// The model's static expectation: the origin chain from the first `Pos`
+/// along `staticResume`, keeping each origin with a `staticBestEnd`. Its
+/// `block_start` is the frame after the buffering (end) token.
+fn engineCursorExpected(a: std.mem.Allocator, inst: alloy.Instance) ![]const CursorEvent {
+    const ord = "posOrd/Ord$0";
+    var expected: std.ArrayList(CursorEvent) = .empty;
+    var cur: ?[]const u8 = try alloy.one(inst, ord, "First");
+    while (cur) |p_atom| : (cur = try alloy.lone(inst, p_atom, "staticResume")) {
+        // `staticResume` strictly increases, so the chain is at most |Pos| long.
+        if (expected.items.len > try alloy.idxCountIn(inst, ord)) return alloy.invalid("staticResume chain does not end", .{});
+        const end_atom = try alloy.lone(inst, p_atom, "staticBestEnd") orelse continue;
+        const frame = try alloy.lone(inst, end_atom, "trueFrameAfter");
+        const block_start: ?usize = if (frame) |f| try alloy.positionIn(inst, ord, try alloy.one(inst, f, "openPos")) else null;
+        try expected.append(a, .{
+            .start = try alloy.positionIn(inst, ord, p_atom),
+            .end = try alloy.positionIn(inst, ord, end_atom),
+            .block_start = block_start,
+        });
+    }
+    return expected.items;
+}
+
+/// Index of the token that starts (`at_end` false) or ends (`at_end` true) at `byte`.
+fn tokenAtByte(tokens: []const tokenizer.Token, byte: usize, at_end: bool) ?usize {
+    for (tokens, 0..) |tok, i| {
+        if ((if (at_end) tok.end else tok.start) == byte) return i;
+    }
+    return null;
+}
+
+fn replayEngineCursorExpected(a: std.mem.Allocator, inst: alloy.Instance) !void {
+    const pos_atoms = try alloy.orderedAtoms(a, inst, "posOrd/Ord$0");
+    const state_atoms = try alloy.orderedAtoms(a, inst, "stateOrd/Ord$0");
+    // The replay builds no span captures; pinned commands exclude `spanEnd`.
+    for (pos_atoms) |p_atom| {
+        if (try alloy.lone(inst, p_atom, "spanEnd") != null) return alloy.invalid("{s} has a spanEnd; the replay has no span captures", .{p_atom});
+    }
+    const built = try buildSourceAndTokens(a, inst, pos_atoms);
+    const patterns = try engineCursorPatterns(a, inst, state_atoms);
+    const automaton = try compiler.compile(patterns, a);
+    var stats: engine.ScanStats = .{};
+    const emitted = try engine.parseImpl(true, .{
+        .automaton = automaton,
+        .tokens = built.tokens,
+        .source = built.source,
+        .patterns = patterns,
+        .vocab = null,
+        .blocks = .{ .open = "{", .close = "}" },
+        .weights = .{},
+        .resemble = false,
+        .collect_alternatives = false,
+    }, a, &stats);
+
+    // The model abstracts partial events (they consume no input): compare full events only.
+    var got: std.ArrayList(CursorEvent) = .empty;
+    for (emitted) |ev| {
+        if (ev.partial) continue;
+        try got.append(a, .{
+            .start = tokenAtByte(built.tokens, ev.start, false) orelse return alloy.invalid("event start {d} is no token start", .{ev.start}),
+            .end = tokenAtByte(built.tokens, ev.end, true) orelse return alloy.invalid("event end {d} is no token end", .{ev.end}),
+            .block_start = if (ev.block_start) |b| tokenAtByte(built.tokens, b, false) else null,
+        });
+    }
+    const expected = try engineCursorExpected(a, inst);
+    try expect(got.items.len == expected.len, "engine_cursor: expected {d} full events, got {d}", .{ expected.len, got.items.len });
+    for (expected, got.items) |exp, ev| {
+        try expect(std.meta.eql(exp, ev), "engine_cursor: expected start {d} end {d} block {?d}, got start {d} end {d} block {?d}", .{ exp.start, exp.end, exp.block_start, ev.start, ev.end, ev.block_start });
+    }
+}
+
 fn replay(arena: std.mem.Allocator, kind: Kind, inst: alloy.Instance) !void {
     switch (kind) {
         .enclosing_masks => try replayEnclosingMasks(arena, inst),
@@ -1048,19 +1252,28 @@ fn replay(arena: std.mem.Allocator, kind: Kind, inst: alloy.Instance) !void {
         .tv_cycle => try replayTokenVocabCycle(arena, inst),
         .automaton_skip_terminal => try replayAutomatonSkipTerminal(arena, inst),
         .automaton_skip_shadowing => try replayAutomatonSkipShadowing(arena, inst),
+        .engine_cursor_expected => try replayEngineCursorExpected(arena, inst),
     }
 }
 
 test "alloy replay: every pinned instance agrees with the real code" {
+    // Every case runs; each failure is printed, so one disagreement hides no other.
+    var failed: usize = 0;
+    var first_err: ?anyerror = null;
     for (cases) |case| {
         var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
         defer arena.deinit();
         const a = arena.allocator();
-        const inst = try readInstance(a, case);
-        replay(a, case.kind, inst) catch |err| {
+        const ok = if (readInstance(a, case)) |inst| replay(a, case.kind, inst) else |err| err;
+        ok catch |err| {
             std.debug.print("replay of {s}/{s} failed: {s}\n", .{ case.model, case.name, @errorName(err) });
-            return err;
+            failed += 1;
+            if (first_err == null) first_err = err;
         };
+    }
+    if (first_err) |err| {
+        std.debug.print("{d} of {d} replay cases failed\n", .{ failed, cases.len });
+        return err;
     }
 }
 
@@ -1068,7 +1281,7 @@ test "alloy replay: the instances directory holds exactly the replayed files" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    for ([_][]const u8{ "intervals", "token_vocab" }) |model| {
+    for ([_][]const u8{ "intervals", "token_vocab", "automaton", "engine_cursor" }) |model| {
         var wanted: usize = 0;
         for (cases) |case| {
             if (std.mem.eql(u8, case.model, model)) wanted += 1;

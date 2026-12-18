@@ -1,0 +1,10 @@
+[keywords]
+structure = ["a", "b", "c", "x"]
+
+[[patterns]]
+type = "abc"
+sequence = ["a", "b", "c"]
+
+[[patterns]]
+type = "bx"
+sequence = ["b", "x"]

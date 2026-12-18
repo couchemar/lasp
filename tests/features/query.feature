@@ -519,3 +519,16 @@ Feature: query results
       """
       [ { "file": "a.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] }, { "file": "b.py", "grammar": "python.toml", "language": "python", "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] }, { "file": "sub/c.erl", "grammar": "erlang.toml", "language": "erlang", "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "pattern": 0, "col": 0 } ] } ]
       """
+
+  # Engine overlapping-starts (F1): query sees the inner match found after rewind.
+  Scenario: query finds bx inside a failed overlapping attempt (F1)
+    When I run "query bx - -g tests/fixtures/grammars/overlap_abc_bx.toml" with stdin:
+      """
+      a b x
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "bx", "start": 2, "end": 5, "line": 1, "confidence": 1.00, "col": 2 } ] }
+      """
+    And stderr is empty

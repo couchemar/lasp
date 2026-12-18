@@ -1205,3 +1205,123 @@ Feature: parse output framing
       """
       { "tokens": [ { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 } ] }
       """
+
+  # Engine overlapping-starts (F1): a match that starts inside an aborted span is found.
+  Scenario: overlapping start after mismatch emits the inner match (F1)
+    When I run "parse - -g tests/fixtures/grammars/overlap_abc_bx.toml --jsonl" with stdin:
+      """
+      a b x
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "abc", "start": 0, "end": 3, "line": 1, "confidence": 0.67, "col": 0, "partial": true, "matched": 2, "total": 3 }
+      { "type": "bx", "start": 2, "end": 5, "line": 1, "confidence": 1.00, "col": 2 }
+      """
+    And stderr is empty
+
+  # Engine overlapping-starts (F2): a longer match starting inside a failed attempt wins.
+  Scenario: overlapping longer match is found after a shorter prefix fails (F2)
+    When I run "parse - -g tests/fixtures/grammars/overlap_long_short.toml --jsonl" with stdin:
+      """
+      a a a b c
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "long", "start": 0, "end": 3, "line": 1, "confidence": 0.50, "col": 0, "partial": true, "matched": 2, "total": 4 }
+      { "type": "long", "start": 2, "end": 9, "line": 1, "confidence": 1.00, "col": 2 }
+      """
+    And stderr is empty
+
+  # Engine overlapping-starts (F3): a position-rejected short pattern does not hide a longer one.
+  Scenario: position-rejected terminal keeps a longer shared-prefix match alive (F3)
+    When I run "parse - -g tests/fixtures/grammars/overlap_pos_start.toml --jsonl" with stdin:
+      """
+      x a b
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "long", "start": 2, "end": 5, "line": 1, "confidence": 1.00, "col": 2 }
+      """
+    And stderr is empty
+
+  # Engine overlapping-starts (F4): a not-constraint-rejected short pattern does not hide a longer one.
+  Scenario: constraint-rejected terminal keeps a longer shared-prefix match alive (F4)
+    When I run "parse - -g tests/fixtures/grammars/overlap_not_constraint.toml --jsonl" with stdin:
+      """
+      bad a b
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "long", "start": 4, "end": 7, "line": 1, "confidence": 1.00, "col": 4 }
+      """
+    And stderr is empty
+
+  # Engine overlapping-starts (F5): end of input rewinds to find an inner match.
+  Scenario: end of input rewinds to emit an inner match (F5)
+    When I run "parse - -g tests/fixtures/grammars/overlap_abc_b1.toml --jsonl" with stdin:
+      """
+      a b
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "abc", "start": 0, "end": 3, "line": 1, "confidence": 0.67, "col": 0, "partial": true, "matched": 2, "total": 3 }
+      { "type": "b1", "start": 2, "end": 3, "line": 1, "confidence": 1.00, "col": 2 }
+      """
+    And stderr is empty
+
+  # Engine overlapping-starts (F6): repeated end-of-input rewinds find every inner match.
+  Scenario: repeated overlapping starts after end of input emit every inner match (F6)
+    When I run "parse - -g tests/fixtures/grammars/overlap_abc_b1.toml --jsonl" with stdin:
+      """
+      a b a b
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "abc", "start": 0, "end": 3, "line": 1, "confidence": 0.67, "col": 0, "partial": true, "matched": 2, "total": 3 }
+      { "type": "b1", "start": 2, "end": 3, "line": 1, "confidence": 1.00, "col": 2 }
+      { "type": "abc", "start": 4, "end": 7, "line": 1, "confidence": 0.67, "col": 4, "partial": true, "matched": 2, "total": 3 }
+      { "type": "b1", "start": 6, "end": 7, "line": 1, "confidence": 1.00, "col": 6 }
+      """
+    And stderr is empty
+
+  # Engine overlapping-starts regression: no overlap keeps existing output.
+  Scenario: no-overlap input emits the same match
+    When I run "parse - -g tests/fixtures/grammars/overlap_long_short.toml --jsonl" with stdin:
+      """
+      a b
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "short", "start": 0, "end": 3, "line": 1, "confidence": 1.00, "col": 0 }
+      """
+    And stderr is empty
+
+  # Engine overlapping-starts regression: a one-token abort keeps existing output.
+  Scenario: one-token abort emits nothing as before
+    When I run "parse - -g tests/fixtures/grammars/overlap_abc_bx.toml --jsonl" with stdin:
+      """
+      a x
+      """
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+
+  # Engine overlapping-starts regression: same-type union still defers to the longer match.
+  Scenario: same-type union keeps the longer match
+    When I run "parse - -g tests/fixtures/grammars/same_type_union_ab.toml --jsonl" with stdin:
+      """
+      a b
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "ab", "start": 0, "end": 3, "line": 1, "confidence": 1.00, "col": 0 }
+      """
+    And stderr is empty

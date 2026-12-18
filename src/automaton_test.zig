@@ -347,3 +347,49 @@ test "property: passingPatternsAt contains every pattern whose path visits state
         }
     }.prop, .{ .num_runs = 100 });
 }
+
+test "hasTransitions: root, inner, terminal-with-edges, dead-end, optional-only edges" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    // Pattern 0: a b     (root -> inner -> terminal dead-end)
+    // Pattern 1: a b c   (makes "after b" a terminal-with-edges)
+    const patterns = &[_]A.PatternInput{
+        .{ .elements = &.{ mk(lit('a'), false), mk(lit('b'), false) } },
+        .{ .elements = &.{ mk(lit('a'), false), mk(lit('b'), false), mk(lit('c'), false) } },
+    };
+    const am = try A.compile(patterns, alloc);
+
+    // Root has transitions.
+    try testing.expect(am.hasTransitions(0));
+
+    // After 'a' (inner) has transitions.
+    const s1 = am.step(0, .{ .byte = 'a' }).?;
+    try testing.expect(!am.isTerminal(s1.next_state));
+    try testing.expect(am.hasTransitions(s1.next_state));
+
+    // After 'a','b' is terminal (pattern 0) but also has an edge to 'c' (pattern 1).
+    const s2 = am.step(s1.next_state, .{ .byte = 'b' }).?;
+    try testing.expect(am.isTerminal(s2.next_state));
+    try testing.expect(am.hasTransitions(s2.next_state));
+
+    // After 'a','b','c' is a dead-end terminal.
+    const s3 = am.step(s2.next_state, .{ .byte = 'c' }).?;
+    try testing.expect(am.isTerminal(s3.next_state));
+    try testing.expect(!am.hasTransitions(s3.next_state));
+
+    // Optional-only edge case: pattern starts with optional element.
+    const opt_patterns = &[_]A.PatternInput{
+        .{ .elements = &.{ mk(lit('x'), true), mk(lit('y'), false) } },
+    };
+    const am2 = try A.compile(opt_patterns, alloc);
+    // Root has at least the optional transition.
+    try testing.expect(am2.hasTransitions(0));
+    // A state reached after consuming optional 'x' still has transition to 'y'.
+    const ox = am2.step(0, .{ .byte = 'x' }).?;
+    try testing.expect(am2.hasTransitions(ox.next_state));
+    const oy = am2.step(ox.next_state, .{ .byte = 'y' }).?;
+    try testing.expect(am2.isTerminal(oy.next_state));
+    try testing.expect(!am2.hasTransitions(oy.next_state));
+}

@@ -23,7 +23,7 @@ Closed by the token-vocabulary work (see `CHANGELOG.md`): the sigil-prefix and n
 
 ## Open Issues (not yet specced)
 
-- **Mutant audit leftovers (verification-budget task 4.4).** These laws have no evident Mutant (no dedicated falsifying check by name or obvious pairing): engine_cursor `AlwaysTerminates`; cli_flags `ForbidsAndConflictsAreReachable`, `RejectedFlagsAreParseOnlyAnnotations`, `HelpNamesEveryAcceptedFlag`, `HelpNamesNoRejectedOrForbiddenFlag`; intervals `RegionEndCheckImpliedByBoundaries`; architecture `PolicyForbidsEvidenceToCli` (only the generic `MutantLayerViolation` stands near it). Deferred: writing Mutants is model-first work with its own Alloy runs.
+- **Mutant audit leftovers (verification-budget task 4.4).** These laws have no evident Mutant (no dedicated falsifying check by name or obvious pairing): cli_flags `ForbidsAndConflictsAreReachable`, `RejectedFlagsAreParseOnlyAnnotations`, `HelpNamesEveryAcceptedFlag`, `HelpNamesNoRejectedOrForbiddenFlag`; intervals `RegionEndCheckImpliedByBoundaries`; architecture `PolicyForbidsEvidenceToCli` (only the generic `MutantLayerViolation` stands near it). Deferred: writing Mutants is model-first work with its own Alloy runs.
 
 
 These surfaced in dogfooding evaluations and remain unaddressed. Problem statements are
@@ -168,18 +168,7 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
     pattern swallows the next line's first word. Bash command lines therefore need punctuation
     arguments (`$`, `-x`, `--`), and the prose detector needs six words in a row. A grammar-level
     way to anchor a sequence to one line (a `newline` element or a same-line flag) would lift both.
-  - **A `position` rejection at a shared prefix ends the longer match (engine behavior).** When a
-    pattern with `position = "start"` reaches its terminal mid-line on the path of a longer
-    pattern without a position, the rejection resets the automaton and the longer match is lost
-    (found with bash `$cmd:word dash` versus `exec python3 - <<'PY'`). Either keep matching after a
-    rejected terminal (verified in `tests/alloy/engine_cursor.als`: continue whenever outgoing
-    trie transitions exist, resetting only on dead-end or mismatch), or document the rule in the
-    authoring guide; needs a scenario first. Two further Alloy findings apply to the fix (details
-    under "Overlapping starts after a failed match"): (a) the rewind must also run at EOF, not only
-    on a mismatch; (b) a high-water-mark `BlockStack` is unsound (`witnessHwmCorruptsBlockStack`),
-    so keep the block stack synced with the match origin.
-    Minimal reproducer (checked 2026-12-13): `short = ["a"]` with `position = "start"`, `long = ["a","b"]`; input `x a b` emits nothing, `a b` gives `long`, and without `short` the `x a b` input gives `long` at offset 2.
-Order: the overlapping-starts fix, then the breakdown
+Order: the breakdown
 output, then the study with breakdown data, then any change to the `confidence` value.
 
 ### Confidence: score semantics and noise input (deferred)
@@ -200,43 +189,12 @@ calibration waits for the actionability study above; do not change the score bef
 **Problem**: The noise rule is fixed in the engine: at least two matched required elements and one matched literal word. A grammar cannot change it.
 **Sketch**: (a) a grammar key to switch partials off or to set the minimum matched count; (b) pattern-level control (a per-pattern `partial = false`, or a per-pattern minimum); (c) a score or ranking use of `matched/total` in place of the plain confidence. Each changes behavior for existing grammars only when set. Do (a)/(b) before (c), and fold (c) into the confidence actionability study.
 
-### Overlapping starts after a failed match (confirmed)
-**Status**: the optional-skip swallow is fixed (the triggering token is retried from the root). Partials do not fix the main defect: `a b x` with `abc = a b c`, `bx = b x` still loses `bx`; the engine only reports the aborted `abc` prefix, and only when it satisfies the partial rule.
-**Type**: false negative, silent (external review 2026-11-27; confirmed by
-the 2026-11-27 overlapping-starts and confidence investigation).
-**Problem**: On a mismatch the engine resets to the root and retries only the failing token, so a
-match that starts inside the aborted span is lost. Minimal reproducer: keywords `a b c x`,
-patterns `abc = ["a","b","c"]` and `bx = ["b","x"]`; input `a b x` emits only a partial `abc` (matched 2 of 3), no `bx` (expected `bx`).
-It can also pick the wrong winner: `long = a a b c`, `short = a b` on `a a a b c` emits a partial `long` (matched 2 of 4) plus a full `short` at offset 4, never the full `long` at offset 2. Shipped grammars are hit only by invalid input
-(`pub fn Foo = struct` in Zig, `a:b:c(1)` in Erlang); a per-line differential check over all
-`src/**/*.zig` and the Erlang fixtures found zero misses. It matters most for agent-authored
-grammars with shared interior tokens or optional tails, because nothing signals the miss.
-**Sketch**: Recommended: on a failed attempt that began at token `s`, resume at
-`max(s+1, committed_end_index+1)`. Identical output when the aborted span has length 1; O(N·L)
-with L = longest pattern (a grammar constant), O(L) memory. Needs the lookback rebuilt (walk back
-at most max constraint depth) and an origin-synced `block_stack` (Alloy 6 model
-`tests/alloy/engine_cursor.als` disproved a naive high-water-mark `block_stack`, which corrupts
-`block_start` when `{` or `}` sits inside an aborted/matched span ahead of `s` — keep `block_stack`
-synced with `origin` instead, and also apply the same rewind when reaching EOF mid-match so
-speculative longer prefixes do not drop trailing matches). Two Alloy findings: (a) the rewind is
-required at EOF as well as on a mismatch (`MutantNoEofRewindDropsTailMatch` finds the dropped tail
-match; `witnessEofRewindNeeded` shows an example); (b) a naive high-water-mark `block_stack` is
-unsound (`witnessHwmCorruptsBlockStack`, `MutantHwmBlockStackSound`), while an origin-synced one
-preserves `block_start` (`OriginSyncedBlockStackSound` finds no counterexample).
-It weakens the architecture invariant "each token visited at most once" to "at most L times", so
-update `architecture.md` Key Invariants with it. Rejected: Aho-Corasick failure links
-(matchers are not disjoint bytes, optionals make the trie an NFA); bounded parallel threads only
-if overlapping matches become a wanted feature (they break the one-start-per-region model).
-It builds on `MatchOrigin.token_index` (exact for every match start) and `ScanStats` (a struct
-that can gain a field); extend the counter to count rewound visits to assert the O(N·L) bound.
-**Follow-up (alloy-models task 7, user decision 2026-12-10):** the engine spec that implements this
-fix must add the `tests/alloy/engine_cursor.als` replay: pin its witnesses and counterexamples in
-`tools/alloy_instances.sh` and replay them against `engine.zig` in `src/alloy_replay_test.zig`.
-The alloy-models spec replays only `intervals.als`, because `engine_cursor.als` describes the fixed
-engine (prefix-continue, EOF rewind, origin-synced `BlockStack`) that the current engine lacks.
-Output may change only on inputs that missed a match; the existing scenarios and tests pass
-unchanged.
-Priority: moderate to low.
+### Engine rewind: residuals (unspecced)
+The overlapping-starts and shared-prefix `position` rejection defects are fixed (rewind after a failed attempt, rejected terminals with transitions continue; `docs/architecture-engine.md` "Engine"). Left open:
+- **`block_start` is the block at buffering time, not the block enclosing the origin.** A match that contains a `{` or `}`, or an optional-skip trigger token that is one, reports the block after that delimiter. `AGENT_USAGE.md` documents "enclosing block open delimiter". Switching to the origin's block changes output and needs its own measurement on the shipped grammars.
+- **Partials of rewound attempts are reported only outside the previous partial.** A rewound attempt whose origin lies inside the last reported partial buffers no partial of its own, so on repetitive input the later, possibly better prefix is not reported. A grammar-level partial switch (see "Partial events") would let authors choose.
+- **Spans are first-element only in the model.** `tests/alloy/engine_cursor.als` models a span capture only as an attempt's first element and assumes spans hold no block delimiters; a span later in a sequence is covered by the Zig tests alone.
+- **The replay has no span captures.** Pinned `engine_cursor` instances exclude `spanEnd`; replaying spans needs identifier tokens and a capture table in the rebuilt grammar.
 
 ### `enclosing` and unclosed events (D6)
 **Problem**: an unclosed event's `enclosing` chain can name regions that never closed, so a consumer

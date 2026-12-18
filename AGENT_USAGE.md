@@ -869,6 +869,13 @@ Semantics:
 - Failing alternatives are never exposed without `--alternatives` (a separate feature); by default only the winner is emitted.
 - Works for any `type` name — the engine hardcodes none, and no new flags or grammar keys are needed.
 
+### Failed attempts and shared prefixes
+
+Patterns may share tokens anywhere; no ordering trick is needed:
+- **A failed match does not hide a match that starts inside it.** When a match attempt fails (a token does not fit, a dead-end terminal is rejected, or the input ends), LASP resumes at the token after the attempt's first element, or after the attempt's emitted full match when it had one. With `abc = ["a", "b", "c"]` and `bx = ["b", "x"]`, input `a b x` gives the partial `abc` and a full `bx` at offset 2. Tokens a span capture (`[[patterns.capture]]` `separator`/`suffix`) consumed as the first element never start a match.
+- **A rejected shorter pattern does not hide a longer one.** When a pattern ends at a token but is rejected (`position`, a constraint, the 0.3 confidence floor) and a longer pattern continues from the same prefix, matching goes on: with `short = ["a"]` (`position = "start"`) and `long = ["a", "b"]`, input `x a b` gives `long` at offset 2.
+- **Full events never overlap.** Tokens inside an emitted full event never start another event, and events come out in order of start offset. A partial event consumes no input, and a rewound attempt reports a partial only when it starts after the previous partial.
+
 ### Position constraints
 
 Restrict a pattern to match only at column 0 (line start):
@@ -879,6 +886,8 @@ type = "function"
 sequence = ["$name:IDENTIFIER", "("]
 position = "start"
 ```
+
+The column checked is the start of the attempt that reached the pattern's last element. A `position`-rejected pattern whose sequence is a prefix of another pattern's lets the longer pattern match (see "Failed attempts and shared prefixes").
 
 ### Pattern constraints
 

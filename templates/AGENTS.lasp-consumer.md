@@ -459,6 +459,7 @@ type = "function"
 sequence = ["$name:IDENTIFIER", "("]
 position = "start"
 ```
+A pattern rejected by `position`, a constraint or the confidence floor does not hide a longer pattern that shares its prefix, and a failed match does not hide a match that starts inside it. Full events never overlap.
 
 ### Pattern constraints (filter false positives)
 Use `[[patterns.constraints]]` with a `depth` that selects what to check:

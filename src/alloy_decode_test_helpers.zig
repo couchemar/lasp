@@ -43,7 +43,7 @@ pub fn parse(arena: std.mem.Allocator, bytes: []const u8) !Instance {
     };
 }
 
-fn tupleAtom(tuple: std.json.Value, arity: usize) ![]const u8 {
+pub fn tupleAtom(tuple: std.json.Value, arity: usize) ![]const u8 {
     const items = try array(tuple, "a tuple");
     if (items.len != arity) return invalid("tuple has arity {d}, expected {d}", .{ items.len, arity });
     return switch (items[arity - 1]) {
@@ -52,7 +52,7 @@ fn tupleAtom(tuple: std.json.Value, arity: usize) ![]const u8 {
     };
 }
 
-fn tupleFirst(tuple: std.json.Value) ![]const u8 {
+pub fn tupleFirst(tuple: std.json.Value) ![]const u8 {
     const items = try array(tuple, "a tuple");
     if (items.len == 0) return invalid("empty tuple", .{});
     return switch (items[0]) {
@@ -61,7 +61,7 @@ fn tupleFirst(tuple: std.json.Value) ![]const u8 {
     };
 }
 
-fn tuples(inst: Instance, atom: []const u8, field: []const u8) ![]const std.json.Value {
+pub fn tuples(inst: Instance, atom: []const u8, field: []const u8) ![]const std.json.Value {
     const fields = try object(inst.values.get(atom) orelse return invalid("missing atom '{s}'", .{atom}), atom);
     return array(fields.get(field) orelse return invalid("atom '{s}' has no field '{s}'", .{ atom, field }), field);
 }
@@ -150,27 +150,45 @@ pub fn skolem(inst: Instance, name: []const u8) ![]const u8 {
     return tupleAtom(data[0], 1);
 }
 
-/// 0-based position of an `Idx` atom in the `util/ordering` chain.
-pub fn position(inst: Instance, idx: []const u8) !usize {
-    const first = try one(inst, order_atom, "First");
-    const next = try tuples(inst, order_atom, "Next");
+/// 0-based position of an atom in a named `util/ordering` chain.
+pub fn positionIn(inst: Instance, ord: []const u8, idx: []const u8) !usize {
+    const first = try one(inst, ord, "First");
+    const next = try tuples(inst, ord, "Next");
     var cur = first;
     var pos: usize = 0;
     while (!std.mem.eql(u8, cur, idx)) : (pos += 1) {
-        cur = try successor(next, cur) orelse return invalid("atom '{s}' is not in the Idx order", .{idx});
+        cur = try successor(next, cur) orelse return invalid("atom '{s}' is not in the {s} order", .{ idx, ord });
     }
     return pos;
 }
 
-/// How many `Idx` atoms the ordering holds.
-pub fn idxCount(inst: Instance) !usize {
-    const next = try tuples(inst, order_atom, "Next");
-    var cur = try one(inst, order_atom, "First");
+/// How many atoms a named `util/ordering` holds.
+pub fn idxCountIn(inst: Instance, ord: []const u8) !usize {
+    const next = try tuples(inst, ord, "Next");
+    var cur = try one(inst, ord, "First");
     var count: usize = 1;
     while (try successor(next, cur)) |n| : (count += 1) cur = n;
     return count;
 }
 
+/// 0-based position of an `Idx` atom in the `util/ordering` chain.
+pub fn position(inst: Instance, idx: []const u8) !usize {
+    return positionIn(inst, order_atom, idx);
+}
+
+/// How many `Idx` atoms the ordering holds.
+pub fn idxCount(inst: Instance) !usize {
+    return idxCountIn(inst, order_atom);
+}
+
+/// The atoms of a named `util/ordering` chain, first to last.
+pub fn orderedAtoms(arena: std.mem.Allocator, inst: Instance, ord: []const u8) ![]const []const u8 {
+    const next = try tuples(inst, ord, "Next");
+    var out: std.ArrayList([]const u8) = .empty;
+    var cur: ?[]const u8 = try one(inst, ord, "First");
+    while (cur) |c| : (cur = try successor(next, c)) try out.append(arena, c);
+    return out.items;
+}
 fn successor(next: []const std.json.Value, cur: []const u8) !?[]const u8 {
     for (next) |pair| {
         if (std.mem.eql(u8, try tupleFirst(pair), cur)) return try tupleAtom(pair, 2);

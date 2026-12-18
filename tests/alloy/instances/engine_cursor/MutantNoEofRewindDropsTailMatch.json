@@ -1,0 +1,330 @@
+{
+ "command": "Check MutantNoEofRewindDropsTailMatch for 12 steps, 4 Pos, 4 State, 4 Frame",
+ "instances": [
+  {
+   "skolems": {
+    "$completeAtEnd_p0": {
+     "arity": 1,
+     "data": [
+      [
+       "Pos$3"
+      ]
+     ]
+    },
+    "$validMatchStartsAt_pEnd": {
+     "arity": 1,
+     "data": [
+      [
+       "Pos$3"
+      ]
+     ]
+    },
+    "$validMatchStartsAt_s": {
+     "arity": 1,
+     "data": [
+      [
+       "State$1"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "A$0": {},
+    "B$0": {},
+    "C$0": {},
+    "Close$0": {},
+    "Config$0": {
+     "flushAtFirstTerminal": [
+      [
+       "False$0"
+      ]
+     ],
+     "resumeAtOrigin": [
+      [
+       "False$0"
+      ]
+     ],
+     "resumeInsideSpan": [
+      [
+       "False$0"
+      ]
+     ],
+     "useCommittedSkip": [
+      [
+       "False$0"
+      ]
+     ],
+     "useEofRewind": [
+      [
+       "False$0"
+      ]
+     ],
+     "useHighWaterBlock": [
+      [
+       "True$0"
+      ]
+     ],
+     "usePrefixContinue": [
+      [
+       "True$0"
+      ]
+     ],
+     "useRewind": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "Engine$0": {
+     "bestEnd": [],
+     "blockFrame": [],
+     "curState": [
+      [
+       "State$0"
+      ]
+     ],
+     "cursor": [
+      [
+       "Pos$0"
+      ]
+     ],
+     "emittedBlock": [],
+     "emittedEnd": [],
+     "emittedStarts": [],
+     "maxBlockPos": [],
+     "origin": [],
+     "pastOrigins": []
+    },
+    "False$0": {},
+    "Frame$0": {
+     "openPos": [
+      [
+       "Pos$1"
+      ]
+     ],
+     "parent": []
+    },
+    "Open$0": {},
+    "Pos$0": {
+     "atLineStart": [
+      [
+       "True$0"
+      ]
+     ],
+     "spanEnd": [],
+     "staticBestEnd": [],
+     "staticResume": [
+      [
+       "Pos$1"
+      ]
+     ],
+     "sym": [
+      [
+       "Close$0"
+      ]
+     ],
+     "trueFrameAfter": [],
+     "trueFrameBefore": []
+    },
+    "Pos$1": {
+     "atLineStart": [
+      [
+       "False$0"
+      ]
+     ],
+     "spanEnd": [],
+     "staticBestEnd": [],
+     "staticResume": [
+      [
+       "Pos$2"
+      ]
+     ],
+     "sym": [
+      [
+       "Open$0"
+      ]
+     ],
+     "trueFrameAfter": [
+      [
+       "Frame$0"
+      ]
+     ],
+     "trueFrameBefore": []
+    },
+    "Pos$2": {
+     "atLineStart": [
+      [
+       "False$0"
+      ]
+     ],
+     "spanEnd": [],
+     "staticBestEnd": [
+      [
+       "Pos$2"
+      ]
+     ],
+     "staticResume": [
+      [
+       "Pos$3"
+      ]
+     ],
+     "sym": [
+      [
+       "X$0"
+      ]
+     ],
+     "trueFrameAfter": [
+      [
+       "Frame$0"
+      ]
+     ],
+     "trueFrameBefore": [
+      [
+       "Frame$0"
+      ]
+     ]
+    },
+    "Pos$3": {
+     "atLineStart": [
+      [
+       "True$0"
+      ]
+     ],
+     "spanEnd": [],
+     "staticBestEnd": [
+      [
+       "Pos$3"
+      ]
+     ],
+     "staticResume": [],
+     "sym": [
+      [
+       "X$0"
+      ]
+     ],
+     "trueFrameAfter": [
+      [
+       "Frame$0"
+      ]
+     ],
+     "trueFrameBefore": [
+      [
+       "Frame$0"
+      ]
+     ]
+    },
+    "State$0": {
+     "edge": [
+      [
+       "X$0",
+       "State$1"
+      ]
+     ],
+     "termFree": [
+      [
+       "False$0"
+      ]
+     ],
+     "termStartOnly": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "State$1": {
+     "edge": [
+      [
+       "X$0",
+       "State$2"
+      ]
+     ],
+     "termFree": [
+      [
+       "True$0"
+      ]
+     ],
+     "termStartOnly": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "State$2": {
+     "edge": [
+      [
+       "A$0",
+       "State$3"
+      ]
+     ],
+     "termFree": [
+      [
+       "False$0"
+      ]
+     ],
+     "termStartOnly": [
+      [
+       "True$0"
+      ]
+     ]
+    },
+    "State$3": {
+     "edge": [],
+     "termFree": [
+      [
+       "True$0"
+      ]
+     ],
+     "termStartOnly": [
+      [
+       "False$0"
+      ]
+     ]
+    },
+    "True$0": {},
+    "X$0": {},
+    "posOrd/Ord$0": {
+     "First": [
+      [
+       "Pos$0"
+      ]
+     ],
+     "Next": [
+      [
+       "Pos$0",
+       "Pos$1"
+      ],
+      [
+       "Pos$1",
+       "Pos$2"
+      ],
+      [
+       "Pos$2",
+       "Pos$3"
+      ]
+     ]
+    },
+    "stateOrd/Ord$0": {
+     "First": [
+      [
+       "State$0"
+      ]
+     ],
+     "Next": [
+      [
+       "State$0",
+       "State$1"
+      ],
+      [
+       "State$1",
+       "State$2"
+      ],
+      [
+       "State$2",
+       "State$3"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}
