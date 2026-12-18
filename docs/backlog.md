@@ -188,6 +188,24 @@ calibration waits for the actionability study above; do not change the score bef
 **Type**: follow-ups to partial-parsing-events (decision D1).
 **Problem**: The noise rule is fixed in the engine: at least two matched required elements and one matched literal word. A grammar cannot change it.
 **Sketch**: (a) a grammar key to switch partials off or to set the minimum matched count; (b) pattern-level control (a per-pattern `partial = false`, or a per-pattern minimum); (c) a score or ranking use of `matched/total` in place of the plain confidence. Each changes behavior for existing grammars only when set. Do (a)/(b) before (c), and fold (c) into the confidence actionability study.
+**Reported by a dogfooding user (2026-12-17)**: partials are hard to tell from full events and hard to exclude. Reproducer:
+```toml
+[language]
+name = "erlang"
+extensions = [".erl"]
+[keywords]
+attr = ["compile"]
+[[patterns]]
+type = "export_all"
+sequence = ["-", "compile", "(", "export_all"]
+position = "start"
+```
+Input (three lines): `-compile(export_all).`, `-compile([export_all, nowarn_export_all]).`, `-compile(inline).`
+- `parse --format '{line} {type}'` and `--names-only` print `export_all` for all three lines. Lines 2 and 3 are partials (`"partial": true`, `matched` 3 of `total` 4, confidence 0.64); line 1 is the full match (0.71). Expected by the user: line 2 and 3 not reported as `export_all`, or visibly marked.
+- `parse` and `parse-dir` have no switch to exclude partials. `query 'export_all[partial!="true"]'` works only on `query`, and `query 'export_all[partial!=true]'` fails with `error: invalid numeric value` (exit 1), because a bare `true` is parsed as a number and `partial` is a string field that exists only on partials.
+- Line output (`--format`, `--names-only`) carries no marker unless the author writes `{partial}` into the format.
+**Why it matters**: a loose pattern with a literal word and two required elements (here `-`, `compile`, `(`) reports the wrong construct on ordinary code, and a script reading `--names-only` cannot tell. Severity: medium (noise, not a lost construct).
+**Open choices** (not decided): where the switch lives (grammar key, per-pattern key, CLI flag such as `--no-partial`, or several, with one precedence order); whether default-on stays (`AGENT_USAGE.md` documents it); whether line output gets a visible marker by default or only on request; whether the query parser accepts bare `true`/`false` for `partial` or `partial` becomes a boolean field; whether `matched`/`total` are comparable with a minimum from the grammar (the noise rule in "Engine rewind: residuals" asks for the same control).
 
 ### Engine rewind: residuals (unspecced)
 The overlapping-starts and shared-prefix `position` rejection defects are fixed (rewind after a failed attempt, rejected terminals with transitions continue; `docs/architecture-engine.md` "Engine"). Left open:
@@ -318,6 +336,115 @@ Closed by this change: "Comments are invisible to patterns" (named comment kinds
 - **Module-level runs on the file** (`//!` attached to the file, not to a construct) and **gaps** between a run and its construct (attribute and decorator lines; a `max_gap` key).
 - **Trailing and after-placement comments**, Python `"""` docstrings (a string, not a comment), and attaching Erlang `-doc` attributes.
 - **Existence condition in `query`** (`[doc]`): a missing field already makes `[doc~="x"]` false and `[doc!="x"]` true; there is no form that tests presence alone.
+
+## Follow-ups from the 2026-12-17 and 2026-12-18 dogfooding reports (unspecced)
+Found against `lasp 0.11.0-dev+7ea8f99` and rechecked there. Partial-event noise from the same reports is in "Partial events: selection and noise follow-ups". Count and extent items share one scan (`src/parser/scan_index.zig`, `docs/architecture-engine.md`); nothing here is specced, and none of the open choices is decided.
+
+### Count and extent scan starts past the pair the sequence already opened
+**Type**: bug in the documented contract (silent wrong value).
+**Problem**: a count (and a balanced extent) scans from the first `open` at or after the match end (`docs/grammar-dsl.md` "Count tables"). When the sequence's last token is itself the `open` text, that pair is already consumed, so the scan reports the next pair: the body's first call, or the next definition's head. The natural grammar gives wrong values that look plausible. Reproducer (count):
+```toml
+[language]
+name = "erlang"
+extensions = [".erl"]
+[[patterns]]
+type = "function"
+sequence = ["$name:IDENTIFIER", "("]
+position = "start"
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+```
+Input: `d() -> ok.` / `e(X) -> X.` / `f(X, Y) -> X + Y.`
+`parse --format '{name} {args}'` prints `d 1`, `e 2`, `f 0`; expected `0`, `1`, `2`. Dropping `"("` from the sequence gives the right values, which hides the cause.
+The same rule hits the extent. Grammar: `sequence = ["fn", "$name:IDENTIFIER", "{"]` with `[[patterns.extent]] field = "body_end" open = "{" close = "}"`; input `fn a { x }` / `fn b { y }` gives `body_end=21` for `a` (the end of `b`'s body); expected 10.
+**Why it matters**: counts and extents are numeric and queryable (`[args>1]`), so a wrong value filters wrongly with no error. Severity: high. No shipped grammar ends a sequence on its `open` text (`examples/grammars/zig.toml` ends its extent sequences on `(` and scans for `{`), so shipped output does not change.
+**Open choices**: (a) the rule "the last matched token is the `open` text, so that pair is the region" versus a general rule "the innermost pair enclosing the match end, else the next `open`"; (b) whether the same rule applies to balanced extents (they share the scan); (c) whether a load-time warning is also wanted when a sequence ends on its `open`. A Scenario in the `parse` feature file comes first.
+
+### Count tables do not nest other bracket kinds
+**Type**: missing feature (documented depth rule tracks only the table's own `open`/`close`).
+**Problem**: separators inside `[]`, `{}` or `<<>>` at paren depth 1 are counted. Reproducer: the grammar above without `"("` in the sequence (`sequence = ["$name:IDENTIFIER"]`); input `b({A, B}) -> ok.` / `c([A, B], <<C, D>>) -> ok.`. `parse --format '{name} {args}'` prints `b 2`, `c 4`; expected `1`, `2`. A string containing a comma is already correct (a string is one token). With the default `[tokens]` profile `<<` is two `<` operator tokens, so a `<<`/`>>` pair needs a grammar kind first.
+**Why it matters**: argument counting is the main use of count tables, and real argument lists contain nested literals. Severity: high.
+**Open choices**: (a) an opt-in key on the count table naming the pairs that nest; (b) nesting for all bracket pairs by default, which needs pair data the binary does not have today (the Preset's `delimiter` kind lists characters, not pairs; `[blocks]` names one pair); (c) whether the key also applies to extent balanced mode; (d) what a mismatched close does (ends the scan, is ignored, or pops back to its own opener); (e) the `open == close` case. The stack of several pair kinds has interacting rules, so a model comes first (`AGENTS.md` "Model complex logic first").
+
+### Count semantics: docs say separators, the field holds items; comments count as content
+**Type**: docs gap plus a small bug.
+**Problem**: the intro sentence of the count-table section in `docs/grammar-dsl.md` and the consumer guide (`templates/AGENTS.lasp-consumer.md`) say the table counts depth-1 `separator` tokens; the emitted value is items (separators + 1, and 0 for an empty region, as the semantics bullet of `docs/grammar-dsl.md` says). `AGENT_USAGE.md` "Count tables" shows only the code block and no semantics. Separately, a comment between `open` and `close` makes the region non-empty. Reproducer (grammar as in the nesting entry, no `"("` in the sequence): input `x(` / `  % only a comment` / `) -> ok.` prints `x 1`; expected `0`. Comment tokens are in the token stream the scan indexes, and any depth-1 token sets "has content".
+**Why it matters**: authors write `[args>0]` against the first reading and get off-by-one surprises. Severity: low for the wording, medium for the comment case.
+**Open choices**: which token classes never count as content (comments only, or also whitespace-class tokens a grammar declares); whether `AGENT_USAGE.md` gets the semantics prose or points at `docs/grammar-dsl.md`.
+
+### `[keywords]` removes the word from `$x:IDENTIFIER` and `identifier` elements
+**Type**: missing feature plus docs gap (silent false negative).
+**Problem**: a literal matches an identifier token with reduced confidence (`relaxed_keyword` weight), but an `IDENTIFIER` element never matches a `keyword` token. Declaring a word in `[keywords]` for one pattern therefore removes it from every identifier position. Reproducer:
+```toml
+[language]
+name = "erlang"
+extensions = [".erl"]
+[keywords]
+attr = ["record"]
+[[patterns]]
+type = "record_def"
+sequence = ["-", "record", "("]
+position = "start"
+[[patterns]]
+type = "remote_call"
+sequence = ["$module:IDENTIFIER", ":", "$name:IDENTIFIER", "("]
+[[patterns]]
+type = "function"
+sequence = ["$name:IDENTIFIER", "("]
+position = "start"
+```
+Input: `-record(st, {a}).` / `record(X) -> X.` / `f(X) -> frame:record(X), frame:other(X).`
+`parse --format '{line}:{col} {type} {module} {name}'` prints `1:0 record_def`, `3:0 function f` and `3:25 remote_call frame other`. Missing: the function `record` on line 2 and the remote call `frame:record`. `parse --tokens` shows all three `record` occurrences as `keyword` tokens. The advice to declare every pattern literal as a keyword (`docs/grammar-dsl.md`) triggers the loss.
+**Why it matters**: the construct disappears without a diagnostic, and the shipped grammars rely on the same exclusion on purpose: `examples/grammars/zig.toml` declares `if`/`while` as keywords so `if (x)` is not a `call`. A blanket "identifier accepts keyword" would turn those into calls. Severity: high.
+**Open choices**: (a) a symmetric relaxation (identifier element accepts a keyword token at a reduced weight), and whether it is on by default, opt-in per grammar, per pattern or per element; (b) a per-element kind that accepts either token class; (c) a way to mark a word as a keyword for one pattern only; (d) docs only. Any option that adds a second matching transition at one automaton state interacts with the declaration-order step priority (`tests/alloy/automaton.als`) and with confidence, so it needs a model first. The mirror direction appears under "Side findings".
+
+### `c_family` reads `2.` as one number
+**Type**: grammar issue in the built-in token profile.
+**Problem**: the Preset `number` kind is digits followed by an optional `.` and optional digits, so `2.` is one token. A statement terminator `.` directly after a digit disappears. Reproducer:
+```toml
+[language]
+name = "erlang"
+extensions = [".erl"]
+[[patterns]]
+type = "function"
+sequence = ["$name:IDENTIFIER", "("]
+position = "start"
+[[patterns.extent]]
+field = "fun_end"
+terminator = "."
+```
+Input: `a() -> 2.` / `b() -> ok.` / `c() -> 1.5.` / `d() -> ok.`
+`parse --format '{name} start={start} fun_end={fun_end}'` gives `a` `fun_end=20` (the end of `b`); expected 9. `parse --tokens` shows `2.` as one `number` token (start 7, end 9) and no `.` symbol. The same kind reads the Zig range `0..n` as `0.` plus `.` plus `n`. The shipped `erlang.toml` already declares its own `number` kind; the shipped grammars without `[tokens]` (`c`, `css`, `java`, `javascript`, `json`, `python`, `typescript`, `zig`) take the Preset whole.
+**Why it matters**: any grammar using `terminator = "."` or a range operator on the Preset mis-sizes extents without an error. Severity: high for Erlang-style terminators.
+**Open choices**: (a) change the Preset so `.` needs digits after it (a Preset-file change, regenerated into the printed block of `docs/grammar-dsl.md`; `2.` and `2.f` C-style literals then tokenize as `2` plus `.`); (b) leave the Preset and document the trap in the extent terminator section and the Erlang recipe; (c) keep one Preset and add a second shipped profile. Any change to the Preset changes tokenization of every grammar without `[tokens]`; the linear-scan counter test must still pass.
+
+### `--tokens` has no directory form, no text field, and two rejection messages
+**Type**: missing feature (documented rejection) plus ergonomics.
+**Problem**: a token stream exists only for a single file.
+```
+lasp parse-dir src --grammar-dir grammars --tokens --jsonl   # error: --tokens is only supported on parse   (exit 1)
+lasp parse src --grammar-dir grammars --tokens --jsonl       # error: failed to read file: src            (exit 1)
+lasp query function src --grammar-dir grammars --tokens      # error: unrecognized flag                    (exit 1)
+```
+- **Directory tokens.** A caller who wants tokens for a tree runs one process per file and joins the output itself. Directory event output already frames each record with `file`, `grammar` and `language`, and a single-file `--tokens` run with several grammars already prints token records in that framing.
+- **Token text (opt-in).** Token records carry `type`, `start`, `end`, `line`, `col` and no text, so a consumer re-reads the file by byte offsets.
+- **Two messages.** `parse-dir --tokens` says `--tokens is only supported on parse`; `query` and `enclosing` say `unrecognized flag` (both documented in `AGENT_USAGE.md`).
+**Why it matters**: tokens are the input of any external grammar-authoring or analysis script. Severity: medium for directory tokens, low for the other two.
+**Open choices**: directory `--tokens` alone, or also events and tokens in one run (a new output mode); one record per grammar when several grammars match a file; the flag name for token text, and whether stdin needs it; whether `query` and `enclosing` adopt the `parse-dir` message (changes documented wording and scenarios) or stay as documented.
+
+### Stdout redirected to a non-empty file is overwritten from offset 0
+**Type**: bug (silent output corruption).
+**Problem**: `lasp` creates its stdout writer with `std.Io.File.stdout().writer(...)`. For a regular file that writer is positional and starts at offset 0 instead of the descriptor's current offset, so earlier bytes in the file are overwritten. Pipes and terminals are unaffected, which hides it. Reproducer:
+```
+( echo "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; lasp parse num.erl -g num.toml --format '{name}'; echo after ) > r.txt
+cat r.txt
+```
+Wrong: `a`, `b`, `c`, `d`, then the tail `AAAAAAAAAAAAAAAAAAAAAAA` of the header (the first bytes were overwritten), then `after`. Expected: the header line first, then `a`..`d`, then `after`. Any wrapper that captures several commands into one file hits it.
+**Why it matters**: output is lost or jumbled with exit code 0. Severity: medium.
+**Open choices**: how the fix is guarded (a Scenario cannot see it, because scenarios observe stdout through a pipe; options are a runner step that pre-fills a file for stdout, or a Zig test with a temp file); whether other commands that write to a caller-chosen stream need the same check. Zig 0.16 offers `File.writerStreaming`.
 
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
