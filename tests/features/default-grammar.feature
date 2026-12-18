@@ -231,6 +231,27 @@ Feature: Default grammar search
       [plain.toml|]
       """
     And stderr is empty
+  Scenario: an inline .lasp/grammars file is the default grammar of the scratch directory
+    Given a file ".lasp/grammars/erlang.toml" with:
+      """
+      [language]
+      name = "erlang"
+      extensions = [".erl"]
+      [[patterns]]
+      type = "function"
+      sequence = ["identifier", "("]
+      """
+    And a file "a.erl" with:
+      """
+      foo() -> 1.
+      """
+    When I run "parse a.erl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 } ] }
+      """
+    And stderr is empty
   Scenario: format prints the grammar and language of each entry
     Given the working directory "tests/fixtures/cwd/default_multi"
     When I run "parse a.erl --format {grammar}:{language}"

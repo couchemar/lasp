@@ -96,11 +96,13 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
 - **Feature-contract vocabulary limits** (found while migrating tests in feature-contract; the
   vocabulary is closed, so each needs a spec change to the Gherkin grammar, the runner and
   `AGENT_USAGE.md`). A double quote in argv, an empty argv, exact stderr, `does not contain`, a
-  working directory and a version-aware stdout are done (spec: feature-vocabulary-v2). What
-  remains, each with the Zig tests in `src/main_test.zig` it would let migrate:
+  working directory and a version-aware stdout are done (spec: feature-vocabulary-v2). Inline
+  files with a per-scenario scratch directory and the `[ROOT]` path marker are done (spec:
+  feature-inline-fixtures); they supersede the planned `[REPO]` placeholder. `parse-dir: walks
+  tree, parses matching files, skips unmatched (P1)` could now become a scenario with inline
+  files; it stays Zig until a change touches it (lazy migration). What remains, each with the
+  Zig tests in `src/main_test.zig` it would let migrate:
   - A closed stdout pipe (EPIPE): the four `broken pipe: ...` tests.
-  - A `[REPO]` placeholder for the checkout's absolute path: `parse-dir: walks tree, parses
-    matching files, skips unmatched (P1)` passes the sandbox's absolute path as the target.
   - A space inside one argument (argv is split on spaces and tabs with no quoting).
   - The 38 `crash:` rows and the 13-grammar loop (`charset I3: example and valid fixture
     grammars still load`) stay Zig by decision: generated or looped input does not read as

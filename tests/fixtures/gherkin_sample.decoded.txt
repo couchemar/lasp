@@ -80,3 +80,9 @@ scenario "Working directory after When"
 scenario "Working directory after Then"
 121 Then step_workdir "tests/fixtures/cwd/default_single"
 122 Then step_stdout_empty
+scenario "Inline files"
+124 Given step_file_inline "a.toml" "[keywords]\n"
+128 When step_file_inline "b/c.toml" "x\n"
+132 Then step_file_inline "d.toml" ""
+135 Then step_file_inline "e.toml" "y\n"
+139 When step_run ["parse" "e.toml" "-g" "/repo/examples/grammars/zig.toml"]

@@ -29,6 +29,8 @@ const writeArgvList = feature.writeArgvList;
 const keywordWord = feature.keywordWord;
 const decodeArgv = feature.decodeArgv;
 const validateWorkdir = feature.validateWorkdir;
+const validateInlineName = feature.validateInlineName;
+const nameConflicts = feature.nameConflicts;
 const decodeForm = feature.decodeForm;
 const parseSorted = feature.parseSorted;
 pub fn decodeEscapes(allocator: std.mem.Allocator, text: []const u8) error{ OutOfMemory, BadEscape }![]u8 {
@@ -78,6 +80,12 @@ pub fn formatSteps(allocator: std.mem.Allocator, f: Feature) ![]u8 {
                     try w.writeByte(' ');
                     try writeQuoted(w, r.body);
                 },
+                .step_file_inline => |r| {
+                    try w.writeByte(' ');
+                    try writeQuoted(w, r.path);
+                    try w.writeByte(' ');
+                    try writeQuoted(w, r.body);
+                },
                 .step_exit => |code| try w.print(" {d}", .{code}),
                 .step_stdout_empty, .step_stderr_empty, .step_run_no_args => {},
             }
@@ -88,7 +96,7 @@ pub fn formatSteps(allocator: std.mem.Allocator, f: Feature) ![]u8 {
 }
 
 const prelude = "Feature: f\n  Scenario: s\n";
-const test_env: Env = .{ .version = "9.9.9-test" };
+const test_env: Env = .{ .version = "9.9.9-test", .root = "/repo" };
 
 fn testParser(a: std.mem.Allocator) !Parser {
     const src = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/features/gherkin.toml", a, .limited(1 << 20));
@@ -308,7 +316,7 @@ test "feature: argv split, empty argv and space in path" {
     const a = arena.allocator();
     const p = try testParser(a);
     var bad: []const u8 = "";
-    try testing.expectEqual(@as(usize, 2), (try decodeArgv(a, "  a\tb ", &bad)).len);
+    try testing.expectEqual(@as(usize, 2), (try decodeArgv(a, "  a\tb ", test_env, &bad)).len);
     try expectBodyFails(a, p, "    When I run \"   \"\n", .empty_argv, 3);
     try expectBodyFails(a, p, "    Given a file \"my file.txt\"\n", .space_in_path, 3);
     try expectBodyFails(a, p, "    Given the grammar \"a b.toml\"\n", .space_in_path, 3);
@@ -421,7 +429,7 @@ test "feature: tracked fixtures load with the real grammar" {
         return e;
     };
     try testing.expectEqualStrings("Parse output framing", f.name);
-    try testing.expectEqual(@as(usize, 7), f.scenarios.len);
+    try testing.expectEqual(@as(usize, 8), f.scenarios.len);
     var seen = [_]bool{false} ** step_form_names.len;
     for (f.scenarios) |sc| for (sc.steps) |st| {
         seen[@intFromEnum(std.meta.activeTag(st.form.?))] = true;
@@ -447,7 +455,7 @@ test "feature: tracked fixtures load with the real grammar" {
     // The v2 prefix fixture stops at its incomplete line (`When I run with no`, line 20).
     const prefix2 = try readTracked(a, prefix_v2_path);
     try expectFails(a, p, prefix2, .unknown_step, 20);
-    // Golden: the decoded sample is the permanent guard for all seventeen forms.
+    // Golden: the decoded sample is the permanent guard for all forms.
     const golden = try readTracked(a, "tests/fixtures/gherkin_sample.decoded.txt");
     try testing.expectEqualStrings(golden, try formatSteps(a, f));
 }
@@ -571,7 +579,7 @@ test "property: decodeArgv equals the v1 split without a backslash (P4)" {
             defer arena.deinit();
             const a = arena.allocator();
             var bad: []const u8 = "";
-            const got = try decodeArgv(a, text, &bad);
+            const got = try decodeArgv(a, text, test_env, &bad);
             var it = std.mem.tokenizeAny(u8, text, " \t");
             var n: usize = 0;
             while (it.next()) |tok| : (n += 1) {
@@ -657,7 +665,7 @@ test "feature: escapes in argv and in inline text" {
     // argv: a bad escape names the raw token; a lone trailing backslash is bad too.
     try expectBodyFails(a, p, "    When I run \"parse a\\qb\"\n", .bad_escape, 3);
     var lone: []const u8 = "";
-    try testing.expectError(error.BadEscape, decodeArgv(a, "x y\\", &lone));
+    try testing.expectError(error.BadEscape, decodeArgv(a, "x y\\", test_env, &lone));
     try testing.expectEqualStrings("y\\", lone);
     try expectBodyFails(a, p, "    When I run \"parse a\\{\"\n", .bad_escape, 3);
     try expectBodyFails(a, p, "    When I run \"parse -\" with stdin:\n      \"\"\"\n      x\n      \"\"\"\n    When I run \"p a\\q\"\n", .bad_escape, 7);
@@ -769,8 +777,11 @@ fn readTracked(a: std.mem.Allocator, path: []const u8) ![]const u8 {
     return std.Io.Dir.cwd().readFileAlloc(testing.io, path, a, .limited(1 << 20));
 }
 
+/// Grammar pattern types that are error shapes of a form, not vocabulary forms.
+const error_shape_types = [_][]const u8{"step_file_inline_bare"};
 fn stepFormKnown(name: []const u8) bool {
     for (step_form_names) |n| if (std.mem.eql(u8, n, name)) return true;
+    for (error_shape_types) |n| if (std.mem.eql(u8, n, name)) return true;
     return false;
 }
 
@@ -915,4 +926,155 @@ test "feature: Step_Score is 1.00 and longer forms win on the tracked fixtures" 
     defer arena.deinit();
     const a = arena.allocator();
     try expectStepScores(a, try readTracked(a, gherkin_grammar_path));
+}
+// Spec: feature-inline-fixtures. The inline-file form, its load errors and `[ROOT]`.
+fn inlineStep(a: std.mem.Allocator, keyword: []const u8, name: []const u8, body: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(a, "    {s} a file \"{s}\" with:\n      \"\"\"\n      {s}\n      \"\"\"\n", .{ keyword, name, body });
+}
+test "feature: step_file_inline decodes path and dedented body" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    const steps = try stepsOf(a, p, "    Given a file \"x/g.toml\" with:\n" ++
+        "      \"\"\"\n" ++
+        "      [keywords]\n" ++
+        "        a = 1  # \"q\"\n" ++
+        "      \"\"\"\n" ++
+        "    And a file \"empty\" with:\n" ++
+        "      \"\"\"\n" ++
+        "      \"\"\"\n");
+    try testing.expectEqual(@as(usize, 2), steps.len);
+    const f = steps[0].form.?.step_file_inline;
+    try testing.expectEqualStrings("x/g.toml", f.path);
+    try testing.expectEqualStrings("[keywords]\n  a = 1  # \"q\"\n", f.body);
+    try testing.expectEqualStrings(f.body, steps[0].doc.?);
+    try testing.expectEqual(@as(usize, 3), steps[0].line);
+    try testing.expectEqual(@as(usize, 8), steps[1].line);
+    try testing.expectEqual(Keyword.and_, steps[1].keyword);
+    try testing.expectEqual(Keyword.given, steps[1].effective);
+    try testing.expectEqualStrings("", steps[1].form.?.step_file_inline.body);
+    // Every keyword leads the form.
+    for ([_][]const u8{ "Given", "When", "Then", "And" }) |kw| {
+        const text = try std.mem.concat(a, u8, &.{ prelude, "    Given a file \"first\"\n", try inlineStep(a, kw, "x", "y") });
+        var diag: LoadError = undefined;
+        const fl = try loadText(a, p, text, &diag);
+        try testing.expectEqualStrings("y\n", fl.scenarios[0].steps[1].form.?.step_file_inline.body);
+    }
+}
+test "feature: validateInlineName shapes" {
+    for ([_][]const u8{ "a", "a.toml", "a/b/c.toml", ".lasp/grammars/x.toml", "a.b", "..a", "a..", "-x", "[ROO]", "ROOT" }) |good| {
+        try testing.expectEqual(@as(?LoadErrorKind, null), validateInlineName(good));
+    }
+    for ([_][]const u8{ "", "/", "/a", "a/", "a//b", ".", "..", "./a", "a/.", "../a", "a/../b", "a\\b", "a\x00b", "[ROOT]", "[ROOT]/a", "a[ROOT]" }) |bad| {
+        try testing.expectEqual(@as(?LoadErrorKind, .inline_file_bad_name), validateInlineName(bad));
+    }
+}
+// Feature: feature-inline-fixtures, Property 3: an accepted name has no empty, `.` or `..`
+// segment, no backslash, NUL or `[ROOT]`, and is not absolute; so it cannot leave the scratch directory.
+test "property: validateInlineName accepts exactly the closed shapes (P3)" {
+    const t = comptime gen.string(.{ .min_len = 0, .max_len = 14, .charset = .custom, .custom_chars = "ab./\\[]ROT" });
+    try minish.check(testing.allocator, t, struct {
+        fn prop(name: []const u8) !void {
+            var ok = name.len != 0 and name[0] != '/' and std.mem.indexOfAny(u8, name, "\\\x00") == null and
+                std.mem.indexOf(u8, name, "[ROOT]") == null;
+            var it = std.mem.splitScalar(u8, name, '/');
+            while (it.next()) |seg| {
+                if (seg.len == 0 or std.mem.eql(u8, seg, ".") or std.mem.eql(u8, seg, "..")) ok = false;
+            }
+            const got = validateInlineName(name);
+            try testing.expectEqual(ok, got == null);
+        }
+    }.prop, .{ .num_runs = 300 });
+}
+test "feature: nameConflicts covers equal names and directory prefixes" {
+    const have = [_][]const u8{ "a/b", "g.toml" };
+    try testing.expect(nameConflicts(&have, "g.toml"));
+    try testing.expect(nameConflicts(&have, "a/b"));
+    try testing.expect(nameConflicts(&have, "a"));
+    try testing.expect(nameConflicts(&have, "g.toml/x"));
+    try testing.expect(nameConflicts(&have, "a/b/c"));
+    try testing.expect(!nameConflicts(&have, "a/c"));
+    try testing.expect(!nameConflicts(&have, "ab"));
+    try testing.expect(!nameConflicts(&have, "g.tomlx"));
+    try testing.expect(!nameConflicts(&.{}, "a"));
+}
+test "feature: inline file load errors" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    // `with:` without a docstring.
+    try expectBodyFails(a, p, "    Given a file \"x\" with:\n    When I run \"a\"\n", .inline_file_no_docstring, 3);
+    try expectBodyFails(a, p, "    Given a file \"x\" with:\n", .inline_file_no_docstring, 3);
+    // Bad names, at the step's line.
+    for ([_][]const u8{ "", "/abs", "a/../b", "../a", "a//b", "./a", "a/", "a\\\\b", "[ROOT]/x", "a[ROOT]" }) |bad| {
+        try expectBodyFails(a, p, try inlineStep(a, "Given", bad, "x"), .inline_file_bad_name, 3);
+    }
+    try expectBodyFails(a, p, try inlineStep(a, "Given", "a b", "x"), .space_in_path, 3);
+    try expectBodyFails(a, p, "    Given a file \"a\\\"\n", .unclosed_quote, 3);
+    // Duplicates and prefix clashes, reported at the second step.
+    const one = try inlineStep(a, "Given", "a", "x");
+    try expectBodyFails(a, p, try std.mem.concat(a, u8, &.{ one, try inlineStep(a, "And", "a", "y") }), .inline_file_duplicate, 7);
+    try expectBodyFails(a, p, try std.mem.concat(a, u8, &.{ one, try inlineStep(a, "And", "a/b", "y") }), .inline_file_duplicate, 7);
+    try expectBodyFails(a, p, try std.mem.concat(a, u8, &.{ try inlineStep(a, "Given", "a/b", "x"), try inlineStep(a, "And", "a", "y") }), .inline_file_duplicate, 7);
+    // The same name in two Scenarios is fine.
+    var diag: LoadError = undefined;
+    const two = try std.mem.concat(a, u8, &.{ prelude, one, "  Scenario: t\n", one });
+    try testing.expectEqual(@as(usize, 2), (try loadText(a, p, two, &diag)).scenarios.len);
+    // After the first run step (every run form), and with a working directory.
+    try expectBodyFails(a, p, "    When I run \"a\"\n" ++ "    And a file \"x\" with:\n      \"\"\"\n      y\n      \"\"\"\n", .inline_file_after_run, 4);
+    try expectBodyFails(a, p, "    When I run with no arguments\n" ++ "    And a file \"x\" with:\n      \"\"\"\n      y\n      \"\"\"\n", .inline_file_after_run, 4);
+    try expectBodyFails(a, p, "    When I run \"a\" with stdin:\n      \"\"\"\n      s\n      \"\"\"\n" ++ "    And a file \"x\" with:\n      \"\"\"\n      y\n      \"\"\"\n", .inline_file_after_run, 7);
+    try expectBodyFails(a, p, "    Given the working directory \"tests/fixtures/cwd/x\"\n" ++ "    And a file \"x\" with:\n      \"\"\"\n      y\n      \"\"\"\n", .inline_file_with_workdir, 4);
+    // A later Scenario starts fresh: a run in the first one does not forbid a file in the second.
+    const fresh = try std.mem.concat(a, u8, &.{ prelude, "    When I run \"a\"\n  Scenario: t\n", one });
+    try testing.expectEqual(@as(usize, 2), (try loadText(a, p, fresh, &diag)).scenarios.len);
+}
+test "feature: [ROOT] expands in argv and path-check paths only" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    const ok = try expectDecoded(a, p, "    When I run \"parse [ROOT]/examples/g.toml -g [ROOT] \\[ROOT]/a [VERSION]\"\n", .step_run);
+    try testing.expectEqual(@as(usize, 6), ok.step_run.len);
+    try testing.expectEqualStrings("/repo/examples/g.toml", ok.step_run[1]);
+    try testing.expectEqualStrings("/repo", ok.step_run[3]);
+    try testing.expectEqualStrings("[ROOT]/a", ok.step_run[4]);
+    try testing.expectEqualStrings("[VERSION]", ok.step_run[5]);
+    const sin = try expectDecoded(a, p, "    When I run \"parse - -g [ROOT]/x.toml\" with stdin:\n      \"\"\"\n      [ROOT]/b\n      \"\"\"\n", .step_run_stdin);
+    try testing.expectEqualStrings("/repo/x.toml", sin.step_run_stdin.argv[3]);
+    try testing.expectEqualStrings("[ROOT]/b\n", sin.step_run_stdin.body);
+    const file = try expectDecoded(a, p, "    Given a file \"[ROOT]/tests/x\"\n", .step_file);
+    try testing.expectEqualStrings("/repo/tests/x", file.step_file);
+    const grammar = try expectDecoded(a, p, "    Given the grammar \"[ROOT]/examples/grammars/zig.toml\"\n", .step_grammar);
+    try testing.expectEqualStrings("/repo/examples/grammars/zig.toml", grammar.step_grammar);
+    // Not defined in expected text.
+    try expectBodyFails(a, p, "    Then stdout is \"[ROOT]/a\"\n", .unknown_placeholder, 3);
+    try expectBodyFails(a, p, "    Then stderr contains \"x [ROOT]\"\n", .unknown_placeholder, 3);
+    // Not expanded in a docstring, which stays verbatim.
+    const doc = try expectDecoded(a, p, "    Then stdout is:\n      \"\"\"\n      [ROOT]\n      \"\"\"\n", .step_stdout_doc);
+    try testing.expectEqualStrings("[ROOT]\n", doc.step_stdout_doc);
+    // The inline file name is not a path-check path: `[ROOT]` there is a bad name (above).
+}
+test "feature: [ROOT] misplaced or leaving the repository is root_escape" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = try testParser(a);
+    for ([_][]const u8{ "--x=[ROOT]/a", "[ROOT]/../x", "[ROOT]x", "[ROOT]//a", "[ROOT]/", "[ROOT]/./a", "[ROOT]/a/..", "[ROOT]/a//b", "a[ROOT]", "[ROOT]/a\\\\b" }) |bad| {
+        const line = try std.fmt.allocPrint(a, "    When I run \"parse {s}\"\n", .{bad});
+        try expectBodyFails(a, p, line, .root_escape, 3);
+        const stdin = try std.fmt.allocPrint(a, "    When I run \"parse {s}\" with stdin:\n      \"\"\"\n      x\n      \"\"\"\n", .{bad});
+        try expectBodyFails(a, p, stdin, .root_escape, 3);
+    }
+    for ([_][]const u8{ "--x=[ROOT]/a", "[ROOT]/../x", "[ROOT]x", "[ROOT]//a", "a[ROOT]" }) |bad| {
+        try expectBodyFails(a, p, try std.fmt.allocPrint(a, "    Given a file \"{s}\"\n", .{bad}), .root_escape, 3);
+        try expectBodyFails(a, p, try std.fmt.allocPrint(a, "    Given the grammar \"{s}\"\n", .{bad}), .root_escape, 3);
+    }
+    // The load error names the offending token.
+    var diag: LoadError = undefined;
+    const text = try std.mem.concat(a, u8, &.{ prelude, "    When I run \"parse ok --x=[ROOT]/a\"\n" });
+    try testing.expectError(error.LoadFailed, loadText(a, p, text, &diag));
+    try testing.expectEqualStrings("--x=[ROOT]/a", diag.text);
 }

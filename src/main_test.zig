@@ -1887,42 +1887,104 @@ fn checkWorkdirs(io: std.Io, feat: feature.Feature) !?struct { line: usize, path
     return null;
 }
 
+/// Per-Scenario runner state.
+const ScenarioCtx = struct {
+    last: ?RunRecord = null,
+    /// Directory that relative path-check paths resolve against (null: the repo root).
+    base: ?[]const u8 = null,
+    /// Working directory and binary of the spawned process (null: the repo root).
+    sandbox: ?support.ActiveSandbox = null,
+    /// The Scenario's scratch directory, created by its first inline file step.
+    scratch: ?support.Sandbox = null,
+};
+const ScenarioResult = struct {
+    failure: ?[]const u8,
+    failed_step: ?feature.Step,
+    /// Absolute path of the scratch directory the Scenario used (removed on return).
+    scratch_path: ?[]const u8,
+};
+/// Runs one Scenario's steps in order until the first failure. The scratch directory,
+/// when an inline file step created one, is removed on every exit path.
+fn runScenario(a: std.mem.Allocator, io: std.Io, sc: feature.Scenario) !ScenarioResult {
+    var ctx: ScenarioCtx = .{};
+    defer if (ctx.scratch) |*s| s.deinit();
+    if (scenarioWorkdir(sc)) |wd| {
+        var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        var d = try std.Io.Dir.cwd().openDir(io, wd, .{});
+        defer d.close(io);
+        const abs = try a.dupe(u8, buf[0..try d.realPath(io, &buf)]);
+        const repo = buf[0..try std.Io.Dir.cwd().realPathFile(io, ".", &buf)];
+        const bin = try std.fmt.allocPrint(a, "{s}/zig-out/bin/lasp", .{repo});
+        ctx.sandbox = .{ .cwd = abs, .bin = bin };
+        ctx.base = abs;
+    }
+    var result: ScenarioResult = .{ .failure = null, .failed_step = null, .scratch_path = null };
+    for (sc.steps) |step| {
+        const msg = try runFeatureStep(a, io, step, &ctx);
+        if (result.scratch_path == null) if (ctx.scratch) |s| {
+            result.scratch_path = try a.dupe(u8, s.abs);
+        };
+        if (msg) |m| {
+            result.failure = m;
+            result.failed_step = step;
+            break;
+        }
+    }
+    return result;
+}
+/// Writes one inline file into the Scenario's scratch directory, creating the directory
+/// at the first inline file and the file's parent directories. Null on success.
+fn writeInlineFile(a: std.mem.Allocator, io: std.Io, ctx: *ScenarioCtx, path: []const u8, body: []const u8) !?[]const u8 {
+    if (ctx.scratch == null) {
+        ctx.scratch = support.Sandbox.initBare(a) catch |err|
+            return try std.fmt.allocPrint(a, "cannot create scratch directory: {s}", .{@errorName(err)});
+        ctx.sandbox = ctx.scratch.?.active();
+        ctx.base = ctx.scratch.?.abs;
+    }
+    const dir = ctx.scratch.?.tmp.dir;
+    if (std.fs.path.dirnamePosix(path)) |parent| dir.createDirPath(io, parent) catch |err|
+        return try std.fmt.allocPrint(a, "cannot write inline file '{s}': {s}", .{ path, @errorName(err) });
+    support.writeFixtureFile(dir, io, path, body) catch |err|
+        return try std.fmt.allocPrint(a, "cannot write inline file '{s}': {s}", .{ path, @errorName(err) });
+    return null;
+}
 /// Returns null when the step passes, else the failure detail (arena-owned).
-/// `base` is the Scenario's working directory (relative paths resolve against it).
-fn runFeatureStep(a: std.mem.Allocator, step: feature.Step, last: *?RunRecord, base: ?[]const u8, sandbox: ?support.ActiveSandbox) !?[]const u8 {
+/// `ctx.base` is the Scenario's working directory (relative paths resolve against it).
+fn runFeatureStep(a: std.mem.Allocator, io: std.Io, step: feature.Step, ctx: *ScenarioCtx) !?[]const u8 {
     const form = step.form.?;
     switch (form) {
         .step_workdir => return null,
+        .step_file_inline => |f| return writeInlineFile(a, io, ctx, f.path, f.body),
         .step_file, .step_grammar => |path| {
-            const full = if (base != null and !std.mem.startsWith(u8, path, "/"))
-                try std.fmt.allocPrint(a, "{s}/{s}", .{ base.?, path })
+            const full = if (ctx.base != null and !std.mem.startsWith(u8, path, "/"))
+                try std.fmt.allocPrint(a, "{s}/{s}", .{ ctx.base.?, path })
             else
                 path;
-            _ = std.Io.Dir.cwd().statFile(std.testing.io, full, .{}) catch |err|
+            _ = std.Io.Dir.cwd().statFile(io, full, .{}) catch |err|
                 return try std.fmt.allocPrint(a, "path '{s}' not found: {s}", .{ path, @errorName(err) });
             return null;
         },
         .step_run_no_args => {
-            const r = runLasp(a, &.{}, sandbox) catch |err|
+            const r = runLasp(a, &.{}, ctx.sandbox) catch |err|
                 return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
-            last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
+            ctx.last = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
             return null;
         },
         .step_run => |argv| {
-            const r = runLasp(a, argv, sandbox) catch |err|
+            const r = runLasp(a, argv, ctx.sandbox) catch |err|
                 return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
-            last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
+            ctx.last = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
             return null;
         },
         .step_run_stdin => |r_in| {
-            const r = runLaspWithStdin(a, r_in.argv, r_in.body, sandbox) catch |err|
+            const r = runLaspWithStdin(a, r_in.argv, r_in.body, ctx.sandbox) catch |err|
                 return try std.fmt.allocPrint(a, "spawn failed: {s}", .{@errorName(err)});
-            last.* = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
+            ctx.last = .{ .stdout = r.stdout, .stderr = r.stderr, .term = r.term };
             return null;
         },
         else => {},
     }
-    const run = last.* orelse return "no run recorded";
+    const run = ctx.last orelse return "no run recorded";
     switch (form) {
         .step_exit => |want| switch (run.term) {
             .exited => |code| {
@@ -1978,6 +2040,8 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
         return summary;
     };
 
+    var root_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const repo_root = try a.dupe(u8, root_buf[0..try std.Io.Dir.cwd().realPathFile(io, ".", &root_buf)]);
     var rels: std.ArrayList([]const u8) = .empty;
     var dir = std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true }) catch |err| {
         try reportLine(parent, report, "LOAD ERROR {s}: cannot open feature directory: {s}", .{ root, @errorName(err) });
@@ -2001,7 +2065,7 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
             continue;
         };
         var diag: feature.LoadError = undefined;
-        const feat = feature.loadFeature(a, parser, path, source, &diag, .{ .version = build_options.version }) catch |err| switch (err) {
+        const feat = feature.loadFeature(a, parser, path, source, &diag, .{ .version = build_options.version, .root = repo_root }) catch |err| switch (err) {
             error.LoadFailed => {
                 try reportLine(parent, report, "LOAD ERROR {s}:{d}: {s}: {s}", .{ diag.file, diag.line, @tagName(diag.kind), diag.text });
                 if (diag.kind == .unknown_step) {
@@ -2020,30 +2084,9 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
             continue;
         }
         for (feat.scenarios) |sc| {
-            var last: ?RunRecord = null;
-            var failure: ?[]const u8 = null;
-            var failed_step: ?feature.Step = null;
-            var base: ?[]const u8 = null;
-            var sandbox: ?support.ActiveSandbox = null;
-            if (scenarioWorkdir(sc)) |wd| {
-                var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-                var d = try std.Io.Dir.cwd().openDir(io, wd, .{});
-                defer d.close(io);
-                const abs = try a.dupe(u8, buf[0..try d.realPath(io, &buf)]);
-                const repo = buf[0..try std.Io.Dir.cwd().realPathFile(io, ".", &buf)];
-                const bin = try std.fmt.allocPrint(a, "{s}/zig-out/bin/lasp", .{repo});
-                sandbox = .{ .cwd = abs, .bin = bin };
-                base = abs;
-            }
-            for (sc.steps) |step| {
-                if (try runFeatureStep(a, step, &last, base, sandbox)) |msg| {
-                    failure = msg;
-                    failed_step = step;
-                    break;
-                }
-            }
-            if (failure) |msg| {
-                const st = failed_step.?;
+            const result = try runScenario(a, io, sc);
+            if (result.failure) |msg| {
+                const st = result.failed_step.?;
                 try reportLine(parent, report, "FAIL {s}: Scenario \"{s}\": line {d}: {s} ({s}): {s}", .{ path, sc.name, st.line, keywordWord(st.effective), std.mem.trim(u8, std.mem.sliceTo(st.raw, '\n'), " \t\r"), msg });
                 summary.failed += 1;
             } else {
@@ -2180,6 +2223,75 @@ test "feature runner: checkWorkdirs rejects a directory that resolves outside te
     try std.testing.expect((try checkWorkdirs(io, .{ .path = "x.feature", .name = "x", .scenarios = &good })) == null);
 }
 
+fn expectPathGone(io: std.Io, path: ?[]const u8) !void {
+    const p = path orelse return error.TestExpectedScratchDirectory;
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, p, .{}));
+}
+fn loadScenarios(a: std.mem.Allocator, text: []const u8) ![]const feature.Scenario {
+    const parser = try feature.loadParser(a, try readWholeFile(std.testing.io, a, feature_grammar_path));
+    var diag: feature.LoadError = undefined;
+    const feat = feature.loadFeature(a, parser, "t.feature", text, &diag, .{ .version = build_options.version, .root = "/unused" }) catch |err| {
+        std.debug.print("load error {s} line {d}: {s}\n", .{ @tagName(diag.kind), diag.line, diag.text });
+        return err;
+    };
+    return feat.scenarios;
+}
+test "feature runner: scratch directories hold only inline files and are removed on every outcome" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    const scenarios = try loadScenarios(a,
+        \\Feature: scratch
+        \\  Scenario: passes
+        \\    Given a file "g.toml" with:
+        \\      """
+        \\      [[patterns]]
+        \\      type = "function"
+        \\      sequence = ["$name:identifier", "("]
+        \\      """
+        \\    When I run "parse - -g g.toml --names-only" with stdin:
+        \\      """
+        \\      foo()
+        \\      """
+        \\    Then stdout is "foo\n"
+        \\  Scenario: a later step fails
+        \\    Given a file "x.txt" with:
+        \\      """
+        \\      x
+        \\      """
+        \\    When I run "--version"
+        \\    Then the exit code is 7
+        \\  Scenario: nested name
+        \\    Given a file "a/b/c.txt" with:
+        \\      """
+        \\      c
+        \\      """
+        \\    Then a file "a/b/c.txt"
+        \\  Scenario: no repository links in the scratch directory
+        \\    Given a file "x.txt" with:
+        \\      """
+        \\      """
+        \\    Then a file "tests/features/gherkin.toml"
+        \\
+    );
+    try std.testing.expectEqual(@as(usize, 4), scenarios.len);
+    const pass = try runScenario(a, io, scenarios[0]);
+    try std.testing.expect(pass.failure == null);
+    try expectPathGone(io, pass.scratch_path);
+    const later = try runScenario(a, io, scenarios[1]);
+    try std.testing.expectEqualStrings("expected exit code 7, got 0", later.failure.?);
+    try std.testing.expectEqual(@as(usize, 20), later.failed_step.?.line);
+    try expectPathGone(io, later.scratch_path);
+    const nested = try runScenario(a, io, scenarios[2]);
+    try std.testing.expect(nested.failure == null);
+    try expectPathGone(io, nested.scratch_path);
+    const isolated = try runScenario(a, io, scenarios[3]);
+    try std.testing.expect(std.mem.startsWith(u8, isolated.failure.?, "path 'tests/features/gherkin.toml' not found"));
+    try expectPathGone(io, isolated.scratch_path);
+    // Two scratch directories are distinct.
+    try std.testing.expect(!std.mem.eql(u8, pass.scratch_path.?, later.scratch_path.?));
+}
 test "broken pipe: enclosing with early-closing reader exits cleanly" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);

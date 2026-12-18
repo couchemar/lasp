@@ -1236,7 +1236,19 @@ Feature: parse output framing
 
   # Engine overlapping-starts (F3): a position-rejected short pattern does not hide a longer one.
   Scenario: position-rejected terminal keeps a longer shared-prefix match alive (F3)
-    When I run "parse - -g tests/fixtures/grammars/overlap_pos_start.toml --jsonl" with stdin:
+    Given a file "grammar.toml" with:
+      """
+      [keywords]
+      structure = ["a", "b", "x"]
+      [[patterns]]
+      type = "short"
+      sequence = ["a"]
+      position = "start"
+      [[patterns]]
+      type = "long"
+      sequence = ["a", "b"]
+      """
+    When I run "parse - -g grammar.toml --jsonl" with stdin:
       """
       x a b
       """
@@ -1249,7 +1261,22 @@ Feature: parse output framing
 
   # Engine overlapping-starts (F4): a not-constraint-rejected short pattern does not hide a longer one.
   Scenario: constraint-rejected terminal keeps a longer shared-prefix match alive (F4)
-    When I run "parse - -g tests/fixtures/grammars/overlap_not_constraint.toml --jsonl" with stdin:
+    Given a file "grammar.toml" with:
+      """
+      [keywords]
+      structure = ["a", "b", "bad"]
+      [[patterns]]
+      type = "short"
+      sequence = ["a"]
+      [[patterns.constraints]]
+      type = "not"
+      depth = 1
+      values = ["bad"]
+      [[patterns]]
+      type = "long"
+      sequence = ["a", "b"]
+      """
+    When I run "parse - -g grammar.toml --jsonl" with stdin:
       """
       bad a b
       """
@@ -1323,5 +1350,86 @@ Feature: parse output framing
     And stdout is:
       """
       { "type": "ab", "start": 0, "end": 3, "line": 1, "confidence": 1.00, "col": 0 }
+      """
+    And stderr is empty
+  # Inline files: a source and a grammar written in the scenario, passed by bare name.
+  Scenario: inline source and grammar are passed by bare name
+    Given a file "grammar.toml" with:
+      """
+      [language]
+      name = "erlang"
+      [[patterns]]
+      type = "function"
+      sequence = ["identifier", "("]
+      """
+    And a file "a.erl" with:
+      """
+      foo() -> 1.
+      """
+    When I run "parse a.erl -g grammar.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      """
+    And stderr is empty
+  Scenario: inline file in a subdirectory
+    Given a file "grammar.toml" with:
+      """
+      [[patterns]]
+      type = "function"
+      sequence = ["identifier", "("]
+      """
+    And a file "src/deep/a.erl" with:
+      """
+      foo() -> 1.
+      """
+    When I run "parse src/deep/a.erl -g grammar.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0 }
+      """
+    And stderr is empty
+  Scenario: path-check steps see inline files
+    Given a file "grammar.toml" with:
+      """
+      [[patterns]]
+      type = "function"
+      sequence = ["$name:identifier", "("]
+      """
+    Then a file "grammar.toml"
+    And the grammar "grammar.toml"
+    When I run "parse - -g grammar.toml --names-only" with stdin:
+      """
+      foo()
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      foo
+      """
+    And stderr is empty
+  Scenario: [ROOT] names a shipped grammar from a scenario with inline files
+    Given a file "a.zig" with:
+      """
+      fn add(a: i32, b: i32) i32 { return a + b; }
+      """
+    When I run "parse a.zig -g [ROOT]/examples/grammars/zig.toml --node function --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      add
+      """
+    And stderr is empty
+  Scenario: [ROOT] works in a scenario without inline files
+    When I run "parse - -g [ROOT]/examples/grammars/zig.toml --node function --names-only" with stdin:
+      """
+      fn add(a: i32, b: i32) i32 { return a + b; }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      add
       """
     And stderr is empty

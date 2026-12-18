@@ -38,6 +38,31 @@ sequence = ["Then", "a", "file", "$path:dq"]
 [[patterns]]
 type = "step_file"
 sequence = ["And", "a", "file", "$path:dq"]
+[[patterns]]
+type = "step_file_inline"
+sequence = ["Given", "a", "file", "$path:dq", "with", ":", "$body:docstring"]
+[[patterns]]
+type = "step_file_inline"
+sequence = ["When", "a", "file", "$path:dq", "with", ":", "$body:docstring"]
+[[patterns]]
+type = "step_file_inline"
+sequence = ["Then", "a", "file", "$path:dq", "with", ":", "$body:docstring"]
+[[patterns]]
+type = "step_file_inline"
+sequence = ["And", "a", "file", "$path:dq", "with", ":", "$body:docstring"]
+# Error shape, not a vocabulary form: `with:` not followed by a docstring.
+[[patterns]]
+type = "step_file_inline_bare"
+sequence = ["Given", "a", "file", "$path:dq", "with", ":"]
+[[patterns]]
+type = "step_file_inline_bare"
+sequence = ["When", "a", "file", "$path:dq", "with", ":"]
+[[patterns]]
+type = "step_file_inline_bare"
+sequence = ["Then", "a", "file", "$path:dq", "with", ":"]
+[[patterns]]
+type = "step_file_inline_bare"
+sequence = ["And", "a", "file", "$path:dq", "with", ":"]
 
 [[patterns]]
 type = "step_grammar"

@@ -16,7 +16,22 @@ pub const Sandbox = struct {
     /// Absolute path of the binary under test (the child's cwd is not the repo root).
     bin: []u8,
 
+    pub const Options = struct {
+        /// Symlink the repo's `tests` and `examples` into the sandbox.
+        link_repo: bool,
+    };
+
     pub fn init(allocator: std.mem.Allocator) !Sandbox {
+        return initWith(allocator, .{ .link_repo = true });
+    }
+
+    /// A sandbox with no repository links: the `.feature` runner's scratch directory,
+    /// which holds only the files a Scenario declares.
+    pub fn initBare(allocator: std.mem.Allocator) !Sandbox {
+        return initWith(allocator, .{ .link_repo = false });
+    }
+
+    pub fn initWith(allocator: std.mem.Allocator, options: Options) !Sandbox {
         const io = std.testing.io;
         var tmp = std.testing.tmpDir(.{ .iterate = true });
         errdefer tmp.cleanup();
@@ -26,11 +41,11 @@ pub const Sandbox = struct {
         const repo = buf[0..try std.Io.Dir.cwd().realPathFile(io, ".", &buf)];
         const bin = try std.fmt.allocPrint(allocator, "{s}/zig-out/bin/lasp", .{repo});
         errdefer allocator.free(bin);
-        for ([_][]const u8{ "tests", "examples" }) |name| {
+        if (options.link_repo) for ([_][]const u8{ "tests", "examples" }) |name| {
             const target = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ repo, name });
             defer allocator.free(target);
             try tmp.dir.symLink(io, target, name, .{ .is_directory = true });
-        }
+        };
         return .{ .allocator = allocator, .tmp = tmp, .abs = abs, .bin = bin };
     }
 

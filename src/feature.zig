@@ -16,6 +16,7 @@ pub const Keyword = enum { given, when_, then, and_ };
 
 pub const StepForm = union(enum) {
     step_file: []const u8,
+    step_file_inline: struct { path: []const u8, body: []const u8 },
     step_grammar: []const u8,
     step_run: []const []const u8,
     step_run_stdin: struct { argv: []const []const u8, body: []const u8 },
@@ -35,7 +36,7 @@ pub const StepForm = union(enum) {
 };
 
 /// Build-time facts the decoder substitutes into inline expected text.
-pub const Env = struct { version: []const u8 };
+pub const Env = struct { version: []const u8, root: []const u8 };
 
 /// The Step_Form type names, derived from `StepForm` so the vocabulary has one source.
 pub const step_form_names = blk: {
@@ -84,6 +85,12 @@ pub const LoadErrorKind = enum {
     workdir_not_first,
     workdir_outside_fixtures,
     workdir_missing,
+    inline_file_duplicate,
+    inline_file_bad_name,
+    inline_file_no_docstring,
+    inline_file_after_run,
+    inline_file_with_workdir,
+    root_escape,
 };
 
 pub const LoadError = struct {
@@ -154,6 +161,7 @@ fn firstLine(s: []const u8) []const u8 {
 }
 
 pub const TextError = error{ OutOfMemory, BadEscape, UnknownPlaceholder };
+pub const ArgvError = error{ OutOfMemory, BadEscape, RootEscape };
 
 /// The value of a defined placeholder name, or null. One arm per name.
 fn placeholderValue(name: []const u8, env: Env) ?[]const u8 {
@@ -264,19 +272,85 @@ pub fn decodeDocstring(allocator: std.mem.Allocator, raw: []const u8, indent: ?[
 /// Splits `raw` on spaces and tabs (empty tokens dropped), then decodes each token with the
 /// Escape_Table (no placeholders). Decoded bytes are never split again. `bad` names the raw
 /// token of a `BadEscape`.
-pub fn decodeArgv(allocator: std.mem.Allocator, raw: []const u8, bad: *[]const u8) TextError![]const []const u8 {
+pub fn decodeArgv(allocator: std.mem.Allocator, raw: []const u8, env: Env, bad: *[]const u8) ArgvError![]const []const u8 {
     var out: std.ArrayList([]const u8) = .empty;
     errdefer out.deinit(allocator);
     var it = std.mem.tokenizeAny(u8, raw, " \t");
     while (it.next()) |tok| {
+        const root = rootPrefix(tok);
+        if (root == .misplaced) {
+            bad.* = tok;
+            return error.RootEscape;
+        }
+        const text = if (root == .leading) root.leading else tok;
         var unused: []const u8 = "";
-        const decoded = decodeTextDiag(allocator, tok, null, &unused) catch |e| {
-            if (e == error.BadEscape) bad.* = tok;
-            return e;
+        const decoded = decodeTextDiag(allocator, text, null, &unused) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadEscape => {
+                bad.* = tok;
+                return error.BadEscape;
+            },
+            error.UnknownPlaceholder => unreachable,
         };
-        try out.append(allocator, decoded);
+        if (root == .leading) {
+            if (!rootRestValid(decoded)) {
+                bad.* = tok;
+                return error.RootEscape;
+            }
+            try out.append(allocator, try std.mem.concat(allocator, u8, &.{ env.root, decoded }));
+        } else try out.append(allocator, decoded);
     }
     return out.toOwnedSlice(allocator);
+}
+
+const root_marker = "[ROOT]";
+
+/// Where an unescaped `[ROOT]` sits in `raw` (a `\` escapes the next byte, so `\[ROOT]`
+/// is literal). `leading` carries the text after a marker at the start; `misplaced` is a
+/// marker anywhere else, including a second one.
+fn rootPrefix(raw: []const u8) union(enum) { none, leading: []const u8, misplaced } {
+    var leading = false;
+    var i: usize = 0;
+    while (i < raw.len) {
+        if (raw[i] == '\\') {
+            i += 2;
+            continue;
+        }
+        if (std.mem.startsWith(u8, raw[i..], root_marker)) {
+            if (i != 0) return .misplaced;
+            leading = true;
+            i += root_marker.len;
+            continue;
+        }
+        i += 1;
+    }
+    return if (leading) .{ .leading = raw[root_marker.len..] } else .none;
+}
+
+/// The text after `[ROOT]`: empty, or `/` followed by segments that are not empty, `.`
+/// or `..`, with no backslash. A lexical check; symlinks are not resolved.
+fn rootRestValid(rest: []const u8) bool {
+    if (rest.len == 0) return true;
+    if (rest[0] != '/' or std.mem.indexOfScalar(u8, rest, '\\') != null) return false;
+    return segmentsClosed(rest[1..]);
+}
+
+/// True when every `/`-separated segment of `path` is non-empty and not `.` or `..`.
+fn segmentsClosed(path: []const u8) bool {
+    var it = std.mem.splitScalar(u8, path, '/');
+    while (it.next()) |seg| {
+        if (seg.len == 0 or std.mem.eql(u8, seg, ".") or std.mem.eql(u8, seg, "..")) return false;
+    }
+    return true;
+}
+
+/// A path-check path with `[ROOT]` expanded (the rest taken verbatim), or null on `root_escape`.
+fn expandRootPath(allocator: std.mem.Allocator, path: []const u8, env: Env) error{OutOfMemory}!?[]const u8 {
+    return switch (rootPrefix(path)) {
+        .none => path,
+        .misplaced => null,
+        .leading => |rest| if (rootRestValid(rest)) try std.mem.concat(allocator, u8, &.{ env.root, rest }) else null,
+    };
 }
 
 /// `path` must be `tests/fixtures/<one or more segments>`: no leading `/`, no empty, `.` or
@@ -287,12 +361,44 @@ pub fn validateWorkdir(path: []const u8) ?LoadErrorKind {
     if (!std.mem.startsWith(u8, path, prefix)) return .workdir_outside_fixtures;
     if (std.mem.indexOfScalar(u8, path, '\\') != null) return .workdir_outside_fixtures;
     const rest = path[prefix.len..];
-    if (rest.len == 0) return .workdir_outside_fixtures;
-    var it = std.mem.splitScalar(u8, rest, '/');
-    while (it.next()) |seg| {
-        if (seg.len == 0 or std.mem.eql(u8, seg, ".") or std.mem.eql(u8, seg, "..")) return .workdir_outside_fixtures;
-    }
+    if (rest.len == 0 or !segmentsClosed(rest)) return .workdir_outside_fixtures;
     return null;
+}
+
+/// An inline file name is relative and closed: not empty, no leading `/`, no empty, `.`
+/// or `..` segment, no backslash, no NUL and no `[ROOT]`. The scratch directory is fresh
+/// and holds only declared regular files, so such a name cannot leave it. Spaces are
+/// checked by the caller (`space_in_path`).
+pub fn validateInlineName(path: []const u8) ?LoadErrorKind {
+    if (path.len == 0 or path[0] == '/') return .inline_file_bad_name;
+    if (std.mem.indexOfAny(u8, path, "\\\x00") != null) return .inline_file_bad_name;
+    if (std.mem.indexOf(u8, path, root_marker) != null) return .inline_file_bad_name;
+    if (!segmentsClosed(path)) return .inline_file_bad_name;
+    return null;
+}
+
+/// True when `name` equals an earlier inline name or one is a directory prefix of the
+/// other (`a` and `a/b`): the only place the conflict rule is written.
+pub fn nameConflicts(existing: []const []const u8, name: []const u8) bool {
+    for (existing) |e| {
+        if (std.mem.eql(u8, e, name) or isDirPrefix(e, name) or isDirPrefix(name, e)) return true;
+    }
+    return false;
+}
+
+fn isDirPrefix(dir: []const u8, path: []const u8) bool {
+    return path.len > dir.len and std.mem.startsWith(u8, path, dir) and path[dir.len] == '/';
+}
+
+/// `decodeArgv` with its errors turned into load-error causes.
+fn argvOrInvalid(allocator: std.mem.Allocator, argv: []const u8, env: Env) error{OutOfMemory}!union(enum) { argv: []const []const u8, invalid: Invalid } {
+    var bad: []const u8 = "";
+    const toks = decodeArgv(allocator, argv, env, &bad) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadEscape => return .{ .invalid = .{ .kind = .bad_escape, .text = bad } },
+        error.RootEscape => return .{ .invalid = .{ .kind = .root_escape, .text = bad } },
+    };
+    return .{ .argv = toks };
 }
 
 fn invalid(kind: LoadErrorKind, text: []const u8) Decoded {
@@ -325,23 +431,36 @@ pub fn decodeForm(
     ev_end: usize,
     env: Env,
 ) error{OutOfMemory}!Decoded {
+    if (std.mem.eql(u8, type_name, "step_file_inline_bare")) {
+        const raw = capture(captures, "path") orelse return .unknown;
+        return invalid(.inline_file_no_docstring, raw);
+    }
     const tag = std.meta.stringToEnum(std.meta.Tag(StepForm), type_name) orelse return .unknown;
     switch (tag) {
         .step_file, .step_grammar => {
             const raw = capture(captures, "path") orelse return .unknown;
-            const path = unquote(raw) orelse return invalid(.unclosed_quote, raw);
-            if (std.mem.indexOfAny(u8, path, " \t") != null) return invalid(.space_in_path, path);
+            const verbatim = unquote(raw) orelse return invalid(.unclosed_quote, raw);
+            if (std.mem.indexOfAny(u8, verbatim, " \t") != null) return invalid(.space_in_path, verbatim);
+            const path = try expandRootPath(allocator, verbatim, env) orelse return invalid(.root_escape, verbatim);
             return .{ .form = if (tag == .step_file) .{ .step_file = path } else .{ .step_grammar = path } };
+        },
+        .step_file_inline => {
+            const raw_path = capture(captures, "path") orelse return .unknown;
+            const raw_body = capture(captures, "body") orelse return .unknown;
+            const path = unquote(raw_path) orelse return invalid(.unclosed_quote, raw_path);
+            if (std.mem.indexOfAny(u8, path, " \t") != null) return invalid(.space_in_path, path);
+            if (validateInlineName(path)) |kind| return invalid(kind, path);
+            if (!isFenced(raw_body)) return invalid(.unclosed_docstring, firstLine(raw_body));
+            const body = try decodeDocstring(allocator, raw_body, fenceIndent(source, ev_end, raw_body));
+            return .{ .form = .{ .step_file_inline = .{ .path = path, .body = body } } };
         },
         .step_run => {
             const raw = capture(captures, "argv") orelse return .unknown;
             const argv = unquote(raw) orelse return invalid(.unclosed_quote, raw);
             if (isBlank(argv)) return invalid(.empty_argv, raw);
-            var bad: []const u8 = "";
-            const toks = decodeArgv(allocator, argv, &bad) catch |e| switch (e) {
-                error.OutOfMemory => return error.OutOfMemory,
-                error.BadEscape => return invalid(.bad_escape, bad),
-                error.UnknownPlaceholder => unreachable,
+            const toks = switch (try argvOrInvalid(allocator, argv, env)) {
+                .argv => |t| t,
+                .invalid => |inv| return .{ .invalid = inv },
             };
             return .{ .form = .{ .step_run = toks } };
         },
@@ -351,11 +470,9 @@ pub fn decodeForm(
             const argv = unquote(raw_argv) orelse return invalid(.unclosed_quote, raw_argv);
             if (!isFenced(raw_body)) return invalid(.unclosed_docstring, firstLine(raw_body));
             if (isBlank(argv)) return invalid(.empty_argv, raw_argv);
-            var bad: []const u8 = "";
-            const toks = decodeArgv(allocator, argv, &bad) catch |e| switch (e) {
-                error.OutOfMemory => return error.OutOfMemory,
-                error.BadEscape => return invalid(.bad_escape, bad),
-                error.UnknownPlaceholder => unreachable,
+            const toks = switch (try argvOrInvalid(allocator, argv, env)) {
+                .argv => |t| t,
+                .invalid => |inv| return .{ .invalid = inv },
             };
             const body = try decodeDocstring(allocator, raw_body, fenceIndent(source, ev_end, raw_body));
             return .{ .form = .{ .step_run_stdin = .{ .argv = toks, .body = body } } };
@@ -543,8 +660,10 @@ fn checkQuoteClosureAndCrossLine(
         };
         if (std.mem.indexOfScalar(u8, span, '\n') != null) {
             var allowed = false;
-            const doc_type = std.mem.eql(u8, ev.type_name, "step_run_stdin") or std.mem.eql(u8, ev.type_name, "step_stdout_doc") or
-                std.mem.eql(u8, ev.type_name, "step_stderr_doc");
+            const doc_type = if (forms[idx]) |f| switch (f) {
+                .step_run_stdin, .step_stdout_doc, .step_stderr_doc, .step_file_inline => true,
+                else => false,
+            } else false;
             if (doc_type) {
                 if (capture(ev.captures, "body")) |body| {
                     if (body.len <= span.len and std.mem.endsWith(u8, span, body)) {
@@ -622,6 +741,9 @@ fn assembleFeature(
     var scenarios: std.ArrayList(Scenario) = .empty;
     var steps: std.ArrayList(Step) = .empty;
     var scenario_name: ?[]const u8 = null;
+    // Per-Scenario facts for the inline file checks.
+    var seen_run = false;
+    var inline_names: std.ArrayList([]const u8) = .empty;
     for (evs, 0..) |ev, idx| {
         if (isStructural(ev.type_name)) {
             const rest = std.mem.trim(u8, source[ev.end..lineEndAt(source, ev.end)], " \t\r");
@@ -633,6 +755,8 @@ fn assembleFeature(
                 if (feature_name == null) return fail(diag, path, ev.line, .missing_feature, rest);
                 if (scenario_name) |n| try scenarios.append(allocator, .{ .name = n, .steps = try steps.toOwnedSlice(allocator) });
                 scenario_name = rest;
+                seen_run = false;
+                inline_names.clearRetainingCapacity();
             }
             continue;
         }
@@ -645,9 +769,22 @@ fn assembleFeature(
             break :blk steps.items[steps.items.len - 1].effective;
         } else keyword;
         if (form == .step_workdir and steps.items.len != 0) return fail(diag, path, ev.line, .workdir_not_first, raw);
+        switch (form) {
+            .step_run, .step_run_stdin, .step_run_no_args => seen_run = true,
+            .step_file_inline => |f| {
+                const head = std.mem.trimEnd(u8, std.mem.sliceTo(raw, '\n'), " \t\r");
+                if (seen_run) return fail(diag, path, ev.line, .inline_file_after_run, head);
+                if (steps.items.len != 0 and steps.items[0].form.? == .step_workdir)
+                    return fail(diag, path, ev.line, .inline_file_with_workdir, head);
+                if (nameConflicts(inline_names.items, f.path)) return fail(diag, path, ev.line, .inline_file_duplicate, f.path);
+                try inline_names.append(allocator, f.path);
+            },
+            else => {},
+        }
         const doc: ?[]const u8 = switch (form) {
             .step_stdout_doc, .step_stderr_doc => |b| b,
             .step_run_stdin => |r| r.body,
+            .step_file_inline => |f| f.body,
             else => null,
         };
         try steps.append(allocator, .{ .keyword = keyword, .effective = effective, .line = ev.line, .raw = raw, .form = form, .doc = doc });

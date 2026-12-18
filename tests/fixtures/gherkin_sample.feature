@@ -120,3 +120,20 @@ Feature: Parse output framing
   Scenario: Working directory after Then
     Then the working directory "tests/fixtures/cwd/default_single"
     And stdout is empty
+  Scenario: Inline files
+    Given a file "a.toml" with:
+      """
+      [keywords]
+      """
+    When a file "b/c.toml" with:
+      """
+      x
+      """
+    Then a file "d.toml" with:
+      """
+      """
+    And a file "e.toml" with:
+      """
+      y
+      """
+    When I run "parse e.toml -g [ROOT]/examples/grammars/zig.toml"

@@ -6,7 +6,8 @@ Tests verify structural correctness: the parser's output must faithfully represe
 - Some modules still hold inline `test` blocks (see `backlog.md`). Keep new tests in siblings.
 - `main.zig` is the single test module root (see `build.zig`). Its unnamed test blocks (`refAllDecls` plus explicit `_ = @import(...)` lines, including `main_test.zig` and each `*_test.zig`) discover tests. A new `*_test.zig` must be registered there; `src/test_registration_test.zig` enforces it in `zig build test` and fails naming the missing import.
 - CLI integration tests (spawning `lasp`, `Sandbox` temp dirs) live in `src/main_test.zig`. Shared fixtures (`Sandbox`, `runLasp*`, `makeParseDirFixture`, ...) live in `src/test_support.zig`.
-- Black-box CLI behavior belongs in `tests/features/*.feature`, one file per command. Scenarios never write files. Tests that write files, close a pipe early (EPIPE), pass an argument with a space, need an absolute path, or loop over many generated grammars stay in Zig.
+- Black-box CLI behavior belongs in `tests/features/*.feature`, one file per command. Scenarios never write tracked files: the input files a scenario needs can be inline files (`Given a file "<name>" with:` plus a docstring), which the runner writes into a per-scenario scratch directory and removes afterwards, and `[ROOT]` names repository files by absolute path. Tests that observe files after the run, close a pipe early (EPIPE), pass an argument with a space, or loop over many generated grammars stay in Zig.
+- Fixture migration is lazy: a change that touches a scenario may move its single-use fixture inline. Do not bulk-migrate, and keep a fixture that something else still names.
 - Zig 0.16: `std.testing.io` provides an `Io` instance. API patterns are in `zig-conventions.md`.
 - Test edge cases: empty input, single token, unclosed delimiters, incomplete patterns, malformed grammars.
 
@@ -52,6 +53,7 @@ test "property: my property" {
 - `tests/fixtures/grammars/`: test grammars, including intentionally invalid ones (`malformed.toml`, `invalid_position.toml`, `bad_prior.toml`).
 - `examples/grammars/`: shipped `zig.toml`, `erlang.toml`.
 - Include intentionally broken or partial code for robustness tests, and grammars crafted for edge cases.
+- A small source or grammar used by one scenario can live in the scenario as an inline file instead of under `tests/fixtures/` (`AGENT_USAGE.md`, "Inline files, scratch directory and `[ROOT]`").
 
 ## Verification budget
 

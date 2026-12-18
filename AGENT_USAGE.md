@@ -1265,7 +1265,7 @@ Not implemented yet: the noise penalty is not wired into the engine, and a score
 
 CLI behavior is pinned by Gherkin-style scenarios in `tests/features/*.feature`. They run under `zig build test`, parsed in-process by LASP itself with `tests/features/gherkin.toml`, and each `When` step spawns `zig-out/bin/lasp`, from the repository root unless the scenario names a working directory (see "Working directory"). A failed scenario, a load error, or an unknown step fails the test step. Adding a `.feature` file needs no change to `build.zig`.
 
-This section is the authoritative list of the vocabulary. The vocabulary is closed: a line that matches none of the seventeen forms below is a load error. `zig build test` installs a fresh `zig-out/bin/lasp` before the scenarios run.
+This section is the authoritative list of the vocabulary. The vocabulary is closed: a line that matches none of the eighteen forms below is a load error. `zig build test` installs a fresh `zig-out/bin/lasp` before the scenarios run.
 
 ### Files and layout
 
@@ -1281,6 +1281,7 @@ Any step keyword (`Given`, `When`, `Then`, `And`) can lead any form. The keyword
 | Form | Example |
 |------|---------|
 | file exists | `Given a file "tests/fixtures/sample.zig"` |
+| inline file | `Given a file "grammar.toml" with:` followed by a docstring |
 | grammar exists | `Given the grammar "examples/grammars/zig.toml"` |
 | run | `When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml"` |
 | run with stdin | `When I run "parse - -g examples/grammars/zig.toml" with stdin:` followed by a docstring |
@@ -1300,9 +1301,9 @@ Any step keyword (`Given`, `When`, `Then`, `And`) can lead any form. The keyword
 
 Semantics:
 
-- The two `a file` and `the grammar` steps only check that the path exists. Steps run in written order, and the first failing step ends the scenario.
+- The `a file` (without `with:`) and `the grammar` steps only check that the path exists. Steps run in written order, and the first failing step ends the scenario.
 - `I run` spawns the binary with empty stdin. `I run with no arguments` spawns it with an empty argument list and empty stdin, and records its result like `I run`. `I run ""` stays a load error (`empty_argv`). The exit code is asserted only when the scenario has an exit-code step. Stdout and stderr are compared as raw bytes: `is` means byte-equal, `contains` means a substring, `does not contain` means the text does not occur (the empty text is a load error, `empty_text`). `stderr is` and `stderr is:` compare the whole stream, like their stdout counterparts.
-- Scenarios observe argv, stdin, exit code, stdout and stderr only. They never create, change or delete files. Without a working-directory step the working directory is the repository root.
+- Scenarios observe argv, stdin, exit code, stdout and stderr only. The runner creates scratch files for inline files and removes them after the scenario; the binary under test sees them as ordinary files. The repository's tracked files are never created, changed or deleted. Without a working-directory step or an inline file the working directory is the repository root.
 
 ### Quoting and escapes
 
@@ -1315,8 +1316,8 @@ Semantics:
 
 `[VERSION]` in inline expected text stands for the version string of the test build (the same value `build.zig` embeds, so `Then stdout is "lasp [VERSION]\n"` holds for released and dev builds alike). It is a redaction marker, not a wildcard: it is replaced by one fixed string before the byte comparison.
 
-- It applies to inline expected text only. Argv, paths and docstrings are taken verbatim.
-- Any other uppercase `[NAME]` is a load error (`unknown_placeholder`). A bracket group that is not marker-shaped (`[1, 2]`, `[]`, `["a"]`, `[name]`, `[Version]`) stays literal.
+- It applies to inline expected text only. Argv, paths and docstrings are taken verbatim, apart from the `[ROOT]` path marker (below).
+- Any other uppercase `[NAME]`, `[ROOT]` included, is a load error (`unknown_placeholder`). A bracket group that is not marker-shaped (`[1, 2]`, `[]`, `["a"]`, `[name]`, `[Version]`) stays literal.
 - To write the literal text `[VERSION]`, escape the bracket: `\[VERSION]`.
 
 ### Working directory
@@ -1328,6 +1329,20 @@ Semantics:
 - Before a file runs, the directory must exist and its real path (symlinks resolved) must lie inside the real path of `tests/fixtures`. Otherwise the file reports `workdir_missing` and its scenarios do not run.
 - `a file` and `the grammar` paths, and the paths in `I run` arguments, resolve against the working directory. In a scenario with one, write them relative to it.
 - The directories are tracked fixtures and are read-only. The runner changes the working directory of the child process only.
+- A scenario with a working directory cannot declare inline files (`inline_file_with_workdir`). Inline files can create `.lasp/grammars/...` themselves.
+### Inline files, scratch directory and `[ROOT]`
+`Given a file "<name>" with:` followed by a docstring declares an inline file. Its content is the decoded docstring (the docstring rules above, no escapes); the runner writes exactly those bytes.
+- A scenario that declares inline files runs in a fresh scratch directory: the runner creates it at the first inline file, writes each file at its step (parent directories included, so `.lasp/grammars/x.toml` works), runs every `I run` step with it as the working directory, and removes it after the scenario, whether the scenario passes or fails. It lives in the build cache, outside the tracked tree, and holds only the declared files: no `tests` or `examples` link.
+- `<name>` is a relative path inside the scratch directory: not empty, no leading `/`, no empty, `.` or `..` segment, no backslash, no NUL byte, no `[ROOT]` (`inline_file_bad_name`), no space (`space_in_path`). Use bare relative names; the binary prints them as given, so output does not depend on where the scratch directory is.
+- Inline file steps come before the scenario's first `I run` step (`inline_file_after_run`). Two inline files of one scenario cannot share a name, and one name cannot be a directory of another (`a` and `a/b`): `inline_file_duplicate`.
+- `a file` and `the grammar` steps resolve relative paths against the scratch directory, so they can check an inline file.
+- A docstring cannot hold a line of `"""`; content that needs one stays a tracked fixture.
+- Creating the scratch directory or writing a file can fail at run time; the scenario then reports `FAIL` with the cause.
+
+`[ROOT]` is a path marker for the repository root (the absolute path of the directory `zig build test` runs in). It names repository files from any scenario, with or without inline files: `-g [ROOT]/examples/grammars/zig.toml`.
+- It is recognized only as the first bytes of an `I run` argument or of an `a file` / `the grammar` path, followed by the end of the text or `/`. The rest has no empty, `.` or `..` segment and no backslash. An unescaped `[ROOT]` anywhere else in argv or in such a path, and a rest that breaks these rules, is `root_escape`. The check is lexical and does not resolve symlinks.
+- `\[ROOT]` in argv is the literal text `[ROOT]`. `[VERSION]` stays literal in argv.
+- `[ROOT]` is never expanded in expected output, docstrings or stdin. In expected text it is `unknown_placeholder`. A scenario whose output would echo a `[ROOT]` path asserts the path-free part with `contains`, or puts the file inline under a bare name.
 
 ### Fixture layout
 
@@ -1361,6 +1376,12 @@ A load error names the file, the line and the offending text, and the file's sce
 | `workdir_not_first` | a working-directory step that is not the first step of its scenario, or a second one |
 | `workdir_outside_fixtures` | a working-directory path that is not `tests/fixtures/<segments>` |
 | `workdir_missing` | a working directory that does not exist, is not a directory, or resolves outside `tests/fixtures` |
+| `inline_file_duplicate` | a second inline file with the same name in one scenario, or a name that is a directory of another (`a` and `a/b`) |
+| `inline_file_bad_name` | an inline file name that is empty, absolute, has an empty, `.` or `..` segment, a backslash, a NUL byte or `[ROOT]` |
+| `inline_file_no_docstring` | `a file "<name>" with:` not followed by a docstring |
+| `inline_file_after_run` | an inline file step after the scenario's first `I run` step |
+| `inline_file_with_workdir` | an inline file in a scenario with a working directory |
+| `root_escape` | `[ROOT]` that is not at the start of an argument or path, or is followed by something other than `/` and closed segments |
 
 ### Report
 
@@ -1378,7 +1399,8 @@ A `FAIL` line names the file, the scenario, the step line, the step's effective 
 
 - Every bug fix or CLI behavior change adds or updates a scenario in the file for that command. A bug-fix scenario is written first and must fail before the fix.
 - Take expected output from the freshly built `zig-out/bin/lasp`, and check it by hand against the fixture.
-- Behavior the vocabulary cannot observe stays a Zig test: a closed stdout pipe (EPIPE), a file written during the test, an argument that contains a space, and an absolute path (there is no repository-root placeholder).
+- Behavior the vocabulary cannot observe stays a Zig test: a closed stdout pipe (EPIPE), a file the binary writes or the contents of a file after the run, and an argument that contains a space. Input files are inline files; an absolute repository path is `[ROOT]`.
+- Migration is lazy: when a change touches a scenario that names a single-use fixture, it may move that fixture inline. Do not bulk-migrate scenarios, and keep a fixture that something else still names.
 - Run: `zig build test`. The scenarios spawn `zig-out/bin/lasp`, and the test step installs a fresh copy first.
 - Run only the scenarios: `zig build features`. It installs a fresh `zig-out/bin/lasp`, runs only the scenario runner, and prints one stderr line per passing Scenario before the summary line. `zig build test` prints the summary line and any `FAIL` or `LOAD ERROR` lines, but no `PASS` lines. The step exits non-zero on a failed Scenario or a load error.
 
