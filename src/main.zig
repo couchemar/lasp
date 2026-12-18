@@ -51,7 +51,7 @@ pub fn main(init: std.process.Init) !void {
 
     // 4. Stdout setup
     var stdout_buffer: [4096]u8 = undefined;
-    var stdout_writer = std.Io.File.stdout().writer(io, &stdout_buffer);
+    var stdout_writer = output.stdoutWriter(std.Io.File.stdout(), io, &stdout_buffer);
     const stdout = &stdout_writer.interface;
 
     run(io, allocator, parsed, stdout) catch |err| switch (err) {

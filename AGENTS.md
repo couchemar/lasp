@@ -211,7 +211,7 @@ $L parse tests/fixtures/sample.erl -g examples/grammars/erlang.toml | head    # 
 
 - Main: `pub fn main(init: std.process.Init) !void` receives `init.io` for I/O
 - File I/O: `std.Io.Dir.cwd().openFile(io, path, .{})`, `file.reader(io, &buffer)`
-- Stdout: `std.Io.File.stdout().writer(io, &buffer)`
+- Stdout: `std.Io.File.stdout().writerStreaming(io, &buffer)` (through `output.stdoutWriter`); the positional `writer` starts at offset 0 and overwrites a redirected file
 - Arena: `std.heap.ArenaAllocator.init(std.heap.page_allocator)` (no wrapper needed)
 - Args: `std.process.Args.Iterator.initAllocator(init.minimal.args, allocator)`
 - Child processes: `std.process.run(allocator, io, .{ .argv = ... })` or `std.process.spawn(io, .{ ... })`

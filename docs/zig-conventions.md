@@ -54,7 +54,7 @@
 ## Zig 0.16 API Patterns
 - Main: `pub fn main(init: std.process.Init) !void` receives `init.io` for I/O
 - File I/O: `std.Io.Dir.cwd().openFile(io, path, .{})`, `file.reader(io, &buffer)`
-- Stdout: `std.Io.File.stdout().writer(io, &buffer)`
+- Stdout: `std.Io.File.stdout().writerStreaming(io, &buffer)` (through `output.stdoutWriter`); the positional `writer` starts at offset 0 and overwrites a redirected file
 - Arena: `std.heap.ArenaAllocator.init(std.heap.page_allocator)` (no wrapping needed)
 - Args: `std.process.Args.Iterator.initAllocator(init.minimal.args, allocator)`
 - Fatal: `std.process.fatal("{s}", .{msg})` (noreturn, no need for explicit exit)

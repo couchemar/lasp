@@ -437,16 +437,6 @@ lasp query function src --grammar-dir grammars --tokens      # error: unrecogniz
 **Why it matters**: tokens are the input of any external grammar-authoring or analysis script. Severity: medium for directory tokens, low for the other two.
 **Open choices**: directory `--tokens` alone, or also events and tokens in one run (a new output mode); one record per grammar when several grammars match a file; the flag name for token text, and whether stdin needs it; whether `query` and `enclosing` adopt the `parse-dir` message (changes documented wording and scenarios) or stay as documented.
 
-### Stdout redirected to a non-empty file is overwritten from offset 0
-**Type**: bug (silent output corruption).
-**Problem**: `lasp` creates its stdout writer with `std.Io.File.stdout().writer(...)`. For a regular file that writer is positional and starts at offset 0 instead of the descriptor's current offset, so earlier bytes in the file are overwritten. Pipes and terminals are unaffected, which hides it. Reproducer:
-```
-( echo "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; lasp parse num.erl -g num.toml --format '{name}'; echo after ) > r.txt
-cat r.txt
-```
-Wrong: `a`, `b`, `c`, `d`, then the tail `AAAAAAAAAAAAAAAAAAAAAAA` of the header (the first bytes were overwritten), then `after`. Expected: the header line first, then `a`..`d`, then `after`. Any wrapper that captures several commands into one file hits it.
-**Why it matters**: output is lost or jumbled with exit code 0. Severity: medium.
-**Open choices**: how the fix is guarded (a Scenario cannot see it, because scenarios observe stdout through a pipe; options are a runner step that pre-fills a file for stdout, or a Zig test with a temp file); whether other commands that write to a caller-chosen stream need the same check. Zig 0.16 offers `File.writerStreaming`.
 
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 

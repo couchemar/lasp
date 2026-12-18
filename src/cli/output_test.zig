@@ -25,6 +25,26 @@ test "broken pipe classifier: BrokenPipe cleans, others stay fatal" {
     try std.testing.expect(!shouldCleanExitOnWriteFailed(null));
 }
 
+// F9: stdout redirected to a non-empty regular file must continue at the
+// descriptor's offset, not overwrite from offset 0.
+test "stdoutWriter appends after existing bytes in a regular file" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try tmp.dir.createFile(io, "out.txt", .{ .read = true });
+    defer file.close(io);
+    var head_buf: [16]u8 = undefined;
+    var head = file.writerStreaming(io, &head_buf);
+    try head.interface.writeAll("AAAAAAAAAA\n");
+    try head.interface.flush();
+    var buf: [16]u8 = undefined;
+    var w = output.stdoutWriter(file, io, &buf);
+    try w.interface.writeAll("bcd\n");
+    try w.interface.flush();
+    var read_buf: [64]u8 = undefined;
+    const n = try file.readPositionalAll(io, &read_buf, 0);
+    try testing.expectEqualStrings("AAAAAAAAAA\nbcd\n", read_buf[0..n]);
+}
 test "output.write events: wrapped adds one newline, jsonl adds none" {
     const list = [_]events.StructuralEvent{ testEvent("a"), testEvent("b") };
     const p: Payload = .{ .events = .{ .list = &list, .opts = .{} } };

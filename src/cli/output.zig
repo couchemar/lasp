@@ -88,3 +88,10 @@ fn finishWrapped(stdout: *std.Io.Writer) !void {
 pub fn shouldCleanExitOnWriteFailed(cause: ?std.Io.File.Writer.Error) bool {
     return if (cause) |c| c == error.BrokenPipe else false;
 }
+/// The writer for the process's standard output. Streaming, never positional:
+/// when stdout is a regular file (`>`, `>>`, a shared log), a positional writer
+/// starts at offset 0 and overwrites what is already there, while a streaming
+/// writer continues at the descriptor's current offset.
+pub fn stdoutWriter(file: std.Io.File, io: std.Io, buffer: []u8) std.Io.File.Writer {
+    return file.writerStreaming(io, buffer);
+}
