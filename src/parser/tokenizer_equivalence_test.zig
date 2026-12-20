@@ -2,6 +2,7 @@
 //! Preset; tokens are ordered and in bounds. The Preset's behavior is
 //! also pinned by the characterization scenarios, the tokenizer
 //! properties and the token_parts oracle properties.
+const preset_comments_helper = @import("../grammar/preset_comments_test_helpers.zig");
 const std = @import("std");
 const testing = std.testing;
 const ta = @import("../grammar/toml_access.zig");
@@ -33,7 +34,7 @@ test "corpus: every repository file tokenizes with the Preset, tokens ordered an
     const a = arena.allocator();
     const preset = try loadPresetVocab(a);
     const keyword_tables = [_]?[]const []const u8{ null, &.{ "fn", "return", "add", "module" } };
-    const comment_configs = [_]types.CommentConfig{ .default, .none };
+    const comment_configs = [_]types.CommentConfig{ preset_comments_helper.presetComments(), .none };
     var files: std.ArrayList([]const u8) = .empty;
     try collectFiles(a, "src", &files);
     try collectFiles(a, "tests/fixtures", &files);

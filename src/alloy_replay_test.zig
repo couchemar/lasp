@@ -22,6 +22,7 @@ const events = @import("parser/events.zig");
 const hints = @import("regions/hints.zig");
 const loader = @import("grammar/loader.zig");
 const regions_cmd = @import("cli/regions_cmd.zig");
+const schema = @import("grammar_schema");
 const std = @import("std");
 const tokenizer = @import("parser/tokenizer.zig");
 const types = @import("regions/types.zig");
@@ -46,6 +47,8 @@ const Kind = enum {
     automaton_skip_terminal,
     automaton_skip_shadowing,
     engine_cursor_expected,
+    grammar_schema_mutant,
+    grammar_schema_witness,
 };
 
 const Case = struct { model: []const u8, name: []const u8, kind: Kind };
@@ -74,6 +77,15 @@ const cases = [_]Case{
     .{ .model = "engine_cursor", .name = "witnessRewindFindsInnerMatch", .kind = .engine_cursor_expected },
     .{ .model = "engine_cursor", .name = "MutantNoEofRewindDropsTailMatch", .kind = .engine_cursor_expected },
     .{ .model = "engine_cursor", .name = "MutantCurrentPrefixRejectDropsLonger", .kind = .engine_cursor_expected },
+    .{ .model = "grammar_schema", .name = "MutantNoDefaultFitsKind", .kind = .grammar_schema_mutant },
+    .{ .model = "grammar_schema", .name = "MutantNoPresetListing", .kind = .grammar_schema_mutant },
+    .{ .model = "grammar_schema", .name = "MutantNoRequiredHasNoDefault", .kind = .grammar_schema_mutant },
+    .{ .model = "grammar_schema", .name = "MutantNoExtendOnNamedList", .kind = .grammar_schema_mutant },
+    .{ .model = "grammar_schema", .name = "MutantNoReplaceRowsHaveAbsent", .kind = .grammar_schema_mutant },
+    .{ .model = "grammar_schema", .name = "witnessCommentsReplace", .kind = .grammar_schema_witness },
+    .{ .model = "grammar_schema", .name = "witnessIntegerRowWithDefault", .kind = .grammar_schema_witness },
+    .{ .model = "grammar_schema", .name = "witnessNamedListExtendFromPreset", .kind = .grammar_schema_witness },
+    .{ .model = "grammar_schema", .name = "witnessBooleanRowWithDefault", .kind = .grammar_schema_witness },
 };
 
 fn expect(ok: bool, comptime fmt: []const u8, args: anytype) error{ReplayMismatch}!void {
@@ -1236,8 +1248,168 @@ fn replayEngineCursorExpected(a: std.mem.Allocator, inst: alloy.Instance) !void 
     }
 }
 
-fn replay(arena: std.mem.Allocator, kind: Kind, inst: alloy.Instance) !void {
-    switch (kind) {
+fn skKind(atom: []const u8) !schema.ValueKind {
+    if (std.mem.startsWith(u8, atom, "KString$")) return .string;
+    if (std.mem.startsWith(u8, atom, "KStrings$")) return .string_array;
+    if (std.mem.startsWith(u8, atom, "KBool$")) return .boolean;
+    if (std.mem.startsWith(u8, atom, "KInt$")) return .integer;
+    if (std.mem.startsWith(u8, atom, "KNumber$")) return .number;
+    if (std.mem.startsWith(u8, atom, "KTable$")) return .table;
+    if (std.mem.startsWith(u8, atom, "KTableArray$")) return .table_array;
+    return alloy.invalid("unknown SKind atom: {s}", .{atom});
+}
+
+fn defaultForKind(k: schema.ValueKind) schema.Default {
+    return switch (k) {
+        .string => .{ .string = "" },
+        .string_array => .{ .strings = &.{} },
+        .boolean => .{ .boolean = false },
+        .integer => .{ .integer = 0 },
+        .number => .{ .number = 0 },
+        .table, .table_array, .array, .removed => .none,
+    };
+}
+
+fn mismatchDefault(k: schema.ValueKind) schema.Default {
+    return switch (k) {
+        .string, .string_array, .table, .table_array => .{ .integer = 0 },
+        else => .{ .string = "__mismatch__" },
+    };
+}
+
+fn atomIsTrue(inst: alloy.Instance, atom: []const u8, field: []const u8) !bool {
+    return std.mem.eql(u8, try alloy.one(inst, atom, field), "True$0");
+}
+/// The `schema.KeyRow` of an `SRow` atom. A row the model marks `presetOk`
+/// is appended to `listed`; `dpreset` becomes the `.preset` default, so the
+/// real validator, not this builder, decides whether the listing is lawful.
+fn schemaRow(a: std.mem.Allocator, inst: alloy.Instance, atom: []const u8, table_id: []const u8, name: []const u8, listed: *std.ArrayList(schema.PresetRow)) !schema.KeyRow {
+    const rk = try skKind(try alloy.one(inst, atom, "rk"));
+    const dval = try alloy.lone(inst, atom, "dval");
+    if (try atomIsTrue(inst, atom, "presetOk")) try listed.append(a, .{ .table = table_id, .key = name });
+    const merge_atom = try alloy.one(inst, atom, "rmerge");
+    const merge: schema.Merge = if (std.mem.startsWith(u8, merge_atom, "MExtend"))
+        .extend
+    else if (std.mem.startsWith(u8, merge_atom, "MReplace"))
+        .replace
+    else
+        .override;
+    // A default of the instance's value kind may mismatch the row kind; the validator must catch it.
+    const def: schema.Default = if (try atomIsTrue(inst, atom, "dpreset"))
+        (if (dval != null) mismatchDefault(rk) else .preset)
+    else if (dval) |d|
+        defaultForKind(try skKind(try alloy.one(inst, d, "vk")))
+    else
+        .none;
+    return .{
+        .name = name,
+        .path = try std.fmt.allocPrint(a, "[{s}] {s}", .{ table_id, name }),
+        .kind = rk,
+        .doc = "d",
+        .default = def,
+        .merge = merge,
+        .missing = if (try atomIsTrue(inst, atom, "required")) "MissingPatterns" else "",
+    };
+}
+/// The Schema_Table the model instance stands for, and the rows it lists as Preset-backed.
+const SchemaBuild = struct { tables: []const schema.Table, listed: []const schema.PresetRow };
+fn buildSchemaTables(a: std.mem.Allocator, inst: alloy.Instance) !SchemaBuild {
+    var listed: std.ArrayList(schema.PresetRow) = .empty;
+    const table_atoms = try alloy.atomsWithPrefix(a, inst, "STable$");
+    var out: std.ArrayList(schema.Table) = .empty;
+    for (table_atoms, 0..) |tatom, ti| {
+        const row_atoms = try alloy.many(a, inst, tatom, "rows");
+        const rows = try a.alloc(schema.KeyRow, row_atoms.len);
+        const table_id = try std.fmt.allocPrint(a, "t{d}", .{ti});
+        for (row_atoms, rows, 0..) |atom, *rout, i| {
+            const name = try std.fmt.allocPrint(a, "r{d}_{d}", .{ ti, i });
+            rout.* = try schemaRow(a, inst, atom, table_id, name, &listed);
+        }
+        const tm = try alloy.one(inst, tatom, "tmerge");
+        const tmerge: schema.Merge = if (std.mem.startsWith(u8, tm, "MReplace")) .replace else if (std.mem.startsWith(u8, tm, "MExtend")) .extend else .override;
+        // Encode table merge as a parent section row so validateTables can see replace_row_not_absent.
+        // Also keep the child table for cross-table validation.
+        try out.append(a, .{
+            .id = try std.fmt.allocPrint(a, "t{d}", .{ti}),
+            .header = try std.fmt.allocPrint(a, "[t{d}]", .{ti}),
+            .keys = rows,
+        });
+        // Parent wrapper: a section row with merge=tmerge pointing to this child table.
+        const parent_rows = try a.alloc(schema.KeyRow, 1);
+        parent_rows[0] = .{
+            .name = try std.fmt.allocPrint(a, "t{d}", .{ti}),
+            .path = try std.fmt.allocPrint(a, "t{d}", .{ti}),
+            .kind = .table,
+            .err = "WrongValueType",
+            .doc = "d",
+            .default = .none,
+            .merge = tmerge,
+            .missing = "",
+        };
+        try out.append(a, .{
+            .id = try std.fmt.allocPrint(a, "p{d}", .{ti}),
+            .header = try std.fmt.allocPrint(a, "[p{d}]", .{ti}),
+            .keys = parent_rows,
+        });
+    }
+
+    // Orphan rows (not in any STable.rows) - mutants may produce a lone bad row atom.
+    const all_rows = try alloy.atomsWithPrefix(a, inst, "SRow$");
+    var orphan_atoms: std.ArrayList([]const u8) = .empty;
+    for (all_rows) |ratom| {
+        var in_table = false;
+        for (table_atoms) |tatom| {
+            const trows = try alloy.many(a, inst, tatom, "rows");
+            for (trows) |tr| {
+                if (std.mem.eql(u8, tr, ratom)) {
+                    in_table = true;
+                    break;
+                }
+            }
+            if (in_table) break;
+        }
+        if (!in_table) try orphan_atoms.append(a, ratom);
+    }
+    if (orphan_atoms.items.len > 0) {
+        const rows = try a.alloc(schema.KeyRow, orphan_atoms.items.len);
+        for (orphan_atoms.items, rows, 0..) |atom, *rout, i| {
+            const name = try std.fmt.allocPrint(a, "or{d}", .{i});
+            rout.* = try schemaRow(a, inst, atom, "orphan", name, &listed);
+        }
+        try out.append(a, .{ .id = "orphan", .header = "[orphan]", .keys = rows });
+    }
+
+    return .{ .tables = out.items, .listed = listed.items };
+}
+
+fn schemaProblemKindForMutant(name: []const u8) ?schema.ProblemKind {
+    if (std.mem.eql(u8, name, "MutantNoDefaultFitsKind")) return .default_kind_mismatch;
+    if (std.mem.eql(u8, name, "MutantNoRequiredHasNoDefault")) return .required_has_default;
+    if (std.mem.eql(u8, name, "MutantNoExtendOnNamedList")) return .extend_not_named_list;
+    if (std.mem.eql(u8, name, "MutantNoReplaceRowsHaveAbsent")) return .replace_row_not_absent;
+    if (std.mem.eql(u8, name, "MutantNoPresetListing")) return .preset_listing_mismatch;
+    return null;
+}
+
+/// A Mutant counterexample must be rejected by the real validator with the
+/// `ProblemKind` of the check the Mutant disables; a Witness must be accepted.
+fn replayGrammarSchemaMutant(a: std.mem.Allocator, inst: alloy.Instance, name: []const u8) !void {
+    const want = schemaProblemKindForMutant(name) orelse return alloy.invalid("unknown grammar_schema mutant: {s}", .{name});
+    const built = try buildSchemaTables(a, inst);
+    const p = schema.validateTablesListing(built.tables, built.listed) orelse
+        return expect(false, "grammar_schema mutant {s}: expected {s} but validator accepted", .{ name, @tagName(want) });
+    try expect(p.kind == want, "grammar_schema mutant {s}: got {s} want {s}", .{ name, @tagName(p.kind), @tagName(want) });
+}
+
+fn replayGrammarSchemaWitness(a: std.mem.Allocator, inst: alloy.Instance, name: []const u8) !void {
+    const built = try buildSchemaTables(a, inst);
+    if (schema.validateTablesListing(built.tables, built.listed)) |p| {
+        return expect(false, "grammar_schema witness {s}: rejected as {s} on table {s} key {s}", .{ name, @tagName(p.kind), p.table, p.key });
+    }
+}
+
+fn replay(arena: std.mem.Allocator, case: Case, inst: alloy.Instance) !void {
+    switch (case.kind) {
         .enclosing_masks => try replayEnclosingMasks(arena, inst),
         .inner_contains => try replayInnerContains(arena, inst),
         .inner_orders_distinct => try replayInnerOrdersDistinct(arena, inst),
@@ -1253,6 +1425,8 @@ fn replay(arena: std.mem.Allocator, kind: Kind, inst: alloy.Instance) !void {
         .automaton_skip_terminal => try replayAutomatonSkipTerminal(arena, inst),
         .automaton_skip_shadowing => try replayAutomatonSkipShadowing(arena, inst),
         .engine_cursor_expected => try replayEngineCursorExpected(arena, inst),
+        .grammar_schema_mutant => try replayGrammarSchemaMutant(arena, inst, case.name),
+        .grammar_schema_witness => try replayGrammarSchemaWitness(arena, inst, case.name),
     }
 }
 
@@ -1264,7 +1438,7 @@ test "alloy replay: every pinned instance agrees with the real code" {
         var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
         defer arena.deinit();
         const a = arena.allocator();
-        const ok = if (readInstance(a, case)) |inst| replay(a, case.kind, inst) else |err| err;
+        const ok = if (readInstance(a, case)) |inst| replay(a, case, inst) else |err| err;
         ok catch |err| {
             std.debug.print("replay of {s}/{s} failed: {s}\n", .{ case.model, case.name, @errorName(err) });
             failed += 1;
@@ -1281,7 +1455,7 @@ test "alloy replay: the instances directory holds exactly the replayed files" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    for ([_][]const u8{ "intervals", "token_vocab", "automaton", "engine_cursor" }) |model| {
+    for ([_][]const u8{ "intervals", "token_vocab", "automaton", "engine_cursor", "grammar_schema" }) |model| {
         var wanted: usize = 0;
         for (cases) |case| {
             if (std.mem.eql(u8, case.model, model)) wanted += 1;
@@ -1334,9 +1508,9 @@ test "negative control: the enclosing replay rejects a wrong innermost event" {
     defer arena.deinit();
     const a = arena.allocator();
     const inst = try readInstance(a, cases[0]);
-    try replay(a, cases[0].kind, inst);
+    try replay(a, cases[0], inst);
     try tamperSkolem(inst, "u", try alloy.skolem(inst, "c"));
-    try std.testing.expectError(error.ReplayMismatch, replay(a, cases[0].kind, inst));
+    try std.testing.expectError(error.ReplayMismatch, replay(a, cases[0], inst));
 }
 
 test "negative control: the hints replay rejects a Region labeled by the outer span" {
@@ -1345,10 +1519,10 @@ test "negative control: the hints replay rejects a Region labeled by the outer s
     const a = arena.allocator();
     const case = cases[4];
     const inst = try readInstance(a, case);
-    try replay(a, case.kind, inst);
+    try replay(a, case, inst);
     const region = try alloy.skolem(inst, "r");
     const outer_host = try alloy.one(inst, try alloy.skolem(inst, "outer"), "host");
     const outer_label = (try alloy.lone(inst, outer_host, "hLabel")).?;
     try tamperField(inst, region, "rLabel", outer_label);
-    try std.testing.expectError(error.ReplayMismatch, replay(a, case.kind, inst));
+    try std.testing.expectError(error.ReplayMismatch, replay(a, case, inst));
 }

@@ -21,7 +21,7 @@
 # column (the owning atom), as in Alloy's own JSON; every atom of a non-builtin sig
 # is listed, with an empty list for an empty field.
 #
-# Both modes enforce the OD5 cap: all files under INSTANCES_DIR together must stay at
+# Both modes enforce the size cap: all files under INSTANCES_DIR together must stay at
 # or below the Alloy instances cap in tools/caps.inc.
 #
 # Pinned commands (model:command). The replay table in src/alloy_replay_test.zig must
@@ -55,6 +55,15 @@ PINNED=(
   "engine_cursor:witnessRewindFindsInnerMatch"
   "engine_cursor:MutantNoEofRewindDropsTailMatch"
   "engine_cursor:MutantCurrentPrefixRejectDropsLonger"
+  "grammar_schema:MutantNoDefaultFitsKind"
+  "grammar_schema:MutantNoPresetListing"
+  "grammar_schema:MutantNoRequiredHasNoDefault"
+  "grammar_schema:MutantNoExtendOnNamedList"
+  "grammar_schema:MutantNoReplaceRowsHaveAbsent"
+  "grammar_schema:witnessCommentsReplace"
+  "grammar_schema:witnessIntegerRowWithDefault"
+  "grammar_schema:witnessNamedListExtendFromPreset"
+  "grammar_schema:witnessBooleanRowWithDefault"
 )
 MODELS="tests/alloy"
 # shellcheck source=tools/caps.inc

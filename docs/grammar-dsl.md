@@ -57,7 +57,7 @@ Syntax is in `AGENT_USAGE.md`. Rules not repeated there:
 - Longest match wins when prefixes overlap (`-` vs `--`).
 - Empty strings are treated as absent (as in `[blocks]`); `block_open` without `block_close` is `UnpairedBlockDelimiter`.
 - Comment recognition runs before string tokenization, so a `'` inside a `%` comment does not open a spurious string.
-- Omitting the section gives the C-style default (`line = ["//", "#"]`, block `/* */`).
+- Omitting the section gives the `[comments]` of the Preset (printed below in "The `c_family` Preset"). A present section replaces it whole: a key it does not state is absent, not inherited.
 
 ### Comment kinds (`[comments.kinds]`)
 - A named kind is a `comment` token whose `kind_id` is `1 + index` of the kind in table order (0 is the plain kind). `tryMatchComment` is the one place a kind is decided: longest prefix across `line` (id 0), each kind's prefixes and `block_open` (id 0). Equal-length matching prefixes are the same text, which the loader rejects across lists (`CommentPrefixConflict`), so no tie rule remains between lists.
@@ -189,7 +189,7 @@ sequence = ["Config:IDENTIFIER", ".", "$method:IDENTIFIER", "("]
 - Kinds compete by match length, ties by vocabulary order: a kind written only with fragment references scores and matches exactly like its inlined spelling, and an extended grammar's new kinds precede inherited ones in ties. A pattern that captures a keyword-shaped token (`$name:word`) must come after the single-keyword patterns it would shadow.
 - Patterns with identical sequences coexist. The shared trie terminal keeps every colliding pattern's event in grammar order and each competes as a candidate. Route matches with `position` and `[[patterns.constraints]]`, for example `position = "start"` on `function` so column-0 `foo(` is a definition and indented `bar(` a `call`, or lower one with `prior`.
 - Captures are single-token unless a `[[patterns.capture]]` table is declared for the field (dotted paths such as `BeamApp.Processor.Manifest`, sigil suffixes such as `resolve_type!`).
-- Declare `[comments]` for the language. Without it, C-style `//`, `#`, `/* */` apply.
+- Declare `[comments]` for the language. Without it, the Preset's `[comments]` applies (see "The `c_family` Preset").
 - An arity-qualified reference such as `["&", "$callee:IDENTIFIER", "/?", "number?"]` combines operator matching, `number` and optional elements; a same-type union of two shapes gives the same type, captures and region.
 
 ## Constraints: field reference

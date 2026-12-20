@@ -1,15 +1,20 @@
 // Alloy 6 model of LASP's grammar DSL schema: the grammar loader's validation
-// checks, the output keys they protect, `[tokens]` kind classes, and the
-// embed/extent cross-field rules.
+// checks, the output keys they protect, `[tokens]` kind classes, the
+// embed/extent cross-field rules, and the Schema_Table row/merge rules
+// (typed defaults, required/optional, merge semantics).
 //
 // The loader is modeled as a set of named checks (`Check` atoms). A grammar is
 // accepted when every ENABLED check passes. Properties are stated on what an
 // accepted grammar guarantees downstream (output keys, interior end), not as a
 // restatement of one check. A Mutant disables one check and re-asserts the same
 // property; it must produce a counterexample.
+// Schema_Table row validity is modeled separately by `SchemaCheck` /
+// `schemaAccepts` and merge semantics by `AbsentSectionYieldsDefaults`,
+// `StatedKeyChangesOnlyItself`, `ReplaceSectionZeroesAbsentKeys`.
 //
 // Source-line rule: every assert and run pred carries a `// Source:` comment citing
-// docs/grammar-dsl.md, docs/backlog.md, or a spec clause, never a code path or line number.
+// docs/grammar-dsl.md, docs/backlog.md, a spec clause, or a requirements section,
+// never a code path or line number.
 
 module lasp/grammar_schema
 
@@ -384,3 +389,280 @@ check MutantNoEmbedLabelCheck for 3 but 4 Name, 3 Capture, 2 CountSpec, 2 Extent
 check ClassNamedKindHasThatClass for 3 but 4 Name, 2 VocabClass, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 1 VocabKind
 check MutantNoClassNameCheck for 3 but 4 Name, 2 VocabClass, 3 Capture, 2 CountSpec, 2 ExtentSpec, 2 EmbedSpec, 4 Elem, 2 Pattern, 1 VocabKind
 run witnessUndeclaredKeywordsDrop for 3 but 3 Name, 0 VocabKind, 1 Capture, 1 CountSpec, 1 ExtentSpec, 1 EmbedSpec, 3 Elem, 1 Pattern, 9 Int
+
+
+// ---------------------------------------------------------------------------
+// Schema_Table row/merge rules (schema-defaults spec)
+// ---------------------------------------------------------------------------
+
+abstract sig SKind {}
+one sig KString, KStrings, KBool, KInt, KNumber, KTable, KTableArray extends SKind {}
+
+sig SVal { vk: one SKind }
+
+abstract sig SMerge {}
+one sig MOverride, MReplace, MExtend extends SMerge {}
+
+sig SRow {
+  rk: one SKind,
+  dval: lone SVal,
+  dpreset: one Bool,
+  rmerge: one SMerge,
+  required: one Bool,
+  presetOk: one Bool
+}
+
+sig STable {
+  rows: some SRow,
+  tmerge: one SMerge
+}
+
+pred absentRepresentable[k: SKind] {
+  k in KString + KStrings + KBool + KTable + KTableArray
+}
+
+pred hasDefault[r: SRow] {
+  some r.dval or r.dpreset = True
+}
+
+abstract sig SchemaCheck {}
+one sig DefaultFitsKind, RequiredHasNoDefault, ExtendOnNamedList, ReplaceRowsHaveAbsent, PresetListing extends SchemaCheck {}
+
+// A preset default fits only rows of these kinds.
+pred presetKind[k: SKind] {
+  k in KString + KStrings + KTable + KTableArray
+}
+
+pred schemaAccepts[en: set SchemaCheck] {
+  DefaultFitsKind in en implies
+    (all r: SRow | {
+      (some r.dval implies r.dval.vk = r.rk)
+      not (some r.dval and r.dpreset = True)
+      (r.dpreset = True implies presetKind[r.rk])
+    })
+  // presetOk marks a row the schema lists as Preset-backed (`preset_rows`).
+  PresetListing in en implies
+    (all r: SRow | r.dpreset = True iff r.presetOk = True)
+  RequiredHasNoDefault in en implies
+    (all r: SRow | r.required = True implies not hasDefault[r])
+  ExtendOnNamedList in en implies
+    (all r: SRow | r.rmerge = MExtend implies r.rk in KTable + KTableArray)
+  ReplaceRowsHaveAbsent in en implies
+    (all t: STable | t.tmerge = MReplace implies (all r: t.rows | absentRepresentable[r.rk]))
+}
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (the default, required, merge and Preset-backed validity rules are compile-time errors)
+assert AcceptedRowsAreSound {
+  schemaAccepts[SchemaCheck] implies
+    (all r: SRow | {
+      (some r.dval implies r.dval.vk = r.rk)
+      not (some r.dval and r.dpreset = True)
+      (r.dpreset = True implies presetKind[r.rk])
+      (r.dpreset = True iff r.presetOk = True)
+      (r.required = True implies not hasDefault[r])
+      (r.rmerge = MExtend implies r.rk in KTable + KTableArray)
+    } and
+    (all t: STable | t.tmerge = MReplace implies (all r: t.rows | absentRepresentable[r.rk])))
+}
+
+check AcceptedRowsAreSound for 5 but 4 SRow, 2 STable, 3 SVal
+
+// Mutant: default-kind fit is not checked.
+// Source: docs/architecture-engine.md "Schema_Table rows" (Default: the variant fits the row's kind; preset only on string, string-array, table and table-array rows)
+assert MutantNoDefaultFitsKind {
+  schemaAccepts[SchemaCheck - DefaultFitsKind] implies
+    (all r: SRow | (some r.dval implies r.dval.vk = r.rk) and not (some r.dval and r.dpreset = True) and (r.dpreset = True implies presetKind[r.rk]))
+}
+
+check MutantNoDefaultFitsKind for 5 but 4 SRow, 2 STable, 3 SVal
+
+// Mutant: a row may have a preset default without being listed as Preset-backed, or be listed without one.
+// Source: docs/architecture-engine.md "Schema_Table rows" (Preset-backed rows: a row has the preset default exactly when `preset_rows` lists it)
+assert MutantNoPresetListing {
+  schemaAccepts[SchemaCheck - PresetListing] implies
+    (all r: SRow | r.dpreset = True iff r.presetOk = True)
+}
+
+check MutantNoPresetListing for 5 but 4 SRow, 2 STable, 3 SVal
+
+// Mutant: a required row may carry a default.
+// Source: docs/architecture-engine.md "Schema_Table rows" (Required: a required row has no default)
+assert MutantNoRequiredHasNoDefault {
+  schemaAccepts[SchemaCheck - RequiredHasNoDefault] implies
+    (all r: SRow | r.required = True implies not hasDefault[r])
+}
+
+check MutantNoRequiredHasNoDefault for 5 but 4 SRow, 2 STable, 3 SVal
+
+// Mutant: extend may be used on a non-list row kind.
+// Source: docs/architecture-engine.md "Schema_Table rows" (Merge: extend only on table and table-array named-list rows)
+assert MutantNoExtendOnNamedList {
+  schemaAccepts[SchemaCheck - ExtendOnNamedList] implies
+    (all r: SRow | r.rmerge = MExtend implies r.rk in KTable + KTableArray)
+}
+
+check MutantNoExtendOnNamedList for 5 but 4 SRow, 2 STable, 3 SVal
+
+// Mutant: a replace section may contain rows with no representable absent value.
+// Source: docs/architecture-engine.md "Schema_Table rows" (Merge: every row of a replace section has a representable absent value)
+assert MutantNoReplaceRowsHaveAbsent {
+  schemaAccepts[SchemaCheck - ReplaceRowsHaveAbsent] implies
+    (all t: STable | t.tmerge = MReplace implies (all r: t.rows | absentRepresentable[r.rk]))
+}
+
+check MutantNoReplaceRowsHaveAbsent for 5 but 4 SRow, 2 STable, 3 SVal
+
+// ---------------------------------------------------------------------------
+// Merge semantics (effective values)
+// ---------------------------------------------------------------------------
+
+abstract sig Slot {}
+one sig SlotDefault, SlotAbsent, SlotStated extends Slot {}
+
+sig SLoad {
+  ltable: one STable,
+  present: one Bool,
+  stated: set SRow
+} {
+  stated in ltable.rows
+}
+
+fun effective[l: SLoad, r: SRow]: one Slot {
+  (l.present = False) => (hasDefault[r] => SlotDefault else SlotAbsent)
+  else (l.ltable.tmerge = MReplace) => ((r in l.stated) => SlotStated else SlotAbsent)
+  else ((r in l.stated) => SlotStated else (hasDefault[r] => SlotDefault else SlotAbsent))
+}
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (Merge: an absent section yields every row's default)
+assert AbsentSectionYieldsDefaults {
+  all l: SLoad, r: l.ltable.rows |
+    l.present = False implies effective[l, r] = (hasDefault[r] => SlotDefault else SlotAbsent)
+}
+
+check AbsentSectionYieldsDefaults for 5 but 4 SRow, 2 STable, 3 SVal, 2 SLoad
+
+// Mutant: an absent section yields absent values instead of defaults.
+// Source: docs/grammar-dsl.md "Comments Section" (omitting the section gives the Preset comment syntax)
+assert MutantAbsentSectionYieldsAbsent {
+  all l: SLoad, r: l.ltable.rows |
+    l.present = False implies effective[l, r] = SlotAbsent
+}
+
+check MutantAbsentSectionYieldsAbsent for 5 but 4 SRow, 2 STable, 3 SVal, 2 SLoad
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (Merge: under override a stated key changes only itself) and the `[weights]` key table of AGENT_USAGE.md
+assert StatedKeyChangesOnlyItself {
+  all t: STable, disj l0, l1: SLoad, k: t.rows | {
+    t.tmerge = MOverride
+    l0.ltable = t and l1.ltable = t
+    l0.present = True and l1.present = True
+    no l0.stated
+    l1.stated = k
+  } implies {
+    effective[l1, k] = SlotStated
+    all r: t.rows - k | effective[l1, r] = effective[l0, r]
+  }
+}
+
+check StatedKeyChangesOnlyItself for 5 but 4 SRow, 2 STable, 3 SVal, 2 SLoad
+
+// Mutant: stating one key in an override section resets other keys to absent.
+// Source: docs/architecture-engine.md "Schema_Table rows" (Merge: an absent key of an override section keeps its default)
+assert MutantOverrideResetsSection {
+  all t: STable, disj l0, l1: SLoad, k: t.rows | {
+    t.tmerge = MOverride
+    l0.ltable = t and l1.ltable = t
+    l0.present = True and l1.present = True
+    no l0.stated
+    l1.stated = k
+    some (t.rows - k)
+  } implies {
+    all r: t.rows - k | effective[l1, r] = SlotAbsent
+  }
+}
+
+check MutantOverrideResetsSection for 5 but 4 SRow, 2 STable, 3 SVal, 2 SLoad
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (Merge: a present replace section gives every unstated row its absent value, never its default) and docs/grammar-dsl.md "Comments Section"
+assert ReplaceSectionZeroesAbsentKeys {
+  all l: SLoad, r: l.ltable.rows | {
+    l.present = True
+    l.ltable.tmerge = MReplace
+    r not in l.stated
+  } implies effective[l, r] = SlotAbsent
+}
+
+check ReplaceSectionZeroesAbsentKeys for 5 but 4 SRow, 2 STable, 3 SVal, 2 SLoad
+
+// Mutant: a present replace section merges per key (the rejected D1 option c) — unstated keys keep defaults.
+// Source: docs/grammar-dsl.md "Comments Section" and the `[comments]` key table of AGENT_USAGE.md (a present section states all it keeps; no per-key merge)
+assert MutantReplaceSectionMergesPerKey {
+  all l: SLoad, r: l.ltable.rows | {
+    l.present = True
+    l.ltable.tmerge = MReplace
+    r not in l.stated
+  } implies effective[l, r] = (hasDefault[r] => SlotDefault else SlotAbsent)
+}
+
+check MutantReplaceSectionMergesPerKey for 5 but 4 SRow, 2 STable, 3 SVal, 2 SLoad
+
+// ---------------------------------------------------------------------------
+// Witnesses
+// ---------------------------------------------------------------------------
+
+// Source: docs/grammar-dsl.md "Comments Section" and docs/architecture-engine.md "Schema_Table rows" (a [comments] section stating only the block pair has no line comments; a replace section zeroes unstated keys)
+pred witnessCommentsReplace {
+  some l: SLoad, disj r1, r2: SRow | {
+    schemaAccepts[SchemaCheck]
+    l.ltable.tmerge = MReplace
+    l.present = True
+    l.ltable.rows = r1 + r2
+    l.stated = r1
+    hasDefault[r2]
+    effective[l, r2] = SlotAbsent
+  }
+}
+
+run witnessCommentsReplace for 5 but 4 SRow, 2 STable, 3 SVal, 1 SLoad
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (Default: an integer row may carry an integer default)
+pred witnessIntegerRowWithDefault {
+  some r: SRow | {
+    schemaAccepts[SchemaCheck]
+    r.rk = KInt
+    some r.dval
+    r.dval.vk = KInt
+    r.required = False
+    r.rmerge = MOverride
+  }
+}
+
+run witnessIntegerRowWithDefault for 5 but 2 SRow, 1 STable, 2 SVal, 1 SLoad
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (a named-list row may extend and have a listed preset default, as `[tokens]` does)
+pred witnessNamedListExtendFromPreset {
+  some r: SRow | {
+    schemaAccepts[SchemaCheck]
+    r.rk = KTable
+    r.rmerge = MExtend
+    r.dpreset = True
+    r.presetOk = True
+    r.required = False
+  }
+}
+
+run witnessNamedListExtendFromPreset for 5 but 2 SRow, 1 STable, 2 SVal, 1 SLoad
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (Default: a boolean row may carry a boolean default, as `[blocks] indentation` does)
+pred witnessBooleanRowWithDefault {
+  some r: SRow | {
+    schemaAccepts[SchemaCheck]
+    r.rk = KBool
+    some r.dval
+    r.dval.vk = KBool
+    r.required = False
+    r.rmerge = MOverride
+  }
+}
+
+run witnessBooleanRowWithDefault for 5 but 2 SRow, 1 STable, 2 SVal, 1 SLoad

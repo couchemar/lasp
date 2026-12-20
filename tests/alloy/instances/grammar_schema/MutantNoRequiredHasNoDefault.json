@@ -1,0 +1,269 @@
+{
+ "command": "Check MutantNoRequiredHasNoDefault for 5 but 4 SRow, 2 STable, 3 SVal",
+ "instances": [
+  {
+   "skolems": {
+    "$MutantNoRequiredHasNoDefault_r": {
+     "arity": 1,
+     "data": [
+      [
+       "SRow$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Capture$0": {
+     "cname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CaptureVsCount$0": {},
+    "ClassNameConflict$0": {},
+    "CommentKind$0": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKind$1": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKind$2": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKindVsClass$0": {},
+    "CommentKindVsTokenKind$0": {},
+    "CountSpec$0": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CountSpec$1": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CountSpec$2": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CountSpec$3": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CountSpec$4": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "DefaultFitsKind$0": {},
+    "DupCaptureNames$0": {},
+    "DupCommentKindNames$0": {},
+    "DupCommentRunFields$0": {},
+    "DupCountFields$0": {},
+    "Elem$0": {
+     "capture": [],
+     "declaredInKeywords": [
+      [
+       "False$0"
+      ]
+     ],
+     "isLiteralWord": [
+      [
+       "False$0"
+      ]
+     ],
+     "refKindName": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "EmbedLabelCapture$0": {},
+    "EmbedNeedsExtent$0": {},
+    "EmbedSpec$0": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "ExtendOnNamedList$0": {},
+    "ExtentModeConflict$0": {},
+    "ExtentModeMissing$0": {},
+    "ExtentVsFields$0": {},
+    "False$0": {},
+    "Grammar$0": {
+     "ckinds": [
+      [
+       "CommentKind$2"
+      ]
+     ],
+     "patterns": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "vocab": []
+    },
+    "KBool$0": {},
+    "KInt$0": {},
+    "KNumber$0": {},
+    "KString$0": {},
+    "KStrings$0": {},
+    "KTable$0": {},
+    "KTableArray$0": {},
+    "MExtend$0": {},
+    "MOverride$0": {},
+    "MReplace$0": {},
+    "Name$0": {},
+    "Pattern$0": {
+     "counts": [
+      [
+       "CountSpec$0"
+      ],
+      [
+       "CountSpec$1"
+      ],
+      [
+       "CountSpec$2"
+      ],
+      [
+       "CountSpec$3"
+      ],
+      [
+       "CountSpec$4"
+      ]
+     ],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [
+      [
+       "EmbedSpec$0"
+      ]
+     ],
+     "extent": [],
+     "runs": []
+    },
+    "PresetListing$0": {},
+    "ReplaceRowsHaveAbsent$0": {},
+    "RequiredHasNoDefault$0": {},
+    "ReservedKeys$0": {},
+    "ReservedSet$0": {
+     "reserved": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "SLoad$0": {
+     "ltable": [
+      [
+       "STable$0"
+      ]
+     ],
+     "present": [
+      [
+       "True$0"
+      ]
+     ],
+     "stated": []
+    },
+    "SRow$0": {
+     "dpreset": [
+      [
+       "True$0"
+      ]
+     ],
+     "dval": [],
+     "presetOk": [
+      [
+       "True$0"
+      ]
+     ],
+     "required": [
+      [
+       "True$0"
+      ]
+     ],
+     "rk": [
+      [
+       "KString$0"
+      ]
+     ],
+     "rmerge": [
+      [
+       "MOverride$0"
+      ]
+     ]
+    },
+    "STable$0": {
+     "rows": [
+      [
+       "SRow$0"
+      ]
+     ],
+     "tmerge": [
+      [
+       "MExtend$0"
+      ]
+     ]
+    },
+    "SVal$0": {
+     "vk": [
+      [
+       "KStrings$0"
+      ]
+     ]
+    },
+    "SVal$1": {
+     "vk": [
+      [
+       "KString$0"
+      ]
+     ]
+    },
+    "SlotAbsent$0": {},
+    "SlotDefault$0": {},
+    "SlotStated$0": {},
+    "TermCaptureIsCapture$0": {},
+    "TerminatorCaptureConflict$0": {},
+    "True$0": {},
+    "VocabClass$0": {
+     "clname": [
+      [
+       "Name$0"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -311,9 +311,16 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 
 ## Follow-ups from grammar-load-cleanup (unspecced)
 
-- **Unknown grammar keys (R7)**: misspelled keys (`postition`, `priorr`, a `[bogus_section]`) load silently and have no effect; `tests/features/parse.feature` pins that today. Rejecting them (or printing a hint) means writing the check in `LoadCtx.enter`, adding one `GrammarError` variant and one message row, flipping `grammar_schema.unknown_keys`, and covering `[[patterns]]` and its sub-tables in the Schema_Table first (they are hand-written today). The corpus test in `src/grammar/grammar_keys_test.zig` already shows every shipped and fixture grammar uses only known keys in the covered tables.
+- **Unknown grammar keys (R7)**: misspelled keys (`postition`, `priorr`, a `[bogus_section]`) load silently and have no effect; `tests/features/parse.feature` pins that today. The seven `[[patterns]]` tables are now in the Schema_Table and the enter seam is called for every pattern table node (unknown keys still accepted). Remaining work: add one `GrammarError` variant and one message row, flip `grammar_schema.unknown_keys` to `.reject`, and define the `[tokens]` key model (separate). The corpus test in `src/grammar/grammar_keys_test.zig` already shows every shipped and fixture grammar uses only known keys in the covered tables.
 - **Grammar error messages without a path**: 48 `GrammarError` variants print a fixed message with no key path. Two empty-path rules coexist (12 detail rows fall back to the fixed message, 6 print the template anyway), `KindClassConflict` prints the path twice, and display paths come in two styles (`[language] name` versus `patterns[].type`). Unify them with one Scenario per case first.
-- **`grammar_schema.als` has no key list**: the Alloy model checks cross-field rules (reserved names, extent modes, embed rules) and has no key set and no instance replay, so nothing ties it to the Schema_Table. Options: a model-held key set replayed against the table (new instances, decoder and law), or a key list generated into the model (needs an exception to the `// Source:` rule). Not started.
+- **`grammar_schema.als` has no key list**: the Alloy model checks cross-field rules (reserved names, extent modes, embed rules) and now also models/replays Schema_Table row defaults, merge rules and required/absent validity (pinned instances replayed in `zig build test`), but it has no key-set tie to the actual row list, so nothing proves the schema rows cover the loader's reads. Options: a model-held key set replayed against the table (new instances, decoder and law), or a key list generated into the model (needs an exception to the `// Source:` rule).
+
+## Follow-ups from schema-defaults (unspecced)
+
+- **`range` row field**: numeric row ranges (e.g. `prior` in `(0, 2]`) are still hand-checked in the loader; a `Range` field on `KeyRow` would make them schema data.
+- **`inherits` link for pattern-over-grammar keys**: the pattern-sub-table check "field names a declared capture" is still a loader cross-field check; an `inherits`/reference link in the schema could model it.
+- **Schema rows for `[tokens]` internals**: `[tokens]` stays hand-written (deferred); its keys/parts need their own row treatment.
+- **`unknown_keys` flip**: the enter seam is in place; flipping to `.reject` still needs the error variant/message row and a decision for `[tokens]` keys (R7).
 
 ## Follow-ups from agents-subcommand (unspecced)
 

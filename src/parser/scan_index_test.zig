@@ -7,6 +7,8 @@ const scan_index = @import("scan_index.zig");
 const scan_ref = @import("scan_reference_test_helpers.zig");
 const tokenizer = @import("tokenizer.zig");
 
+const presetComments = @import("../grammar/preset_comments_test_helpers.zig").presetComments;
+
 fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: tokenizer.CommentConfig) ![]tokenizer.Token {
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
@@ -23,7 +25,7 @@ const gen = minish.gen;
 const Token = tokenizer.Token;
 
 fn tokensFrom(source: []const u8, allocator: std.mem.Allocator) ![]Token {
-    return try presetTokens(allocator, source, null, .{});
+    return try presetTokens(allocator, source, null, presetComments());
 }
 
 // Feature: unclosed-extents, Property 1: Scan_Index equals the reference scans

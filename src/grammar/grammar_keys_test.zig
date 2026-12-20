@@ -53,16 +53,20 @@ const rows = [_]Row{
     .{ .table = "language", .key = "role", .order = 3, .snippet = "[language]\nrole = \"x\"\n\n" ++ plain_pattern, .expected = error.InvalidLanguageRole },
 
     // [[patterns]] keys, in read order: type, sequence, capture, count,
-    // extent, embed, position, prior, constraints.
+    // extent, embed, leading_comment, position, prior, exclude,
+    // not_preceded_by, constraints.
     .{ .table = "patterns", .key = "type", .order = 1, .snippet = "[[patterns]]\ntype = 1\nsequence = [\"identifier\", \"(\"]\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].type", .expected = .string } },
     .{ .table = "patterns", .key = "sequence", .order = 2, .snippet = "[[patterns]]\ntype = \"call\"\nsequence = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].sequence", .expected = .string_array } },
     .{ .table = "patterns", .key = "capture", .order = 3, .snippet = plain_pattern ++ "capture = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].capture", .expected = .table_array } },
     .{ .table = "patterns", .key = "count", .order = 4, .snippet = plain_pattern ++ "count = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].count", .expected = .table_array } },
     .{ .table = "patterns", .key = "extent", .order = 5, .snippet = plain_pattern ++ "extent = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].extent", .expected = .table_array } },
     .{ .table = "patterns", .key = "embed", .order = 6, .snippet = plain_pattern ++ "embed = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].embed", .expected = .table_array } },
-    .{ .table = "patterns", .key = "position", .order = 7, .snippet = plain_pattern ++ "position = \"end\"\n", .expected = error.InvalidPositionValue },
-    .{ .table = "patterns", .key = "prior", .order = 8, .snippet = plain_pattern ++ "prior = 0.0\n", .expected = error.InvalidPriorValue },
-    .{ .table = "patterns", .key = "constraints", .order = 9, .snippet = plain_pattern ++ "constraints = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].constraints", .expected = .table_array } },
+    .{ .table = "patterns", .key = "leading_comment", .order = 7, .snippet = plain_pattern ++ "leading_comment = 1\n", .expected = error.InvalidLeadingComment },
+    .{ .table = "patterns", .key = "position", .order = 8, .snippet = plain_pattern ++ "position = \"end\"\n", .expected = error.InvalidPositionValue },
+    .{ .table = "patterns", .key = "prior", .order = 9, .snippet = plain_pattern ++ "prior = 0.0\n", .expected = error.InvalidPriorValue },
+    .{ .table = "patterns", .key = "exclude", .order = 10, .snippet = plain_pattern ++ "exclude = \"x\"\n", .expected = error.DeprecatedField },
+    .{ .table = "patterns", .key = "not_preceded_by", .order = 11, .snippet = plain_pattern ++ "not_preceded_by = \"x\"\n", .expected = error.DeprecatedField },
+    .{ .table = "patterns", .key = "constraints", .order = 12, .snippet = plain_pattern ++ "constraints = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].constraints", .expected = .table_array } },
 
     // [[patterns.capture]]: field, separator, suffix.
     .{ .table = "patterns.capture", .key = "field", .order = 1, .snippet = capture_pattern ++ "\n[[patterns.capture]]\nfield = 1\n", .expected = error.InvalidCaptureTable },
@@ -94,6 +98,11 @@ const rows = [_]Row{
     .{ .table = "patterns.embed", .key = "label", .order = 1, .snippet = plain_pattern ++ plain_extent ++ "\n[[patterns.embed]]\nlabel = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].embed.label", .expected = .string } },
     .{ .table = "patterns.embed", .key = "from", .order = 2, .snippet = plain_pattern ++ plain_extent ++ "\n[[patterns.embed]]\nfrom = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].embed.from", .expected = .string } },
 
+    // [[patterns.leading_comment]]: kind, field, join.
+    .{ .table = "patterns.leading_comment", .key = "kind", .order = 1, .snippet = plain_pattern ++ "\n[[patterns.leading_comment]]\nkind = 1\nfield = \"doc\"\n", .expected = error.InvalidLeadingComment },
+    .{ .table = "patterns.leading_comment", .key = "field", .order = 2, .snippet = plain_pattern ++ "\n[[patterns.leading_comment]]\nkind = \"line\"\nfield = 1\n", .expected = error.InvalidLeadingComment },
+    .{ .table = "patterns.leading_comment", .key = "join", .order = 3, .snippet = plain_pattern ++ "\n[[patterns.leading_comment]]\nkind = \"line\"\nfield = \"doc\"\njoin = 1\n", .expected = error.InvalidLeadingComment },
+
     // [blocks]: open, close, indentation.
     .{ .table = "blocks", .key = "open", .order = 1, .snippet = "[blocks]\nopen = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[blocks] open", .expected = .string } },
     .{ .table = "blocks", .key = "close", .order = 2, .snippet = "[blocks]\nclose = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[blocks] close", .expected = .string } },
@@ -112,12 +121,9 @@ const rows = [_]Row{
     .{ .table = "weights", .key = "block", .order = 4, .snippet = "[weights]\nblock = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
     .{ .table = "weights", .key = "relaxed_keyword", .order = 5, .snippet = "[weights]\nrelaxed_keyword = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
 
-    // The 11 presence (`has`) checks: patterns exclude/not_preceded_by,
-    // patterns.capture separator/suffix, patterns.extent
-    // open/close/terminator/terminator_capture/at_column, comments
-    // block_open/block_close.
-    .{ .table = "patterns", .key = "exclude", .order = 1, .presence = true, .snippet = plain_pattern ++ "exclude = \"x\"\n", .expected = error.DeprecatedField },
-    .{ .table = "patterns", .key = "not_preceded_by", .order = 2, .presence = true, .snippet = plain_pattern ++ "not_preceded_by = \"x\"\n", .expected = error.DeprecatedField },
+    // The 9 presence (`has`) checks: patterns.capture separator/suffix,
+    // patterns.extent open/close/terminator/terminator_capture/at_column,
+    // comments block_open/block_close.
     .{ .table = "patterns.capture", .key = "separator", .order = 1, .presence = true, .snippet = "[[patterns]]\ntype = \"capture_sep\"\nsequence = [\"$name:IDENTIFIER\", \"(\"]\n\n[[patterns.capture]]\nfield = \"name\"\n", .expected = error.InvalidCaptureTable },
     .{ .table = "patterns.capture", .key = "suffix", .order = 2, .presence = true, .snippet = "[[patterns]]\ntype = \"capture_suf\"\nsequence = [\"$name:IDENTIFIER\", \"(\"]\n\n[[patterns.capture]]\nfield = \"name\"\n", .expected = error.InvalidCaptureTable },
     .{ .table = "patterns.extent", .key = "open", .order = 1, .presence = true, .snippet = plain_pattern ++ "\n[[patterns.extent]]\nfield = \"body\"\nopen = \"{\"\n", .expected = error.ExtentIncompleteBalanced },
@@ -166,8 +172,8 @@ test "grammar keys: every Key literal and presence check" {
             return err;
         };
     }
-    try testing.expectEqual(@as(usize, 50), typed);
-    try testing.expectEqual(@as(usize, 11), presence);
+    try testing.expectEqual(@as(usize, 56), typed);
+    try testing.expectEqual(@as(usize, 9), presence);
 }
 
 test "grammar keys: rows are distinct and ordered per table" {
@@ -289,7 +295,7 @@ test "grammar keys: the Schema_Table key set equals the inventory for the covere
         }
     }
     try testing.expectEqual(covered, schema_rows);
-    try testing.expectEqual(@as(usize, 22), schema_rows);
+    try testing.expectEqual(@as(usize, 56), schema_rows);
 }
 
 test "grammar keys: LoadCtx.key equals the literal each row replaced" {
@@ -329,13 +335,42 @@ fn collectUnknown(a: std.mem.Allocator, r: toml_access.Reader, table: schema.Tab
     }
 }
 
+fn collectUnknownPatternTables(a: std.mem.Allocator, r: toml_access.Reader, root: toml_access.Node, out: *std.ArrayList([]const u8)) !void {
+    const pattern_table = schemaTable("patterns") orelse return;
+    const patterns_arr = (try r.optTableArray(root, .{ .name = "patterns", .path = "patterns" })) orelse return;
+    for (0..patterns_arr.len()) |i| {
+        const pnode = patterns_arr.at(i);
+        var it = try r.tableEntries(pnode, .{ .name = "patterns[]", .path = "patterns[]" });
+        entries: while (it.next()) |entry| {
+            var known = false;
+            for (pattern_table.keys) |row| known = known or std.mem.eql(u8, row.name, entry.key);
+            if (!known) {
+                try out.append(a, try std.fmt.allocPrint(a, "patterns.{s}", .{entry.key}));
+                continue :entries;
+            }
+            const sub_name = try std.fmt.allocPrint(a, "patterns.{s}", .{entry.key});
+            const sub = schemaTable(sub_name) orelse continue :entries;
+            switch (entry.value.tag()) {
+                .table => try collectUnknown(a, r, sub, entry.value, out),
+                .array => {
+                    const arr = (try r.optTableArray(pnode, .{ .name = entry.key, .path = sub_name })) orelse continue :entries;
+                    for (0..arr.len()) |j| try collectUnknown(a, r, sub, arr.at(j), out);
+                },
+                else => {},
+            }
+        }
+    }
+}
+
 fn unknownKeysOf(a: std.mem.Allocator, source: []const u8) ![]const []const u8 {
     var diag: Diagnostic = .{};
     const r = toml_access.Reader{ .diag = &diag };
     const doc = try toml_access.parseDocument(a, source);
     defer doc.deinit();
     var out: std.ArrayList([]const u8) = .empty;
-    try collectUnknown(a, r, schema.root, toml_access.Node.wrap(doc.root), &out);
+    const root = toml_access.Node.wrap(doc.root);
+    try collectUnknown(a, r, schema.root, root, &out);
+    try collectUnknownPatternTables(a, r, root, &out);
     return out.toOwnedSlice(a);
 }
 
@@ -358,8 +393,10 @@ test "grammar schema: every key of every loadable corpus grammar is a row key" {
             const unknown = try unknownKeysOf(a, source);
             if (std.mem.eql(u8, path, "tests/fixtures/grammars/unknown_keys.toml")) {
                 // The fixture of the unknown-key scenario: its typos are
-                // found here and accepted by the loader.
-                try testing.expectEqual(@as(usize, 2), unknown.len);
+                // found here and accepted by the loader. Count grew when the
+                // corpus walk widened to pattern tables (namee in [language],
+                // postition/priorr/namee in [[patterns]], bogus_section at root).
+                try testing.expectEqual(@as(usize, 5), unknown.len);
                 saw_fixture_unknowns = true;
                 continue :files;
             }
@@ -371,6 +408,44 @@ test "grammar schema: every key of every loadable corpus grammar is a row key" {
     }
     try testing.expect(saw_fixture_unknowns);
     try testing.expect(loaded >= 60);
+}
+
+test "grammar schema: validateTable reports new ProblemKinds" {
+    const bad_default = schema.Table{ .id = "t", .header = "[t]", .keys = &.{
+        .{ .name = "a", .kind = .number, .err = "InvalidWeightValue", .doc = "d", .default = .{ .string = "x" } },
+    } };
+    const required_has_default = schema.Table{ .id = "t", .header = "[t]", .keys = &.{
+        .{ .name = "a", .kind = .string, .err = "InvalidExtensionsList", .doc = "d", .missing = "MissingPatterns", .default = .{ .string = "x" } },
+    } };
+    const extend_not_named_list = schema.Table{ .id = "t", .header = "[t]", .keys = &.{
+        .{ .name = "a", .kind = .string, .err = "InvalidExtensionsList", .doc = "d", .merge = .extend },
+    } };
+    const replace_child = schema.Table{ .id = "child", .header = "[child]", .keys = &.{
+        .{ .name = "n", .kind = .number, .err = "InvalidWeightValue", .doc = "d" },
+    } };
+    const replace_bad = schema.Table{ .id = "parent", .header = "[parent]", .keys = &.{
+        .{ .name = "child", .kind = .table, .err = "InvalidExtensionsList", .doc = "d", .merge = .replace },
+    } };
+    const p1 = schema.validateTable(bad_default) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(schema.ProblemKind.default_kind_mismatch, p1.kind);
+    const p2 = schema.validateTable(required_has_default) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(schema.ProblemKind.required_has_default, p2.kind);
+    const p3 = schema.validateTable(extend_not_named_list) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(schema.ProblemKind.extend_not_named_list, p3.kind);
+    // replace_row_not_absent: a replace-merged section whose child table has a row
+    // with no representable absent value (number). The validator must see the child table.
+    const p4 = schema.validateTables(&.{ replace_bad, replace_child }) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(schema.ProblemKind.replace_row_not_absent, p4.kind);
+}
+
+test "grammar schema: row shapes for later keys are accepted" {
+    const t = schema.Table{ .id = "future", .header = "[future]", .keys = &.{
+        .{ .name = "min_matched", .kind = .integer, .err = "WrongValueType", .path = "[future] min_matched", .doc = "d", .default = .{ .integer = 2 } },
+        .{ .name = "pairs", .kind = .table_array, .err = "InvalidExtensionsList", .doc = "d", .default = .preset, .merge = .extend },
+        .{ .name = "enabled", .kind = .boolean, .err = "WrongValueType", .path = "[future] enabled", .doc = "d", .default = .{ .boolean = false } },
+        .{ .name = "weight", .kind = .number, .err = "InvalidWeightValue", .doc = "d", .default = .{ .number = 0.1 } },
+    } };
+    try testing.expectEqual(@as(?schema.Problem, null), schema.validateTable(t));
 }
 
 test "grammar schema: validateTable names the broken rule" {

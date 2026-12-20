@@ -174,14 +174,14 @@ test "renderMarkdown: header, one row per key in order, escapes, determinism" {
     } };
     const out = comptime schema.renderMarkdown(t);
     try testing.expectEqualStrings(
-        "| Key | Type | Meaning |\n|---|---|---|\n" ++
-            "| `a\\|b` | string | one \\<x> \\| two |\n" ++
-            "| `c` | number | three |\n",
+        "| Key | Type | Default | Meaning |\n|---|---|---|---|\n" ++
+            "| `a\\|b` | string | - | one \\<x> \\| two |\n" ++
+            "| `c` | number | - | three |\n",
         out,
     );
     try testing.expectEqualStrings(out, comptime schema.renderMarkdown(t));
     const open = comptime schema.renderMarkdown(schema.keywords);
-    try testing.expectEqualStrings("| Key | Type | Meaning |\n|---|---|---|\n| `<category>` | array of strings | " ++ schema.keywords.open_keys.?.doc ++ " |\n", open);
+    try testing.expectEqualStrings("| Key | Type | Default | Meaning |\n|---|---|---|---|\n| `<category>` | array of strings | - | " ++ schema.keywords.open_keys.?.doc ++ " |\n", open);
     const weights = comptime schema.renderMarkdown(schema.weights);
     try testing.expectEqual(schema.weights.keys.len + 2, std.mem.count(u8, weights, "\n"));
 }
@@ -239,5 +239,53 @@ test "generated blocks of every target match the tables" {
                 return error.GeneratedBlockOutOfDate;
             },
         }
+    }
+}
+
+test "renderMarkdown: four-column header with Default column" {
+    const t = schema.Table{ .id = "t", .header = "[t]", .keys = &.{
+        .{ .name = "a", .path = "[t] a", .kind = .string, .doc = "meaning" },
+    } };
+    const out = comptime schema.renderMarkdown(t);
+    try testing.expectEqualStrings(
+        "| Key | Type | Default | Meaning |\n|---|---|---|---|\n" ++
+            "| `a` | string | - | meaning |\n",
+        out,
+    );
+}
+
+test "defaultCell: formats every Default variant" {
+    const cases = [_]struct { row: schema.KeyRow, want: []const u8 }{
+        .{ .row = .{ .name = "x", .kind = .string, .doc = "d", .default = .none }, .want = "-" },
+        .{ .row = .{ .name = "x", .kind = .string, .doc = "d", .missing = "MissingPatterns", .default = .none }, .want = "required" },
+        .{ .row = .{ .name = "x", .kind = .table, .doc = "d", .default = .preset }, .want = "the `c_family` Preset block" },
+        .{ .row = .{ .name = "x", .kind = .string, .doc = "d", .default = .{ .string = "next_line" } }, .want = "`\"next_line\"`" },
+        .{ .row = .{ .name = "x", .kind = .string, .doc = "d", .default = .{ .string = "a|b\n\"c\\d" } }, .want = "`\"a\\|b\\n\\\"c\\\\d\"`" },
+        .{ .row = .{ .name = "x", .kind = .string_array, .doc = "d", .default = .{ .strings = &.{ "a", "b" } } }, .want = "`[\"a\", \"b\"]`" },
+        .{ .row = .{ .name = "x", .kind = .boolean, .doc = "d", .default = .{ .boolean = false } }, .want = "`false`" },
+        .{ .row = .{ .name = "x", .kind = .boolean, .doc = "d", .default = .{ .boolean = true } }, .want = "`true`" },
+        .{ .row = .{ .name = "x", .kind = .integer, .doc = "d", .default = .{ .integer = 2 } }, .want = "`2`" },
+        .{ .row = .{ .name = "x", .kind = .number, .doc = "d", .default = .{ .number = 0.5 } }, .want = "`0.5`" },
+        .{ .row = .{ .name = "x", .kind = .number, .doc = "d", .default = .{ .number = 1.0 } }, .want = "`1.0`" },
+        .{ .row = .{ .name = "x", .kind = .number, .doc = "d", .default = .{ .number = 0.2 } }, .want = "`0.2`" },
+    };
+    inline for (cases) |c| {
+        try testing.expectEqualStrings(c.want, comptime schema.defaultCell(c.row));
+    }
+}
+
+test "keys blocks: seven pattern tables are known Schema_Table ids" {
+    const ids = [_][]const u8{
+        "patterns",
+        "patterns.capture",
+        "patterns.count",
+        "patterns.extent",
+        "patterns.embed",
+        "patterns.leading_comment",
+        "patterns.constraints",
+    };
+    inline for (ids) |id| {
+        const body = usage_docs.expectedBody(.keys, id) orelse return error.NoBody;
+        try testing.expect(body.len > 0);
     }
 }

@@ -21,6 +21,8 @@ const ExtentMode = loader.ExtentMode;
 const ExtentSpec = loader.ExtentSpec;
 const BlockConfig = loader.BlockConfig;
 const CommentConfig = loader.CommentConfig;
+
+const presetComments = @import("preset_comments_test_helpers.zig").presetComments;
 const GrammarError = loader.GrammarError;
 const parseGrammar = loader.parseGrammar;
 const parseGrammarDiag = loader.parseGrammarDiag;
@@ -393,6 +395,7 @@ test "formatGrammar: depth=0 constraint with field serialized" {
     const alloc = arena.allocator();
 
     const grammar = Grammar{
+        .comments = presetComments(),
         .language = null,
         .keyword_table = &.{},
         .patterns = &.{
@@ -445,6 +448,7 @@ test "formatGrammar: depth=1 constraint without field serialized" {
     const alloc = arena.allocator();
 
     const grammar = Grammar{
+        .comments = presetComments(),
         .language = null,
         .keyword_table = &.{},
         .patterns = &.{
@@ -496,6 +500,7 @@ test "formatGrammar: multiple constraints on one pattern" {
     const alloc = arena.allocator();
 
     const grammar = Grammar{
+        .comments = presetComments(),
         .language = null,
         .keyword_table = &.{},
         .patterns = &.{
@@ -558,6 +563,7 @@ test "formatGrammar: no constraints emits no constraints section" {
     const alloc = arena.allocator();
 
     const grammar = Grammar{
+        .comments = presetComments(),
         .language = null,
         .keyword_table = &.{},
         .patterns = &.{
@@ -619,6 +625,7 @@ test "property: grammar TOML round-trip" {
 
             // Build a Grammar struct with the random name and a fixed pattern
             const original = Grammar{
+                .comments = presetComments(),
                 .language = lang_name,
                 .keyword_table = &.{"fn"},
                 .patterns = &.{
@@ -679,7 +686,7 @@ test "property: comment config round-trip" {
             const has_block: bool = vals[2];
 
             // An all-empty config (no prefixes AND no block delimiters) is intentionally
-            // serialized as NO [comments] section, which parses back as CommentConfig.default
+            // serialized as NO [comments] section, which parses back as presetComments()
             // (documented behavior). That case is not a faithful round-trip of the empty config,
             // so skip it here — it is covered by the dedicated formatGrammar unit test.
             if (count == 0 and !has_block) return;
@@ -698,6 +705,7 @@ test "property: comment config round-trip" {
 
             const cfg = CommentConfig{
                 .line_prefixes = prefixes,
+                .kinds = &.{},
                 .block_open = if (has_block) "/*" else null,
                 .block_close = if (has_block) "*/" else null,
             };
@@ -805,6 +813,7 @@ test "property: grammar TOML round-trip with position" {
             const alloc = arena.allocator();
 
             const original = Grammar{
+                .comments = presetComments(),
                 .language = "test",
                 .keyword_table = &.{},
                 .patterns = &.{
@@ -1292,6 +1301,7 @@ test "property: optional element parsing round-trip" {
             // We need at least one required element for a valid pattern,
             // so add a required keyword before the test element
             const original = Grammar{
+                .comments = presetComments(),
                 .language = "test",
                 .keyword_table = &.{},
                 .patterns = &.{
@@ -1410,6 +1420,7 @@ test "formatGrammar: round-trip preserves optional elements" {
             },
         },
         .blocks = .{},
+        .comments = presetComments(),
     };
 
     const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
@@ -1576,6 +1587,7 @@ test "property: grammar TOML round-trip with weights" {
                     .block = w_block,
                     .relaxed_keyword = w_relaxed,
                 },
+                .comments = presetComments(),
             };
 
             // Round-trip: format → parse
@@ -1659,6 +1671,7 @@ test "parseGrammar: round-trip with all weight fields" {
             .block = 0.4,
             .relaxed_keyword = 0.05,
         },
+        .comments = presetComments(),
     };
 
     const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
@@ -1980,7 +1993,7 @@ test "parseGrammar: missing [comments] section produces default config" {
     defer arena.deinit();
     const grammar = try parseGrammar(source, arena.allocator());
 
-    const default = CommentConfig.default;
+    const default = presetComments();
     try testing.expectEqual(default.line_prefixes.len, grammar.comments.line_prefixes.len);
     try testing.expectEqualStrings("//", grammar.comments.line_prefixes[0]);
     try testing.expectEqualStrings("#", grammar.comments.line_prefixes[1]);
@@ -2428,6 +2441,7 @@ test "formatGrammar: round-trip with comments section" {
         .weights = .{},
         .comments = .{
             .line_prefixes = &.{ "%", "--" },
+            .kinds = &.{},
             .block_open = "/*",
             .block_close = "*/",
         },
@@ -2464,6 +2478,7 @@ test "formatGrammar: comments with special characters escaped" {
         .weights = .{},
         .comments = .{
             .line_prefixes = &.{ "\"q\"", "b\\s" },
+            .kinds = &.{},
             .block_open = "o\"q",
             .block_close = "c\\s",
         },
@@ -2506,6 +2521,7 @@ test "formatGrammar: empty config omits [comments] section" {
         .weights = .{},
         .comments = .{
             .line_prefixes = &.{},
+            .kinds = &.{},
             .block_open = null,
             .block_close = null,
         },
@@ -2543,7 +2559,7 @@ test "formatGrammar: default config produces explicit section" {
         },
         .blocks = .{},
         .weights = .{},
-        .comments = CommentConfig.default,
+        .comments = presetComments(),
     };
 
     const toml_str = try print_helpers.formatGrammar(.{ .grammar = original }, alloc);
@@ -2568,7 +2584,7 @@ test "parseGrammar + formatGrammar round-trip without [comments] section" {
     // Parse grammar without [comments] section
     const grammar = try parseGrammar(source, alloc);
     // Should have default comment config
-    const default = CommentConfig.default;
+    const default = presetComments();
     try testing.expectEqual(default.line_prefixes.len, grammar.comments.line_prefixes.len);
     try testing.expectEqualStrings("//", grammar.comments.line_prefixes[0]);
     try testing.expectEqualStrings("#", grammar.comments.line_prefixes[1]);
@@ -4544,6 +4560,7 @@ test "formatGrammar: a char class run crossing 0x80 renders as a loadable spec" 
     for (0x7E..0x82) |b| cc.set(@intCast(b));
     const declared = token_vocab.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } }}, .frags = &.{} };
     const g = Grammar{
+        .comments = presetComments(),
         .language = null,
         .keyword_table = &.{},
         .patterns = &.{.{
@@ -4611,6 +4628,7 @@ test "property: formatGrammar round-trips char-set specs and strings" {
                 .{ .name = "n", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc }, .{ .optional = &.{.{ .text = lits[0..1] }} }, .{ .optional = &.{.{ .one_of = cc }} } } } },
             }, .frags = &.{} };
             const g = Grammar{
+                .comments = presetComments(),
                 .language = null,
                 .keyword_table = &.{},
                 .patterns = &.{.{

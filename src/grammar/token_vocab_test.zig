@@ -5,6 +5,7 @@
 
 const load_ctx = @import("load_ctx.zig");
 const LoadCtx = load_ctx.LoadCtx;
+const presetComments = @import("preset_comments_test_helpers.zig").presetComments;
 const std = @import("std");
 const types = @import("types.zig");
 const testing = std.testing;
@@ -58,23 +59,6 @@ test "preset: programs match the built-in profile samples" {
     try testing.expectEqual(@as(?usize, 1), matchEnd(kindByName(vocab, "operator"), "-"));
     try testing.expectEqual(@as(?usize, 1), matchEnd(kindByName(vocab, "delimiter"), "("));
     try testing.expectEqual(@as(?usize, 1), matchEnd(kindByName(vocab, "symbol"), ","));
-}
-
-test "preset: [comments] equals CommentConfig.default" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const doc = try ta.parseDocument(a, tv.preset_text);
-    var diag: ta.Diagnostic = .{};
-    const r = ta.Reader{ .diag = &diag };
-    const comments = (try r.optTable(H.rootNode(doc), .{ .name = "comments", .path = "comments" })).?;
-    const line = (try r.optArray(comments, .{ .name = "line", .path = "comments.line" })).?;
-    try testing.expectEqual(types.CommentConfig.default.line_prefixes.len, line.len());
-    for (types.CommentConfig.default.line_prefixes, 0..) |want, i| {
-        try testing.expectEqualStrings(want, line.at(i).stringValue().?);
-    }
-    try testing.expectEqualStrings(types.CommentConfig.default.block_open.?, (try r.optString(comments, .{ .name = "block_open" })).?);
-    try testing.expectEqualStrings(types.CommentConfig.default.block_close.?, (try r.optString(comments, .{ .name = "block_close" })).?);
 }
 
 test "loadPreset: UnknownPreset lists extends path" {
@@ -279,7 +263,7 @@ test "resolve: implicit keyword kind from unmatched keyword words" {
 const TokWant = struct { kind: tv.TokenClass, start: usize, end: usize, kind_id: usize };
 
 fn expectTokens(a: std.mem.Allocator, src: []const u8, vocab: *const tv.Vocabulary, kt: ?[]const []const u8, want: []const TokWant) !void {
-    const toks = try tv.tokenize(src, vocab, kt, types.CommentConfig.default, a, null);
+    const toks = try tv.tokenize(src, vocab, kt, presetComments(), a, null);
     try testing.expectEqual(want.len, toks.len);
     for (want, toks) |w, tok| {
         try testing.expectEqual(w.kind, tok.kind);
@@ -334,7 +318,7 @@ test "tokenize: unclosed string runs to EOF; multiline span keeps positions" {
     try expectTokens(a, "\"open", &vocab, null, &.{
         .{ .kind = .string, .start = 0, .end = 5, .kind_id = 0 },
     });
-    const toks = try tv.tokenize("\"a\nb\" x", &vocab, null, types.CommentConfig.default, a, null);
+    const toks = try tv.tokenize("\"a\nb\" x", &vocab, null, presetComments(), a, null);
     try testing.expectEqual(@as(usize, 2), toks.len);
     try testing.expectEqual(@as(usize, 5), toks[0].end);
     try testing.expectEqual(@as(usize, 2), toks[1].line);
@@ -356,9 +340,9 @@ test "tokenize: comments, skipped bytes and the keyword overlay" {
     try expectTokens(a, "$x", &vocab, null, &.{
         .{ .kind = .identifier, .start = 1, .end = 2, .kind_id = 2 },
     });
-    var stats_toks = try tv.tokenize("fn x", &vocab, &.{"fn"}, types.CommentConfig.default, a, null);
+    var stats_toks = try tv.tokenize("fn x", &vocab, &.{"fn"}, presetComments(), a, null);
     try testing.expectEqual(tv.TokenClass.keyword, stats_toks[0].kind);
-    stats_toks = try tv.tokenize("fn x", &vocab, null, types.CommentConfig.default, a, null);
+    stats_toks = try tv.tokenize("fn x", &vocab, null, presetComments(), a, null);
     try testing.expectEqual(tv.TokenClass.identifier, stats_toks[0].kind);
 }
 
@@ -438,7 +422,7 @@ test "counter gate: preset bytes examined are linear on the corpus" {
         if (!is_src_zig and !std.mem.startsWith(u8, path, "tests/fixtures/") and !std.mem.startsWith(u8, path, "examples/") and !std.mem.startsWith(u8, path, "docs/")) continue;
         const bytes = try readFile(a, path);
         var stats: rec.Stats = .{};
-        _ = try tv.tokenize(bytes, &vocab, null, types.CommentConfig.default, a, &stats);
+        _ = try tv.tokenize(bytes, &vocab, null, presetComments(), a, &stats);
         const n = @max(bytes.len, 1);
         if (stats.bytes_examined / n > max_ratio) max_ratio = stats.bytes_examined / n;
         try testing.expect(stats.bytes_examined <= counter_c * n);

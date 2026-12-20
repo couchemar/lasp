@@ -312,29 +312,29 @@ close = "}"
 Keys of `[language]` (generated from the grammar key table):
 
 <!-- generated:keys language -->
-| Key | Type | Meaning |
-|---|---|---|
-| `name` | string | Language association: a non-empty string naming the language, not the grammar. |
-| `extensions` | array of strings | File-name suffixes the grammar applies to in directory mode; absent or empty matches no files. |
-| `role` | string | `"prose"` marks a prose detector that never competes as a language. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | - | Language association: a non-empty string naming the language, not the grammar. |
+| `extensions` | array of strings | - | File-name suffixes the grammar applies to in directory mode; absent or empty matches no files. |
+| `role` | string | - | `"prose"` marks a prose detector that never competes as a language. |
 <!-- /generated:keys -->
 
 Keys of `[keywords]`:
 
 <!-- generated:keys keywords -->
-| Key | Type | Meaning |
-|---|---|---|
-| `<category>` | array of strings | Any category name: a list of words that tokenize as keywords. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `<category>` | array of strings | - | Any category name: a list of words that tokenize as keywords. |
 <!-- /generated:keys -->
 
 Keys of `[blocks]`:
 
 <!-- generated:keys blocks -->
-| Key | Type | Meaning |
-|---|---|---|
-| `open` | string | Block opening delimiter; empty means absent. |
-| `close` | string | Block closing delimiter; empty means absent. |
-| `indentation` | boolean | Indentation-based blocks; default false. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `open` | string | - | Block opening delimiter; empty means absent. |
+| `close` | string | - | Block closing delimiter; empty means absent. |
+| `indentation` | boolean | `false` | Indentation-based blocks. |
 <!-- /generated:keys -->
 
 ### Sequence elements
@@ -520,12 +520,12 @@ field = "doc"           # optional join = "\n" (default)
 Keys of `[comments]` (generated from the grammar key table):
 
 <!-- generated:keys comments -->
-| Key | Type | Meaning |
-|---|---|---|
-| `line` | array of strings | Line comment prefixes; empty entries are skipped. |
-| `kinds` | table | Named comment kinds: kind name to prefix list; the longest matching prefix across `line` and all kinds decides the kind. |
-| `block_open` | string | Block comment opener; needs `block_close`. |
-| `block_close` | string | Block comment closer; needs `block_open`. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `line` | array of strings | the `c_family` Preset block | Line comment prefixes; empty entries are skipped. |
+| `kinds` | table | - | Named comment kinds: kind name to prefix list; the longest matching prefix across `line` and all kinds decides the kind. |
+| `block_open` | string | the `c_family` Preset block | Block comment opener; needs `block_close`. |
+| `block_close` | string | the `c_family` Preset block | Block comment closer; needs `block_open`. |
 <!-- /generated:keys -->
 
 ### Configurable confidence weights (optional)
@@ -540,13 +540,13 @@ relaxed_keyword = 0.1
 Keys of `[weights]` (generated from the grammar key table):
 
 <!-- generated:keys weights -->
-| Key | Type | Meaning |
-|---|---|---|
-| `keyword` | number | Weight of a matched keyword; default 0.5. |
-| `identifier` | number | Weight of a matched identifier; default 0.2. |
-| `symbol` | number | Weight of a matched symbol, operator or custom kind; default 0.2. |
-| `block` | number | Weight of a block; default 0.3. |
-| `relaxed_keyword` | number | Weight of an identifier accepted for a keyword; default 0.1. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `keyword` | number | `0.5` | Weight of a matched keyword. |
+| `identifier` | number | `0.2` | Weight of a matched identifier. |
+| `symbol` | number | `0.2` | Weight of a matched symbol, operator or custom kind. |
+| `block` | number | `0.3` | Weight of a block. |
+| `relaxed_keyword` | number | `0.1` | Weight of an identifier accepted for a keyword. |
 <!-- /generated:keys -->
 
 ### Per-pattern prior (optional)

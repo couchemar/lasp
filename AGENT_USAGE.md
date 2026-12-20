@@ -394,7 +394,7 @@ LASP provides built-in help for discoverability:
 
 Help is rendered from the command table (`command_specs` in `src/cli/command_table.zig`), so `lasp <command> --help` lists exactly the arguments and flags that command accepts, one description per flag, in the sections `Usage:`, `Arguments:`, `Flags:` and `Global flags:` (`-V`, `--version` and `-h`, `--help`, which every command accepts), followed by the command's notes. A flag that has no effect without a grammar ends with `(needs a grammar)`. The general help lists the usage lines, the global flags and a pointer to `lasp <command> --help`.
 
-The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written. The key tables of the grammar sections `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` under "Writing a Grammar" are generated the same way from the grammar key table (`src/grammar/grammar_schema.zig`, the table the loader reads its keys through), between `<!-- generated:keys <section> -->` and `<!-- /generated:keys -->`; limits and rules stay in the prose around them. The consumer guide `templates/AGENTS.lasp-consumer.md` (printed by `lasp agents`) holds blocks of the same kinds, plus `<!-- generated:preset c_family -->` (the built-in token profile); `zig build docs` and `zig build docs-check` handle both documents.
+The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written. The key tables of the grammar sections `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` and the pattern tables (`patterns`, `patterns.capture`, `patterns.count`, `patterns.extent`, `patterns.embed`, `patterns.leading_comment`, `patterns.constraints`) under "Writing a Grammar" are generated the same way from the grammar key table (`src/grammar/grammar_schema.zig`, the table the loader reads its keys through), between `<!-- generated:keys <section> -->` and `<!-- /generated:keys -->`; limits and rules stay in the prose around them. The consumer guide `templates/AGENTS.lasp-consumer.md` (printed by `lasp agents`) holds blocks of the same kinds, plus `<!-- generated:preset c_family -->` (the built-in token profile); `zig build docs` and `zig build docs-check` handle both documents.
 
 Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. The one exception is the first token: it must be a command, `--help`/`-h` or `--version`/`-V`. An unknown word with a help flag (`.bin/lasp explain --help`) is `error: unrecognized command`, and a leading flag that is not one of those (`.bin/lasp -g x --help`, `.bin/lasp -g x parse`) is `error: expected a command before -g`, naming the flag. Both exit 1. When no arguments are given (`.bin/lasp`), general help is printed to stderr and the exit code is 1 (see Exit Codes below).
 
@@ -819,11 +819,11 @@ anything else is a grammar error. Extensions are inert outside `parse-dir`
 The keys of `[language]` (generated from the grammar key table):
 
 <!-- generated:keys language -->
-| Key | Type | Meaning |
-|---|---|---|
-| `name` | string | Language association: a non-empty string naming the language, not the grammar. |
-| `extensions` | array of strings | File-name suffixes the grammar applies to in directory mode; absent or empty matches no files. |
-| `role` | string | `"prose"` marks a prose detector that never competes as a language. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | - | Language association: a non-empty string naming the language, not the grammar. |
+| `extensions` | array of strings | - | File-name suffixes the grammar applies to in directory mode; absent or empty matches no files. |
+| `role` | string | - | `"prose"` marks a prose detector that never competes as a language. |
 <!-- /generated:keys -->
 
 ### Keywords (`[keywords]`)
@@ -831,9 +831,9 @@ The keys of `[language]` (generated from the grammar key table):
 Each key of `[keywords]` is a category name you choose; its list of words tokenizes as keywords (generated from the grammar key table):
 
 <!-- generated:keys keywords -->
-| Key | Type | Meaning |
-|---|---|---|
-| `<category>` | array of strings | Any category name: a list of words that tokenize as keywords. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `<category>` | array of strings | - | Any category name: a list of words that tokenize as keywords. |
 <!-- /generated:keys -->
 
 ### Blocks (`[blocks]`)
@@ -841,11 +841,30 @@ Each key of `[keywords]` is a category name you choose; its list of words tokeni
 `[blocks]` declares block delimiters, or `indentation = true` for indentation-based languages (generated from the grammar key table):
 
 <!-- generated:keys blocks -->
-| Key | Type | Meaning |
-|---|---|---|
-| `open` | string | Block opening delimiter; empty means absent. |
-| `close` | string | Block closing delimiter; empty means absent. |
-| `indentation` | boolean | Indentation-based blocks; default false. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `open` | string | - | Block opening delimiter; empty means absent. |
+| `close` | string | - | Block closing delimiter; empty means absent. |
+| `indentation` | boolean | `false` | Indentation-based blocks. |
+<!-- /generated:keys -->
+
+The keys of `[[patterns]]` (generated from the grammar key table):
+
+<!-- generated:keys patterns -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `type` | string | required | Pattern type name. |
+| `sequence` | array of strings | required | The token sequence the pattern matches. |
+| `capture` | array of tables | - | Capture modifier tables: separator or suffix handling per captured field. |
+| `count` | array of tables | - | Count tables: integer fields counting separators between a balanced open/close pair. |
+| `extent` | array of tables | - | Extent table: an integer field holding where the matched construct's region ends; at most one. |
+| `embed` | array of tables | - | Embed table: marks the extent interior as another language; needs an extent; at most one. |
+| `leading_comment` | array of tables | - | Leading comment tables: attach the comment run above a match as a string field. |
+| `position` | string | - | Position constraint; `start` means column 0. |
+| `prior` | number | `1.0` | Pattern precedence in (0, 2]. |
+| `exclude` | removed | - | Removed; use `[[patterns.constraints]]`. |
+| `not_preceded_by` | removed | - | Removed; use `[[patterns.constraints]]`. |
+| `constraints` | array of tables | - | Constraint tables: reject a match by a captured value or by preceding tokens. |
 <!-- /generated:keys -->
 
 ### Same-type pattern union
@@ -890,6 +909,18 @@ position = "start"
 The column checked is the start of the attempt that reached the pattern's last element. A `position`-rejected pattern whose sequence is a prefix of another pattern's lets the longer pattern match (see "Failed attempts and shared prefixes").
 
 ### Pattern constraints
+
+
+The keys of `[[patterns.constraints]]` (generated from the grammar key table):
+
+<!-- generated:keys patterns.constraints -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `type` | string | required | Constraint type; `not` matches when a captured value is not in the list. |
+| `depth` | integer | required | Balanced depth to check (0 means the captured field). |
+| `field` | string | - | Captured field to test (used when depth is 0). |
+| `values` | array of strings | required | Values the constraint tests against. |
+<!-- /generated:keys -->
 
 Constraints filter matches after the structural pattern matches. They use a unified `[[patterns.constraints]]` system with a `depth` parameter that determines what gets checked.
 
@@ -980,7 +1011,7 @@ With default weights and a declared `fn` keyword, `(` present gives confidence 1
 
 ### Configurable weights
 
-Override default evidence weights per language:
+Override evidence weights per language:
 
 ```toml
 [weights]
@@ -996,18 +1027,18 @@ Omitted keys use defaults. Negative values are rejected.
 The keys of `[weights]` (generated from the grammar key table):
 
 <!-- generated:keys weights -->
-| Key | Type | Meaning |
-|---|---|---|
-| `keyword` | number | Weight of a matched keyword; default 0.5. |
-| `identifier` | number | Weight of a matched identifier; default 0.2. |
-| `symbol` | number | Weight of a matched symbol, operator or custom kind; default 0.2. |
-| `block` | number | Weight of a block; default 0.3. |
-| `relaxed_keyword` | number | Weight of an identifier accepted for a keyword; default 0.1. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `keyword` | number | `0.5` | Weight of a matched keyword. |
+| `identifier` | number | `0.2` | Weight of a matched identifier. |
+| `symbol` | number | `0.2` | Weight of a matched symbol, operator or custom kind. |
+| `block` | number | `0.3` | Weight of a block. |
+| `relaxed_keyword` | number | `0.1` | Weight of an identifier accepted for a keyword. |
 <!-- /generated:keys -->
 
 ### Comment syntax
 
-Declare the language's comment prefixes so the tokenizer recognizes comments at runtime. Omit the section for default C-style comments (`//`, `#`, `/* */`):
+Declare the language's comment prefixes so the tokenizer recognizes comments at runtime. Omit the section for the Preset comment syntax. A present `[comments]` section replaces the defaults (it does not merge per key):
 
 ```toml
 [comments]
@@ -1043,12 +1074,12 @@ todo = ["// TODO"]
 The keys of `[comments]` (generated from the grammar key table):
 
 <!-- generated:keys comments -->
-| Key | Type | Meaning |
-|---|---|---|
-| `line` | array of strings | Line comment prefixes; empty entries are skipped. |
-| `kinds` | table | Named comment kinds: kind name to prefix list; the longest matching prefix across `line` and all kinds decides the kind. |
-| `block_open` | string | Block comment opener; needs `block_close`. |
-| `block_close` | string | Block comment closer; needs `block_open`. |
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `line` | array of strings | the `c_family` Preset block | Line comment prefixes; empty entries are skipped. |
+| `kinds` | table | - | Named comment kinds: kind name to prefix list; the longest matching prefix across `line` and all kinds decides the kind. |
+| `block_open` | string | the `c_family` Preset block | Block comment opener; needs `block_close`. |
+| `block_close` | string | the `c_family` Preset block | Block comment closer; needs `block_open`. |
 <!-- /generated:keys -->
 
 
@@ -1092,6 +1123,17 @@ Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-k
 
 ### Capture modifier tables (`[[patterns.capture]]`)
 
+
+The keys of `[[patterns.capture]]` (generated from the grammar key table):
+
+<!-- generated:keys patterns.capture -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `field` | string | required | Capture field name to attach modifiers to. |
+| `separator` | string | - | Separator byte/string for separated captures. |
+| `suffix` | string | - | Suffix byte/string for suffix captures. |
+<!-- /generated:keys -->
+
 ```toml
 [[patterns]]
 type = "fn"
@@ -1109,6 +1151,18 @@ A capture name (`$name:KIND`), an integer field name (`[[patterns.count]]` or `[
 
 ### Count tables (`[[patterns.count]]`)
 
+
+The keys of `[[patterns.count]]` (generated from the grammar key table):
+
+<!-- generated:keys patterns.count -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `field` | string | required | Count field name. |
+| `open` | string | required | Opening delimiter to count. |
+| `close` | string | required | Closing delimiter to count. |
+| `separator` | string | required | Separator delimiter to count. |
+<!-- /generated:keys -->
+
 ```toml
 [[patterns.count]]
 field = "args"
@@ -1119,6 +1173,30 @@ separator = ","
 
 
 ### Region extent (`[[patterns.extent]]`)
+
+
+The keys of `[[patterns.extent]]` (generated from the grammar key table):
+
+<!-- generated:keys patterns.extent -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `field` | string | required | Extent field name (byte range end). |
+| `terminator` | string | - | Terminator-mode fixed delimiter. |
+| `terminator_capture` | string | - | Terminator-mode delimiter taken from a capture. |
+| `at_column` | integer | - | Terminator column constraint (0-based). |
+| `open` | string | - | Balanced-mode opening delimiter. |
+| `close` | string | - | Balanced-mode closing delimiter. |
+<!-- /generated:keys -->
+
+The keys of `[[patterns.embed]]` (generated from the grammar key table):
+
+<!-- generated:keys patterns.embed -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `label` | string | - | Capture field whose value names the target grammar. |
+| `from` | string | `"next_line"` | Where the embedded Interior starts; `next_line` or `end`. |
+<!-- /generated:keys -->
+
 Declares where a matched construct's region ends; the engine emits that byte offset as an author-named integer field:
 ```toml
 [[patterns]]
@@ -1133,13 +1211,25 @@ close = "}"
 - **Balanced mode** (`open` + `close`): depth-balanced forward scan to the matching close delimiter; extent = that close token's end. Unclosed, or no `open` at/after the match, ⇒ EOF. `open == close` ⇒ no nesting (first occurrence opens, next closes).
 - **Terminator mode** (`terminator`, optional `at_column`): extent = end of the first token byte-equal to `terminator`, restricted to 0-based `at_column` when supplied; none found ⇒ EOF.
 - **Captured terminator** (`terminator_capture = "<capture>"`, optional `at_column`): like terminator mode, but the delimiter text is the event's captured value (a heredoc `<<'PY' … PY`). Exclusive with `terminator`; the name must be a capture of the pattern. An absent capture, or one that never occurs, makes the extent unclosed (it reaches EOF).
-- **Embed tables** (`[[patterns.embed]]`): `label = "<capture>"` and/or `from = "next_line" | "end"`, on a pattern with an extent. The embedded Interior runs from the match end (`end`) or the next line's start (`next_line`, the default) to the start of the extent's closing delimiter; an unclosed extent has no Interior. `label` must name a capture. An embed table never changes `parse`/`query` output.
+- **Embed tables** (`[[patterns.embed]]`): `label = "<capture>"` and/or `from = "next_line" | "end"`, on a pattern with an extent. The embedded Interior runs from the match end (`end`) or the next line's start (`next_line`) to the start of the extent's closing delimiter; an unclosed extent has no Interior. `label` must name a capture. An embed table never changes `parse`/`query` output.
 - Output: bare JSON integer (never quoted), queryable with numeric conditions (`[body>100]`), `--names-only` prints the first string capture and falls back to this integer only when the event has no string capture; `block_end` stays `null` (extent is the single region-end answer).
 - **Unclosed extents**: an event whose extent ran to EOF (no close, no `open` after the match, or no terminator) also carries `"unclosed": true`, printed after the partial keys and before captures. Closed events have no `unclosed` key at all, so the output stays byte-identical for them. The field is queryable (`[unclosed="true"]`), printable (`--field unclosed`, `--format '{unclosed}'`), and never set on `--alternatives` entries. The extent field of an unclosed event keeps its value: it stays the source length (EOF), so `unclosed` is the only signal that the region did not close.
 - Validation: mode conflict (`terminator` with `open`/`close`: `cannot combine terminator with open/close`; `terminator_capture` with either: `cannot combine terminator_capture with terminator or open/close`) / missing mode / half-balanced / `field` empty or >64 bytes / delimiter empty or >8 bytes / `at_column` without terminator or outside 0–65535 / field collision with captures·counts / >1 table per pattern — each a load-time grammar error.
 - No extent table ⇒ byte-identical output.
 
 ### Leading comment tables (`[[patterns.leading_comment]]`)
+
+
+The keys of `[[patterns.leading_comment]]` (generated from the grammar key table):
+
+<!-- generated:keys patterns.leading_comment -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `kind` | string | required | Comment kind name to attach. |
+| `field` | string | required | Output field name for the joined comment text. |
+| `join` | string | `"\n"` | Joiner between comment lines. |
+<!-- /generated:keys -->
+
 Attaches the run of comments of one named kind that ends on the line directly above a match, as a string field you name:
 ```toml
 [comments]
@@ -1154,7 +1244,7 @@ sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
 [[patterns.leading_comment]]
 kind = "doc"        # a key of [comments.kinds]
 field = "doc"       # the event field
-# join = "\n"       # optional, 1–8 bytes, default a newline
+# join = "\n"       # optional, 1–8 bytes
 ```
 ```bash
 lasp parse f.zig -g zig.toml --field doc                     # the joined text, one escaped line per event
@@ -1189,7 +1279,7 @@ lasp query '*[pattern=1]' src.js -g js.toml     # events produced by the second 
 
 ### Prior (per-pattern confidence multiplier)
 
-An optional `prior` key on a `[[patterns]]` entry multiplies that pattern's evidence confidence: `final = clamp(evidence × prior, 0, 1)`, applied before the 0.3 filter and before competing-candidate selection. Valid range `(0.0, 2.0]`, default `1.0` (exact no-op). Below 1.0 demotes an interpretation (mild demotion keeps it visible at reduced confidence; strong demotion can drop it below the 0.3 filter); above 1.0 boosts toward — never past — 1.0.
+An optional `prior` key on a `[[patterns]]` entry multiplies that pattern's evidence confidence: `final = clamp(evidence × prior, 0, 1)`, applied before the 0.3 filter and before competing-candidate selection. Valid range `(0.0, 2.0]`; `1.0` is an exact no-op. Below 1.0 demotes an interpretation (mild demotion keeps it visible at reduced confidence; strong demotion can drop it below the 0.3 filter); above 1.0 boosts toward — never past — 1.0.
 
 ```toml
 [[patterns]]

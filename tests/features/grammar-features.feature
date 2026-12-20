@@ -783,3 +783,76 @@ Feature: grammar features end to end
       { "type": "comment", "start": 25, "end": 34, "line": 4, "col": 0 }
       """
     And stderr is empty
+
+  Scenario: default comment syntax applies when a grammar has no comments section
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:identifier", "("]
+      """
+    And a file "src.txt" with:
+      """
+      // foo()
+      # bar()
+      /* baz() */
+      qux()
+      """
+    When I run "parse src.txt -g g.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      qux
+      """
+    And stderr is empty
+
+  Scenario: raw token output with no grammar recognizes default comment syntax
+    Given a file "src.txt" with:
+      """
+      // hi
+      # there
+      /* block */
+      foo()
+      """
+    When I run "parse src.txt --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 0, "end": 5, "line": 1, "col": 0 }
+      { "type": "newline", "start": 5, "end": 6, "line": 1, "col": 5 }
+      { "type": "comment", "start": 6, "end": 13, "line": 2, "col": 0 }
+      { "type": "newline", "start": 13, "end": 14, "line": 2, "col": 7 }
+      { "type": "comment", "start": 14, "end": 25, "line": 3, "col": 0 }
+      { "type": "newline", "start": 25, "end": 26, "line": 3, "col": 11 }
+      { "type": "identifier", "start": 26, "end": 29, "line": 4, "col": 0 }
+      { "type": "delimiter", "start": 29, "end": 30, "line": 4, "col": 3 }
+      { "type": "delimiter", "start": 30, "end": 31, "line": 4, "col": 4 }
+      { "type": "newline", "start": 31, "end": 32, "line": 4, "col": 5 }
+      """
+    And stderr is empty
+
+  Scenario: present comments section with only block pair keeps hash as code and hides block comments
+    Given a file "g.toml" with:
+      """
+      [comments]
+      block_open = "/*"
+      block_close = "*/"
+
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:identifier", "("]
+      """
+    And a file "src.txt" with:
+      """
+      # foo()
+      /* bar() */
+      baz()
+      """
+    When I run "parse src.txt -g g.toml --names-only"
+    Then the exit code is 0
+    And stdout is:
+      """
+      foo
+      baz
+      """
+    And stderr is empty

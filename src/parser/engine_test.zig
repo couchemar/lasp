@@ -4,6 +4,7 @@ const compiler = @import("../grammar/compiler.zig");
 const engine = @import("engine.zig");
 const events_mod = @import("events.zig");
 const loader = @import("../grammar/loader.zig");
+const presetComments = @import("../grammar/preset_comments_test_helpers.zig").presetComments;
 const scan_index = @import("scan_index.zig");
 const scan_ref = @import("scan_reference_test_helpers.zig");
 const ta = @import("../grammar/toml_access.zig");
@@ -6074,7 +6075,7 @@ test "originAt: first, middle, last token and after a multi-line string" {
     try testing.expectEqual(MatchOrigin{ .token_index = 3, .start = 9, .line = 1, .col = 9 }, o3);
 
     const src = "fn a\n\"p\nq\" b\nc";
-    const toks = try presetTokens(alloc, src, null, loader.CommentConfig.default);
+    const toks = try presetTokens(alloc, src, null, presetComments());
     var seen_b = false;
     var seen_c = false;
     for (toks, 0..) |t, i| {
@@ -6221,9 +6222,9 @@ test "characterize: token starts strictly increase and referenceLine equals the 
     };
     const grammar = try loader.parseGrammar(char_token_grammar, alloc);
     for (sources) |src| {
-        const default_tokens = try presetTokens(alloc, src, null, loader.CommentConfig.default);
+        const default_tokens = try presetTokens(alloc, src, null, presetComments());
         try expectStartsStrictlyIncreasing(src, default_tokens);
-        const vocab_tokens = try tv.tokenize(src, &grammar.tokens, null, loader.CommentConfig.default, alloc, null);
+        const vocab_tokens = try tv.tokenize(src, &grammar.tokens, null, presetComments(), alloc, null);
         try expectStartsStrictlyIncreasing(src, vocab_tokens);
     }
 }
@@ -6235,9 +6236,9 @@ test "property: characterize token-start invariant over generated sources" {
             defer arena.deinit();
             const alloc = arena.allocator();
             const grammar = try loader.parseGrammar(char_token_grammar, alloc);
-            const default_tokens = try presetTokens(alloc, source, null, loader.CommentConfig.default);
+            const default_tokens = try presetTokens(alloc, source, null, presetComments());
             try expectStartsStrictlyIncreasing(source, default_tokens);
-            const block = loader.CommentConfig{ .line_prefixes = &.{"//"}, .block_open = "/*", .block_close = "*/" };
+            const block = loader.CommentConfig{ .line_prefixes = &.{"//"}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
             const vocab_tokens = try tv.tokenize(source, &grammar.tokens, null, block, alloc, null);
             try expectStartsStrictlyIncreasing(source, vocab_tokens);
         }

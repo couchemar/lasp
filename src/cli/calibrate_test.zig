@@ -1,6 +1,7 @@
 const calibrate = @import("calibrate.zig");
 const grammar_set = @import("grammar_set.zig");
 const minish = @import("minish");
+const preset_comments_helper = @import("../grammar/preset_comments_test_helpers.zig");
 const std = @import("std");
 const test_support = @import("../test_support.zig");
 const testing = std.testing;
@@ -15,6 +16,7 @@ fn grammarWith(language: ?[]const u8, extensions: []const []const u8) grammar_se
             .keyword_table = &.{},
             .patterns = &.{},
             .blocks = .{},
+            .comments = preset_comments_helper.presetComments(),
             .extensions = extensions,
         },
         .automaton = undefined,

@@ -1,0 +1,290 @@
+{
+ "command": "Run witnessIntegerRowWithDefault for 5 but 2 SRow, 1 STable, 2 SVal, 1 SLoad",
+ "instances": [
+  {
+   "skolems": {
+    "$witnessIntegerRowWithDefault_r": {
+     "arity": 1,
+     "data": [
+      [
+       "SRow$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Capture$0": {
+     "cname": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "Capture$1": {
+     "cname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "Capture$2": {
+     "cname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CaptureVsCount$0": {},
+    "ClassNameConflict$0": {},
+    "CommentKind$0": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKind$1": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKind$2": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKind$3": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKind$4": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKindVsClass$0": {},
+    "CommentKindVsTokenKind$0": {},
+    "CommentRunSpec$0": {
+     "crfield": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "CommentRunSpec$1": {
+     "crfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentRunSpec$2": {
+     "crfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CountSpec$0": {
+     "cfield": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "CountSpec$1": {
+     "cfield": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "CountSpec$2": {
+     "cfield": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "CountSpec$3": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "DefaultFitsKind$0": {},
+    "DupCaptureNames$0": {},
+    "DupCommentKindNames$0": {},
+    "DupCommentRunFields$0": {},
+    "DupCountFields$0": {},
+    "Elem$0": {
+     "capture": [
+      [
+       "Capture$0"
+      ]
+     ],
+     "declaredInKeywords": [
+      [
+       "False$0"
+      ]
+     ],
+     "isLiteralWord": [
+      [
+       "False$0"
+      ]
+     ],
+     "refKindName": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "EmbedLabelCapture$0": {},
+    "EmbedNeedsExtent$0": {},
+    "ExtendOnNamedList$0": {},
+    "ExtentModeConflict$0": {},
+    "ExtentModeMissing$0": {},
+    "ExtentVsFields$0": {},
+    "False$0": {},
+    "Grammar$0": {
+     "ckinds": [
+      [
+       "CommentKind$4"
+      ]
+     ],
+     "patterns": [
+      [
+       "Pattern$0"
+      ]
+     ],
+     "vocab": [
+      [
+       "VocabKind$0"
+      ]
+     ]
+    },
+    "KBool$0": {},
+    "KInt$0": {},
+    "KNumber$0": {},
+    "KString$0": {},
+    "KStrings$0": {},
+    "KTable$0": {},
+    "KTableArray$0": {},
+    "MExtend$0": {},
+    "MOverride$0": {},
+    "MReplace$0": {},
+    "Name$0": {},
+    "Name$1": {},
+    "Pattern$0": {
+     "counts": [
+      [
+       "CountSpec$0"
+      ],
+      [
+       "CountSpec$1"
+      ],
+      [
+       "CountSpec$2"
+      ],
+      [
+       "CountSpec$3"
+      ]
+     ],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [],
+     "extent": [],
+     "runs": []
+    },
+    "PresetListing$0": {},
+    "ReplaceRowsHaveAbsent$0": {},
+    "RequiredHasNoDefault$0": {},
+    "ReservedKeys$0": {},
+    "ReservedSet$0": {
+     "reserved": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "SRow$0": {
+     "dpreset": [
+      [
+       "False$0"
+      ]
+     ],
+     "dval": [
+      [
+       "SVal$0"
+      ]
+     ],
+     "presetOk": [
+      [
+       "False$0"
+      ]
+     ],
+     "required": [
+      [
+       "False$0"
+      ]
+     ],
+     "rk": [
+      [
+       "KInt$0"
+      ]
+     ],
+     "rmerge": [
+      [
+       "MOverride$0"
+      ]
+     ]
+    },
+    "SVal$0": {
+     "vk": [
+      [
+       "KInt$0"
+      ]
+     ]
+    },
+    "SlotAbsent$0": {},
+    "SlotDefault$0": {},
+    "SlotStated$0": {},
+    "TermCaptureIsCapture$0": {},
+    "TerminatorCaptureConflict$0": {},
+    "True$0": {},
+    "VocabClass$0": {
+     "clname": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "VocabKind$0": {
+     "kclass": [
+      [
+       "VocabClass$0"
+      ]
+     ],
+     "kname": [
+      [
+       "Name$0"
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

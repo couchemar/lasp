@@ -1,4 +1,5 @@
 const loader = @import("../grammar/loader.zig");
+const preset_comments_helper = @import("../grammar/preset_comments_test_helpers.zig");
 const std = @import("std");
 const t = @import("tokenizer.zig");
 const ta = @import("../grammar/toml_access.zig");
@@ -16,7 +17,7 @@ fn presetTokens(a: std.mem.Allocator, source: []const u8, keyword_table: ?[]cons
 pub fn expectTokens(source: []const u8, keyword_table: ?[]const []const u8, expected: []const struct { kind: TokenKind, text: []const u8 }) !void {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    const tokens = try presetTokens(arena.allocator(), source, keyword_table, CommentConfig.default);
+    const tokens = try presetTokens(arena.allocator(), source, keyword_table, preset_comments_helper.presetComments());
     try std.testing.expectEqual(expected.len, tokens.len);
     for (expected, 0..) |exp, idx| {
         try std.testing.expectEqual(exp.kind, tokens[idx].kind);

@@ -18,7 +18,12 @@ pub const LoadCtx = struct {
     /// The `Key` a Schema_Table row stands for; an `err` that names no
     /// `GrammarError` variant is a compile error.
     pub fn key(comptime row: schema.KeyRow) ta.Key {
-        return .{ .name = row.name, .path = row.path, .invalid = @field(GrammarError, row.err) };
+        const invalid = @field(GrammarError, row.err);
+        if (comptime row.missing.len != 0) {
+            const missing_invalid: GrammarError = @field(GrammarError, row.missing);
+            _ = @errorName(missing_invalid);
+        }
+        return .{ .name = row.name, .path = row.path, .invalid = invalid };
     }
     /// The seam for unknown-key handling: called once for each node that is
     /// a Schema_Table table; returns `node` unchanged while unknown keys are
@@ -29,6 +34,19 @@ pub const LoadCtx = struct {
         if (comptime schema.unknown_keys == .reject)
             @compileError("unknown-key rejection is a separate spec (R7); implement the check in LoadCtx.enter first");
         return node;
+    }
+
+    /// Read a scalar key as `T` (`f32`, `bool` or `?[]const u8`), falling
+    /// back to the row's default (`schema.defaultScalar`).
+    pub fn read(self: LoadCtx, comptime T: type, node: ta.Node, comptime table: schema.Table, comptime name: []const u8) GrammarError!T {
+        const k = comptime key(schema.get(table, name));
+        const fallback = comptime schema.defaultScalar(T, table, name);
+        return switch (T) {
+            f32 => (try self.r.optNumber(node, k)) orelse fallback,
+            bool => (try self.r.optBool(node, k)) orelse fallback,
+            ?[]const u8 => (try self.r.optString(node, k)) orelse fallback,
+            else => @compileError("LoadCtx.read: unsupported type " ++ @typeName(T)),
+        };
     }
 };
 

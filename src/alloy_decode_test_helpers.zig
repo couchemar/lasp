@@ -263,3 +263,19 @@ test "accessors: a wrong shape is error.InvalidInstance" {
     try std.testing.expectError(error.InvalidInstance, skolem(inst, "missing"));
     try std.testing.expectError(error.InvalidInstance, position(inst, "Idx$9"));
 }
+
+/// All atom names whose key starts with `prefix` (e.g. "SRow$"), in file order.
+pub fn atomsWithPrefix(arena: std.mem.Allocator, inst: Instance, prefix: []const u8) ![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    var it = inst.values.iterator();
+    while (it.next()) |entry| {
+        if (std.mem.startsWith(u8, entry.key_ptr.*, prefix)) try out.append(arena, entry.key_ptr.*);
+    }
+    const items = try out.toOwnedSlice(arena);
+    std.mem.sort([]const u8, items, {}, struct {
+        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.lessThan);
+    return items;
+}

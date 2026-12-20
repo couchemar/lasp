@@ -185,7 +185,8 @@ fn runEvents(cfg: EventConfig) !void {
     if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
         pipeline.rejectFlagsWithoutGrammar(parsed, inputs.grammars.len);
         // No grammar applies: default-profile token output.
-        const tokens = try tv.tokenize(inputs.source, &preset, null, .{}, allocator, null);
+        const comments = pipeline.loadPresetComments(allocator);
+        const tokens = try tv.tokenize(inputs.source, &preset, null, comments, allocator, null);
         if (!parsed.flags.tokens) return output.write(stdout, .{ .tokens = .{ .list = tokens, .names = null } }, framing);
         // --tokens: the same --node filter as under a grammar, on built-in names.
         const names = try allocator.alloc([]const u8, tokens.len);
@@ -338,6 +339,7 @@ test {
     _ = @import("parser/provenance_test.zig");
     _ = @import("output/json_test.zig");
     _ = @import("grammar/loader_test.zig");
+    _ = @import("grammar/grammar_defaults_test.zig");
     _ = @import("grammar/grammar_keys_test.zig");
     _ = @import("parser/engine_test.zig");
     _ = @import("cli/output_test.zig");

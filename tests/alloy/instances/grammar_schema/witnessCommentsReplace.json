@@ -1,0 +1,354 @@
+{
+ "command": "Run witnessCommentsReplace for 5 but 4 SRow, 2 STable, 3 SVal, 1 SLoad",
+ "instances": [
+  {
+   "skolems": {
+    "$witnessCommentsReplace_l": {
+     "arity": 1,
+     "data": [
+      [
+       "SLoad$0"
+      ]
+     ]
+    },
+    "$witnessCommentsReplace_r1": {
+     "arity": 1,
+     "data": [
+      [
+       "SRow$1"
+      ]
+     ]
+    },
+    "$witnessCommentsReplace_r2": {
+     "arity": 1,
+     "data": [
+      [
+       "SRow$0"
+      ]
+     ]
+    }
+   },
+   "values": {
+    "Capture$0": {
+     "cname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CaptureVsCount$0": {},
+    "ClassNameConflict$0": {},
+    "CommentKind$0": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKindVsClass$0": {},
+    "CommentKindVsTokenKind$0": {},
+    "CommentRunSpec$0": {
+     "crfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentRunSpec$1": {
+     "crfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentRunSpec$2": {
+     "crfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentRunSpec$3": {
+     "crfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CountSpec$0": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "DefaultFitsKind$0": {},
+    "DupCaptureNames$0": {},
+    "DupCommentKindNames$0": {},
+    "DupCommentRunFields$0": {},
+    "DupCountFields$0": {},
+    "Elem$0": {
+     "capture": [
+      [
+       "Capture$0"
+      ]
+     ],
+     "declaredInKeywords": [
+      [
+       "False$0"
+      ]
+     ],
+     "isLiteralWord": [
+      [
+       "False$0"
+      ]
+     ],
+     "refKindName": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "EmbedLabelCapture$0": {},
+    "EmbedNeedsExtent$0": {},
+    "EmbedSpec$0": {
+     "labelCap": []
+    },
+    "EmbedSpec$1": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$2": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "ExtendOnNamedList$0": {},
+    "ExtentModeConflict$0": {},
+    "ExtentModeMissing$0": {},
+    "ExtentSpec$0": {
+     "closeDelim": [
+      [
+       "Name$0"
+      ]
+     ],
+     "efield": [
+      [
+       "Name$0"
+      ]
+     ],
+     "termCapture": [
+      [
+       "Capture$0"
+      ]
+     ],
+     "terminator": []
+    },
+    "ExtentVsFields$0": {},
+    "False$0": {},
+    "Grammar$0": {
+     "ckinds": [
+      [
+       "CommentKind$0"
+      ]
+     ],
+     "patterns": [
+      [
+       "Pattern$2"
+      ]
+     ],
+     "vocab": []
+    },
+    "KBool$0": {},
+    "KInt$0": {},
+    "KNumber$0": {},
+    "KString$0": {},
+    "KStrings$0": {},
+    "KTable$0": {},
+    "KTableArray$0": {},
+    "MExtend$0": {},
+    "MOverride$0": {},
+    "MReplace$0": {},
+    "Name$0": {},
+    "Pattern$0": {
+     "counts": [
+      [
+       "CountSpec$0"
+      ]
+     ],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [
+      [
+       "EmbedSpec$2"
+      ]
+     ],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$3"
+      ]
+     ]
+    },
+    "Pattern$1": {
+     "counts": [
+      [
+       "CountSpec$0"
+      ]
+     ],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [
+      [
+       "EmbedSpec$1"
+      ]
+     ],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$2"
+      ]
+     ]
+    },
+    "Pattern$2": {
+     "counts": [],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [
+      [
+       "EmbedSpec$2"
+      ]
+     ],
+     "extent": [],
+     "runs": []
+    },
+    "PresetListing$0": {},
+    "ReplaceRowsHaveAbsent$0": {},
+    "RequiredHasNoDefault$0": {},
+    "ReservedKeys$0": {},
+    "ReservedSet$0": {
+     "reserved": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "SLoad$0": {
+     "ltable": [
+      [
+       "STable$0"
+      ]
+     ],
+     "present": [
+      [
+       "True$0"
+      ]
+     ],
+     "stated": [
+      [
+       "SRow$1"
+      ]
+     ]
+    },
+    "SRow$0": {
+     "dpreset": [
+      [
+       "True$0"
+      ]
+     ],
+     "dval": [],
+     "presetOk": [
+      [
+       "True$0"
+      ]
+     ],
+     "required": [
+      [
+       "False$0"
+      ]
+     ],
+     "rk": [
+      [
+       "KTableArray$0"
+      ]
+     ],
+     "rmerge": [
+      [
+       "MExtend$0"
+      ]
+     ]
+    },
+    "SRow$1": {
+     "dpreset": [
+      [
+       "False$0"
+      ]
+     ],
+     "dval": [],
+     "presetOk": [
+      [
+       "False$0"
+      ]
+     ],
+     "required": [
+      [
+       "True$0"
+      ]
+     ],
+     "rk": [
+      [
+       "KTableArray$0"
+      ]
+     ],
+     "rmerge": [
+      [
+       "MExtend$0"
+      ]
+     ]
+    },
+    "STable$0": {
+     "rows": [
+      [
+       "SRow$0"
+      ],
+      [
+       "SRow$1"
+      ]
+     ],
+     "tmerge": [
+      [
+       "MReplace$0"
+      ]
+     ]
+    },
+    "SVal$0": {
+     "vk": [
+      [
+       "KInt$0"
+      ]
+     ]
+    },
+    "SlotAbsent$0": {},
+    "SlotDefault$0": {},
+    "SlotStated$0": {},
+    "TermCaptureIsCapture$0": {},
+    "TerminatorCaptureConflict$0": {},
+    "True$0": {}
+   }
+  }
+ ]
+}

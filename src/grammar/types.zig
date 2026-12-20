@@ -12,19 +12,18 @@ pub const CommentKind = struct {
 };
 
 pub const CommentConfig = struct {
-    line_prefixes: []const []const u8 = &.{ "//", "#" },
+    line_prefixes: []const []const u8,
     /// Named kinds; a comment is of the kind owning its longest matching
     /// prefix across `line_prefixes`, every kind and the block opener. Token
     /// `kind_id` is `1 + index` here, 0 for the plain kind.
-    kinds: []const CommentKind = &.{},
-    block_open: ?[]const u8 = "/*",
-    block_close: ?[]const u8 = "*/",
-
-    pub const default = CommentConfig{};
+    kinds: []const CommentKind,
+    block_open: ?[]const u8,
+    block_close: ?[]const u8,
 
     /// Returns a config with no comment recognition at all.
     pub const none = CommentConfig{
         .line_prefixes = &.{},
+        .kinds = &.{},
         .block_open = null,
         .block_close = null,
     };

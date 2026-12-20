@@ -7,6 +7,7 @@ const tv = @import("../grammar/token_vocab.zig");
 const types = @import("../grammar/types.zig");
 const tz = @import("tokenizer.zig");
 const CommentConfig = tz.CommentConfig;
+const presetComments = @import("../grammar/preset_comments_test_helpers.zig").presetComments;
 const CommentKind = types.CommentKind;
 const TokenKind = tz.TokenKind;
 const Token = tz.Token;
@@ -161,7 +162,7 @@ test "tokenize indent at start of input" {
 }
 
 test "tokenize empty input" {
-    const tokens = try tokenize("", null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize("", null, presetComments(), testing.allocator);
     try testing.expectEqual(@as(usize, 0), tokens.len);
 }
 
@@ -197,7 +198,7 @@ test "tokenize mixed expression" {
 // --- Configurable Comment Unit Tests ---
 
 test "tokenize Erlang % line comment" {
-    const config = CommentConfig{ .line_prefixes = &.{"%"} };
+    const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("% comment\nx", null, config, &.{
         .{ .kind = .comment, .text = "% comment" },
         .{ .kind = .newline, .text = "\n" },
@@ -206,7 +207,7 @@ test "tokenize Erlang % line comment" {
 }
 
 test "tokenize Lua -- line comment" {
-    const config = CommentConfig{ .line_prefixes = &.{"--"} };
+    const config = CommentConfig{ .line_prefixes = &.{"--"}, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("-- comment\nx", null, config, &.{
         .{ .kind = .comment, .text = "-- comment" },
         .{ .kind = .newline, .text = "\n" },
@@ -215,7 +216,7 @@ test "tokenize Lua -- line comment" {
 }
 
 test "tokenize Haskell {- -} block comment" {
-    const config = CommentConfig{ .block_open = "{-", .block_close = "-}" };
+    const config = CommentConfig{ .line_prefixes = &.{}, .kinds = &.{}, .block_open = "{-", .block_close = "-}" };
     try expectTokensWithConfig("{- block -}x", null, config, &.{
         .{ .kind = .comment, .text = "{- block -}" },
         .{ .kind = .identifier, .text = "x" },
@@ -223,7 +224,7 @@ test "tokenize Haskell {- -} block comment" {
 }
 
 test "tokenize mixed line + block config" {
-    const config = CommentConfig{ .line_prefixes = &.{ "%", "--" }, .block_open = "/*", .block_close = "*/" };
+    const config = CommentConfig{ .line_prefixes = &.{ "%", "--" }, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
     try expectTokensWithConfig("% line\n/* block */x", null, config, &.{
         .{ .kind = .comment, .text = "% line" },
         .{ .kind = .newline, .text = "\n" },
@@ -242,21 +243,21 @@ test "tokenize with CommentConfig.none produces zero comment tokens" {
 }
 
 test "tokenize comment with quote characters does not open string" {
-    const config = CommentConfig{ .line_prefixes = &.{"%"} };
+    const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("% it's a comment with 'quotes'", null, config, &.{
         .{ .kind = .comment, .text = "% it's a comment with 'quotes'" },
     });
 }
 
 test "tokenize comment prefix inside string stays string content" {
-    const config = CommentConfig{ .line_prefixes = &.{"%"} };
+    const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("\"foo % bar\"", null, config, &.{
         .{ .kind = .string, .text = "\"foo % bar\"" },
     });
 }
 
 test "tokenize unbalanced apostrophe in comment does not swallow subsequent code" {
-    const config = CommentConfig{ .line_prefixes = &.{"%"} };
+    const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("% it's\nx = 1", null, config, &.{
         .{ .kind = .comment, .text = "% it's" },
         .{ .kind = .newline, .text = "\n" },
@@ -267,14 +268,14 @@ test "tokenize unbalanced apostrophe in comment does not swallow subsequent code
 }
 
 test "tokenize real string literal unaffected by comment recognition" {
-    const config = CommentConfig{ .line_prefixes = &.{"%"} };
+    const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("'atom'", null, config, &.{
         .{ .kind = .string, .text = "'atom'" },
     });
 }
 
 test "tokenize trailing line comment after code" {
-    const config = CommentConfig{ .line_prefixes = &.{"%"} };
+    const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("foo() %% note", null, config, &.{
         .{ .kind = .identifier, .text = "foo" },
         .{ .kind = .delimiter, .text = "(" },
@@ -284,14 +285,14 @@ test "tokenize trailing line comment after code" {
 }
 
 test "tokenize block comment at EOF without close delimiter" {
-    const config = CommentConfig{ .block_open = "/*", .block_close = "*/" };
+    const config = CommentConfig{ .line_prefixes = &.{}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
     try expectTokensWithConfig("/* stuff", null, config, &.{
         .{ .kind = .comment, .text = "/* stuff" },
     });
 }
 
 test "tokenize multi-line block comment increments line counter" {
-    const config = CommentConfig{ .block_open = "/*", .block_close = "*/" };
+    const config = CommentConfig{ .line_prefixes = &.{}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
     const source = "/* line1\n  line2\n  */x";
     const tokens = try tokenize(source, null, config, testing.allocator);
     defer testing.allocator.free(tokens);
@@ -304,7 +305,7 @@ test "tokenize multi-line block comment increments line counter" {
 }
 
 test "tokenize multi-line block comment col is relative to starting line" {
-    const config = CommentConfig{ .block_open = "/*", .block_close = "*/" };
+    const config = CommentConfig{ .line_prefixes = &.{}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
     // Comment starts at column 2 on line 1 and ends on line 3.
     // The col/line must reflect where the token STARTED, not where it ended.
     const source = "x /* a\nb\nc */ y";
@@ -322,7 +323,7 @@ test "tokenize multi-line block comment col is relative to starting line" {
 }
 
 test "tokenize partial prefix match does not trigger comment" {
-    const config = CommentConfig{ .line_prefixes = &.{"--"} };
+    const config = CommentConfig{ .line_prefixes = &.{"--"}, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("- x", null, config, &.{
         .{ .kind = .operator, .text = "-" },
         .{ .kind = .identifier, .text = "x" },
@@ -330,7 +331,7 @@ test "tokenize partial prefix match does not trigger comment" {
 }
 
 test "tokenize longest match when overlapping prefixes" {
-    const config = CommentConfig{ .line_prefixes = &.{ "-", "--", "---" } };
+    const config = CommentConfig{ .line_prefixes = &.{ "-", "--", "---" }, .kinds = &.{}, .block_open = null, .block_close = null };
     try expectTokensWithConfig("--- comment\nx", null, config, &.{
         .{ .kind = .comment, .text = "--- comment" },
         .{ .kind = .newline, .text = "\n" },
@@ -342,7 +343,7 @@ test "tokenize longest match when overlapping prefixes" {
 
 test "column tracking: first line tokens have col equal to start offset" {
     const source = "hello world";
-    const tokens = try tokenize(source, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(source, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     try testing.expectEqual(@as(usize, 2), tokens.len);
     // "hello" starts at byte 0
@@ -353,7 +354,7 @@ test "column tracking: first line tokens have col equal to start offset" {
 
 test "column tracking: tokens after newline have col relative to newline" {
     const source = "a\n  bc";
-    const tokens = try tokenize(source, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(source, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     // tokens: identifier("a"), newline, indent("  "), identifier("bc")
     try testing.expectEqual(@as(usize, 4), tokens.len);
@@ -365,7 +366,7 @@ test "column tracking: tokens after newline have col relative to newline" {
 
 test "column tracking: tab counts as 1 column (byte-level)" {
     const source = "\tx";
-    const tokens = try tokenize(source, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(source, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     // tokens: indent("\t"), identifier("x")
     try testing.expectEqual(@as(usize, 2), tokens.len);
@@ -375,7 +376,7 @@ test "column tracking: tab counts as 1 column (byte-level)" {
 
 test "column tracking: multiple lines with varying indentation" {
     const source = "fn add\n    x\n  y";
-    const tokens = try tokenize(source, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(source, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     // Line 1: "fn"(col=0) "add"(col=3)
     // newline(col=6)
@@ -403,7 +404,7 @@ test "property: column tracking correctness" {
 
     try minish.check(testing.allocator, source_gen, struct {
         fn prop(source: []const u8) !void {
-            const tokens = try tokenize(source, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(source, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             for (tokens) |tok| {
@@ -435,7 +436,7 @@ test "property: token bounds invariant" { // For any source bytes, every token s
 
     try minish.check(testing.allocator, source_gen, struct {
         fn prop(source: []const u8) !void {
-            const tokens = try tokenize(source, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(source, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             for (tokens) |t| {
@@ -458,7 +459,7 @@ test "property: identifier classification" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "x {s} x", .{ident}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             // Expect: identifier("x"), identifier(ident), identifier("x")
@@ -480,7 +481,7 @@ test "property: keyword classification correctness" {
             const input = std.fmt.bufPrint(&buf, "x {s} x", .{word}) catch return;
 
             const kw_table = &[_][]const u8{word};
-            const tokens = try tokenize(input, kw_table, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, kw_table, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             // Expect: identifier("x"), keyword(word), identifier("x")
@@ -495,7 +496,7 @@ test "property: keyword classification correctness" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "x {s} x", .{word}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             for (tokens) |t| {
@@ -516,7 +517,7 @@ test "property: comment recognition" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "//{s}\n", .{content}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             // First token should be .comment spanning from // to before \n
@@ -533,7 +534,7 @@ test "property: comment recognition" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "#{s}\n", .{content}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             try testing.expect(tokens.len >= 1);
@@ -549,7 +550,7 @@ test "property: comment recognition" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "/*{s}*/", .{content}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             try testing.expectEqual(@as(usize, 1), tokens.len);
@@ -571,7 +572,7 @@ test "property: string literal recognition" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "\"{s}\"", .{content}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             try testing.expectEqual(@as(usize, 1), tokens.len);
@@ -587,7 +588,7 @@ test "property: string literal recognition" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "'{s}'", .{content}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             try testing.expectEqual(@as(usize, 1), tokens.len);
@@ -604,7 +605,7 @@ test "property: string literal recognition" {
             // Build: "content\"content"
             const input = std.fmt.bufPrint(&buf, "\"{s}\\\"{s}\"", .{ content, content }) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             try testing.expectEqual(@as(usize, 1), tokens.len);
@@ -626,7 +627,7 @@ test "property: number literal recognition" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "x {s} x", .{digits}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             // Expect: identifier("x"), number(digits), identifier("x")
@@ -649,7 +650,7 @@ test "property: number literal recognition" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "x {s}.{s} x", .{ parts[0], parts[1] }) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             // Expect: identifier("x"), number(N.N), identifier("x")
@@ -675,7 +676,7 @@ test "property: indent recognition" {
             // "\n<whitespace>x" — indent after newline
             const input = std.fmt.bufPrint(&buf, "\n{s}x", .{ws}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             // Expect: newline, indent, identifier
@@ -701,7 +702,7 @@ test "property: non-indentation whitespace skipping" {
             // "a<whitespace>b" — whitespace between tokens, not at line start
             const input = std.fmt.bufPrint(&buf, "a{s}b", .{ws}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             // Should produce exactly two identifier tokens, no whitespace tokens
@@ -722,7 +723,7 @@ test "property: unclosed construct resilience" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "\"{s}", .{content}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             // Should produce a string token extending to end of input
@@ -739,7 +740,7 @@ test "property: unclosed construct resilience" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "'{s}", .{content}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             try testing.expect(tokens.len >= 1);
@@ -755,7 +756,7 @@ test "property: unclosed construct resilience" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "/*{s}", .{content}) catch return;
 
-            const tokens = try tokenize(input, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(input, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             try testing.expect(tokens.len >= 1);
@@ -778,7 +779,7 @@ test "property: line comment single token emission" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "%{s}\n", .{body}) catch return;
 
-            const config = CommentConfig{ .line_prefixes = &.{"%"} };
+            const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
             const tokens = try tokenize(input, null, config, testing.allocator);
             defer testing.allocator.free(tokens);
 
@@ -803,7 +804,7 @@ test "property: default config behavioral equivalence" {
 
     try minish.check(testing.allocator, source_gen, struct {
         fn prop(source: []const u8) !void {
-            const tokens = try tokenize(source, null, CommentConfig.default, testing.allocator);
+            const tokens = try tokenize(source, null, presetComments(), testing.allocator);
             defer testing.allocator.free(tokens);
 
             for (tokens) |t| {
@@ -848,7 +849,7 @@ test "property: block comment line tracking" {
             try w.writeAll("*/x");
             const input = aw.written();
 
-            const config = CommentConfig{ .block_open = "/*", .block_close = "*/" };
+            const config = CommentConfig{ .line_prefixes = &.{}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
             const tokens = try tokenize(input, null, config, testing.allocator);
             defer testing.allocator.free(tokens);
 
@@ -873,7 +874,7 @@ test "property: longest match priority" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "--{s}\n", .{body}) catch return;
 
-            const config = CommentConfig{ .line_prefixes = &.{ "-", "--" } };
+            const config = CommentConfig{ .line_prefixes = &.{ "-", "--" }, .kinds = &.{}, .block_open = null, .block_close = null };
             const tokens = try tokenize(input, null, config, testing.allocator);
             defer testing.allocator.free(tokens);
 
@@ -915,7 +916,7 @@ test "property: token count reduction" {
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "% {s} {s} {s}\n", .{ body, body, body }) catch return;
 
-            const config = CommentConfig{ .line_prefixes = &.{"%"} };
+            const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
             const configured = try tokenize(input, null, config, testing.allocator);
             defer testing.allocator.free(configured);
 
@@ -940,7 +941,7 @@ test "property: quote in comment does not open string" {
             // Single leading space exercises the optional-leading-whitespace case.
             const input = std.fmt.bufPrint(&buf, "% {s}\n", .{body}) catch return;
 
-            const config = CommentConfig{ .line_prefixes = &.{"%"} };
+            const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
             const tokens = try tokenize(input, null, config, testing.allocator);
             defer testing.allocator.free(tokens);
 
@@ -979,7 +980,7 @@ test "property: comment does not swallow subsequent code" {
             try w.writeAll("\nx = 1");
             const input = aw.written();
 
-            const config = CommentConfig{ .line_prefixes = &.{"%"} };
+            const config = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
             const tokens = try tokenize(input, null, config, testing.allocator);
             defer testing.allocator.free(tokens);
 
@@ -1003,7 +1004,7 @@ test "vocab tokenize: char run greedy + start/continue split" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }\nnumber = { match = [{ one_of = \"0-9\" }, { zero_or_more = \"0-9\" }] }", "foo123 abc 42", null, CommentConfig.default);
+    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }\nnumber = { match = [{ one_of = \"0-9\" }, { zero_or_more = \"0-9\" }] }", "foo123 abc 42", null, presetComments());
 
     try testing.expectEqual(@as(usize, 3), tokens.len);
     try testing.expectEqual(TokenKind.identifier, tokens[0].kind);
@@ -1021,7 +1022,7 @@ test "vocab tokenize: longest kind wins over first-declared" {
     defer arena.deinit();
     const a = arena.allocator();
     // Both kinds match at the same position; the longest match wins.
-    const tokens = try vocabTokens(a, "letters = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z_\" }] }\nalnum = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "a1", null, CommentConfig.default);
+    const tokens = try vocabTokens(a, "letters = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z_\" }] }\nalnum = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "a1", null, presetComments());
 
     try testing.expectEqual(@as(usize, 1), tokens.len);
     try testing.expectEqual(@as(usize, 1), tokens[0].kind_id);
@@ -1037,14 +1038,14 @@ test "vocab tokenize: delimited span with escape and EOF fallback" {
 
     // Escaped quote does not close; token spans to the closing quote.
     const src1 = "\"a\\\"b\"";
-    const t1 = try vocabTokens(a, toml, src1, null, CommentConfig.default);
+    const t1 = try vocabTokens(a, toml, src1, null, presetComments());
     try testing.expectEqual(@as(usize, 1), t1.len);
     try testing.expectEqual(@as(usize, 0), t1[0].start);
     try testing.expectEqual(src1.len, t1[0].end);
 
     // Unclosed span extends to EOF.
     const src2 = "\"abc";
-    const t2 = try vocabTokens(a, toml, src2, null, CommentConfig.default);
+    const t2 = try vocabTokens(a, toml, src2, null, presetComments());
     try testing.expectEqual(@as(usize, 1), t2.len);
     try testing.expectEqual(src2.len, t2[0].end);
 }
@@ -1053,7 +1054,7 @@ test "vocab tokenize: literal choice longest match wins" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const tokens = try vocabTokens(a, "arrow = { choice = [{ text = \"->\" }, { text = \"-\" }] }", "-> -", null, CommentConfig.default);
+    const tokens = try vocabTokens(a, "arrow = { choice = [{ text = \"->\" }, { text = \"-\" }] }", "-> -", null, presetComments());
 
     try testing.expectEqual(@as(usize, 2), tokens.len);
     try testing.expectEqualStrings("->", "-> -"[tokens[0].start..tokens[0].end]);
@@ -1064,7 +1065,7 @@ test "vocab tokenize: structural kinds still emitted" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "a\n  b", null, CommentConfig.default);
+    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "a\n  b", null, presetComments());
 
     try testing.expectEqual(@as(usize, 4), tokens.len);
     try testing.expectEqual(TokenKind.identifier, tokens[0].kind);
@@ -1078,7 +1079,7 @@ test "vocab tokenize: comments via Config and unknown byte advance" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const cfg = CommentConfig{ .line_prefixes = &.{"%"} };
+    const cfg = CommentConfig{ .line_prefixes = &.{"%"}, .kinds = &.{}, .block_open = null, .block_close = null };
 
     const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "% hi\nx@y", null, cfg);
     // comment, newline, identifier("x"), identifier("y") - '@' skipped.
@@ -1097,7 +1098,7 @@ test "vocab tokenize: keyword overlay promotes identifier-run kind" {
     const a = arena.allocator();
     const keywords = [_][]const u8{"fn"};
 
-    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "fn foo", &keywords, CommentConfig.default);
+    const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", "fn foo", &keywords, presetComments());
     try testing.expectEqual(@as(usize, 2), tokens.len);
     try testing.expectEqual(TokenKind.keyword, tokens[0].kind);
     try testing.expectEqual(TokenKind.identifier, tokens[1].kind);
@@ -1107,7 +1108,7 @@ test "vocab tokenize: empty source yields no tokens" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const tokens = try vocabTokens(a, "", "", null, CommentConfig.default);
+    const tokens = try vocabTokens(a, "", "", null, presetComments());
     try testing.expectEqual(@as(usize, 0), tokens.len);
 }
 
@@ -1129,7 +1130,7 @@ test "vocab tokenize: hard cases (bases, sigils, operators)" {
         .{ .input = "1_000.5", .name = "number", .end = 7 },
     };
     for (cases) |c| {
-        const tokens = try tv.tokenize(c.input, &g.tokens, null, CommentConfig.default, a, null);
+        const tokens = try tv.tokenize(c.input, &g.tokens, null, presetComments(), a, null);
         try testing.expectEqual(@as(usize, 1), tokens.len);
         try testing.expectEqualStrings(c.name, loader.tokenTypeName(g, tokens[0]));
         try testing.expectEqual(@as(usize, 0), tokens[0].start);
@@ -1142,10 +1143,10 @@ test "vocab tokenize: number with optional fraction, exponent and sign" {
     defer arena.deinit();
     const a = arena.allocator();
     const toml = "number = { match = [{ one_of = \"0-9\" }, { zero_or_more = \"0-9\" }, { optional = [{ text = \".\" }, { one_or_more = \"0-9\" }] }, { optional = [{ one_of = \"eE\" }, { optional = { one_of = \"+-\" } }, { one_or_more = \"0-9\" }] }], class = \"number\" }";
-    const full = try vocabTokens(a, toml, "1.5e-2", null, CommentConfig.default);
+    const full = try vocabTokens(a, toml, "1.5e-2", null, presetComments());
     try testing.expectEqual(@as(usize, 1), full.len);
     try testing.expectEqual(@as(usize, 6), full[0].end);
-    const bare = try vocabTokens(a, toml, "1.", null, CommentConfig.default);
+    const bare = try vocabTokens(a, toml, "1.", null, presetComments());
     try testing.expectEqual(@as(usize, 1), bare[0].end);
 }
 
@@ -1160,7 +1161,7 @@ test "property: char run greedy maximal match" {
             const a = arena.allocator();
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "x{s}", .{word}) catch return;
-            const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", input, null, CommentConfig.default);
+            const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }", input, null, presetComments());
             try testing.expectEqual(@as(usize, 1), tokens.len);
             try testing.expectEqual(input.len, tokens[0].end);
         }
@@ -1179,8 +1180,8 @@ test "property: recognizer priority determinism" {
             const toml = "letters = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z_\" }] }\nalnum = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }";
             var buf: [256]u8 = undefined;
             const input = std.fmt.bufPrint(&buf, "a{s}", .{word}) catch return;
-            const t1 = try vocabTokens(a, toml, input, null, CommentConfig.default);
-            const t2 = try vocabTokens(a, toml, input, null, CommentConfig.default);
+            const t1 = try vocabTokens(a, toml, input, null, presetComments());
+            const t2 = try vocabTokens(a, toml, input, null, presetComments());
             try testing.expectEqual(t1.len, t2.len);
             for (t1, t2) |x, y| {
                 try testing.expectEqual(x.kind_id, y.kind_id);
@@ -1210,7 +1211,7 @@ test "property: delimited boundaries and escapes" {
             try w.writeByte('x');
             const input = aw.written();
 
-            const tokens = try vocabTokens(a, toml, input, null, CommentConfig.default);
+            const tokens = try vocabTokens(a, toml, input, null, presetComments());
             try testing.expectEqual(@as(usize, 2), tokens.len);
             // First token spans open quote through close quote.
             try testing.expectEqual(@as(usize, 0), tokens[0].start);
@@ -1231,7 +1232,7 @@ test "property: literal choice exact membership" {
             const a = arena.allocator();
             const lits = [_][]const u8{ "->", "=>", "::" };
             const input = lits[idx];
-            const tokens = try vocabTokens(a, "op = { choice = [{ text = \"->\" }, { text = \"=>\" }, { text = \"::\" }] }", input, null, CommentConfig.default);
+            const tokens = try vocabTokens(a, "op = { choice = [{ text = \"->\" }, { text = \"=>\" }, { text = \"::\" }] }", input, null, presetComments());
             try testing.expectEqual(@as(usize, 1), tokens.len);
             try testing.expectEqualStrings(input, input[tokens[0].start..tokens[0].end]);
         }
@@ -1247,7 +1248,7 @@ test "property: vocab scan is single-pass and total" {
             var arena = std.heap.ArenaAllocator.init(testing.allocator);
             defer arena.deinit();
             const a = arena.allocator();
-            const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }\nnumber = { match = [{ one_of = \"0-9\" }, { zero_or_more = \"0-9\" }] }", source, null, CommentConfig.default);
+            const tokens = try vocabTokens(a, "identifier = { match = [{ one_of = \"a-zA-Z_\" }, { zero_or_more = \"a-zA-Z0-9_\" }] }\nnumber = { match = [{ one_of = \"0-9\" }, { zero_or_more = \"0-9\" }] }", source, null, presetComments());
 
             // Tokens are ordered and non-overlapping.
             var prev_end: usize = 0;
@@ -1268,7 +1269,7 @@ test "property: vocab scan is single-pass and total" {
 // Counterexample (unfixed): `x` reports line 2; true line 4.
 test "line tracking: Repro 1 default string" {
     const src = "\"a\nb\nc\"\nx\n";
-    const tokens = try tokenize(src, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(src, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     const x = findTokenByText(src, tokens, "x") orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 4), x.line);
@@ -1278,7 +1279,7 @@ test "line tracking: Repro 1 default string" {
 // Counterexample (unfixed): `x` reports line 1, col 7; true line 2, col 4.
 test "line tracking: Repro 1b col after multi-line string" {
     const src = "\"a\nb\"  x";
-    const tokens = try tokenize(src, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(src, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     const x = findTokenByText(src, tokens, "x") orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 2), x.line);
@@ -1292,7 +1293,7 @@ test "line tracking: Repro 2 vocab delimited" {
     defer arena.deinit();
     const a = arena.allocator();
     const vocab = try exploreVocab(a);
-    const tokens = try tv.tokenize(src, &vocab, null, CommentConfig.default, a, null);
+    const tokens = try tv.tokenize(src, &vocab, null, presetComments(), a, null);
     const x = findTokenByText(src, tokens, "x") orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 4), x.line);
     try testing.expectEqual(@as(usize, 0), x.col);
@@ -1306,7 +1307,7 @@ test "line tracking: Repro 2 vocab unterminated delimited" {
     defer arena.deinit();
     const a = arena.allocator();
     const vocab = try exploreVocab(a);
-    const tokens = try tv.tokenize(src, &vocab, null, CommentConfig.default, a, null);
+    const tokens = try tv.tokenize(src, &vocab, null, presetComments(), a, null);
     const sp = tokens[tokens.len - 1];
     try testing.expectEqual(src.len, sp.end);
     try testing.expectEqual(@as(usize, 5), sp.start);
@@ -1317,7 +1318,7 @@ test "line tracking: Repro 2 vocab unterminated delimited" {
 // Counterexample (unfixed): `x` col 0, true col 7; newline token col 1, true col 8.
 test "column tracking: block comment on first line" {
     const src = "/* a */x\n";
-    const dtokens = try tokenize(src, null, CommentConfig.default, testing.allocator);
+    const dtokens = try tokenize(src, null, presetComments(), testing.allocator);
     defer testing.allocator.free(dtokens);
     const dx = findTokenByText(src, dtokens, "x") orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 1), dx.line);
@@ -1328,7 +1329,7 @@ test "column tracking: block comment on first line" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const vocab = try exploreVocab(arena.allocator());
-    const vtokens = try tv.tokenize(src, &vocab, null, CommentConfig.default, arena.allocator(), null);
+    const vtokens = try tv.tokenize(src, &vocab, null, presetComments(), arena.allocator(), null);
     const vx = findTokenByText(src, vtokens, "x") orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 1), vx.line);
     try testing.expectEqual(@as(usize, 7), vx.col);
@@ -1341,7 +1342,7 @@ test "column tracking: block comment on first line" {
 test "end clamp: trailing backslash in string" {
     const src = "\"abc\\";
     try testing.expectEqual(@as(usize, 5), src.len);
-    const tokens = try tokenize(src, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(src, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     try testing.expect(tokens.len >= 1);
     try testing.expectEqual(@as(usize, 5), tokens[0].end);
@@ -1365,7 +1366,7 @@ test "PositionTracker: advance and stampAt on a multi-line string" {
 test "Scanner: emit stamps position and moves the cursor" {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
-    var sc = Scanner.init("a\nb", CommentConfig.default, arena.allocator());
+    var sc = Scanner.init("a\nb", presetComments(), arena.allocator());
     try sc.emit(.identifier, 0, 1, 0);
     _ = try sc.stepStructural();
     try sc.emit(.identifier, 2, 3, 0);
@@ -1381,7 +1382,7 @@ test "Scanner: emit stamps position and moves the cursor" {
 /// `source[0..start]`, not the tracker. 1-based line, 0-based column.
 /// Every token: ground-truth line/col, bounds, ordered non-overlapping spans,
 /// non-decreasing line.
-const block_comment_config = CommentConfig{ .line_prefixes = &.{"//"}, .block_open = "/*", .block_close = "*/" };
+const block_comment_config = CommentConfig{ .line_prefixes = &.{"//"}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
 const gt_keywords = [_][]const u8{ "ab", "x" };
 
 // minish draws each character index uniformly, so repeated characters in
@@ -1392,7 +1393,7 @@ test "property: default tokenizer positions are ground truth" {
         fn prop(source: []const u8) !void {
             const kts = [_]?[]const []const u8{ null, &gt_keywords };
             for (kts) |kt| {
-                const tokens = try tokenize(source, kt, CommentConfig.default, testing.allocator);
+                const tokens = try tokenize(source, kt, presetComments(), testing.allocator);
                 defer testing.allocator.free(tokens);
                 try checkGroundTruth(source, tokens);
             }
@@ -1421,7 +1422,7 @@ test "property: vocab tokenizer positions are ground truth" {
             const vocab = try groundTruthVocab(a);
             const kts = [_]?[]const []const u8{ null, &gt_keywords };
             for (kts) |kt| {
-                const tokens = try tv.tokenize(source, &vocab, kt, CommentConfig.default, a, null);
+                const tokens = try tv.tokenize(source, &vocab, kt, presetComments(), a, null);
                 try checkGroundTruth(source, tokens);
             }
         }
@@ -1450,25 +1451,25 @@ test "end clamp: delimited trailing escape" {
     defer arena.deinit();
     const a = arena.allocator();
     const vocab = try groundTruthVocab(a);
-    const tokens = try tv.tokenize(src, &vocab, null, CommentConfig.default, a, null);
+    const tokens = try tv.tokenize(src, &vocab, null, presetComments(), a, null);
     try testing.expect(tokens.len >= 1);
     try testing.expectEqual(src.len, tokens[0].end);
     for (tokens) |t| try testing.expect(t.end <= src.len);
 }
 
 test "empty source returns an empty slice from both tokenizers" {
-    const d = try tokenize("", null, CommentConfig.default, testing.allocator);
+    const d = try tokenize("", null, presetComments(), testing.allocator);
     try testing.expectEqual(@as(usize, 0), d.len);
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const vocab = try groundTruthVocab(arena.allocator());
-    const v = try tv.tokenize("", &vocab, null, CommentConfig.default, arena.allocator(), null);
+    const v = try tv.tokenize("", &vocab, null, presetComments(), arena.allocator(), null);
     try testing.expectEqual(@as(usize, 0), v.len);
 }
 
 test "escaped quote stays one string token with unchanged positions" {
     const src = "\"he\\\"llo\" x";
-    const tokens = try tokenize(src, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(src, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     try testing.expectEqual(@as(usize, 2), tokens.len);
     try testing.expectEqual(TokenKind.string, tokens[0].kind);
@@ -1480,7 +1481,7 @@ test "escaped quote stays one string token with unchanged positions" {
 
 test "carriage return is not a line break" {
     const src = "a\r\nb\rc";
-    const tokens = try tokenize(src, null, CommentConfig.default, testing.allocator);
+    const tokens = try tokenize(src, null, presetComments(), testing.allocator);
     defer testing.allocator.free(tokens);
     const c = findTokenByText(src, tokens, "c") orelse return error.TestUnexpectedResult;
     try testing.expectEqual(@as(usize, 2), c.line);
@@ -1678,15 +1679,15 @@ test "property mutants: shortest-wins and line-wins kinds fail the oracle proper
 
 // Feature: doc-comments, Property 2: without kinds the comment decision is the old one
 test "property: a config without kinds matches the pre-change tryMatchComment (Requirement 2.6)" {
+    // Index `plain_cfgs.len` stands for the Preset's comments (read at run time).
     const plain_cfgs = [_]CommentConfig{
-        CommentConfig.default,
-        .{ .line_prefixes = &.{ "//", "////", "/" }, .block_open = "/*", .block_close = "*/" },
-        .{ .line_prefixes = &.{"!"}, .block_open = null, .block_close = null },
+        .{ .line_prefixes = &.{ "//", "////", "/" }, .kinds = &.{}, .block_open = "/*", .block_close = "*/" },
+        .{ .line_prefixes = &.{"!"}, .kinds = &.{}, .block_open = null, .block_close = null },
     };
     try minish.check(testing.allocator, comptime gen.tuple2(
         u8,
         []const u8,
-        gen.intRange(u8, 0, plain_cfgs.len - 1),
+        gen.intRange(u8, 0, plain_cfgs.len),
         gen.list(u8, gen.intRange(u8, 0, doc_alphabet.len - 1), 0, 32),
     ), struct {
         fn prop(v: struct { u8, []const u8 }) !void {
@@ -1694,7 +1695,7 @@ test "property: a config without kinds matches the pre-change tryMatchComment (R
             const n = @min(v[1].len, buf.len);
             for (v[1][0..n], 0..) |b, k| buf[k] = doc_alphabet[b];
             const source = buf[0..n];
-            const cfg = plain_cfgs[v[0]];
+            const cfg = if (v[0] < plain_cfgs.len) plain_cfgs[v[0]] else presetComments();
             for (0..source.len) |i| {
                 const new = tz.tryMatchComment(source, i, cfg);
                 const old = H.referenceTryMatchComment(source, i, cfg);

@@ -10,3 +10,4 @@ zig-pkg/
 .DS_Store
 .omp
 .gates/
+opencode.json

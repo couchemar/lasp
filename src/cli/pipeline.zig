@@ -90,6 +90,15 @@ pub fn loadPresetVocab(allocator: std.mem.Allocator) tv.Vocabulary {
     };
 }
 
+/// The built-in `c_family` comment syntax (from the Preset's `[comments]`),
+/// resolved once per run when no grammar applies. A load failure is an
+/// internal error: the Preset ships embedded in the binary.
+pub fn loadPresetComments(allocator: std.mem.Allocator) loader.CommentConfig {
+    return loader.presetComments(allocator) catch {
+        fatalError("internal error: built-in comment preset failed to load", .{});
+    };
+}
+
 /// The one Grammar_Tokenizer call: the token stream the engine consumes for
 /// this grammar (the declared vocabulary when the grammar has `[tokens]`,
 /// else the caller-held Preset; both with keyword overlay and the grammar's
