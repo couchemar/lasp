@@ -121,7 +121,7 @@ open = "{"
 close = "}"
 ```
 
-`$name:IDENTIFIER` captures the identifier into the event field `name`. `[keywords]` declares the words that start a construct. The `extent` table adds an integer field, `body_end`, holding the byte offset of the matching `}`. [AGENT_USAGE.md](AGENT_USAGE.md#writing-a-grammar) documents the rest of the grammar format: `[tokens]` (kinds built from parts and fragments, `extends` the `c_family` Preset, longest match across kinds), `[comments]` (with named comment kinds such as `///` doc comments), count, extent and leading comment tables, `prior`, same-type unions, constraints, and reserved field names.
+`$name:IDENTIFIER` captures the identifier into the event field `name`. `[keywords]` declares the words that start a construct. The `extent` table adds an integer field, `body_end`, holding the byte offset of the matching `}`. [AGENT_USAGE.md](AGENT_USAGE.md#writing-a-grammar) documents the rest of the grammar format: `[tokens]` (kinds built from parts and fragments, `extends` the `c_family` Preset, longest match across kinds), `[comments]` (with named comment kinds such as `///` doc comments), `[brackets]` (named bracket pairs, `extends` the `c_family` Preset) with `nest` on count and extent tables, count, extent and leading comment tables, `prior`, same-type unions, constraints, and reserved field names.
 
 ## Example output
 
@@ -180,7 +180,7 @@ source → tokenizer → automaton engine → events → JSON / NDJSON / line ou
             grammar (TOML) compiled to a prefix-trie automaton
 ```
 
-The tokenizer is language-agnostic and takes its keywords, comments, and optional token vocabulary from the grammar. The engine follows automaton transitions, tracks `{}` blocks, and picks one winning event per region. Everything language-specific lives in the grammar.
+The tokenizer is language-agnostic and takes its keywords, comments, and optional token vocabulary from the grammar. The engine follows automaton transitions, tracks the open and close delimiters the grammar declares in `[blocks]` (reported as `block_start`), resolves count and extent regions through per-spec indexes, and picks one winning event per region. Everything language-specific lives in the grammar.
 
 Module dependency graph (production modules):
 

@@ -145,7 +145,7 @@ pub const patterns_count = Table{ .id = "patterns.count", .header = "[[patterns.
 
 pub const patterns_constraints = Table{ .id = "patterns.constraints", .header = "[[patterns.constraints]]", .keys = &.{
     .{ .name = "type", .kind = .string, .err = "InvalidConstraintType", .doc = "Constraint type; `not` matches when a captured value is not in the list.", .missing = "InvalidConstraintType" },
-    .{ .name = "depth", .kind = .integer, .err = "InvalidConstraintDepth", .doc = "Balanced depth to check (0 means the captured field).", .missing = "InvalidConstraintDepth" },
+    .{ .name = "depth", .kind = .integer, .err = "InvalidConstraintDepth", .doc = "Lookback depth: 0 is the captured field, 1 the preceding token, 2 or more a window of that many preceding tokens.", .missing = "InvalidConstraintDepth" },
     .{ .name = "field", .kind = .string, .err = "InvalidConstraintField", .doc = "Captured field to test (used when depth is 0)." },
     .{ .name = "values", .kind = .string_array, .err = "InvalidConstraintValues", .doc = "Values the constraint tests against.", .missing = "InvalidConstraintValues" },
 } };

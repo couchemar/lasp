@@ -408,7 +408,23 @@ Feature: Grammar load errors
       """
     Then the exit code is 1
     And stdout is empty
-    And stderr contains "[brackets] remove: no pair"
+    And stderr contains "[brackets] remove: no pair \"nope\" to remove"
+  Scenario: removing a bracket pair without extends names the removed entry
+    Given a file "bad_remove_noext.g.toml" with:
+      """
+      [brackets]
+      remove = ["paren"]
+      [[patterns]]
+      type = "x"
+      sequence = ["IDENTIFIER"]
+      """
+    When I run "parse - -g bad_remove_noext.g.toml" with stdin:
+      """
+      x
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "[brackets] remove: no pair \"paren\" to remove"
 
   Scenario: a bad nest value is a load error
     Given a file "bad_nest.g.toml" with:

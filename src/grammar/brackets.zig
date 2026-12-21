@@ -59,6 +59,12 @@ fn hasName(pairs: []const BracketPair, name: []const u8) bool {
     return false;
 }
 
+/// `UnknownRemovedBracket` naming the offending `remove` entry (the diagnostic path).
+fn removedBracketFail(ctx: LoadCtx, name: []const u8) GrammarError {
+    ctx.diag().set(name, .table, 0, 0);
+    return error.UnknownRemovedBracket;
+}
+
 /// The grammar's pair set: the Preset's when `[brackets]` is absent, else the section's
 /// own pairs, or the Preset's with the section's overrides, additions and removals.
 pub fn resolve(ctx: LoadCtx, root: ta.Node) GrammarError![]const BracketPair {
@@ -75,7 +81,8 @@ pub fn resolve(ctx: LoadCtx, root: ta.Node) GrammarError![]const BracketPair {
     if (brackets_node.has("remove")) {
         remove_names = (try ctx.r.optStringArray(brackets_node, .{ .name = "remove", .path = "[brackets] remove", .invalid = error.WrongValueType }, ctx.allocator)) orelse &.{};
     }
-    if (remove_names.len > 0 and !has_extends) return error.UnknownRemovedBracket;
+    // Without `extends` there is no base pair set, so the first removed name has nothing to remove.
+    if (!has_extends and remove_names.len > 0) return removedBracketFail(ctx, remove_names[0]);
 
     var declared: std.ArrayList(BracketPair) = .empty;
     var it = try ctx.r.tableEntries(brackets_node, .{ .name = "brackets", .path = "brackets", .invalid = error.WrongValueType });
@@ -92,7 +99,7 @@ pub fn resolve(ctx: LoadCtx, root: ta.Node) GrammarError![]const BracketPair {
 
     const base = try presetBrackets(ctx.allocator);
     for (remove_names) |rn| {
-        if (!hasName(base, rn)) return error.UnknownRemovedBracket;
+        if (!hasName(base, rn)) return removedBracketFail(ctx, rn);
         // Re-declaring a pair and removing it in one section contradict each other.
         if (hasName(declared.items, rn)) return error.InvalidBracketPair;
     }

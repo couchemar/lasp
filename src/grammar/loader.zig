@@ -145,6 +145,10 @@ pub const CountSpec = struct {
     separator: []const u8,
     /// Resolved nesting pair set (own pair excluded). Empty = own pair only.
     nest: []const types.BracketPair = &.{},
+    /// The one equality of count specs: every field, so a new field is compared without edits.
+    pub fn sameSpec(a: CountSpec, b: CountSpec) bool {
+        return types.deepEql(CountSpec, a, b);
+    }
 };
 
 /// A [[patterns.leading_comment]] table: attaches the run of comments of kind
@@ -181,6 +185,10 @@ pub const ExtentMode = union(enum) {
 pub const ExtentSpec = struct {
     field: []const u8,
     mode: ExtentMode,
+    /// The one equality of extent specs: every field and mode field.
+    pub fn sameSpec(a: ExtentSpec, b: ExtentSpec) bool {
+        return types.deepEql(ExtentSpec, a, b);
+    }
 };
 
 pub const EmbedFrom = enum { next_line, end };

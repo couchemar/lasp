@@ -151,19 +151,6 @@ fn sameCapture(a: ?loader.Capture, b: ?loader.Capture) bool {
         regions_types.sameOptionalText(x.suffix_set, y.suffix_set);
 }
 
-fn sameExtentMode(a: loader.ExtentMode, b: loader.ExtentMode) bool {
-    return switch (a) {
-        .balanced => |x| switch (b) {
-            .balanced => |y| std.mem.eql(u8, x.open, y.open) and std.mem.eql(u8, x.close, y.close),
-            else => false,
-        },
-        .terminator => |x| switch (b) {
-            .terminator => |y| std.mem.eql(u8, x.terminator, y.terminator) and regions_types.sameOptionalText(x.capture, y.capture) and x.at_column == y.at_column,
-            else => false,
-        },
-    };
-}
-
 /// Decision D4: same sequence element by element ignoring capture names, and
 /// the same count and extent specs. Leading comment tables (`comment_runs`)
 /// are ignored: an attached field never changes a pattern's region.
@@ -177,14 +164,11 @@ fn samePattern(a: loader.Pattern, b: loader.Pattern) bool {
     }
     if (a.count_specs.len != b.count_specs.len) return false;
     for (a.count_specs, b.count_specs) |x, y| {
-        if (!std.mem.eql(u8, x.field, y.field) or !std.mem.eql(u8, x.open, y.open) or
-            !std.mem.eql(u8, x.close, y.close) or !std.mem.eql(u8, x.separator, y.separator)) return false;
+        if (!x.sameSpec(y)) return false;
     }
     if ((a.extent == null) != (b.extent == null)) return false;
     if (a.extent) |x| {
-        const y = b.extent.?;
-        if (!std.mem.eql(u8, x.field, y.field)) return false;
-        if (!sameExtentMode(x.mode, y.mode)) return false;
+        if (!x.sameSpec(b.extent.?)) return false;
     }
     return true;
 }

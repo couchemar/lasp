@@ -15,8 +15,8 @@ Core overview and invariants: `architecture.md`. CLI, output and query: `archite
 - `resembledKind(bytes, vocab) ?ResemblanceHit`: argmax over the vocabulary's declared kinds with a run shape (`token_parts.runShape` over the resolved node) above the 0.5 floor, ties broken by vocabulary order; inherited Preset kinds are excluded. Pure, allocation-free, deterministic; reads the `CharClass` bitsets already compiled.
 - `--resemble` only appends advisory `.resemblance` candidates to a region before winner selection; the winner is always the best grammar-source candidate, so they appear only in `alternatives`. Runs only on regions with a full candidate. Off means the code path is not entered (byte-identical output).
 
-## Structural index
-Built in one pass over the token stream: delimiter pairs, block regions, a block stack for scope tracking (`BlockStack` in the engine).
+## Engine-side structures
+There is no structural-index stage between the tokenizer and the engine. Two structures live inside the engine: `Scan_Index` (lazy, one build pass per distinct spec: `BalancedIndex`, `TerminatorIndex`, `CommentRunIndex`; see "Engine") and `BlockStack` (a persistent stack of `[blocks]` open/close offsets, one mark per iterated token).
 
 ## Grammar loader (`src/grammar/loader.zig`, `types.zig`, `toml_access.zig`)
 - `src/grammar/types.zig` holds shared grammar types with no dependencies (`CommentConfig`, `GrammarError`) so the import graph stays acyclic.

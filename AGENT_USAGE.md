@@ -917,7 +917,7 @@ The keys of `[[patterns.constraints]]` (generated from the grammar key table):
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `type` | string | required | Constraint type; `not` matches when a captured value is not in the list. |
-| `depth` | integer | required | Balanced depth to check (0 means the captured field). |
+| `depth` | integer | required | Lookback depth: 0 is the captured field, 1 the preceding token, 2 or more a window of that many preceding tokens. |
 | `field` | string | - | Captured field to test (used when depth is 0). |
 | `values` | array of strings | required | Values the constraint tests against. |
 <!-- /generated:keys -->

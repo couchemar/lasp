@@ -34,7 +34,7 @@
 - The parser engine loop steps each token at most `L + 2` times (`L` the longest pattern sequence): no backtracking in the automaton, and a failed attempt rewinds at most to the token after its start
 - Automaton transitions: linear scan is acceptable for small transition counts; consider a hash map only if profiling shows a bottleneck
 - Tokenizer operates character-by-character in a single pass
-- Structural index building is single-pass O(N)
+- Each `Scan_Index` (balanced, terminator, comment run) is built in one pass per distinct spec and answers lookups in O(1)
 
 ## Comptime Usage
 - Use `comptime` for compile-time-known dispatch tables (e.g., TokenKind switch arms, static keyword sets)

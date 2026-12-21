@@ -34,7 +34,49 @@ pub const BracketPair = struct {
     name: []const u8,
     open: []const u8,
     close: []const u8,
+    /// Pairs are the same structure when their texts match; the name is a label.
+    pub fn eql(a: BracketPair, b: BracketPair) bool {
+        return std.mem.eql(u8, a.open, b.open) and std.mem.eql(u8, a.close, b.close);
+    }
 };
+/// Structural equality over every field of a spec type: strings and slices
+/// element by element, optionals, unions, structs and scalars. A type with its
+/// own `eql` decl is compared by it. A field added to a spec is covered
+/// without touching this function.
+pub fn deepEql(comptime T: type, a: T, b: T) bool {
+    switch (@typeInfo(T)) {
+        .pointer => |p| {
+            if (p.size != .slice) @compileError("deepEql: unsupported pointer type " ++ @typeName(T));
+            if (a.len != b.len) return false;
+            for (a, b) |x, y| {
+                if (!deepEql(p.child, x, y)) return false;
+            }
+            return true;
+        },
+        .optional => |o| {
+            if (a == null or b == null) return a == null and b == null;
+            return deepEql(o.child, a.?, b.?);
+        },
+        .@"union" => |u| {
+            const Tag = u.tag_type orelse @compileError("deepEql: untagged union " ++ @typeName(T));
+            if (@as(Tag, a) != @as(Tag, b)) return false;
+            inline for (u.fields) |f| {
+                if (@as(Tag, a) == @field(Tag, f.name)) {
+                    return deepEql(f.type, @field(a, f.name), @field(b, f.name));
+                }
+            }
+            return false;
+        },
+        .@"struct" => |s| {
+            if (@hasDecl(T, "eql")) return T.eql(a, b);
+            inline for (s.fields) |f| {
+                if (!deepEql(f.type, @field(a, f.name), @field(b, f.name))) return false;
+            }
+            return true;
+        },
+        else => return a == b,
+    }
+}
 pub const GrammarError = error{
     InvalidToml,
     MissingPatterns,

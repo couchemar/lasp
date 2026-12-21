@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `lasp regions` no longer treats two patterns that differ only in the `nest` of a `[[patterns.count]]` or balanced `[[patterns.extent]]` table as the same pattern: they now fall into different equivalence classes. Count and extent specs are compared by one function over every field (`CountSpec.sameSpec`, `ExtentSpec.sameSpec`), so a field added later is compared too.
+- `[brackets] remove = [...]` now names the offending entry in its error (`[brackets] remove: no pair "paren" to remove`), also when `extends` is absent; before, the message named an empty pair. `[tokens] remove` already behaved this way.
+
 ## [0.12.0] - 2026-12-21
 
 ### Added

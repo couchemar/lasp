@@ -246,8 +246,8 @@ sequence = ["Config:IDENTIFIER", ".", "$method:IDENTIFIER", "("]
 | `"number"`           | Any numeric token (kind wildcard; supports `number?`; captures nothing; scores with the symbol weight) |
 | `"Name:KIND"`        | Exact-text constraint over the named kind (in practice used with identifiers; typed forms validate the kind name) |
 | `"$name:IDENTIFIER"` + `[[patterns.capture]]` | Captures a separator-joined path (`A.B.C`); the separator is author-supplied and matched by source-byte adjacency, so `::` works whether the tokenizer splits it or not |
-| `block`              | `{}` or indentation block                  |
-| `line`               | Tokens until newline                       |
+
+`block` and `line` are not sequence elements: written in a `sequence`, they are plain keyword literals like any other word (declare them in `[keywords]`). Block structure comes from `[[patterns.extent]]` and `[[patterns.count]]` tables.
 
 ## Authoring rules (present tense)
 - Operators are kinds like any other: a multi-character operator needs a kind that matches it (`operator = { choice = ["->", ...] }` or a `match` sequence); a `one_of` kind matches one byte per token. A quoted punctuation element matches `operator`, `symbol` and `delimiter` tokens by exact text, so sigil constructs anchor directly: `["&", "$callee:IDENTIFIER"]`, `["@", ...]`, `["?", ...]`.

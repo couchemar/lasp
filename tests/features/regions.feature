@@ -198,6 +198,80 @@ Feature: regions discovery
     Then the exit code is 0
     And stdout does not contain "zero_score_reason"
     And stderr is empty
+  Scenario: patterns that differ only in a count table's nest are different equivalence classes
+    Given a file "nestcls/plain.toml" with:
+      """
+      [language]
+      name = "x"
+      extensions = [".x"]
+      [[patterns]]
+      type = "call"
+      sequence = ["$callee:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      """
+    And a file "nestcls/nested.toml" with:
+      """
+      [language]
+      name = "x"
+      extensions = [".x"]
+      [[patterns]]
+      type = "call"
+      sequence = ["$callee:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "nestcls/src.x" with:
+      """
+      f(a, b)
+      """
+    When I run "regions nestcls/src.x --grammar-dir nestcls --jsonl --evidence --param tau_d=0"
+    Then the exit code is 0
+    And stdout contains "\"classes\":2"
+    And stderr is empty
+  Scenario: patterns that differ only in an extent table's nest are different equivalence classes
+    Given a file "nestext/plain.toml" with:
+      """
+      [language]
+      name = "x"
+      extensions = [".x"]
+      [[patterns]]
+      type = "call"
+      sequence = ["$callee:IDENTIFIER", "("]
+      [[patterns.extent]]
+      field = "end_of"
+      open = "("
+      close = ")"
+      """
+    And a file "nestext/nested.toml" with:
+      """
+      [language]
+      name = "x"
+      extensions = [".x"]
+      [[patterns]]
+      type = "call"
+      sequence = ["$callee:IDENTIFIER", "("]
+      [[patterns.extent]]
+      field = "end_of"
+      open = "("
+      close = ")"
+      nest = "all"
+      """
+    And a file "nestext/src.x" with:
+      """
+      f(a, b)
+      """
+    When I run "regions nestext/src.x --grammar-dir nestext --jsonl --evidence --param tau_d=0"
+    Then the exit code is 0
+    And stdout contains "\"classes\":2"
+    And stderr is empty
   Scenario: evidence explains a zero score at full coverage
     When I run "regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir examples/grammars --jsonl --evidence"
     Then the exit code is 0
