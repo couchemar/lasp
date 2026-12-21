@@ -396,7 +396,7 @@ run witnessUndeclaredKeywordsDrop for 3 but 3 Name, 0 VocabKind, 1 Capture, 1 Co
 // ---------------------------------------------------------------------------
 
 abstract sig SKind {}
-one sig KString, KStrings, KBool, KInt, KNumber, KTable, KTableArray extends SKind {}
+one sig KString, KStrings, KBool, KInt, KNumber, KTable, KTableArray, KArray extends SKind {}
 
 sig SVal { vk: one SKind }
 
@@ -418,7 +418,7 @@ sig STable {
 }
 
 pred absentRepresentable[k: SKind] {
-  k in KString + KStrings + KBool + KTable + KTableArray
+  k in KString + KStrings + KBool + KTable + KTableArray + KArray
 }
 
 pred hasDefault[r: SRow] {
@@ -433,10 +433,15 @@ pred presetKind[k: SKind] {
   k in KString + KStrings + KTable + KTableArray
 }
 
+// A value fits a row kind: equal kinds, or an array row accepts a string or strings default.
+pred valFits[v: SVal, k: SKind] {
+  v.vk = k or (k = KArray and v.vk in KString + KStrings)
+}
+
 pred schemaAccepts[en: set SchemaCheck] {
   DefaultFitsKind in en implies
     (all r: SRow | {
-      (some r.dval implies r.dval.vk = r.rk)
+      (some r.dval implies valFits[r.dval, r.rk])
       not (some r.dval and r.dpreset = True)
       (r.dpreset = True implies presetKind[r.rk])
     })
@@ -455,7 +460,7 @@ pred schemaAccepts[en: set SchemaCheck] {
 assert AcceptedRowsAreSound {
   schemaAccepts[SchemaCheck] implies
     (all r: SRow | {
-      (some r.dval implies r.dval.vk = r.rk)
+      (some r.dval implies valFits[r.dval, r.rk])
       not (some r.dval and r.dpreset = True)
       (r.dpreset = True implies presetKind[r.rk])
       (r.dpreset = True iff r.presetOk = True)
@@ -471,10 +476,27 @@ check AcceptedRowsAreSound for 5 but 4 SRow, 2 STable, 3 SVal
 // Source: docs/architecture-engine.md "Schema_Table rows" (Default: the variant fits the row's kind; preset only on string, string-array, table and table-array rows)
 assert MutantNoDefaultFitsKind {
   schemaAccepts[SchemaCheck - DefaultFitsKind] implies
-    (all r: SRow | (some r.dval implies r.dval.vk = r.rk) and not (some r.dval and r.dpreset = True) and (r.dpreset = True implies presetKind[r.rk]))
+    (all r: SRow | (some r.dval implies valFits[r.dval, r.rk]) and not (some r.dval and r.dpreset = True) and (r.dpreset = True implies presetKind[r.rk]))
 }
 
 check MutantNoDefaultFitsKind for 5 but 4 SRow, 2 STable, 3 SVal
+
+// Mutant: an array row accepts any default value kind (weakened fit).
+pred arrayFitsAny[v: SVal, k: SKind] {
+  v.vk = k or k = KArray
+}
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (Default: an array row default may be a string or strings value)
+assert MutantArrayFitsAnyValue {
+  (all r: SRow | {
+    (some r.dval implies arrayFitsAny[r.dval, r.rk])
+    not (some r.dval and r.dpreset = True)
+    (r.dpreset = True implies presetKind[r.rk])
+  }) implies
+    (all r: SRow | r.rk = KArray implies (no r.dval or r.dval.vk in KString + KStrings))
+}
+
+check MutantArrayFitsAnyValue for 5 but 4 SRow, 2 STable, 3 SVal
 
 // Mutant: a row may have a preset default without being listed as Preset-backed, or be listed without one.
 // Source: docs/architecture-engine.md "Schema_Table rows" (Preset-backed rows: a row has the preset default exactly when `preset_rows` lists it)
@@ -666,3 +688,17 @@ pred witnessBooleanRowWithDefault {
 }
 
 run witnessBooleanRowWithDefault for 5 but 2 SRow, 1 STable, 2 SVal, 1 SLoad
+
+// Source: docs/architecture-engine.md "Schema_Table rows" (Default: an array row may carry a string or strings default, as nest does)
+pred witnessArrayRowStringDefault {
+  some r: SRow | {
+    schemaAccepts[SchemaCheck]
+    r.rk = KArray
+    some r.dval
+    r.dval.vk = KString
+    r.required = False
+    r.rmerge = MOverride
+  }
+}
+
+run witnessArrayRowStringDefault for 5 but 2 SRow, 1 STable, 2 SVal, 1 SLoad

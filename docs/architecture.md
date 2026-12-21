@@ -25,7 +25,8 @@ src/
  ├─ cli/        args, command_table, help_render, usage_docs, agents_cmd, diagnostics, source, grammar_set, pipeline, output, enclosing, calibrate
  ├─ evidence/   shape, specificity, calibration, weights_table (imports no src/cli/)
  ├─ grammar/    loader, types (shared dependency-free types), toml_access, compiler, token_parts,
- │              token_vocab, load_ctx (LoadCtx), grammar_schema (Schema_Table rows; named module),
+ │              token_vocab, brackets (bracket pair resolve/nest), load_ctx (LoadCtx),
+ │              grammar_schema (Schema_Table rows; named module),
  │              grammar_print_test_helpers (test-side printer), presets/ (the embedded c_family Preset)
  ├─ parser/     tokenizer, recognizer (kind matcher), engine, events, resemblance, scan_index, comment_run_index
  ├─ query/      types, filter, parser, evaluator
@@ -76,6 +77,7 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - Grammar-defined kind names: `vocabKindRef`. Char-set specs: `SpecItems`.
 - TOML reads: only through `src/grammar/toml_access.zig`.
 - Grammar keys (flat sections and the seven `[[patterns]]` tables): one Schema_Table (`src/grammar/grammar_schema.zig`); the loader's `Key` values, defaults and the key tables of `AGENT_USAGE.md` come from its rows. `[tokens]` stays hand-written.
+- Bracket pair resolution and `nest` validation: `src/grammar/brackets.zig`.
 - Grammar error messages: one table of rows in `src/cli/diagnostics.zig`, one renderer, checked at compile time against `GrammarError`.
 - Match facts: `originAt` / `tailAfter`; `StructuralEvent` is built in one place.
 - Comment kind: `tryMatchComment` (longest prefix); kind name to id: the grammar's one `CommentConfig.kinds` list; opt-in visibility: `visibleKinds`; comment run adjacency and text: `comment_run_index.zig`.

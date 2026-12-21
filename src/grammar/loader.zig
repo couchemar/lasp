@@ -1,3 +1,4 @@
+const brackets_mod = @import("brackets.zig");
 const load_ctx = @import("load_ctx.zig");
 const schema = @import("grammar_schema");
 const std = @import("std");
@@ -46,6 +47,8 @@ pub const Grammar = struct {
     /// The resolved token vocabulary every grammar tokenizes with (the
     /// `c_family` Preset when `[tokens]` is absent).
     tokens: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} },
+    /// Named bracket pairs (Preset `[brackets]` when the section is absent).
+    brackets: []const types.BracketPair = &.{},
     /// File extensions this grammar applies to in `parse-dir` mode. Empty
     /// means the grammar matches no files (absent `[language]` / absent
     /// `extensions` / `extensions = []` all yield the empty slice).
@@ -140,6 +143,8 @@ pub const CountSpec = struct {
     open: []const u8,
     close: []const u8,
     separator: []const u8,
+    /// Resolved nesting pair set (own pair excluded). Empty = own pair only.
+    nest: []const types.BracketPair = &.{},
 };
 
 /// A [[patterns.leading_comment]] table: attaches the run of comments of kind
@@ -160,6 +165,8 @@ pub const ExtentMode = union(enum) {
     balanced: struct {
         open: []const u8,
         close: []const u8,
+        /// Resolved nesting pair set (own pair excluded). Empty = own pair only.
+        nest: []const types.BracketPair = &.{},
     },
     terminator: struct {
         terminator: []const u8 = "",
@@ -269,6 +276,7 @@ fn parseExtentSpec(
     pattern_table: Node,
     captures: []const Capture,
     count_specs: []const CountSpec,
+    brackets: []const types.BracketPair,
 ) GrammarError!?ExtentSpec {
     const extent_list = (try ctx.r.optTableArray(pattern_table, rowKey(schema.patterns, "extent"))) orelse return null;
     if (extent_list.len() > 1) return error.TooManyExtentTables;
@@ -294,6 +302,14 @@ fn parseExtentSpec(
     if (!has_open and !has_close and !has_terminator_mode) return error.ExtentNoMode;
     if (has_open != has_close and !has_terminator_mode) return error.ExtentIncompleteBalanced;
     if (has_at_column and !has_terminator_mode) return error.ExtentAtColumnWithoutTerminator;
+
+    const nest_spec = try brackets_mod.readNest(ctx, et, comptime rowKey(schema.patterns_extent, "nest"));
+    if (has_terminator_mode) {
+        switch (nest_spec) {
+            .none => {},
+            else => return error.ExtentNestWithoutBalanced,
+        }
+    }
 
     const mode: ExtentMode = if (has_terminator_mode) blk: {
         var terminator: []const u8 = "";
@@ -327,9 +343,11 @@ fn parseExtentSpec(
         const close_str = try ctx.r.reqString(et, comptime rowKey(schema.patterns_extent, "close"), error.InvalidExtentDelimiter);
         if (open_str.len == 0 or open_str.len > 8) return error.InvalidExtentDelimiter;
         if (close_str.len == 0 or close_str.len > 8) return error.InvalidExtentDelimiter;
+        const nest = try brackets_mod.resolveNest(ctx, brackets, open_str, close_str, nest_spec);
         break :blk .{ .balanced = .{
             .open = try ctx.allocator.dupe(u8, open_str),
             .close = try ctx.allocator.dupe(u8, close_str),
+            .nest = nest,
         } };
     };
 
@@ -485,8 +503,9 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
     const language = try parseLanguageSection(ctx, root);
     const keyword_table = try parseKeywordsSection(ctx, root);
     const tokens_vocab = try loadTokens(ctx, root, keyword_table);
+    const brackets = try brackets_mod.resolve(ctx, root);
     const comment_kinds = commentKindNames(ctx, root);
-    const parsed_patterns = try parsePatternsSection(ctx, root, &tokens_vocab, comment_kinds);
+    const parsed_patterns = try parsePatternsSection(ctx, root, &tokens_vocab, comment_kinds, brackets);
     const blocks = try parseBlocksSection(ctx, root);
     const comments = try parseCommentsSection(ctx, root, &tokens_vocab);
     const weights = try parseWeightsSection(ctx, root);
@@ -502,6 +521,7 @@ pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: 
         .tokens = tokens_vocab,
         .extensions = language.extensions,
         .prose_role = language.prose_role,
+        .brackets = brackets,
     };
 }
 
@@ -574,12 +594,13 @@ fn parsePatternsSection(
     root: Node,
     tokens_vocab: *const token_vocab.Vocabulary,
     comment_kinds: []const []const u8,
+    brackets: []const types.BracketPair,
 ) GrammarError![]const Pattern {
     const patterns_list = try ctx.r.reqTableArray(root, rowKey(schema.root, "patterns"), rowMissing(schema.root, "patterns"));
     var patterns: std.ArrayList(Pattern) = .empty;
 
     for (0..patterns_list.len()) |pattern_idx| {
-        try patterns.append(ctx.allocator, try parsePattern(ctx, patterns_list.at(pattern_idx), tokens_vocab, comment_kinds));
+        try patterns.append(ctx.allocator, try parsePattern(ctx, patterns_list.at(pattern_idx), tokens_vocab, comment_kinds, brackets));
     }
     return try patterns.toOwnedSlice(ctx.allocator);
 }
@@ -605,6 +626,7 @@ fn parsePattern(
     pattern_table_in: Node,
     tokens_vocab: *const token_vocab.Vocabulary,
     comment_kinds: []const []const u8,
+    brackets: []const types.BracketPair,
 ) GrammarError!Pattern {
     const pattern_table = ctx.enter(schema.patterns, pattern_table_in);
     const type_name = if (try ctx.r.optString(pattern_table, rowKey(schema.patterns, "type"))) |t|
@@ -634,11 +656,11 @@ fn parsePattern(
     try applyCaptureTables(ctx, pattern_table, captures.items);
 
     // Phase C: [[patterns.count]] tables.
-    const count_specs = try parseCountTables(ctx, pattern_table, captures.items);
+    const count_specs = try parseCountTables(ctx, pattern_table, captures.items, brackets);
 
     // Phase D: [[patterns.extent]] tables (validated after captures and
     // count specs exist so field collisions are caught deterministically).
-    const extent_spec = try parseExtentSpec(ctx, pattern_table, captures.items, count_specs);
+    const extent_spec = try parseExtentSpec(ctx, pattern_table, captures.items, count_specs, brackets);
     const embed_spec = try parseEmbedSpec(ctx, pattern_table, captures.items, extent_spec);
 
     // Phase E: [[patterns.leading_comment]] tables (after every other field
@@ -709,6 +731,7 @@ fn parseCountTables(
     ctx: LoadCtx,
     pattern_table: Node,
     captures: []const Capture,
+    brackets: []const types.BracketPair,
 ) GrammarError![]const CountSpec {
     var count_specs: std.ArrayList(CountSpec) = .empty;
     if (try ctx.r.optTableArray(pattern_table, rowKey(schema.patterns, "count"))) |count_val| {
@@ -743,11 +766,15 @@ fn parseCountTables(
                 break :blk try ctx.allocator.dupe(u8, v);
             };
 
+            const nest_spec = try brackets_mod.readNest(ctx, ct, comptime rowKey(schema.patterns_count, "nest"));
+            const nest = try brackets_mod.resolveNest(ctx, brackets, open, close, nest_spec);
+
             try count_specs.append(ctx.allocator, .{
                 .field = try ctx.allocator.dupe(u8, field),
                 .open = open,
                 .close = close,
                 .separator = separator,
+                .nest = nest,
             });
         }
     }

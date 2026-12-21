@@ -34,7 +34,10 @@ const expected = [_]Expected{
     .{ .table = "blocks", .key = "indentation", .want = .{ .boolean = false } },
     .{ .table = "patterns.embed", .key = "from", .want = .{ .string = "next_line" } },
     .{ .table = "patterns.leading_comment", .key = "join", .want = .{ .string = "\n" } },
+    .{ .table = "patterns.count", .key = "nest", .want = .{ .string = "none" } },
+    .{ .table = "patterns.extent", .key = "nest", .want = .{ .string = "none" } },
     .{ .table = "root", .key = "tokens", .want = .preset },
+    .{ .table = "root", .key = "brackets", .want = .preset },
     .{ .table = "root", .key = "comments", .want = .preset },
     .{ .table = "comments", .key = "line", .want = .preset },
     .{ .table = "comments", .key = "block_open", .want = .preset },
@@ -57,6 +60,8 @@ const none_rows = [_]RowRef{
     .{ "patterns.extent", "field" },      .{ "patterns.extent", "terminator" },    .{ "patterns.extent", "terminator_capture" },
     .{ "patterns.extent", "at_column" },  .{ "patterns.extent", "open" },          .{ "patterns.extent", "close" },
     .{ "patterns.embed", "label" },       .{ "patterns.leading_comment", "kind" }, .{ "patterns.leading_comment", "field" },
+    .{ "brackets", "extends" },           .{ "brackets", "remove" },               .{ "brackets.pair", "open" },
+    .{ "brackets.pair", "close" },
 };
 
 fn wantFor(table: []const u8, key: []const u8) ?Want {

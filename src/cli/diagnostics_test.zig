@@ -121,11 +121,16 @@ const msg_cases = [_]MsgCase{
     .{ .err = error.TerminatorCaptureConflict, .message = "[[patterns.extent]] cannot combine terminator_capture with terminator or open/close" },
     .{ .err = error.ReservedCaptureName, .message = "invalid capture name: reserved for an event field" },
     .{ .err = error.ReservedFieldName, .message = "invalid field name: reserved for an event field" },
+    .{ .err = error.InvalidBracketPair, .message = "[brackets] a pair needs different open and close strings of 1-8 bytes, no text may appear in two pairs, at most 16 pairs, extends/remove are not pair names, and a pair cannot be both declared and listed in remove" },
+    .{ .err = error.UnknownBracketsPreset, .message = "[brackets] extends: unknown preset (available: c_family)" },
+    .{ .err = error.UnknownRemovedBracket, .message = "[brackets] remove: no pair to remove" },
+    .{ .err = error.InvalidNestKey, .message = "nest must be \"none\", \"all\" or an array of distinct [brackets] pair names, none sharing a text with the table's open/close" },
+    .{ .err = error.ExtentNestWithoutBalanced, .message = "[[patterns.extent]] nest requires balanced mode (open/close)" },
     .{ .err = error.WrongValueType, .message = "invalid value type" },
 };
 
 test "grammar messages: every variant" {
-    try testing.expectEqual(@as(usize, 72 - 1), msg_cases.len);
+    try testing.expectEqual(@as(usize, 77 - 1), msg_cases.len);
     for (msg_cases) |c| try testing.expectEqualStrings(c.message, grammarErrorMessage(c.err));
 }
 
@@ -153,10 +158,12 @@ const detail_cases = [_]DetailCase{
     .{ .err = error.ReservedKindName, .filled = "[tokens] kind name \"a.b.c\" is reserved (extends, remove, fragments)", .empty = "[tokens] kind name \"\" is reserved (extends, remove, fragments)", .small = "[tokens] this name is reserved" },
     .{ .err = error.ReservedCaptureName, .filled = "invalid capture name 'a.b.c': reserved for an event field", .empty = "invalid capture name '': reserved for an event field", .small = "invalid capture name: reserved for an event field" },
     .{ .err = error.ReservedFieldName, .filled = "invalid field name 'a.b.c': reserved for an event field", .empty = "invalid field name '': reserved for an event field", .small = "invalid field name: reserved for an event field" },
+    .{ .err = error.UnknownBracketsPreset, .filled = "[brackets] extends: unknown preset \"a.b.c\" (available: c_family)", .empty = "[brackets] extends: unknown preset \"\" (available: c_family)", .small = "[brackets] extends: unknown preset (available: c_family)" },
+    .{ .err = error.UnknownRemovedBracket, .filled = "[brackets] remove: no pair \"a.b.c\" to remove", .empty = "[brackets] remove: no pair \"\" to remove", .small = "[brackets] remove: no pair to remove" },
 };
 
 test "grammar messages: detail forms (filled, empty, 4-byte buffer)" {
-    try testing.expectEqual(@as(usize, 22), detail_cases.len);
+    try testing.expectEqual(@as(usize, 24), detail_cases.len);
     var filled: Diagnostic = .{};
     filled.set("a.b.c", .string, 7, 9);
     filled.setNote("n");
@@ -267,8 +274,8 @@ test "grammar messages: fill replaces each placeholder once, without rescanning"
     try testing.expect(diag_mod.fill(&small, "x={path}", &d) == null);
 }
 
-test "grammar messages: 78 rows, 23 detail forms, 55 path-less variants" {
-    try testing.expectEqual(@as(usize, 78), diag_mod.rows.len);
+test "grammar messages: 83 rows, 25 detail forms, 58 path-less variants" {
+    try testing.expectEqual(@as(usize, 83), diag_mod.rows.len);
     var details: usize = 0;
     for (diag_mod.rows) |row| {
         switch (row.detail) {
@@ -276,6 +283,6 @@ test "grammar messages: 78 rows, 23 detail forms, 55 path-less variants" {
             else => details += 1,
         }
     }
-    try testing.expectEqual(@as(usize, 23), details);
-    try testing.expectEqual(@as(usize, 55), diag_mod.rows.len - details);
+    try testing.expectEqual(@as(usize, 25), details);
+    try testing.expectEqual(@as(usize, 58), diag_mod.rows.len - details);
 }

@@ -330,3 +330,143 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: [tokens] kind name \"string\" is reserved (extends, remove, fragments): tests/fixtures/grammars_err/comment_kind_reserved.toml\n"
+
+  Scenario: a bracket pair with equal open and close is a load error
+    Given a file "bad_brackets.g.toml" with:
+      """
+      [brackets.bad]
+      open = "("
+      close = "("
+
+      [[patterns]]
+      type = "x"
+      sequence = ["IDENTIFIER"]
+      """
+    When I run "parse - -g bad_brackets.g.toml" with stdin:
+      """
+      x
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "[brackets] a pair needs different open and close strings of 1-8 bytes"
+
+  Scenario: a bracket pair both declared and listed in remove is a load error
+    Given a file "bad_redeclare_remove.g.toml" with:
+      """
+      [brackets]
+      extends = "c_family"
+      remove = ["paren"]
+
+      [brackets.paren]
+      open = "<"
+      close = ">"
+
+      [[patterns]]
+      type = "x"
+      sequence = ["IDENTIFIER"]
+      """
+    When I run "parse - -g bad_redeclare_remove.g.toml" with stdin:
+      """
+      x
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "a pair cannot be both declared and listed in remove"
+
+  Scenario: an unknown brackets preset is a load error
+    Given a file "bad_preset.g.toml" with:
+      """
+      [brackets]
+      extends = "bogus"
+
+      [[patterns]]
+      type = "x"
+      sequence = ["IDENTIFIER"]
+      """
+    When I run "parse - -g bad_preset.g.toml" with stdin:
+      """
+      x
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "[brackets] extends: unknown preset"
+
+  Scenario: removing an unknown bracket pair is a load error
+    Given a file "bad_remove.g.toml" with:
+      """
+      [brackets]
+      extends = "c_family"
+      remove = ["nope"]
+
+      [[patterns]]
+      type = "x"
+      sequence = ["IDENTIFIER"]
+      """
+    When I run "parse - -g bad_remove.g.toml" with stdin:
+      """
+      x
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "[brackets] remove: no pair"
+
+  Scenario: a bad nest value is a load error
+    Given a file "bad_nest.g.toml" with:
+      """
+      [[patterns]]
+      type = "x"
+      sequence = ["IDENTIFIER"]
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "bogus"
+      """
+    When I run "parse - -g bad_nest.g.toml" with stdin:
+      """
+      x
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "nest must be \"none\", \"all\" or an array of distinct [brackets] pair names"
+
+  Scenario: nest on a terminator extent is a load error
+    Given a file "bad_nest_term.g.toml" with:
+      """
+      [[patterns]]
+      type = "x"
+      sequence = ["IDENTIFIER"]
+
+      [[patterns.extent]]
+      field = "body"
+      terminator = "end"
+      nest = "all"
+      """
+    When I run "parse - -g bad_nest_term.g.toml" with stdin:
+      """
+      x
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "[[patterns.extent]] nest requires balanced mode (open/close)"
+
+  Scenario: an explicit nest = "none" on a terminator extent is accepted
+    Given a file "nest_none_term.g.toml" with:
+      """
+      [[patterns]]
+      type = "x"
+      sequence = ["IDENTIFIER"]
+
+      [[patterns.extent]]
+      field = "body"
+      terminator = "end"
+      nest = "none"
+      """
+    When I run "parse - -g nest_none_term.g.toml --jsonl" with stdin:
+      """
+      x end
+      """
+    Then the exit code is 0
+    And stderr is empty

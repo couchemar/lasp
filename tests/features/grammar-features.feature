@@ -856,3 +856,479 @@ Feature: grammar features end to end
       baz
       """
     And stderr is empty
+
+  Scenario: count scan starts at the pair the sequence opened
+    Given a file "f1_count.g.toml" with:
+      """
+      [[patterns]]
+      type = "call"
+      sequence = ["$n:IDENTIFIER", "("]
+
+      [[patterns.capture]]
+      field = "n"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      """
+    And a file "f1_count.txt" with:
+      """
+      a()
+      b(x)
+      c(x, y)
+      """
+    When I run "parse f1_count.txt -g f1_count.g.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "call", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "n": "a", "args": 0 }, { "type": "call", "start": 4, "end": 6, "line": 2, "confidence": 1.00, "col": 0, "n": "b", "args": 1 }, { "type": "call", "start": 9, "end": 11, "line": 3, "confidence": 1.00, "col": 0, "n": "c", "args": 2 } ] }
+      """
+    And stderr is empty
+
+  Scenario: extent scan starts at the pair the sequence opened
+    Given a file "f1_extent.g.toml" with:
+      """
+      [[patterns]]
+      type = "function"
+      sequence = ["fn:IDENTIFIER", "$name:IDENTIFIER", "{"]
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.extent]]
+      field = "body_end"
+      open = "{"
+      close = "}"
+      """
+    And a file "f1_extent.txt" with:
+      """
+      fn a { x }
+      fn b { y }
+      """
+    When I run "parse f1_extent.txt -g f1_extent.g.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0, "name": "a", "body_end": 10 }, { "type": "function", "start": 11, "end": 17, "line": 2, "confidence": 1.00, "col": 0, "name": "b", "body_end": 21 } ] }
+      """
+    And stderr is empty
+
+  Scenario: test_block_anon extent uses the block's own closing brace
+    Given a file "f1_test.txt" with:
+      """
+      test {
+          x();
+      }
+      test {
+          y();
+      }
+      """
+    When I run "parse f1_test.txt -g [ROOT]/tests/fixtures/grammars/zig_test_blocks.toml --node test_block_anon --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "test_block_anon", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0, "body_end": 17 }
+      { "type": "test_block_anon", "start": 18, "end": 24, "line": 4, "confidence": 1.00, "col": 0, "body_end": 35 }
+      """
+    And stderr is empty
+
+  Scenario: count nest "all" skips separators inside nested pairs
+    Given a file "nest.g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "nest.txt" with:
+      """
+      a(X, Y)
+      b({A, B})
+      c([A, B], {C, D})
+      e("a, b", X)
+      """
+    When I run "parse nest.txt -g nest.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "a", "args": 2 }
+      { "type": "fn", "start": 8, "end": 9, "line": 2, "confidence": 1.00, "col": 0, "name": "b", "args": 1 }
+      { "type": "fn", "start": 18, "end": 19, "line": 3, "confidence": 1.00, "col": 0, "name": "c", "args": 2 }
+      { "type": "fn", "start": 36, "end": 37, "line": 4, "confidence": 1.00, "col": 0, "name": "e", "args": 2 }
+      """
+    And stderr is empty
+
+  Scenario: count nest absent keeps current no-nesting behavior (characterization)
+    Given a file "nest_absent.g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      """
+    And a file "nest_absent.txt" with:
+      """
+      a(X, Y)
+      b({A, B})
+      c([A, B], {C, D})
+      e("a, b", X)
+      """
+    When I run "parse nest_absent.txt -g nest_absent.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "a", "args": 2 }
+      { "type": "fn", "start": 8, "end": 9, "line": 2, "confidence": 1.00, "col": 0, "name": "b", "args": 2 }
+      { "type": "fn", "start": 18, "end": 19, "line": 3, "confidence": 1.00, "col": 0, "name": "c", "args": 4 }
+      { "type": "fn", "start": 36, "end": 37, "line": 4, "confidence": 1.00, "col": 0, "name": "e", "args": 2 }
+      """
+    And stderr is empty
+
+  Scenario: count nest list names one pair
+    Given a file "nest_list.g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = ["brace"]
+      """
+    And a file "nest_list.txt" with:
+      """
+      c([A, B], {C, D})
+      """
+    When I run "parse nest_list.txt -g nest_list.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "c", "args": 3 }
+      """
+    And stderr is empty
+
+  Scenario: brackets extends and remove drop a nested pair
+    Given a file "nest_remove.g.toml" with:
+      """
+      [brackets]
+      extends = "c_family"
+      remove = ["square"]
+
+      [[patterns]]
+      type = "fn"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "nest_remove.txt" with:
+      """
+      c([A, B], {C, D})
+      """
+    When I run "parse nest_remove.txt -g nest_remove.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "c", "args": 3 }
+      """
+    And stderr is empty
+
+  Scenario: a bracket pair override by name replaces its texts
+    Given a file "nest_override.g.toml" with:
+      """
+      [brackets]
+      extends = "c_family"
+      brace = { open = "begin", close = "end" }
+
+      [[patterns]]
+      type = "fn"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "nest_override.txt" with:
+      """
+      f(begin A, B end, C)
+      """
+    When I run "parse nest_override.txt -g nest_override.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "f", "args": 2 }
+      """
+    And stderr is empty
+
+  Scenario: erlang binary pair recipe nests inside a count
+    Given a file "nest_bin.g.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      binary_open = "<<"
+      binary_close = ">>"
+
+      [brackets]
+      extends = "c_family"
+      binary = { open = "<<", close = ">>" }
+
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "nest_bin.txt" with:
+      """
+      d(<<C, D>>)
+      d(<<A, B>>, X)
+      """
+    When I run "parse nest_bin.txt -g nest_bin.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "d", "args": 1 }
+      { "type": "call", "start": 12, "end": 13, "line": 2, "confidence": 1.00, "col": 0, "name": "d", "args": 2 }
+      """
+    And stderr is empty
+
+  Scenario: a nested own pair is content of the enclosing region
+    Given a file "nest_own.g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      """
+    And a file "nest_own.txt" with:
+      """
+      a((x))
+      b((x), y)
+      c(())
+      d(x, (y, z))
+      """
+    When I run "parse nest_own.txt -g nest_own.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "a", "args": 1 }
+      { "type": "fn", "start": 7, "end": 8, "line": 2, "confidence": 1.00, "col": 0, "name": "b", "args": 2 }
+      { "type": "fn", "start": 17, "end": 18, "line": 3, "confidence": 1.00, "col": 0, "name": "c", "args": 1 }
+      { "type": "fn", "start": 23, "end": 24, "line": 4, "confidence": 1.00, "col": 0, "name": "d", "args": 2 }
+      """
+    And stderr is empty
+
+  Scenario: trivia tokens are not content in a counted region
+    Given a file "trivia.g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      """
+    And a file "trivia.txt" with:
+      """
+      h()
+      i( // c, d
+      )
+      j(x /* a, b */)
+      k( /* none */ )
+      l(
+      )
+      m(x, // second
+        y)
+      """
+    When I run "parse trivia.txt -g trivia.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "h", "args": 0 }
+      { "type": "fn", "start": 4, "end": 5, "line": 2, "confidence": 1.00, "col": 0, "name": "i", "args": 0 }
+      { "type": "fn", "start": 17, "end": 18, "line": 4, "confidence": 1.00, "col": 0, "name": "j", "args": 1 }
+      { "type": "fn", "start": 33, "end": 34, "line": 5, "confidence": 1.00, "col": 0, "name": "k", "args": 0 }
+      { "type": "fn", "start": 49, "end": 50, "line": 6, "confidence": 1.00, "col": 0, "name": "l", "args": 0 }
+      { "type": "fn", "start": 54, "end": 55, "line": 8, "confidence": 1.00, "col": 0, "name": "m", "args": 2 }
+      """
+    And stderr is empty
+
+  Scenario: mismatched closers follow recovery rules
+    Given a file "mismatch.g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.capture]]
+      field = "name"
+      separator = "."
+      suffix = "!?"
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "mismatch.txt" with:
+      """
+      a( ] , x )
+      b( [ , x )
+      c( { ( ] , x } )
+      """
+    When I run "parse mismatch.txt -g mismatch.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "a", "args": 2 }
+      { "type": "fn", "start": 11, "end": 12, "line": 2, "confidence": 1.00, "col": 0, "name": "b", "args": 1 }
+      { "type": "fn", "start": 22, "end": 23, "line": 3, "confidence": 1.00, "col": 0, "name": "c", "args": 1 }
+      """
+    And stderr is empty
+
+  Scenario: nest on a balanced extent is accepted and the region ends at the own close
+    Given a file "nest_extent.g.toml" with:
+      """
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:IDENTIFIER"]
+      position = "start"
+
+      [[patterns.extent]]
+      field = "end_of"
+      open = "("
+      close = ")"
+      nest = ["square"]
+      """
+    And a file "nest_extent.txt" with:
+      """
+      f(a, [b, c], d)
+      """
+    When I run "parse nest_extent.txt -g nest_extent.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 1, "line": 1, "confidence": 1.00, "col": 0, "name": "f", "end_of": 15 }
+      """
+    And stderr is empty
+
+  Scenario: a nest name that is not a declared pair on a balanced extent is a load error
+    Given a file "nest_extent_bad.g.toml" with:
+      """
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:IDENTIFIER"]
+
+      [[patterns.extent]]
+      field = "end_of"
+      open = "("
+      close = ")"
+      nest = ["nope"]
+      """
+    When I run "parse - -g nest_extent_bad.g.toml" with stdin:
+      """
+      f(a)
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "nest must be \"none\", \"all\" or an array of distinct [brackets] pair names"
+
+  Scenario: a balanced extent without nest keeps its characterized output (extent_brace grammar)
+    When I run "parse tests/fixtures/extent_brace_sample.txt -g tests/fixtures/grammars/extent_brace.toml"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "n": "foo", "body": 37 }, { "type": "function", "start": 38, "end": 51, "line": 4, "confidence": 1.00, "col": 0, "n": "bar", "body": 55 } ] }
+      """
+    And stderr is empty

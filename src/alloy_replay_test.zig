@@ -4,6 +4,9 @@
 //! `tools/alloy_instances.sh`) against the real code: `enclosing`, `hints`,
 //! `buildCandidates`, `resolveVocabulary`, the `Chooser`, the automaton, and the
 //! engine. Test-only; no Alloy, Java or network at `zig build test` time.
+//! A `balanced` instance becomes a source; the expected close, separator count and content
+//! of every own open are read from the instance's stack snapshots and compared with the real
+//! `BalancedIndex`, and a Mutant must show an outcome the real code does not give.
 //! Every input is rebuilt from the instance (events become byte ranges over a
 //! source of `x\n` lines, hosts become `HostEvent`s, grammars become TOML, tries
 //! become patterns over keyword/delimiter tokens; an `engine_cursor` state with
@@ -22,6 +25,7 @@ const events = @import("parser/events.zig");
 const hints = @import("regions/hints.zig");
 const loader = @import("grammar/loader.zig");
 const regions_cmd = @import("cli/regions_cmd.zig");
+const scan_index = @import("parser/scan_index.zig");
 const schema = @import("grammar_schema");
 const std = @import("std");
 const tokenizer = @import("parser/tokenizer.zig");
@@ -49,6 +53,7 @@ const Kind = enum {
     engine_cursor_expected,
     grammar_schema_mutant,
     grammar_schema_witness,
+    balanced_region,
 };
 
 const Case = struct { model: []const u8, name: []const u8, kind: Kind };
@@ -86,6 +91,20 @@ const cases = [_]Case{
     .{ .model = "grammar_schema", .name = "witnessIntegerRowWithDefault", .kind = .grammar_schema_witness },
     .{ .model = "grammar_schema", .name = "witnessNamedListExtendFromPreset", .kind = .grammar_schema_witness },
     .{ .model = "grammar_schema", .name = "witnessBooleanRowWithDefault", .kind = .grammar_schema_witness },
+    .{ .model = "grammar_schema", .name = "MutantArrayFitsAnyValue", .kind = .grammar_schema_mutant },
+    .{ .model = "grammar_schema", .name = "witnessArrayRowStringDefault", .kind = .grammar_schema_witness },
+    .{ .model = "balanced", .name = "witnessNestedSquareHidesSeparator", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "witnessStrayCloser", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "witnessRecovery", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "witnessTriviaOnly", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "witnessTailOnOwnOpen", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "witnessOwnPairNestedInOwn", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "MutantSinglePopNoRecovery", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "MutantStrayCloserPops", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "MutantStartAfterTail", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "MutantTriviaIsContent", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "MutantNestedPairsFlat", .kind = .balanced_region },
+    .{ .model = "balanced", .name = "MutantNestedOpenNotContent", .kind = .balanced_region },
 };
 
 fn expect(ok: bool, comptime fmt: []const u8, args: anytype) error{ReplayMismatch}!void {
@@ -1256,6 +1275,7 @@ fn skKind(atom: []const u8) !schema.ValueKind {
     if (std.mem.startsWith(u8, atom, "KNumber$")) return .number;
     if (std.mem.startsWith(u8, atom, "KTable$")) return .table;
     if (std.mem.startsWith(u8, atom, "KTableArray$")) return .table_array;
+    if (std.mem.startsWith(u8, atom, "KArray$")) return .array;
     return alloy.invalid("unknown SKind atom: {s}", .{atom});
 }
 
@@ -1266,13 +1286,15 @@ fn defaultForKind(k: schema.ValueKind) schema.Default {
         .boolean => .{ .boolean = false },
         .integer => .{ .integer = 0 },
         .number => .{ .number = 0 },
-        .table, .table_array, .array, .removed => .none,
+        .array => .{ .string = "" },
+        .table, .table_array, .removed => .none,
     };
 }
 
 fn mismatchDefault(k: schema.ValueKind) schema.Default {
     return switch (k) {
         .string, .string_array, .table, .table_array => .{ .integer = 0 },
+        .array => .{ .integer = 0 },
         else => .{ .string = "__mismatch__" },
     };
 }
@@ -1384,6 +1406,7 @@ fn buildSchemaTables(a: std.mem.Allocator, inst: alloy.Instance) !SchemaBuild {
 
 fn schemaProblemKindForMutant(name: []const u8) ?schema.ProblemKind {
     if (std.mem.eql(u8, name, "MutantNoDefaultFitsKind")) return .default_kind_mismatch;
+    if (std.mem.eql(u8, name, "MutantArrayFitsAnyValue")) return .default_kind_mismatch;
     if (std.mem.eql(u8, name, "MutantNoRequiredHasNoDefault")) return .required_has_default;
     if (std.mem.eql(u8, name, "MutantNoExtendOnNamedList")) return .extend_not_named_list;
     if (std.mem.eql(u8, name, "MutantNoReplaceRowsHaveAbsent")) return .replace_row_not_absent;
@@ -1401,6 +1424,273 @@ fn replayGrammarSchemaMutant(a: std.mem.Allocator, inst: alloy.Instance, name: [
     try expect(p.kind == want, "grammar_schema mutant {s}: got {s} want {s}", .{ name, @tagName(p.kind), @tagName(want) });
 }
 
+fn balPairText(atom: []const u8) struct { open: []const u8, close: []const u8 } {
+    if (std.mem.startsWith(u8, atom, "P1$")) return .{ .open = "(", .close = ")" };
+    if (std.mem.startsWith(u8, atom, "P2$")) return .{ .open = "[", .close = "]" };
+    return .{ .open = "{", .close = "}" };
+}
+
+fn replayBalancedRegion(a: std.mem.Allocator, inst: alloy.Instance, name: []const u8) !void {
+    const pos_atoms = try alloy.orderedAtoms(a, inst, "posOrd/Ord$0");
+    // Build source: one token per Pos in order.
+    var src: std.ArrayList(u8) = .empty;
+    var prev_was_word = false;
+    for (pos_atoms) |p_atom| {
+        const role = try alloy.one(inst, p_atom, "role");
+        const is_word = std.mem.startsWith(u8, role, "RWord$");
+        if (prev_was_word and is_word) try src.append(a, ' ');
+        prev_was_word = is_word;
+        if (std.mem.startsWith(u8, role, "ROpen$")) {
+            const pair = try alloy.one(inst, p_atom, "pair");
+            try src.appendSlice(a, balPairText(pair).open);
+        } else if (std.mem.startsWith(u8, role, "RClose$")) {
+            const pair = try alloy.one(inst, p_atom, "pair");
+            try src.appendSlice(a, balPairText(pair).close);
+        } else if (std.mem.startsWith(u8, role, "RSep$")) {
+            try src.append(a, ',');
+        } else if (std.mem.startsWith(u8, role, "RTrivia$")) {
+            try src.appendSlice(a, "/*c*/");
+        } else {
+            try src.append(a, 'a');
+        }
+    }
+    const source = src.items;
+    const grammar_types = @import("grammar/types.zig");
+    const token_vocab_mod = @import("grammar/token_vocab.zig");
+    var diag: ta.Diagnostic = .{};
+    const preset = try token_vocab_mod.loadPreset(a, "c_family", &diag);
+    var vocab = preset;
+    const comments = grammar_types.CommentConfig{ .line_prefixes = &.{}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
+    const toks = try token_vocab_mod.tokenize(source, &vocab, null, comments, a, null);
+    try expect(toks.len == pos_atoms.len, "balanced replay {s}: token count {d} != pos count {d}", .{ name, toks.len, pos_atoms.len });
+
+    const own_atom = try alloy.one(inst, "Spec$0", "own");
+    const own = balPairText(own_atom);
+    const nest_atoms = try alloy.many(a, inst, "Spec$0", "nest");
+    var nest: std.ArrayList(grammar_types.BracketPair) = .empty;
+    for (nest_atoms) |na| {
+        const pt = balPairText(na);
+        if (std.mem.eql(u8, pt.open, own.open) and std.mem.eql(u8, pt.close, own.close)) continue;
+        try nest.append(a, .{ .name = na, .open = pt.open, .close = pt.close });
+    }
+
+    const key = scan_index.BalancedKey{ .open = own.open, .close = own.close, .separator = ",", .nest = nest.items };
+    const idx = try scan_index.buildBalanced(a, toks, source, key);
+
+    const d = try decodeBalanced(a, inst, pos_atoms, own_atom, nest_atoms);
+    const facts = try derivedBalancedFacts(a, d);
+    var own_count: usize = 0;
+    var differs = false;
+    for (facts, 0..) |maybe, i| {
+        const f = maybe orelse continue;
+        own_count += 1;
+        // Both start rules reach this open: the match ends on it, or the search starts at it.
+        const at_tail = idx.region(i, i, toks);
+        const at_search = idx.region(toks.len, i, toks);
+        const ok = realMatches(at_tail, f, toks, source.len) and realMatches(at_search, f, toks, source.len);
+        if (!ok) differs = true;
+        if (!isStackMutant(name)) {
+            try expect(ok, "balanced replay {s}: own open {d}: instance says closed={} close={d} sep={d} content={}, code says found={} closed={} end={d} sep={d} content={}", .{ name, i, f.closed, f.close_idx, f.separators, f.has_content, at_tail.found_open, at_tail.closed, at_tail.close_end, at_tail.separators, at_tail.has_content });
+        }
+    }
+    if (isStackMutant(name)) {
+        try expect(differs, "balanced replay {s}: the code shows the outcome of the mutated step rule", .{name});
+    } else {
+        try expect(own_count > 0, "balanced replay {s}: no own open to compare", .{name});
+    }
+    try replayBalancedMutantDelta(a, inst, name, d, facts, &idx, toks, source.len);
+}
+
+fn isStackMutant(name: []const u8) bool {
+    return std.mem.eql(u8, name, "MutantSinglePopNoRecovery") or std.mem.eql(u8, name, "MutantStrayCloserPops");
+}
+
+const BalRole = enum { open, close, sep, word, trivia };
+
+/// One decoded `balanced` instance: per position its role, pair atom and the stack
+/// snapshot after it (position indices, bottom to top).
+const BalDecoded = struct {
+    roles: []const BalRole,
+    pairs: []const ?[]const u8,
+    stacks: []const []const usize,
+    own: []const u8,
+    nest: []const []const u8,
+};
+
+const BalFacts = struct { closed: bool, close_idx: usize, separators: u32, has_content: bool };
+
+fn balRole(role_atom: []const u8) !BalRole {
+    if (std.mem.startsWith(u8, role_atom, "ROpen$")) return .open;
+    if (std.mem.startsWith(u8, role_atom, "RClose$")) return .close;
+    if (std.mem.startsWith(u8, role_atom, "RSep$")) return .sep;
+    if (std.mem.startsWith(u8, role_atom, "RWord$")) return .word;
+    if (std.mem.startsWith(u8, role_atom, "RTrivia$")) return .trivia;
+    return alloy.invalid("unknown role atom {s}", .{role_atom});
+}
+
+fn balPosIndex(pos_atoms: []const []const u8, atom: []const u8) !usize {
+    for (pos_atoms, 0..) |p, i| if (std.mem.eql(u8, p, atom)) return i;
+    return alloy.invalid("atom {s} is not a position", .{atom});
+}
+
+fn decodeBalanced(a: std.mem.Allocator, inst: alloy.Instance, pos_atoms: []const []const u8, own: []const u8, nest: []const []const u8) !BalDecoded {
+    const roles = try a.alloc(BalRole, pos_atoms.len);
+    const pairs = try a.alloc(?[]const u8, pos_atoms.len);
+    const stacks = try a.alloc([]const usize, pos_atoms.len);
+    for (pos_atoms, 0..) |p_atom, i| {
+        roles[i] = try balRole(try alloy.one(inst, p_atom, "role"));
+        pairs[i] = try alloy.lone(inst, p_atom, "pair");
+        const entries = try alloy.seqAtoms(a, inst, p_atom, "stk");
+        const idxs = try a.alloc(usize, entries.len);
+        for (entries, idxs) |e, *slot| slot.* = try balPosIndex(pos_atoms, e);
+        stacks[i] = idxs;
+    }
+    return .{ .roles = roles, .pairs = pairs, .stacks = stacks, .own = own, .nest = nest };
+}
+
+fn balInSet(d: BalDecoded, pair: []const u8) bool {
+    if (std.mem.eql(u8, pair, d.own)) return true;
+    for (d.nest) |n| if (std.mem.eql(u8, n, pair)) return true;
+    return false;
+}
+
+fn balStackBefore(d: BalDecoded, i: usize) []const usize {
+    return if (i == 0) &.{} else d.stacks[i - 1];
+}
+
+fn balPairOnStack(d: BalDecoded, stack: []const usize, pair: []const u8) bool {
+    for (stack) |e| if (std.mem.eql(u8, d.pairs[e].?, pair)) return true;
+    return false;
+}
+
+fn balIsOwnOpen(d: BalDecoded, i: usize) bool {
+    return d.roles[i] == .open and std.mem.eql(u8, d.pairs[i].?, d.own);
+}
+
+fn balContains(stack: []const usize, e: usize) bool {
+    for (stack) |x| if (x == e) return true;
+    return false;
+}
+
+/// The own-open position whose region token `i` belongs to, read off the stack snapshots:
+/// an opener belongs to the top before it, a matching closer to the top after it, a stray
+/// closer to nobody, any other token to the top before it.
+fn balOwner(d: BalDecoded, i: usize) ?usize {
+    const before = balStackBefore(d, i);
+    const top_before: ?usize = if (before.len == 0) null else before[before.len - 1];
+    const pair = d.pairs[i];
+    const in_set = pair != null and balInSet(d, pair.?);
+    if (d.roles[i] == .open and in_set) return top_before;
+    if (d.roles[i] == .close and in_set) {
+        if (!balPairOnStack(d, before, pair.?)) return null;
+        const after = d.stacks[i];
+        return if (after.len == 0) null else after[after.len - 1];
+    }
+    return top_before;
+}
+
+/// Close position, separator count and content flag of every own open (null elsewhere),
+/// all read from the instance's stack snapshots and roles.
+fn derivedBalancedFacts(a: std.mem.Allocator, d: BalDecoded) ![]?BalFacts {
+    const facts = try a.alloc(?BalFacts, d.roles.len);
+    for (facts, 0..) |*f, i| {
+        f.* = if (balIsOwnOpen(d, i)) .{ .closed = false, .close_idx = 0, .separators = 0, .has_content = false } else null;
+    }
+    closers: for (d.roles, 0..) |role, i| {
+        if (role != .close or !balInSet(d, d.pairs[i].?)) continue :closers;
+        // The lowest entry the closer removes from the stack is the one it closes.
+        popped: for (balStackBefore(d, i)) |e| {
+            if (balContains(d.stacks[i], e)) continue :popped;
+            if (facts[e]) |*f| {
+                f.closed = true;
+                f.close_idx = i;
+            }
+            break :popped;
+        }
+    }
+    for (d.roles, 0..) |role, i| {
+        const o = balOwner(d, i) orelse continue;
+        if (facts[o]) |*f| {
+            if (role == .sep) {
+                f.separators += 1;
+            } else if (role != .trivia) {
+                f.has_content = true;
+            }
+        }
+    }
+    return facts;
+}
+
+fn realMatches(real: scan_index.Region, want: BalFacts, toks: []const tokenizer.Token, source_len: usize) bool {
+    const end = if (want.closed) toks[want.close_idx].end else source_len;
+    return real.found_open and real.closed == want.closed and real.close_end == end and
+        real.separators == want.separators and real.has_content == want.has_content;
+}
+
+/// Mutants that change a definition (not the step rule) are shown on the instance: the
+/// mutated definition gives a value the real code does not give, while the real code gives
+/// the value the instance's own (unmutated) facts give.
+fn replayBalancedMutantDelta(
+    a: std.mem.Allocator,
+    inst: alloy.Instance,
+    name: []const u8,
+    d: BalDecoded,
+    facts: []const ?BalFacts,
+    idx: *const scan_index.BalancedIndex,
+    toks: []const tokenizer.Token,
+    source_len: usize,
+) !void {
+    if (std.mem.eql(u8, name, "MutantStartAfterTail")) {
+        const pos_atoms = try alloy.orderedAtoms(a, inst, "posOrd/Ord$0");
+        const tail = try balPosIndex(pos_atoms, try alloy.skolem(inst, "tail"));
+        const from = try balPosIndex(pos_atoms, try alloy.skolem(inst, "searchFrom"));
+        const model_start: ?usize = if (balIsOwnOpen(d, tail)) tail else firstOwnOpenFrom(d, from);
+        const mutated_start = firstOwnOpenFrom(d, from);
+        const real = idx.region(tail, from, toks);
+        try expect(startMatches(real, model_start, facts, toks, source_len), "balanced replay {s}: the code's start differs from the start rule", .{name});
+        try expect(!startMatches(real, mutated_start, facts, toks, source_len), "balanced replay {s}: the code shows the outcome of the mutated start rule", .{name});
+        return;
+    }
+    if (!std.mem.startsWith(u8, name, "MutantTriviaIs") and !std.mem.startsWith(u8, name, "MutantNested")) return;
+    var shows_mutation = false;
+    opens: for (facts, 0..) |maybe, o| {
+        const f = maybe orelse continue :opens;
+        const real = idx.region(o, o, toks);
+        var mutated_content = false;
+        var mutated_seps: u32 = f.separators;
+        owned: for (d.roles, 0..) |role, p| {
+            const owner = balOwner(d, p) orelse continue :owned;
+            if (std.mem.eql(u8, name, "MutantTriviaIsContent")) {
+                if (owner == o and role != .sep) mutated_content = true;
+            } else if (std.mem.eql(u8, name, "MutantNestedOpenNotContent")) {
+                const is_set_open = role == .open and balInSet(d, d.pairs[p].?);
+                if (owner == o and role != .sep and role != .trivia and !is_set_open) mutated_content = true;
+            } else if (role == .sep and f.closed and o < owner and owner < p and p < f.close_idx and
+                d.roles[owner] == .open and !std.mem.eql(u8, d.pairs[owner].?, d.own))
+            {
+                // A separator inside a closed region, owned by a nested pair, credited to the region too.
+                mutated_seps += 1;
+            }
+        }
+        if (std.mem.eql(u8, name, "MutantNestedPairsFlat")) {
+            if (mutated_seps != real.separators) shows_mutation = true;
+        } else if (mutated_content != real.has_content) {
+            shows_mutation = true;
+        }
+    }
+    try expect(shows_mutation, "balanced replay {s}: the mutated definition gives a value the code does not give", .{name});
+}
+
+fn firstOwnOpenFrom(d: BalDecoded, from: usize) ?usize {
+    var i = from;
+    while (i < d.roles.len) : (i += 1) if (balIsOwnOpen(d, i)) return i;
+    return null;
+}
+
+fn startMatches(real: scan_index.Region, start: ?usize, facts: []const ?BalFacts, toks: []const tokenizer.Token, source_len: usize) bool {
+    const s = start orelse return !real.found_open;
+    return realMatches(real, facts[s].?, toks, source_len);
+}
 fn replayGrammarSchemaWitness(a: std.mem.Allocator, inst: alloy.Instance, name: []const u8) !void {
     const built = try buildSchemaTables(a, inst);
     if (schema.validateTablesListing(built.tables, built.listed)) |p| {
@@ -1427,6 +1717,7 @@ fn replay(arena: std.mem.Allocator, case: Case, inst: alloy.Instance) !void {
         .engine_cursor_expected => try replayEngineCursorExpected(arena, inst),
         .grammar_schema_mutant => try replayGrammarSchemaMutant(arena, inst, case.name),
         .grammar_schema_witness => try replayGrammarSchemaWitness(arena, inst, case.name),
+        .balanced_region => try replayBalancedRegion(arena, inst, case.name),
     }
 }
 
@@ -1455,7 +1746,7 @@ test "alloy replay: the instances directory holds exactly the replayed files" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    for ([_][]const u8{ "intervals", "token_vocab", "automaton", "engine_cursor", "grammar_schema" }) |model| {
+    for ([_][]const u8{ "intervals", "token_vocab", "automaton", "engine_cursor", "grammar_schema", "balanced" }) |model| {
         var wanted: usize = 0;
         for (cases) |case| {
             if (std.mem.eql(u8, case.model, model)) wanted += 1;

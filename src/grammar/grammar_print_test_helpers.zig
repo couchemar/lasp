@@ -29,6 +29,7 @@ pub const PrintInput = struct {
     grammar: loader.Grammar,
     keyword_categories: []const KeywordCategory = &.{},
     declared: token_vocab.Declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{}, .frags = &.{} },
+    declares_brackets: bool = false,
 };
 
 /// Builds the test-side input from a grammar source: the parsed grammar plus
@@ -221,6 +222,7 @@ pub fn formatGrammar(input: PrintInput, allocator: std.mem.Allocator) ![]const u
     const grammar = input.grammar;
     try writeLanguageSection(w, grammar);
     try writeKeywordsSection(w, input);
+    try writeBracketsSection(w, input);
     try writePatternsSection(w, grammar);
     try writeBlocksSection(w, grammar);
     try writeCommentsSection(w, grammar);
@@ -425,6 +427,16 @@ fn writeCountTables(w: anytype, pattern: Pattern) !void {
         try w.writeAll("separator = \"");
         try writeTomlEscaped(w, spec.separator);
         try w.writeAll("\"\n");
+        if (spec.nest.len > 0) {
+            try w.writeAll("nest = [");
+            for (spec.nest, 0..) |p, i| {
+                if (i > 0) try w.writeAll(", ");
+                try w.writeAll("\"");
+                try writeTomlEscaped(w, p.name);
+                try w.writeAll("\"");
+            }
+            try w.writeAll("]\n");
+        }
     }
 }
 
@@ -442,6 +454,16 @@ fn writeExtentTable(w: anytype, pattern: Pattern) !void {
                 try w.writeAll("close = \"");
                 try writeTomlEscaped(w, b.close);
                 try w.writeAll("\"\n");
+                if (b.nest.len > 0) {
+                    try w.writeAll("nest = [");
+                    for (b.nest, 0..) |p, i| {
+                        if (i > 0) try w.writeAll(", ");
+                        try w.writeAll("\"");
+                        try writeTomlEscaped(w, p.name);
+                        try w.writeAll("\"");
+                    }
+                    try w.writeAll("]\n");
+                }
             },
             .terminator => |t| {
                 if (t.capture) |cap| {
@@ -598,6 +620,21 @@ fn writeTomlKey(w: anytype, name: []const u8) !void {
     try writeTomlEscaped(w, name);
     try w.writeAll("\"");
 }
+fn writeBracketsSection(w: anytype, input: PrintInput) !void {
+    if (!input.declares_brackets) return;
+    if (input.grammar.brackets.len == 0) return;
+    // Print resolved pairs as explicit pair tables (canonical form).
+    try w.writeAll("[brackets]\n\n");
+    for (input.grammar.brackets) |p| {
+        try w.print("[brackets.{s}]\n", .{p.name});
+        try w.writeAll("open = \"");
+        try writeTomlEscaped(w, p.open);
+        try w.writeAll("\"\nclose = \"");
+        try writeTomlEscaped(w, p.close);
+        try w.writeAll("\"\n\n");
+    }
+}
+
 fn writeTokensSection(w: anytype, input: PrintInput) !void {
     const d = input.declared;
     const has = d.preset_name != null or d.removes.len != 0 or d.kinds.len != 0 or d.frags.len != 0;

@@ -35,6 +35,7 @@ digraph lasp_deps {
     label="grammar";
     style="rounded";
     color="#cccccc";
+    "grammar/brackets" [label="grammar/brackets"];
     "grammar/compiler" [label="grammar/compiler"];
     "grammar/grammar_schema" [label="grammar/grammar_schema"];
     "grammar/load_ctx" [label="grammar/load_ctx"];
@@ -160,11 +161,16 @@ digraph lasp_deps {
   "feature" -> "grammar/token_vocab";
   "feature" -> "parser/engine";
   "feature" -> "parser/events";
+  "grammar/brackets" -> "grammar/load_ctx";
+  "grammar/brackets" -> "grammar/token_vocab";
+  "grammar/brackets" -> "grammar/toml_access";
+  "grammar/brackets" -> "grammar/types";
   "grammar/compiler" -> "automaton";
   "grammar/compiler" -> "grammar/loader";
   "grammar/compiler" -> "parser/tokenizer";
   "grammar/load_ctx" -> "grammar/toml_access";
   "grammar/load_ctx" -> "grammar/types";
+  "grammar/loader" -> "grammar/brackets";
   "grammar/loader" -> "grammar/load_ctx";
   "grammar/loader" -> "grammar/token_vocab";
   "grammar/loader" -> "grammar/toml_access";
@@ -221,6 +227,7 @@ digraph lasp_deps {
   "parser/events" -> "parser/tokenizer";
   "parser/resemblance" -> "grammar/token_parts";
   "parser/resemblance" -> "grammar/token_vocab";
+  "parser/scan_index" -> "grammar/types";
   "parser/scan_index" -> "parser/comment_run_index";
   "parser/scan_index" -> "parser/tokenizer";
   "parser/tokenizer" -> "grammar/types";

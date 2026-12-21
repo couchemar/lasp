@@ -1149,6 +1149,39 @@ Attaches separator/suffix span behavior to a bare capture (the removed `$field:K
 ### Reserved field names
 A capture name (`$name:KIND`), an integer field name (`[[patterns.count]]` or `[[patterns.extent]]` `field`) or a leading comment field (`[[patterns.leading_comment]]` `field`) must not equal a key LASP writes into an event object itself: `type`, `start`, `end`, `line`, `col`, `confidence`, `partial`, `matched`, `total`, `unclosed`, `pattern`, `block_start`, `block_end`, `alternatives`, `source`, `resembled_kind`, `membership`, `file`, `grammar`, `language`. Such a name would produce a duplicate JSON key, so the grammar fails to load with `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (captures) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count, extent and leading comment fields).
 
+### Bracket pairs (`[brackets]`)
+
+The keys of `[brackets]` (generated from the grammar key table):
+
+<!-- generated:keys brackets -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `extends` | string | - | Preset to extend; only `c_family`. |
+| `remove` | array of strings | - | Names of base pairs to drop. |
+| `<name>` | table | - | A named pair: a table with `open` and `close`. |
+<!-- /generated:keys -->
+
+The keys of `[brackets.<name>]` (generated from the grammar key table):
+
+<!-- generated:keys brackets.pair -->
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `open` | string | required | Opening text, 1 to 8 bytes. |
+| `close` | string | required | Closing text, 1 to 8 bytes, differs from `open`. |
+<!-- /generated:keys -->
+
+Example (extend the preset and add a pair):
+```toml
+[brackets]
+extends = "c_family"
+
+[brackets.angle]
+open = "<"
+close = ">"
+```
+
+A pair cannot be both declared and listed in `remove` in the same section: that is a load error. The tables above are generated from the grammar key schema (`zig build docs` / `zig build docs-check`).
+
 ### Count tables (`[[patterns.count]]`)
 
 
@@ -1161,6 +1194,7 @@ The keys of `[[patterns.count]]` (generated from the grammar key table):
 | `open` | string | required | Opening delimiter to count. |
 | `close` | string | required | Closing delimiter to count. |
 | `separator` | string | required | Separator delimiter to count. |
+| `nest` | array | `"none"` | Pairs that nest inside the counted pair: "none", "all" or an array of `[brackets]` pair names. |
 <!-- /generated:keys -->
 
 ```toml
@@ -1170,6 +1204,8 @@ open = "("
 close = ")"
 separator = ","
 ```
+
+Semantics (items): the field is an integer item count. Start: if the match's last token is an `open`, that pair is counted; otherwise the first `open` at or after the match is counted. `newline`, `indent`, and `comment` tokens are trivia (not content). By default only the table's own `open`/`close` are structural; `nest = "all"` or `nest = ["name", ...]` (names from `[brackets]`) makes listed pairs structural inside the region (a nested open/close counts as content, not as an item). A stray closer is ignored; a closer that matches an open pair below the top closes that pair and leaves pairs above it unclosed. An unclosed region counts to EOF.
 
 
 ### Region extent (`[[patterns.extent]]`)
@@ -1186,6 +1222,7 @@ The keys of `[[patterns.extent]]` (generated from the grammar key table):
 | `at_column` | integer | - | Terminator column constraint (0-based). |
 | `open` | string | - | Balanced-mode opening delimiter. |
 | `close` | string | - | Balanced-mode closing delimiter. |
+| `nest` | array | `"none"` | Balanced mode only: as in `patterns.count`. |
 <!-- /generated:keys -->
 
 The keys of `[[patterns.embed]]` (generated from the grammar key table):
@@ -1208,7 +1245,7 @@ field = "body"
 open = "{"
 close = "}"
 ```
-- **Balanced mode** (`open` + `close`): depth-balanced forward scan to the matching close delimiter; extent = that close token's end. Unclosed, or no `open` at/after the match, ⇒ EOF. `open == close` ⇒ no nesting (first occurrence opens, next closes).
+- **Balanced mode** (`open` + `close`): depth-balanced forward scan to the matching close delimiter; extent = that close token's end. Start: if the match's last token is an `open`, that pair is used; otherwise the first `open` at or after the match. Unclosed, or no `open` at/after the match, ⇒ EOF. `nest` works as in count tables (`"none"` default, `"all"`, or `[brackets]` pair names; balanced mode only). `open == close` ⇒ each occurrence is an anchor (same-text rule); nesting is not used for a same-text pair.
 - **Terminator mode** (`terminator`, optional `at_column`): extent = end of the first token byte-equal to `terminator`, restricted to 0-based `at_column` when supplied; none found ⇒ EOF.
 - **Captured terminator** (`terminator_capture = "<capture>"`, optional `at_column`): like terminator mode, but the delimiter text is the event's captured value (a heredoc `<<'PY' … PY`). Exclusive with `terminator`; the name must be a capture of the pattern. An absent capture, or one that never occurs, makes the extent unclosed (it reaches EOF).
 - **Embed tables** (`[[patterns.embed]]`): `label = "<capture>"` and/or `from = "next_line" | "end"`, on a pattern with an extent. The embedded Interior runs from the match end (`end`) or the next line's start (`next_line`) to the start of the extent's closing delimiter; an unclosed extent has no Interior. `label` must name a capture. An embed table never changes `parse`/`query` output.

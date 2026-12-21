@@ -6,6 +6,18 @@ line = ["//", "#"]
 block_open = "/*"
 block_close = "*/"
 
+[brackets.paren]
+open = "("
+close = ")"
+
+[brackets.square]
+open = "["
+close = "]"
+
+[brackets.brace]
+open = "{"
+close = "}"
+
 [tokens]
 string     = { choice = [ { fragment = "dq_span" }, { fragment = "sq_span" } ] }
 number     = { match = [

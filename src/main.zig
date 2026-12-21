@@ -341,6 +341,7 @@ test {
     _ = @import("grammar/loader_test.zig");
     _ = @import("grammar/grammar_defaults_test.zig");
     _ = @import("grammar/grammar_keys_test.zig");
+    _ = @import("grammar/brackets_test.zig");
     _ = @import("parser/engine_test.zig");
     _ = @import("cli/output_test.zig");
     _ = @import("cli/tokens_test.zig");

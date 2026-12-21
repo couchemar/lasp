@@ -289,3 +289,21 @@ test "keys blocks: seven pattern tables are known Schema_Table ids" {
         try testing.expect(body.len > 0);
     }
 }
+
+test "usage docs include brackets and nest rows (task 4.4 red)" {
+    const text =
+        "before\n" ++
+        "<!-- generated:keys brackets -->\n<!-- /generated:keys -->\n" ++
+        "<!-- generated:keys brackets.pair -->\n<!-- /generated:keys -->\n" ++
+        "<!-- generated:keys patterns.count -->\n<!-- /generated:keys -->\n" ++
+        "after\n";
+    const out = switch (try usage_docs.regenerate(testing.allocator, text)) {
+        .text => |t| t,
+        .problem => return error.UnexpectedProblem,
+    };
+    defer testing.allocator.free(out);
+    try testing.expect(std.mem.indexOf(u8, out, "`extends`") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "`open`") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "`nest`") != null);
+    try testing.expect(std.mem.indexOf(u8, out, "\"none\"") != null);
+}

@@ -79,6 +79,7 @@ pub const root = Table{ .id = "root", .header = "(top level)", .keys = &.{
     .{ .name = "language", .path = "language", .kind = .table, .doc = "Language metadata: association name, file extensions, role." },
     .{ .name = "keywords", .path = "keywords", .kind = .table, .doc = "Keyword lists by category; listed words tokenize as keywords." },
     .{ .name = "tokens", .path = "tokens", .kind = .table, .doc = "The token vocabulary; absent means the c_family Preset.", .default = .preset, .merge = .extend },
+    .{ .name = "brackets", .path = "brackets", .kind = .table, .doc = "Bracket pairs a count or extent table can nest; absent means the Preset `[brackets]`.", .default = .preset, .merge = .extend },
     .{ .name = "patterns", .path = "patterns", .kind = .table_array, .doc = "The structural patterns; at least one is required.", .missing = "MissingPatterns" },
     .{ .name = "blocks", .path = "blocks", .kind = .table, .doc = "Block delimiters or indentation blocks." },
     .{ .name = "comments", .path = "comments", .kind = .table, .doc = "Comment syntax; absent means the Preset `[comments]`.", .default = .preset, .merge = .replace },
@@ -96,6 +97,21 @@ pub const keywords = Table{ .id = "keywords", .header = "[keywords]", .keys = &.
     .kind = .string_array,
     .path_prefix = "[keywords] ",
     .doc = "Any category name: a list of words that tokenize as keywords.",
+} };
+
+pub const brackets = Table{ .id = "brackets", .header = "[brackets]", .keys = &.{
+    .{ .name = "extends", .path = "[brackets] extends", .kind = .string, .err = "WrongValueType", .doc = "Preset to extend; only `c_family`." },
+    .{ .name = "remove", .path = "[brackets] remove", .kind = .string_array, .err = "WrongValueType", .doc = "Names of base pairs to drop." },
+}, .open_keys = .{
+    .placeholder = "<name>",
+    .kind = .table,
+    .path_prefix = "[brackets] ",
+    .doc = "A named pair: a table with `open` and `close`.",
+} };
+
+pub const brackets_pair = Table{ .id = "brackets.pair", .header = "[brackets.<name>]", .keys = &.{
+    .{ .name = "open", .kind = .string, .err = "InvalidBracketPair", .doc = "Opening text, 1 to 8 bytes.", .missing = "InvalidBracketPair" },
+    .{ .name = "close", .kind = .string, .err = "InvalidBracketPair", .doc = "Closing text, 1 to 8 bytes, differs from `open`.", .missing = "InvalidBracketPair" },
 } };
 
 pub const patterns = Table{ .id = "patterns", .header = "[[patterns]]", .keys = &.{
@@ -124,6 +140,7 @@ pub const patterns_count = Table{ .id = "patterns.count", .header = "[[patterns.
     .{ .name = "open", .kind = .string, .err = "InvalidCountTable", .doc = "Opening delimiter to count.", .missing = "InvalidCountTable" },
     .{ .name = "close", .kind = .string, .err = "InvalidCountTable", .doc = "Closing delimiter to count.", .missing = "InvalidCountTable" },
     .{ .name = "separator", .kind = .string, .err = "InvalidCountTable", .doc = "Separator delimiter to count.", .missing = "InvalidCountTable" },
+    .{ .name = "nest", .kind = .array, .err = "InvalidNestKey", .doc = "Pairs that nest inside the counted pair: \"none\", \"all\" or an array of `[brackets]` pair names.", .default = .{ .string = "none" } },
 } };
 
 pub const patterns_constraints = Table{ .id = "patterns.constraints", .header = "[[patterns.constraints]]", .keys = &.{
@@ -140,6 +157,7 @@ pub const patterns_extent = Table{ .id = "patterns.extent", .header = "[[pattern
     .{ .name = "at_column", .kind = .integer, .err = "InvalidExtentAtColumn", .doc = "Terminator column constraint (0-based)." },
     .{ .name = "open", .kind = .string, .err = "InvalidExtentDelimiter", .doc = "Balanced-mode opening delimiter." },
     .{ .name = "close", .kind = .string, .err = "InvalidExtentDelimiter", .doc = "Balanced-mode closing delimiter." },
+    .{ .name = "nest", .kind = .array, .err = "InvalidNestKey", .doc = "Balanced mode only: as in `patterns.count`.", .default = .{ .string = "none" } },
 } };
 
 pub const patterns_embed = Table{ .id = "patterns.embed", .header = "[[patterns.embed]]", .keys = &.{
@@ -183,7 +201,7 @@ pub const UnknownKeys = enum { accept, reject };
 pub const unknown_keys: UnknownKeys = .accept;
 
 /// Every table of the schema, in loader read order.
-pub const tables = [_]Table{ root, language, keywords, patterns, patterns_capture, patterns_count, patterns_constraints, patterns_extent, patterns_embed, patterns_leading_comment, blocks, comments, weights };
+pub const tables = [_]Table{ root, language, keywords, brackets, brackets_pair, patterns, patterns_capture, patterns_count, patterns_constraints, patterns_extent, patterns_embed, patterns_leading_comment, blocks, comments, weights };
 
 pub const ProblemKind = enum {
     duplicate_table,
@@ -209,8 +227,8 @@ fn defaultFitsKind(row: KeyRow) bool {
             .string, .string_array, .table, .table_array => true,
             else => false,
         },
-        .string => row.kind == .string,
-        .strings => row.kind == .string_array,
+        .string => row.kind == .string or row.kind == .array,
+        .strings => row.kind == .string_array or row.kind == .array,
         .boolean => row.kind == .boolean,
         .integer => row.kind == .integer,
         .number => row.kind == .number,
@@ -266,6 +284,7 @@ pub const PresetRow = struct { table: []const u8, key: []const u8 };
 /// is listed here, and a test reads every listed key from the Preset text.
 pub const preset_rows = [_]PresetRow{
     .{ .table = "root", .key = "tokens" },
+    .{ .table = "root", .key = "brackets" },
     .{ .table = "root", .key = "comments" },
     .{ .table = "comments", .key = "line" },
     .{ .table = "comments", .key = "block_open" },

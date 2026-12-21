@@ -210,6 +210,29 @@ pub const Reader = struct {
         return out;
     }
 
+    pub const StringOrStrings = union(enum) { one: []const u8, many: []const []const u8 };
+
+    /// A string or an array of strings. A wrong type is `k.invalid`.
+    pub fn optStringOrStrings(r: Reader, t: Node, k: Key, allocator: std.mem.Allocator) GrammarError!?StringOrStrings {
+        const v = lookup(t, k) orelse return null;
+        return switch (v.*) {
+            .string => .{ .one = v.string },
+            .array => |a| {
+                const list = NodeList{ ._items = a.items.items };
+                const out = try allocator.alloc([]const u8, list.len());
+                errdefer allocator.free(out);
+                for (0..list.len()) |i| {
+                    out[i] = r.stringOf(list.at(i), k) catch |e| switch (e) {
+                        error.WrongValueType => return r.fail(k, .string_array, 0, 0),
+                        else => return e,
+                    };
+                }
+                return .{ .many = out };
+            },
+            else => r.fail(k, .string_array, 0, 0),
+        };
+    }
+
     /// Integer within `lo..hi` (inclusive). A float, another tag, or an
     /// out-of-range integer returns `k.invalid`.
     pub fn optInt(r: Reader, t: Node, k: Key, lo: i64, hi: i64) GrammarError!?i64 {

@@ -13,18 +13,39 @@
     }
    },
    "values": {
+    "Capture$0": {
+     "cname": [
+      [
+       "Name$3"
+      ]
+     ]
+    },
     "CaptureVsCount$0": {},
     "ClassNameConflict$0": {},
     "CommentKind$0": {
      "ckname": [
       [
-       "Name$0"
+       "Name$2"
       ]
      ]
     },
     "CommentKindVsClass$0": {},
     "CommentKindVsTokenKind$0": {},
+    "CommentRunSpec$0": {
+     "crfield": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
     "CountSpec$0": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CountSpec$1": {
      "cfield": [
       [
        "Name$0"
@@ -48,7 +69,11 @@
        "False$0"
       ]
      ],
-     "refKindName": []
+     "refKindName": [
+      [
+       "Name$4"
+      ]
+     ]
     },
     "EmbedLabelCapture$0": {},
     "EmbedNeedsExtent$0": {},
@@ -58,17 +83,50 @@
     "ExtendOnNamedList$0": {},
     "ExtentModeConflict$0": {},
     "ExtentModeMissing$0": {},
+    "ExtentSpec$0": {
+     "closeDelim": [
+      [
+       "Name$1"
+      ]
+     ],
+     "efield": [
+      [
+       "Name$4"
+      ]
+     ],
+     "termCapture": [],
+     "terminator": []
+    },
+    "ExtentSpec$1": {
+     "closeDelim": [
+      [
+       "Name$1"
+      ]
+     ],
+     "efield": [
+      [
+       "Name$1"
+      ]
+     ],
+     "termCapture": [],
+     "terminator": []
+    },
     "ExtentVsFields$0": {},
     "False$0": {},
     "Grammar$0": {
-     "ckinds": [],
+     "ckinds": [
+      [
+       "CommentKind$0"
+      ]
+     ],
      "patterns": [
       [
-       "Pattern$0"
+       "Pattern$4"
       ]
      ],
      "vocab": []
     },
+    "KArray$0": {},
     "KBool$0": {},
     "KInt$0": {},
     "KNumber$0": {},
@@ -80,8 +138,96 @@
     "MOverride$0": {},
     "MReplace$0": {},
     "Name$0": {},
+    "Name$1": {},
+    "Name$2": {},
+    "Name$3": {},
+    "Name$4": {},
     "Pattern$0": {
-     "counts": [],
+     "counts": [
+      [
+       "CountSpec$1"
+      ]
+     ],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [
+      [
+       "EmbedSpec$0"
+      ]
+     ],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$0"
+      ]
+     ]
+    },
+    "Pattern$1": {
+     "counts": [
+      [
+       "CountSpec$0"
+      ]
+     ],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$0"
+      ]
+     ]
+    },
+    "Pattern$2": {
+     "counts": [
+      [
+       "CountSpec$0"
+      ]
+     ],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$0"
+      ]
+     ]
+    },
+    "Pattern$3": {
+     "counts": [
+      [
+       "CountSpec$0"
+      ]
+     ],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$0"
+      ]
+     ]
+    },
+    "Pattern$4": {
+     "counts": [
+      [
+       "CountSpec$1"
+      ]
+     ],
      "elems": [
       [
        "Elem$0"
@@ -102,7 +248,7 @@
     "ReservedSet$0": {
      "reserved": [
       [
-       "Name$0"
+       "Name$4"
       ]
      ]
     },
@@ -130,6 +276,18 @@
      ],
      "rmerge": [
       [
+       "MOverride$0"
+      ]
+     ]
+    },
+    "STable$0": {
+     "rows": [
+      [
+       "SRow$0"
+      ]
+     ],
+     "tmerge": [
+      [
        "MExtend$0"
       ]
      ]
@@ -137,14 +295,14 @@
     "SVal$0": {
      "vk": [
       [
-       "KBool$0"
+       "KNumber$0"
       ]
      ]
     },
     "SVal$1": {
      "vk": [
       [
-       "KString$0"
+       "KInt$0"
       ]
      ]
     },
@@ -157,7 +315,7 @@
     "VocabClass$0": {
      "clname": [
       [
-       "Name$0"
+       "Name$4"
       ]
      ]
     }

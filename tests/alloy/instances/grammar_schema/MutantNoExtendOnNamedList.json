@@ -7,7 +7,7 @@
      "arity": 1,
      "data": [
       [
-       "SRow$1"
+       "SRow$0"
       ]
      ]
     }
@@ -16,14 +16,14 @@
     "Capture$0": {
      "cname": [
       [
-       "Name$2"
+       "Name$1"
       ]
      ]
     },
     "Capture$1": {
      "cname": [
       [
-       "Name$2"
+       "Name$0"
       ]
      ]
     },
@@ -46,14 +46,28 @@
     "CommentKind$1": {
      "ckname": [
       [
-       "Name$1"
+       "Name$0"
       ]
      ]
     },
     "CommentKind$2": {
      "ckname": [
       [
-       "Name$1"
+       "Name$4"
+      ]
+     ]
+    },
+    "CommentKind$3": {
+     "ckname": [
+      [
+       "Name$4"
+      ]
+     ]
+    },
+    "CommentKind$4": {
+     "ckname": [
+      [
+       "Name$4"
       ]
      ]
     },
@@ -62,35 +76,14 @@
     "CommentRunSpec$0": {
      "crfield": [
       [
-       "Name$2"
+       "Name$3"
       ]
      ]
     },
     "CountSpec$0": {
      "cfield": [
       [
-       "Name$0"
-      ]
-     ]
-    },
-    "CountSpec$1": {
-     "cfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CountSpec$2": {
-     "cfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CountSpec$3": {
-     "cfield": [
-      [
-       "Name$0"
+       "Name$2"
       ]
      ]
     },
@@ -103,7 +96,7 @@
      "capture": [],
      "declaredInKeywords": [
       [
-       "False$0"
+       "True$0"
       ]
      ],
      "isLiteralWord": [
@@ -113,7 +106,7 @@
      ],
      "refKindName": [
       [
-       "Name$2"
+       "Name$3"
       ]
      ]
     },
@@ -122,7 +115,7 @@
     "EmbedSpec$0": {
      "labelCap": [
       [
-       "Capture$1"
+       "Capture$0"
       ]
      ]
     },
@@ -132,26 +125,12 @@
     "ExtentSpec$0": {
      "closeDelim": [
       [
-       "Name$2"
+       "Name$4"
       ]
      ],
      "efield": [
       [
-       "Name$2"
-      ]
-     ],
-     "termCapture": [],
-     "terminator": []
-    },
-    "ExtentSpec$1": {
-     "closeDelim": [
-      [
-       "Name$0"
-      ]
-     ],
-     "efield": [
-      [
-       "Name$2"
+       "Name$3"
       ]
      ],
      "termCapture": [
@@ -159,23 +138,9 @@
        "Capture$2"
       ]
      ],
-     "terminator": []
-    },
-    "ExtentSpec$2": {
-     "closeDelim": [
-      [
-       "Name$0"
-      ]
-     ],
-     "efield": [
-      [
-       "Name$0"
-      ]
-     ],
-     "termCapture": [],
      "terminator": [
       [
-       "Name$0"
+       "Name$3"
       ]
      ]
     },
@@ -184,13 +149,13 @@
     "Grammar$0": {
      "ckinds": [
       [
-       "CommentKind$0"
-      ],
-      [
-       "CommentKind$1"
-      ],
-      [
        "CommentKind$2"
+      ],
+      [
+       "CommentKind$3"
+      ],
+      [
+       "CommentKind$4"
       ]
      ],
      "patterns": [
@@ -200,6 +165,7 @@
      ],
      "vocab": []
     },
+    "KArray$0": {},
     "KBool$0": {},
     "KInt$0": {},
     "KNumber$0": {},
@@ -213,8 +179,14 @@
     "Name$0": {},
     "Name$1": {},
     "Name$2": {},
+    "Name$3": {},
+    "Name$4": {},
     "Pattern$0": {
-     "counts": [],
+     "counts": [
+      [
+       "CountSpec$0"
+      ]
+     ],
      "elems": [
       [
        "Elem$0"
@@ -235,76 +207,17 @@
     "ReservedSet$0": {
      "reserved": [
       [
-       "Name$1"
+       "Name$2"
       ],
       [
-       "Name$2"
+       "Name$3"
+      ],
+      [
+       "Name$4"
       ]
      ]
-    },
-    "SLoad$0": {
-     "ltable": [
-      [
-       "STable$1"
-      ]
-     ],
-     "present": [
-      [
-       "False$0"
-      ]
-     ],
-     "stated": [
-      [
-       "SRow$0"
-      ]
-     ]
-    },
-    "SLoad$1": {
-     "ltable": [
-      [
-       "STable$0"
-      ]
-     ],
-     "present": [
-      [
-       "True$0"
-      ]
-     ],
-     "stated": []
     },
     "SRow$0": {
-     "dpreset": [
-      [
-       "False$0"
-      ]
-     ],
-     "dval": [
-      [
-       "SVal$0"
-      ]
-     ],
-     "presetOk": [
-      [
-       "False$0"
-      ]
-     ],
-     "required": [
-      [
-       "False$0"
-      ]
-     ],
-     "rk": [
-      [
-       "KInt$0"
-      ]
-     ],
-     "rmerge": [
-      [
-       "MReplace$0"
-      ]
-     ]
-    },
-    "SRow$1": {
      "dpreset": [
       [
        "False$0"
@@ -318,7 +231,7 @@
      ],
      "required": [
       [
-       "True$0"
+       "False$0"
       ]
      ],
      "rk": [
@@ -335,31 +248,26 @@
     "STable$0": {
      "rows": [
       [
-       "SRow$1"
-      ]
-     ],
-     "tmerge": [
-      [
-       "MOverride$0"
-      ]
-     ]
-    },
-    "STable$1": {
-     "rows": [
-      [
        "SRow$0"
       ]
      ],
      "tmerge": [
       [
-       "MOverride$0"
+       "MExtend$0"
       ]
      ]
     },
     "SVal$0": {
      "vk": [
       [
-       "KInt$0"
+       "KArray$0"
+      ]
+     ]
+    },
+    "SVal$1": {
+     "vk": [
+      [
+       "KTableArray$0"
       ]
      ]
     },
@@ -372,14 +280,7 @@
     "VocabClass$0": {
      "clname": [
       [
-       "Name$2"
-      ]
-     ]
-    },
-    "VocabClass$1": {
-     "clname": [
-      [
-       "Name$0"
+       "Name$4"
       ]
      ]
     }

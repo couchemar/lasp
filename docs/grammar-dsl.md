@@ -29,7 +29,7 @@ Partial matching is on by default, with no grammar key. Rules and JSON fields (`
 `field` must name a capture declared in `sequence` (`UnknownCaptureField`); one table per field (`DuplicateCaptureField`); at least one of `separator`/`suffix`, each 1-8 bytes (`InvalidCaptureTable`). The capture joins separator-separated tokens and strips trailing `suffix` characters.
 
 ## Count tables (`[[patterns.count]]`)
-Counts top-level `separator` tokens between a balanced `open`/`close` pair that follows the matched region:
+Counts items inside a balanced `open`/`close` region that follows the matched region:
 ```toml
 [[patterns.count]]
 field = "args"
@@ -37,12 +37,65 @@ open = "("
 close = ")"
 separator = ","
 ```
-- The emitted `field` is an integer: a bare JSON number, usable in numeric conditions (`[args>1]`).
+- The emitted `field` is an integer item count (a bare JSON number, usable in numeric conditions like `[args>1]`).
+- Start: if the match's last token is an `open`, count that pair; otherwise count the first `open` at or after the match.
+- Items/separators: a top-level `separator` separates items; an empty or trivia-only region gives `0`; a closed region gives `separators + 1` when it has content. `newline`, `indent` and `comment` tokens are trivia (not content).
+- Nested pairs: by default only the table's own `open`/`close` are structural. `nest = "all"` or `nest = ["name", ...]` (names from `[brackets]`) makes listed pairs structural inside the region. A nested open/close is not an item but counts as content. `nest` is `"none"` (default), `"all"`, or an array of distinct `[brackets]` pair names, and a listed name must not share text with the table's own `open`/`close`.
+- Recovery: a stray closer is ignored; a closer that matches an open pair below the top closes that pair and leaves pairs above it unclosed. An unclosed region counts to EOF.
 - Validation: `field`/`open`/`close`/`separator` are required, non-empty, 1-8 bytes (`InvalidCountTable`); at most 16 tables per pattern (`TooManyCountTables`); the field must not collide with a capture or earlier count field (`DuplicateCountField`).
-- Semantics: forward-only depth-balanced scan from the first `open` at or after the match; counts depth-1 `separator` tokens only; an empty region gives 0; an unclosed region counts to EOF; a closed region gives separators + 1.
 
 ## Extent tables (`[[patterns.extent]]`)
-Syntax and modes are in `AGENT_USAGE.md`. Details: balanced mode shares the count scan (`balancedScan`); the extent is one more integer field appended after the count fields (order `[counts..., extent]`); at most one table per pattern; nine dedicated `GrammarError` variants cover load-time validation. `terminator_capture` names a capture of the pattern and is exclusive with `terminator`; the engine indexes each distinct captured delimiter once per parse. `[[patterns.embed]]` (`label`, `from`) requires an extent and feeds region hints; it never changes parse output. Scans are forward-only, never rewind and never touch the main token index, so nested matches inside the body still emit. Not supported: until-next mode, parent/child containment, multi-clause grouping (see `backlog.md`).
+Syntax and modes are in `AGENT_USAGE.md`. Details: balanced mode uses the same balanced region as count tables (same start rule, trivia rule, nesting/`nest`, and recovery) and emits the region end as one more integer field appended after the count fields (order `[counts..., extent]`); `nest` is valid only for balanced mode (`ExtentNestWithoutBalanced`). At most one extent table per pattern; load-time validation reports dedicated `GrammarError` variants. `terminator_capture` names a capture of the pattern and is exclusive with `terminator`; the engine indexes each distinct captured delimiter once per parse. `[[patterns.embed]]` (`label`, `from`) requires an extent and feeds region hints; it never changes parse output. Scans are forward-only, never rewind and never touch the main token index, so nested matches inside the body still emit. Not supported: until-next mode, parent/child containment, multi-clause grouping (see `backlog.md`).
+
+## Bracket pairs and regions
+`[brackets]` declares named bracket pairs (used by balanced count/extent regions). It may extend the `c_family` preset and add/replace/remove pairs (the built-in `c_family` preset defines `paren`/`square`/`brace`, shown in "The `c_family` Preset"):
+```toml
+[brackets.paren]
+open = "("
+close = ")"
+
+[brackets.square]
+open = "["
+close = "]"
+
+[brackets.brace]
+open = "{"
+close = "}"
+```
+
+- Forms: `[brackets] extends = "c_family"` (start from preset), `[brackets] remove = ["name", ...]` (drop named preset pairs), `[brackets.<name>] open/close` (add or override by name). Omitting `[brackets]` gives the Preset's three pairs; a present section without `extends` has only the pairs it declares. With `extends`, a pair with a Preset pair's name overrides it in place and new pairs come first.
+- Names and texts: a pair name is 1-32 bytes; `open`/`close` are non-empty 1-8 byte strings and must differ, no text may appear in two pairs, and there are at most 16 pairs (`InvalidBracketPair`). A remove name must exist (`UnknownRemovedBracket`); a pair cannot be both declared and listed in `remove` in the same section (`InvalidBracketPair`); an unknown preset is `UnknownBracketsPreset`.
+- Owner rule: a balanced region is owned by its own `open`/`close` pair. A nested pair listed in `nest` is structural inside the region but does not produce a region by itself.
+- Recovery: a stray closer (no matching open on the stack) is ignored; a closer that matches a pair below the top closes that pair and leaves pairs above it unclosed.
+- Same-text pairs: when `open == close`, each occurrence is an anchor (a token can act as open or close by position); nesting is not used for a same-text pair.
+- Erlang binary recipe (example): a pair only structures a region when its texts are tokens, so declare the open and close texts as token kinds (`binary_open`, `binary_close`; `extends = "c_family"` keeps the Preset kinds, without it the grammar would have no `(` or `)` tokens), declare the pair in `[brackets]` (again with `extends = "c_family"` to keep `paren`/`square`/`brace`), and nest it in a count. On `d(<<A, B>>, X)` the count `args` is 2: the comma inside the binary is not a separator of the call.
+```toml
+[tokens]
+extends = "c_family"
+binary_open = "<<"
+binary_close = ">>"
+
+[brackets]
+extends = "c_family"
+binary = { open = "<<", close = ">>" }
+
+[[patterns]]
+type = "call"
+sequence = ["$name:IDENTIFIER"]
+position = "start"
+
+[[patterns.capture]]
+field = "name"
+separator = "."
+suffix = "!?"
+
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+nest = "all"
+```
 
 ## Blocks Section
 ```toml
@@ -135,6 +188,18 @@ All load errors, checked while lowering: 255 kinds and 255 fragments per vocabul
 line = ["//", "#"]
 block_open = "/*"
 block_close = "*/"
+
+[brackets.paren]
+open = "("
+close = ")"
+
+[brackets.square]
+open = "["
+close = "]"
+
+[brackets.brace]
+open = "{"
+close = "}"
 
 [tokens]
 string     = { choice = [ { fragment = "dq_span" }, { fragment = "sq_span" } ] }

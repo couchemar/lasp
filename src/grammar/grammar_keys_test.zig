@@ -42,10 +42,11 @@ const rows = [_]Row{
     .{ .table = "root", .key = "language", .order = 1, .snippet = "language = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "language", .expected = .table } },
     .{ .table = "root", .key = "keywords", .order = 2, .snippet = "keywords = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "keywords", .expected = .table } },
     .{ .table = "root", .key = "tokens", .order = 3, .snippet = "tokens = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "tokens", .expected = .table } },
-    .{ .table = "root", .key = "patterns", .order = 4, .snippet = "patterns = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns", .expected = .table_array } },
-    .{ .table = "root", .key = "blocks", .order = 5, .snippet = "blocks = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "blocks", .expected = .table } },
-    .{ .table = "root", .key = "comments", .order = 6, .snippet = "comments = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "comments", .expected = .table } },
-    .{ .table = "root", .key = "weights", .order = 7, .snippet = "weights = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "weights", .expected = .table } },
+    .{ .table = "root", .key = "brackets", .order = 4, .snippet = "brackets = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "brackets", .expected = .table } },
+    .{ .table = "root", .key = "patterns", .order = 5, .snippet = "patterns = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns", .expected = .table_array } },
+    .{ .table = "root", .key = "blocks", .order = 6, .snippet = "blocks = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "blocks", .expected = .table } },
+    .{ .table = "root", .key = "comments", .order = 7, .snippet = "comments = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "comments", .expected = .table } },
+    .{ .table = "root", .key = "weights", .order = 8, .snippet = "weights = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "weights", .expected = .table } },
 
     // [language]: name, extensions, role.
     .{ .table = "language", .key = "name", .order = 1, .snippet = "[language]\nname = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[language] name", .expected = .string } },
@@ -78,6 +79,7 @@ const rows = [_]Row{
     .{ .table = "patterns.count", .key = "open", .order = 2, .snippet = plain_pattern ++ "\n[[patterns.count]]\nfield = \"n\"\nopen = 1\nclose = \")\"\nseparator = \",\"\n", .expected = error.InvalidCountTable },
     .{ .table = "patterns.count", .key = "close", .order = 3, .snippet = plain_pattern ++ "\n[[patterns.count]]\nfield = \"n\"\nopen = \"(\"\nclose = 1\nseparator = \",\"\n", .expected = error.InvalidCountTable },
     .{ .table = "patterns.count", .key = "separator", .order = 4, .snippet = plain_pattern ++ "\n[[patterns.count]]\nfield = \"n\"\nopen = \"(\"\nclose = \")\"\nseparator = 1\n", .expected = error.InvalidCountTable },
+    .{ .table = "patterns.count", .key = "nest", .order = 5, .snippet = plain_pattern ++ "\n[[patterns.count]]\nfield = \"n\"\nopen = \"(\"\nclose = \")\"\nseparator = \",\"\nnest = 1\n", .expected = error.InvalidNestKey },
 
     // [[patterns.constraints]]: type, depth, field, values.
     .{ .table = "patterns.constraints", .key = "type", .order = 1, .snippet = plain_pattern ++ "\n[[patterns.constraints]]\ntype = \"bad\"\ndepth = 1\nvalues = [\"x\"]\n", .expected = error.InvalidConstraintType },
@@ -93,6 +95,11 @@ const rows = [_]Row{
     .{ .table = "patterns.extent", .key = "at_column", .order = 4, .snippet = plain_pattern ++ "\n[[patterns.extent]]\nfield = \"body\"\nterminator = \";\"\nat_column = 70000\n", .expected = error.InvalidExtentAtColumn },
     .{ .table = "patterns.extent", .key = "open", .order = 5, .snippet = plain_pattern ++ "\n[[patterns.extent]]\nfield = \"body\"\nopen = 1\nclose = \"}\"\n", .expected = error.InvalidExtentDelimiter },
     .{ .table = "patterns.extent", .key = "close", .order = 6, .snippet = plain_pattern ++ "\n[[patterns.extent]]\nfield = \"body\"\nopen = \"{\"\nclose = 1\n", .expected = error.InvalidExtentDelimiter },
+    .{ .table = "patterns.extent", .key = "nest", .order = 7, .snippet = plain_pattern ++ "\n[[patterns.extent]]\nfield = \"body\"\nopen = \"{\"\nclose = \"}\"\nnest = 1\n", .expected = error.InvalidNestKey },
+    .{ .table = "brackets", .key = "extends", .order = 1, .snippet = "[brackets]\nextends = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[brackets] extends", .expected = .string } },
+    .{ .table = "brackets", .key = "remove", .order = 2, .snippet = "[brackets]\nremove = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[brackets] remove", .expected = .string_array } },
+    .{ .table = "brackets.pair", .key = "open", .order = 1, .snippet = "[brackets.p]\nopen = 1\nclose = \")\"\n\n" ++ plain_pattern, .expected = error.InvalidBracketPair },
+    .{ .table = "brackets.pair", .key = "close", .order = 2, .snippet = "[brackets.p]\nopen = \"(\"\nclose = 1\n\n" ++ plain_pattern, .expected = error.InvalidBracketPair },
 
     // [[patterns.embed]]: label, from.
     .{ .table = "patterns.embed", .key = "label", .order = 1, .snippet = plain_pattern ++ plain_extent ++ "\n[[patterns.embed]]\nlabel = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].embed.label", .expected = .string } },
@@ -172,7 +179,7 @@ test "grammar keys: every Key literal and presence check" {
             return err;
         };
     }
-    try testing.expectEqual(@as(usize, 56), typed);
+    try testing.expectEqual(@as(usize, 63), typed);
     try testing.expectEqual(@as(usize, 9), presence);
 }
 
@@ -295,7 +302,7 @@ test "grammar keys: the Schema_Table key set equals the inventory for the covere
         }
     }
     try testing.expectEqual(covered, schema_rows);
-    try testing.expectEqual(@as(usize, 56), schema_rows);
+    try testing.expectEqual(@as(usize, 63), schema_rows);
 }
 
 test "grammar keys: LoadCtx.key equals the literal each row replaced" {
@@ -480,4 +487,55 @@ test "grammar schema: validateTable names the broken rule" {
     const twice = schema.validateTables(&.{ own_err, own_err }) orelse return error.TestUnexpectedResult;
     try testing.expectEqual(schema.ProblemKind.duplicate_table, twice.kind);
     try testing.expectEqualStrings("u", twice.table);
+}
+
+test "grammar schema: balanced-region rows exist (task 4.4 red)" {
+    var brackets: ?schema.Table = null;
+    var brackets_pair: ?schema.Table = null;
+    var patterns_count: ?schema.Table = null;
+    var patterns_extent: ?schema.Table = null;
+    for (schema.tables) |t| {
+        if (std.mem.eql(u8, t.id, "brackets")) brackets = t;
+        if (std.mem.eql(u8, t.id, "brackets.pair")) brackets_pair = t;
+        if (std.mem.eql(u8, t.id, "patterns.count")) patterns_count = t;
+        if (std.mem.eql(u8, t.id, "patterns.extent")) patterns_extent = t;
+    }
+    try testing.expect(brackets != null);
+    try testing.expect(brackets_pair != null);
+    // nest rows on count and extent tables
+    const pc = patterns_count.?;
+    const pe = patterns_extent.?;
+    var pc_nest = false;
+    var pe_nest = false;
+    for (pc.keys) |k| {
+        if (std.mem.eql(u8, k.name, "nest")) {
+            pc_nest = true;
+            try testing.expectEqualStrings("none", k.default.string);
+        }
+    }
+    for (pe.keys) |k| {
+        if (std.mem.eql(u8, k.name, "nest")) {
+            pe_nest = true;
+            try testing.expectEqualStrings("none", k.default.string);
+        }
+    }
+    try testing.expect(pc_nest);
+    try testing.expect(pe_nest);
+}
+
+test "grammar schema: array row accepts string/strings default, rejects integer default" {
+    const t = schema.Table{ .id = "t", .header = "[t]", .keys = &.{
+        .{ .name = "a", .path = "[t] a", .kind = .array, .doc = "d", .default = .{ .string = "none" }, .merge = .override, .missing = "" },
+    } };
+    try testing.expect(schema.validateTable(t) == null);
+
+    const t2 = schema.Table{ .id = "t", .header = "[t]", .keys = &.{
+        .{ .name = "a", .path = "[t] a", .kind = .array, .doc = "d", .default = .{ .strings = &.{} }, .merge = .override, .missing = "" },
+    } };
+    try testing.expect(schema.validateTable(t2) == null);
+
+    const t3 = schema.Table{ .id = "t", .header = "[t]", .keys = &.{
+        .{ .name = "a", .path = "[t] a", .kind = .array, .doc = "d", .default = .{ .integer = 0 }, .merge = .override, .missing = "" },
+    } };
+    try testing.expectEqual(schema.ProblemKind.default_kind_mismatch, schema.validateTable(t3).?.kind);
 }

@@ -169,7 +169,7 @@ pub const BlockStack = struct {
 };
 
 /// Token kinds that take part in matching only when a pattern names them.
-const Visible = struct {
+pub const Visible = struct {
     strings: bool,
     /// Bit `k` set: named comment kind id `k + 1` is referenced by a pattern
     /// (the loader allows at most 8 kinds).
@@ -177,13 +177,10 @@ const Visible = struct {
 };
 
 /// Returns true for tokens the engine should skip under `visible`.
-fn shouldSkip(token: Token, visible: Visible) bool {
-    return switch (token.kind) {
-        .newline, .indent => true,
-        .comment => token.kind_id == 0 or token.kind_id > 8 or (visible.comment_kinds >> @intCast(token.kind_id - 1)) & 1 == 0,
-        .string => !visible.strings,
-        else => false,
-    };
+pub fn shouldSkip(token: Token, visible: Visible) bool {
+    if (!tokenizer.isTrivia(token.kind)) return token.kind == .string and !visible.strings;
+    if (token.kind != .comment) return true;
+    return token.kind_id == 0 or token.kind_id > 8 or (visible.comment_kinds >> @intCast(token.kind_id - 1)) & 1 == 0;
 }
 
 /// The one computation of the opt-in visible kinds, made once per parse.
@@ -271,6 +268,8 @@ pub const ScanStats = struct {
     partial_visits: usize = 0,
     /// Tokens visited while building Scan_Index entries (one pass per distinct spec).
     index_visits: usize = 0,
+    /// Pushes + pops made by balanced index builds (count mode only).
+    index_stack_ops: usize = 0,
     /// Scan_Index lookups made by `buildIntFields` and CommentRunIndex lookups made by `withLeadingComments`.
     lookup_count: usize = 0,
     /// Joined comment text bytes built by the CommentRunIndex (each run at most once per key).
@@ -1140,10 +1139,13 @@ const IntFieldsResult = struct {
 
 /// The only place Scan_Index lookups are counted: one lookup per call, and
 /// `tokens.len` index visits when the call built a new index.
-fn countIndexUse(comptime count: bool, env: BufferEnv, built_before: usize) void {
+fn countIndexUse(comptime count: bool, env: BufferEnv, built_before: usize, built_stack_ops: u32) void {
     if (!count) return;
     env.stats.lookup_count += 1;
-    if (env.scan.builtCount() != built_before) env.stats.index_visits += env.tokens.len;
+    if (env.scan.builtCount() != built_before) {
+        env.stats.index_visits += env.tokens.len;
+        env.stats.index_stack_ops += built_stack_ops;
+    }
 }
 
 /// The cached index for `key` (a `BalancedKey` or a `TerminatorKey`), counted.
@@ -1153,7 +1155,8 @@ fn indexFor(comptime count: bool, env: BufferEnv, key: anytype) !if (@TypeOf(key
         try env.scan.balanced(env.allocator, env.tokens, env.source, key)
     else
         try env.scan.terminator(env.allocator, env.tokens, env.source, key);
-    countIndexUse(count, env, before);
+    const stack_ops: u32 = if (@TypeOf(key) == scan_index.BalancedKey) idx.stack_ops else 0;
+    countIndexUse(count, env, before, stack_ops);
     return idx;
 }
 
@@ -1177,10 +1180,10 @@ fn buildIntFields(
             .open = spec.open,
             .close = spec.close,
             .separator = spec.separator,
+            .nest = spec.nest,
         });
-        const r = idx.scan(search_from, env.tokens);
-        const value: u32 = if (!r.saw_content) 0 else @min(r.separators + 1, std.math.maxInt(u32));
-        try fields.append(env.allocator, .{ .field_name = spec.field, .value = value });
+        const r = idx.region(tail.index, search_from, env.tokens);
+        try fields.append(env.allocator, .{ .field_name = spec.field, .value = r.items() });
     }
     var region_end: ?usize = null;
     var unclosed = false;
@@ -1191,8 +1194,9 @@ fn buildIntFields(
                     .open = b.open,
                     .close = b.close,
                     .separator = null,
+                    .nest = b.nest,
                 });
-                const r = idx.scan(search_from, env.tokens);
+                const r = idx.region(tail.index, search_from, env.tokens);
                 std.debug.assert(r.close_end >= tail.end); // scans start at or after the match end
                 try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(r.close_end) });
                 region_end = @max(tail.end, r.close_end);
@@ -1243,7 +1247,7 @@ fn withLeadingComments(
         const key = comment_run_index.RunKey{ .kind_id = spec.kind_id, .join = spec.join };
         const before = env.scan.builtCount();
         const idx = try env.scan.commentRun(env.allocator, env.tokens, key);
-        countIndexUse(count, env, before);
+        countIndexUse(count, env, before, 0);
         const run = idx.lookupRun(origin.token_index, origin_line);
         if (comptime count) {
             const ref = referenceCommentRun(env.tokens, origin.token_index, origin_line, spec.kind_id);

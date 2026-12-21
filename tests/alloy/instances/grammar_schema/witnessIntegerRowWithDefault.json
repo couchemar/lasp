@@ -16,106 +16,15 @@
     "Capture$0": {
      "cname": [
       [
-       "Name$1"
-      ]
-     ]
-    },
-    "Capture$1": {
-     "cname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "Capture$2": {
-     "cname": [
-      [
        "Name$0"
       ]
      ]
     },
     "CaptureVsCount$0": {},
     "ClassNameConflict$0": {},
-    "CommentKind$0": {
-     "ckname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CommentKind$1": {
-     "ckname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CommentKind$2": {
-     "ckname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CommentKind$3": {
-     "ckname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CommentKind$4": {
-     "ckname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
     "CommentKindVsClass$0": {},
     "CommentKindVsTokenKind$0": {},
-    "CommentRunSpec$0": {
-     "crfield": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "CommentRunSpec$1": {
-     "crfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CommentRunSpec$2": {
-     "crfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
     "CountSpec$0": {
-     "cfield": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "CountSpec$1": {
-     "cfield": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "CountSpec$2": {
-     "cfield": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "CountSpec$3": {
      "cfield": [
       [
        "Name$0"
@@ -143,36 +52,96 @@
        "False$0"
       ]
      ],
-     "refKindName": [
-      [
-       "Name$1"
-      ]
-     ]
+     "refKindName": []
     },
     "EmbedLabelCapture$0": {},
     "EmbedNeedsExtent$0": {},
+    "EmbedSpec$0": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$1": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$2": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$3": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$4": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
     "ExtendOnNamedList$0": {},
     "ExtentModeConflict$0": {},
     "ExtentModeMissing$0": {},
+    "ExtentSpec$0": {
+     "closeDelim": [
+      [
+       "Name$0"
+      ]
+     ],
+     "efield": [
+      [
+       "Name$0"
+      ]
+     ],
+     "termCapture": [
+      [
+       "Capture$0"
+      ]
+     ],
+     "terminator": []
+    },
+    "ExtentSpec$1": {
+     "closeDelim": [
+      [
+       "Name$0"
+      ]
+     ],
+     "efield": [
+      [
+       "Name$0"
+      ]
+     ],
+     "termCapture": [
+      [
+       "Capture$0"
+      ]
+     ],
+     "terminator": []
+    },
     "ExtentVsFields$0": {},
     "False$0": {},
     "Grammar$0": {
-     "ckinds": [
-      [
-       "CommentKind$4"
-      ]
-     ],
+     "ckinds": [],
      "patterns": [
       [
        "Pattern$0"
       ]
      ],
-     "vocab": [
-      [
-       "VocabKind$0"
-      ]
-     ]
+     "vocab": []
     },
+    "KArray$0": {},
     "KBool$0": {},
     "KInt$0": {},
     "KNumber$0": {},
@@ -184,20 +153,10 @@
     "MOverride$0": {},
     "MReplace$0": {},
     "Name$0": {},
-    "Name$1": {},
     "Pattern$0": {
      "counts": [
       [
        "CountSpec$0"
-      ],
-      [
-       "CountSpec$1"
-      ],
-      [
-       "CountSpec$2"
-      ],
-      [
-       "CountSpec$3"
       ]
      ],
      "elems": [
@@ -205,8 +164,16 @@
        "Elem$0"
       ]
      ],
-     "embed": [],
-     "extent": [],
+     "embed": [
+      [
+       "EmbedSpec$4"
+      ]
+     ],
+     "extent": [
+      [
+       "ExtentSpec$0"
+      ]
+     ],
      "runs": []
     },
     "PresetListing$0": {},
@@ -216,7 +183,7 @@
     "ReservedSet$0": {
      "reserved": [
       [
-       "Name$1"
+       "Name$0"
       ]
      ]
     },
@@ -267,18 +234,6 @@
     "True$0": {},
     "VocabClass$0": {
      "clname": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "VocabKind$0": {
-     "kclass": [
-      [
-       "VocabClass$0"
-      ]
-     ],
-     "kname": [
       [
        "Name$0"
       ]

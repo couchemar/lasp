@@ -349,40 +349,11 @@ Closed by this change: "Comments are invisible to patterns" (named comment kinds
 ## Follow-ups from the 2026-12-17 and 2026-12-18 dogfooding reports (unspecced)
 Found against `lasp 0.11.0-dev+7ea8f99` and rechecked there. Partial-event noise from the same reports is in "Partial events: selection and noise follow-ups". Count and extent items share one scan (`src/parser/scan_index.zig`, `docs/architecture-engine.md`); nothing here is specced, and none of the open choices is decided.
 
-### Count and extent scan starts past the pair the sequence already opened
-**Type**: bug in the documented contract (silent wrong value).
-**Problem**: a count (and a balanced extent) scans from the first `open` at or after the match end (`docs/grammar-dsl.md` "Count tables"). When the sequence's last token is itself the `open` text, that pair is already consumed, so the scan reports the next pair: the body's first call, or the next definition's head. The natural grammar gives wrong values that look plausible. Reproducer (count):
-```toml
-[language]
-name = "erlang"
-extensions = [".erl"]
-[[patterns]]
-type = "function"
-sequence = ["$name:IDENTIFIER", "("]
-position = "start"
-[[patterns.count]]
-field = "args"
-open = "("
-close = ")"
-separator = ","
-```
-Input: `d() -> ok.` / `e(X) -> X.` / `f(X, Y) -> X + Y.`
-`parse --format '{name} {args}'` prints `d 1`, `e 2`, `f 0`; expected `0`, `1`, `2`. Dropping `"("` from the sequence gives the right values, which hides the cause.
-The same rule hits the extent. Grammar: `sequence = ["fn", "$name:IDENTIFIER", "{"]` with `[[patterns.extent]] field = "body_end" open = "{" close = "}"`; input `fn a { x }` / `fn b { y }` gives `body_end=21` for `a` (the end of `b`'s body); expected 10.
-**Why it matters**: counts and extents are numeric and queryable (`[args>1]`), so a wrong value filters wrongly with no error. Severity: high. No shipped grammar ends a sequence on its `open` text (`examples/grammars/zig.toml` ends its extent sequences on `(` and scans for `{`), so shipped output does not change.
-**Open choices**: (a) the rule "the last matched token is the `open` text, so that pair is the region" versus a general rule "the innermost pair enclosing the match end, else the next `open`"; (b) whether the same rule applies to balanced extents (they share the scan); (c) whether a load-time warning is also wanted when a sequence ends on its `open`. A Scenario in the `parse` feature file comes first.
-
-### Count tables do not nest other bracket kinds
-**Type**: missing feature (documented depth rule tracks only the table's own `open`/`close`).
-**Problem**: separators inside `[]`, `{}` or `<<>>` at paren depth 1 are counted. Reproducer: the grammar above without `"("` in the sequence (`sequence = ["$name:IDENTIFIER"]`); input `b({A, B}) -> ok.` / `c([A, B], <<C, D>>) -> ok.`. `parse --format '{name} {args}'` prints `b 2`, `c 4`; expected `1`, `2`. A string containing a comma is already correct (a string is one token). With the default `[tokens]` profile `<<` is two `<` operator tokens, so a `<<`/`>>` pair needs a grammar kind first.
-**Why it matters**: argument counting is the main use of count tables, and real argument lists contain nested literals. Severity: high.
-**Open choices**: (a) an opt-in key on the count table naming the pairs that nest; (b) nesting for all bracket pairs by default, which needs pair data the binary does not have today (the Preset's `delimiter` kind lists characters, not pairs; `[blocks]` names one pair); (c) whether the key also applies to extent balanced mode; (d) what a mismatched close does (ends the scan, is ignored, or pops back to its own opener); (e) the `open == close` case. The stack of several pair kinds has interacting rules, so a model comes first (`AGENTS.md` "Model complex logic first").
-
-### Count semantics: docs say separators, the field holds items; comments count as content
-**Type**: docs gap plus a small bug.
-**Problem**: the intro sentence of the count-table section in `docs/grammar-dsl.md` and the consumer guide (`templates/AGENTS.lasp-consumer.md`) say the table counts depth-1 `separator` tokens; the emitted value is items (separators + 1, and 0 for an empty region, as the semantics bullet of `docs/grammar-dsl.md` says). `AGENT_USAGE.md` "Count tables" shows only the code block and no semantics. Separately, a comment between `open` and `close` makes the region non-empty. Reproducer (grammar as in the nesting entry, no `"("` in the sequence): input `x(` / `  % only a comment` / `) -> ok.` prints `x 1`; expected `0`. Comment tokens are in the token stream the scan indexes, and any depth-1 token sets "has content".
-**Why it matters**: authors write `[args>0]` against the first reading and get off-by-one surprises. Severity: low for the wording, medium for the comment case.
-**Open choices**: which token classes never count as content (comments only, or also whitespace-class tokens a grammar declares); whether `AGENT_USAGE.md` gets the semantics prose or points at `docs/grammar-dsl.md`.
+### Balanced-region follow-ups (after balanced-region spec)
+- Default `nest = "all"` for count tables (after the model passes): defaulting `nest` to all declared pairs would make nested literals safe by default; keep default `"none"` until the model/evidence confirms the broader default is wanted, then flip.
+- Erlang binary pair in `erlang.toml`: declare `<<`/`>>` as a bracket pair (and tokens as needed) so Erlang binary literals can be nested/counted with the balanced-region model.
+- Two bracket trackers: the engine's block stack (`BlockStack`, one `[blocks]` pair, a closer pops the top whatever it closes) and the index pairing in `scan_index.zig` (the `[brackets]` pair set, a closer with no open of its pair is ignored, a closer pops down to the nearest open of its pair) follow different unmatched-closer rules. Decide whether `[blocks]` should become a `[brackets]` pair read through the same pairing, so one tracker answers both block scope and balanced regions, or whether the two stay apart and the docs say so.
+- Shared named-list merge: factor the named-list extend/remove/override pattern shared by token vocab kinds/fragments and `[brackets]` pairs.
 
 ### `[keywords]` removes the word from `$x:IDENTIFIER` and `identifier` elements
 **Type**: missing feature plus docs gap (silent false negative).

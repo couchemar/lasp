@@ -30,6 +30,14 @@ pub fn tokenKindName(kind: TokenKind) []const u8 {
     };
 }
 
+/// Trivia kinds never carry region content.
+pub fn isTrivia(kind: TokenKind) bool {
+    return switch (kind) {
+        .newline, .indent, .comment => true,
+        else => false,
+    };
+}
+
 pub const Token = struct {
     kind: TokenKind,
     start: usize,

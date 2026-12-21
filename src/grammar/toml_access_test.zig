@@ -188,3 +188,24 @@ test "toml_access: guarded variants leave the diagnostic untouched" {
     try testing.expectError(error.InvalidCountTable, r.optString(rootNode(doc), .{ .name = "k", .path = "p", .invalid = error.InvalidCountTable }));
     try testing.expectEqual(@as(usize, 0), d.path().len);
 }
+
+test "toml_access: optStringOrStrings accepts string, array, rejects wrong type and non-string item" {
+    const doc = try testDoc("s = \"none\"\na = [\"x\", \"y\"]\nbad = 1\nmixed = [\"x\", 1]\n");
+    defer doc.deinit();
+    var d: Diagnostic = .{};
+    const r = Reader{ .diag = &d };
+    const root = rootNode(doc);
+
+    const s = (try r.optStringOrStrings(root, .{ .name = "s" }, testing.allocator)).?;
+    try testing.expectEqualStrings("none", s.one);
+
+    const a = (try r.optStringOrStrings(root, .{ .name = "a" }, testing.allocator)).?;
+    defer testing.allocator.free(a.many);
+    try testing.expectEqual(@as(usize, 2), a.many.len);
+    try testing.expectEqualStrings("x", a.many[0]);
+    try testing.expectEqualStrings("y", a.many[1]);
+
+    try testing.expectError(error.InvalidNestKey, r.optStringOrStrings(root, .{ .name = "bad", .path = "nest", .invalid = error.InvalidNestKey }, testing.allocator));
+    try testing.expectError(error.InvalidNestKey, r.optStringOrStrings(root, .{ .name = "mixed", .path = "nest2", .invalid = error.InvalidNestKey }, testing.allocator));
+    try testing.expect((try r.optStringOrStrings(root, .{ .name = "none" }, testing.allocator)) == null);
+}

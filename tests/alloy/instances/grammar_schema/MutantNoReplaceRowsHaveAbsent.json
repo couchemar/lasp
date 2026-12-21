@@ -15,33 +15,12 @@
      "arity": 1,
      "data": [
       [
-       "STable$1"
+       "STable$0"
       ]
      ]
     }
    },
    "values": {
-    "Capture$0": {
-     "cname": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "Capture$1": {
-     "cname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "Capture$2": {
-     "cname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
     "CaptureVsCount$0": {},
     "ClassNameConflict$0": {},
     "CommentKind$0": {
@@ -51,19 +30,12 @@
       ]
      ]
     },
-    "CommentKind$1": {
-     "ckname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
     "CommentKindVsClass$0": {},
     "CommentKindVsTokenKind$0": {},
     "CommentRunSpec$0": {
      "crfield": [
       [
-       "Name$1"
+       "Name$2"
       ]
      ]
     },
@@ -81,45 +53,13 @@
       ]
      ]
     },
-    "CountSpec$0": {
-     "cfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CountSpec$1": {
-     "cfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CountSpec$2": {
-     "cfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
-    "CountSpec$3": {
-     "cfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
     "DefaultFitsKind$0": {},
     "DupCaptureNames$0": {},
     "DupCommentKindNames$0": {},
     "DupCommentRunFields$0": {},
     "DupCountFields$0": {},
     "Elem$0": {
-     "capture": [
-      [
-       "Capture$0"
-      ]
-     ],
+     "capture": [],
      "declaredInKeywords": [
       [
        "False$0"
@@ -127,61 +67,26 @@
      ],
      "isLiteralWord": [
       [
-       "True$0"
+       "False$0"
       ]
      ],
      "refKindName": [
       [
-       "Name$1"
+       "Name$2"
       ]
      ]
     },
     "EmbedLabelCapture$0": {},
     "EmbedNeedsExtent$0": {},
-    "EmbedSpec$0": {
-     "labelCap": [
-      [
-       "Capture$0"
-      ]
-     ]
-    },
     "ExtendOnNamedList$0": {},
     "ExtentModeConflict$0": {},
     "ExtentModeMissing$0": {},
-    "ExtentSpec$0": {
-     "closeDelim": [],
-     "efield": [
-      [
-       "Name$0"
-      ]
-     ],
-     "termCapture": [
-      [
-       "Capture$2"
-      ]
-     ],
-     "terminator": []
-    },
-    "ExtentSpec$1": {
-     "closeDelim": [
-      [
-       "Name$1"
-      ]
-     ],
-     "efield": [
-      [
-       "Name$0"
-      ]
-     ],
-     "termCapture": [],
-     "terminator": []
-    },
     "ExtentVsFields$0": {},
     "False$0": {},
     "Grammar$0": {
      "ckinds": [
       [
-       "CommentKind$1"
+       "CommentKind$0"
       ]
      ],
      "patterns": [
@@ -191,6 +96,7 @@
      ],
      "vocab": []
     },
+    "KArray$0": {},
     "KBool$0": {},
     "KInt$0": {},
     "KNumber$0": {},
@@ -203,36 +109,16 @@
     "MReplace$0": {},
     "Name$0": {},
     "Name$1": {},
+    "Name$2": {},
     "Pattern$0": {
-     "counts": [
-      [
-       "CountSpec$0"
-      ],
-      [
-       "CountSpec$1"
-      ],
-      [
-       "CountSpec$2"
-      ],
-      [
-       "CountSpec$3"
-      ]
-     ],
+     "counts": [],
      "elems": [
       [
        "Elem$0"
       ]
      ],
-     "embed": [
-      [
-       "EmbedSpec$0"
-      ]
-     ],
-     "extent": [
-      [
-       "ExtentSpec$0"
-      ]
-     ],
+     "embed": [],
+     "extent": [],
      "runs": []
     },
     "PresetListing$0": {},
@@ -242,35 +128,9 @@
     "ReservedSet$0": {
      "reserved": [
       [
-       "Name$1"
+       "Name$2"
       ]
      ]
-    },
-    "SLoad$0": {
-     "ltable": [
-      [
-       "STable$1"
-      ]
-     ],
-     "present": [
-      [
-       "False$0"
-      ]
-     ],
-     "stated": []
-    },
-    "SLoad$1": {
-     "ltable": [
-      [
-       "STable$0"
-      ]
-     ],
-     "present": [
-      [
-       "True$0"
-      ]
-     ],
-     "stated": []
     },
     "SRow$0": {
      "dpreset": [
@@ -296,7 +156,7 @@
      ],
      "rmerge": [
       [
-       "MReplace$0"
+       "MOverride$0"
       ]
      ]
     },
@@ -308,19 +168,21 @@
      ],
      "tmerge": [
       [
-       "MExtend$0"
+       "MReplace$0"
       ]
      ]
     },
-    "STable$1": {
-     "rows": [
+    "SVal$0": {
+     "vk": [
       [
-       "SRow$0"
+       "KStrings$0"
       ]
-     ],
-     "tmerge": [
+     ]
+    },
+    "SVal$1": {
+     "vk": [
       [
-       "MReplace$0"
+       "KString$0"
       ]
      ]
     },

@@ -13,53 +13,11 @@
     }
    },
    "values": {
-    "Capture$0": {
-     "cname": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "Capture$1": {
-     "cname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
     "CaptureVsCount$0": {},
     "ClassNameConflict$0": {},
-    "CommentKind$0": {
-     "ckname": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "CommentKind$1": {
-     "ckname": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
     "CommentKindVsClass$0": {},
     "CommentKindVsTokenKind$0": {},
-    "CommentRunSpec$0": {
-     "crfield": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
     "CountSpec$0": {
-     "cfield": [
-      [
-       "Name$1"
-      ]
-     ]
-    },
-    "CountSpec$1": {
      "cfield": [
       [
        "Name$0"
@@ -72,14 +30,10 @@
     "DupCommentRunFields$0": {},
     "DupCountFields$0": {},
     "Elem$0": {
-     "capture": [
-      [
-       "Capture$0"
-      ]
-     ],
+     "capture": [],
      "declaredInKeywords": [
       [
-       "False$0"
+       "True$0"
       ]
      ],
      "isLiteralWord": [
@@ -87,92 +41,20 @@
        "False$0"
       ]
      ],
-     "refKindName": [
-      [
-       "Name$1"
-      ]
-     ]
+     "refKindName": []
     },
     "EmbedLabelCapture$0": {},
     "EmbedNeedsExtent$0": {},
     "EmbedSpec$0": {
-     "labelCap": [
-      [
-       "Capture$0"
-      ]
-     ]
-    },
-    "EmbedSpec$1": {
-     "labelCap": [
-      [
-       "Capture$0"
-      ]
-     ]
-    },
-    "EmbedSpec$2": {
-     "labelCap": [
-      [
-       "Capture$0"
-      ]
-     ]
-    },
-    "EmbedSpec$3": {
-     "labelCap": [
-      [
-       "Capture$0"
-      ]
-     ]
-    },
-    "EmbedSpec$4": {
-     "labelCap": [
-      [
-       "Capture$0"
-      ]
-     ]
+     "labelCap": []
     },
     "ExtendOnNamedList$0": {},
     "ExtentModeConflict$0": {},
     "ExtentModeMissing$0": {},
-    "ExtentSpec$0": {
-     "closeDelim": [],
-     "efield": [
-      [
-       "Name$0"
-      ]
-     ],
-     "termCapture": [
-      [
-       "Capture$0"
-      ]
-     ],
-     "terminator": []
-    },
-    "ExtentSpec$1": {
-     "closeDelim": [
-      [
-       "Name$1"
-      ]
-     ],
-     "efield": [
-      [
-       "Name$1"
-      ]
-     ],
-     "termCapture": [
-      [
-       "Capture$1"
-      ]
-     ],
-     "terminator": []
-    },
     "ExtentVsFields$0": {},
     "False$0": {},
     "Grammar$0": {
-     "ckinds": [
-      [
-       "CommentKind$1"
-      ]
-     ],
+     "ckinds": [],
      "patterns": [
       [
        "Pattern$0"
@@ -180,6 +62,7 @@
      ],
      "vocab": []
     },
+    "KArray$0": {},
     "KBool$0": {},
     "KInt$0": {},
     "KNumber$0": {},
@@ -191,14 +74,10 @@
     "MOverride$0": {},
     "MReplace$0": {},
     "Name$0": {},
-    "Name$1": {},
     "Pattern$0": {
      "counts": [
       [
        "CountSpec$0"
-      ],
-      [
-       "CountSpec$1"
       ]
      ],
      "elems": [
@@ -208,7 +87,7 @@
      ],
      "embed": [
       [
-       "EmbedSpec$4"
+       "EmbedSpec$0"
       ]
      ],
      "extent": [],
@@ -221,24 +100,7 @@
     "ReservedSet$0": {
      "reserved": [
       [
-       "Name$1"
-      ]
-     ]
-    },
-    "SLoad$0": {
-     "ltable": [
-      [
-       "STable$0"
-      ]
-     ],
-     "present": [
-      [
-       "True$0"
-      ]
-     ],
-     "stated": [
-      [
-       "SRow$0"
+       "Name$0"
       ]
      ]
     },
@@ -269,18 +131,6 @@
       ]
      ],
      "rmerge": [
-      [
-       "MOverride$0"
-      ]
-     ]
-    },
-    "STable$0": {
-     "rows": [
-      [
-       "SRow$0"
-      ]
-     ],
-     "tmerge": [
       [
        "MOverride$0"
       ]

@@ -5969,7 +5969,8 @@ test "characterize: optional-skip path computes integer fields via bufferCandida
     try expectCharEvent(run.events[1], "fn", 11, 18, 2, 0);
     try testing.expectEqual(@as(f32, 1.0), run.events[1].confidence);
     try testing.expectEqualStrings("sub", run.events[1].captures[0].value);
-    try expectCharInt(run.events[1], 0, "args", 0);
+    // Start rule: the matched "(" is the counted pair (the count was 0 when the scan began after it).
+    try expectCharInt(run.events[1], 0, "args", 2);
     try expectCharInt(run.events[1], 1, "body", 29);
     // `fn mul` at EOF: only the optional `(` is missing, so the event is full (no partial keys).
     try testing.expect(!run.events[2].partial);
@@ -7284,6 +7285,45 @@ test "comment run counters: adversarial 10 000-line run and 10 000 matches on on
     try testing.expectEqual(@as(usize, 2 * n - 1), r.stats.comment_run_bytes);
     try testing.expect(r.stats.comment_run_bytes <= n * "/// x".len);
 }
+test "balanced index counters: stack_ops counted and linear (Requirement 7.3)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const grammar =
+        \\[[patterns]]
+        \\type = "fn"
+        \\sequence = ["$n:IDENTIFIER"]
+        \\position = "start"
+        \\[[patterns.capture]]
+        \\field = "n"
+        \\separator = "."
+        \\suffix = "!?"
+        \\[[patterns.count]]
+        \\field = "args"
+        \\open = "("
+        \\close = ")"
+        \\separator = ","
+    ;
+    // Thousands of calls: each call pushes and pops its parenthesis once, so the
+    // stack work is exactly 2 per call and doubles with the input.
+    const calls_small: usize = 2000;
+    const calls_large: usize = 4000;
+    var small_src: std.ArrayList(u8) = .empty;
+    for (0..calls_small) |_| try small_src.appendSlice(a, "f(a, b, c)\n");
+    var large_src: std.ArrayList(u8) = .empty;
+    for (0..calls_large) |_| try large_src.appendSlice(a, "f(a, b, c)\n");
+    const small = try countParse(a, grammar, small_src.items, false);
+    const large = try countParse(a, grammar, large_src.items, false);
+    try testing.expectEqual(2 * calls_small, small.stats.index_stack_ops);
+    try testing.expectEqual(2 * calls_large, large.stats.index_stack_ops);
+    try testing.expect(large.stats.index_stack_ops <= 2 * large.tokens);
+    // One build per parse, one lookup per candidate.
+    try testing.expectEqual(small.tokens, small.stats.index_visits);
+    try testing.expectEqual(large.tokens, large.stats.index_visits);
+    try testing.expectEqual(calls_small, small.stats.lookup_count);
+    try testing.expectEqual(calls_large, large.stats.lookup_count);
+    try testing.expectEqual(2 * small.stats.index_stack_ops, large.stats.index_stack_ops);
+}
 /// `grammar_source` without its `[[patterns.leading_comment]]` tables.
 fn withoutLeadingTables(a: std.mem.Allocator, grammar_source: []const u8) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -8097,4 +8137,45 @@ test "work counter: adversarial overlapping input is linear in pattern length (r
     // Growth is linear in L for fixed N (ratio bounded, not quadratic).
     const ratio = @as(f64, @floatFromInt(r9.stats.step_visits)) / @as(f64, @floatFromInt(@max(r5.stats.step_visits, 1)));
     try testing.expect(ratio <= 3.0);
+}
+
+test "shouldSkip and isTrivia over all kinds and comment kind ids" {
+    const kinds = [_]TokenKind{ .identifier, .keyword, .symbol, .string, .number, .operator, .delimiter, .newline, .indent, .comment };
+    for (kinds) |k| {
+        const v_none = engine.Visible{ .strings = false, .comment_kinds = 0 };
+        const v_str = engine.Visible{ .strings = true, .comment_kinds = 0 };
+        const skipped_none = engine.shouldSkip(.{ .kind = k, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = 0 }, v_none);
+        const skipped_str = engine.shouldSkip(.{ .kind = k, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = 0 }, v_str);
+        switch (k) {
+            .newline, .indent => {
+                try testing.expect(skipped_none);
+                try testing.expect(skipped_str);
+            },
+            .string => {
+                try testing.expect(skipped_none);
+                try testing.expect(!skipped_str);
+            },
+            .comment => {
+                try testing.expect(skipped_none);
+            },
+            else => {
+                try testing.expect(!skipped_none);
+                try testing.expect(!skipped_str);
+            },
+        }
+    }
+    for (0..10) |kid| {
+        const token = Token{ .kind = .comment, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = @intCast(kid) };
+        const v_all = engine.Visible{ .strings = false, .comment_kinds = 0xff };
+        const v_none = engine.Visible{ .strings = false, .comment_kinds = 0 };
+        const skipped_all = engine.shouldSkip(token, v_all);
+        const skipped_none = engine.shouldSkip(token, v_none);
+        if (kid == 0 or kid > 8) {
+            try testing.expect(skipped_all);
+            try testing.expect(skipped_none);
+        } else {
+            try testing.expect(!skipped_all);
+            try testing.expect(skipped_none);
+        }
+    }
 }

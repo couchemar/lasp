@@ -166,6 +166,11 @@ pub const rows = [_]Row{
     .{ .err = error.TerminatorCaptureConflict, .message = "[[patterns.extent]] cannot combine terminator_capture with terminator or open/close" },
     .{ .err = error.ReservedCaptureName, .message = "invalid capture name: reserved for an event field", .detail = .{ .template = .{ .text = "invalid capture name '{path}': reserved for an event field", .empty_path = .print } } },
     .{ .err = error.ReservedFieldName, .message = "invalid field name: reserved for an event field", .detail = .{ .template = .{ .text = "invalid field name '{path}': reserved for an event field", .empty_path = .print } } },
+    .{ .err = error.InvalidBracketPair, .message = "[brackets] a pair needs different open and close strings of 1-8 bytes, no text may appear in two pairs, at most 16 pairs, extends/remove are not pair names, and a pair cannot be both declared and listed in remove" },
+    .{ .err = error.UnknownBracketsPreset, .message = "[brackets] extends: unknown preset (available: c_family)", .detail = .{ .template = .{ .text = "[brackets] extends: unknown preset \"{path}\" (available: c_family)", .empty_path = .print } } },
+    .{ .err = error.UnknownRemovedBracket, .message = "[brackets] remove: no pair to remove", .detail = .{ .template = .{ .text = "[brackets] remove: no pair \"{path}\" to remove", .empty_path = .print } } },
+    .{ .err = error.InvalidNestKey, .message = "nest must be \"none\", \"all\" or an array of distinct [brackets] pair names, none sharing a text with the table's open/close" },
+    .{ .err = error.ExtentNestWithoutBalanced, .message = "[[patterns.extent]] nest requires balanced mode (open/close)" },
     .{ .err = error.WrongValueType, .message = "invalid value type", .detail = .by_expected },
 };
 

@@ -29,6 +29,12 @@ pub const CommentConfig = struct {
     };
 };
 
+/// A named bracket pair (`(` `)`), declared in the Preset or a grammar `[brackets]` section.
+pub const BracketPair = struct {
+    name: []const u8,
+    open: []const u8,
+    close: []const u8,
+};
 pub const GrammarError = error{
     InvalidToml,
     MissingPatterns,
@@ -108,6 +114,11 @@ pub const GrammarError = error{
     ReservedCaptureName,
     ReservedFieldName,
     WrongValueType,
+    InvalidBracketPair,
+    UnknownBracketsPreset,
+    UnknownRemovedBracket,
+    InvalidNestKey,
+    ExtentNestWithoutBalanced,
 };
 /// Keys the event serializer writes itself (event body, partial and block
 /// fields, alternative entries, and the multi-record envelope). A capture
