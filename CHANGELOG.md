@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.12.0] - 2026-12-21
+
 ### Added
 - `[brackets]` grammar section (named bracket pairs, `extends`/`remove`/override; `c_family` preset pairs) and `nest` on `[[patterns.count]]` and balanced `[[patterns.extent]]` tables to declare which pairs are structural inside a balanced region. A pair that one `[brackets]` section both declares and lists in `remove` is a load error (`InvalidBracketPair`).
 - `.feature` runner: inline files. `Given a file "<name>" with:` followed by a docstring writes that file into a fresh per-scenario scratch directory (under the build cache, removed after the scenario, no repository links), and the scenario's `I run` steps run there; `a file` / `the grammar` resolve against it. The `[ROOT]` marker at the start of an argv argument or a path-check path expands to the repository root (`-g [ROOT]/examples/grammars/zig.toml`); it is not expanded in expected text, docstrings or stdin. New load errors `inline_file_duplicate`, `inline_file_bad_name`, `inline_file_no_docstring`, `inline_file_after_run`, `inline_file_with_workdir`, `root_escape`. The vocabulary has eighteen forms. Two `parse.feature` scenarios moved their single-use grammars inline (lazy migration: only scenarios a change touches move).
@@ -36,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A pattern rejected by `position = "start"` hid a longer pattern sharing its prefix: `short = ["a"]` (start only) with `long = ["a","b"]` gave nothing for `x a b`; it now gives `long`.
 - The same for a pattern rejected by a `not` constraint or the 0.3 confidence floor: `bad a b` with a `not`-constrained `short = ["a"]` now gives `long`.
 - End of input in the middle of an attempt lost the matches inside it: `abc = ["a","b","c"]` with `b1 = ["b"]` gave only the partial `abc` for `a b` and two partials for `a b a b`; `b1` is now found after each partial.
+
 ## [0.11.0] - 2026-12-15
 ### Added
 - Verification tooling: a gate runner (`tools/gates.sh` + `tools/gates.catalog`) that runs the gate table and report/model tiers and writes a record (JSON + Markdown + per-check logs under `.gates/`, named by UTC time and head, fingerprinted by Tree_Id; `--verify` prints `CURRENT`/`STALE`); a test-registration guard (`src/test_registration_test.zig`) failing `zig build test` when a `*_test.zig` file is not imported from a `main.zig` test block; one cap source (`tools/caps.inc`, sourced by the runner, the Alloy/Quint scripts and `src/caps_test.zig`); per-model/per-command Alloy forms (`alloy_check.sh <model>.als`, `--command <pattern>`, `alloy_instances.sh --model <name>`). The written budget rule is "Verification budget" in `docs/testing.md`.
