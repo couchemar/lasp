@@ -1,6 +1,6 @@
 # LASP Architecture Guide (core)
 
-Detail lives in two files that load when you edit matching paths: `architecture-engine.md` (`src/parser/**`, `src/grammar/**`) and `architecture-cli.md` (`src/cli/**`, `src/main*.zig`, `src/output/**`, `src/query/**`, `build.zig`). User-facing behavior is in `AGENT_USAGE.md` (full reference) and `README.md` (short overview); both are updated in the same change that makes them wrong.
+Detail lives in two files that load when you edit matching paths: `architecture-engine.md` (`src/parser/**`, `src/grammar/**`) and `architecture-cli.md` (`src/cli/**`, `src/main*.zig`, `src/output/**`, `src/query/**`, `build.zig`). The grammar system's semantic model is in [grammar-semantic-model.md](grammar-semantic-model.md). User-facing behavior is in `AGENT_USAGE.md` (full reference) and `README.md` (short overview); both are updated in the same change that makes them wrong.
 
 ## Pipeline Overview
 A one-way streaming pipeline, each stage consuming the previous one's output:
