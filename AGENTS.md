@@ -28,6 +28,8 @@ lasp --version       # semver, sourced from build.zig.zon
 
 ## Use LASP during development
 
+Inspect Zig code with LASP, not with `cut`, `sed`, `awk`, `head`/`tail` line slicing or `grep`. Use it to find a definition, its line or span, its call sites, or a file's structure, and to check a `file:line` citation. Plain text search is still the tool for prose, TOML and non-code files. When LASP cannot answer a code question (a missing node type, a wrong span, a quirk), record the command and what you expected as dogfooding feedback ([AGENT_FEEDBACK.md](AGENT_FEEDBACK.md)) rather than switching tools silently.
+
 Verified patterns (grammar: `examples/grammars/zig.toml`, `L` = that binary):
 
 **Before editing a file — map its structure instead of reading it whole:**

@@ -417,6 +417,33 @@ lasp query function src --grammar-dir grammars --tokens      # error: unrecogniz
 **Open choices**: directory `--tokens` alone, or also events and tokens in one run (a new output mode); one record per grammar when several grammars match a file; the flag name for token text, and whether stdin needs it; whether `query` and `enclosing` adopt the `parse-dir` message (changes documented wording and scenarios) or stay as documented.
 
 
+## Follow-ups from the grammar syntax redesign (unspecced)
+Candidates raised while specifying the new grammar syntax from the semantic model in `docs/grammar-semantic-model.md`. None is scheduled and none is part of the syntax work; each needs its own spec.
+### Boundary guard: stop pattern attempts at the enclosing pair's closer
+**Type**: engine feature (literature check item).
+**Problem**: pattern matching walks tokens one by one and never consults pair structure; pairs are read only for count, extent and block scope values. An attempt that starts inside a pair instance can therefore run past the closer of that instance and join tokens that the grammar's own pairs say belong to different constructs.
+**Why it matters**: events can span a boundary the author declared, and the author has no way to stop the attempt except writing the closer into every pattern. Severity: low to medium; it shows on nested or truncated code.
+**Open choices**: whether the guard is opt-in (per pattern or per grammar) or default; which pair bounds the attempt (the block scope pair, the innermost instance of any registered pair, or a named one); whether reaching the closer fails the attempt or leaves a partial event (see "Partial events: selection and noise follow-ups"); how it keeps the linear scan bound of `docs/architecture.md` (one pairing pass per distinct pair identity); and a model first, because it changes which attempts exist (`tests/alloy/balanced.als` is the starting point).
+### Opaque embedded interiors
+**Type**: missing feature (embedded languages).
+**Problem**: an `[[patterns.embed]]` table marks an interior only as a hint for `lasp regions`. The host grammar still tokenizes and matches inside it, so `for x in` inside a Python heredoc is also a bash loop to the host, and host events can appear inside guest text.
+**Why it matters**: host events inside guest text add noise to `parse` and `query` output and to region evidence, and nothing lets a grammar say "this span belongs to another language".
+**Open choices**: skip host matching inside an interior (events, tokens, or both) or keep today's behavior; hand the interior to the grammar named by the label (nested parse) or only hide it from the host; where the switch lives (the embed table, the pattern, the grammar); what `parse` output looks like for a nested parse; interaction with the rule that an embed table never changes `parse` output (`AGENT_USAGE.md`, "Embed tables").
+### Pair-aware indentation extent
+**Type**: refinement of "`indent` extent mode + body-text predicate".
+**Problem**: an indentation extent that ends at the first content line at a column no deeper than the match is purely textual. A continuation line inside an open bracket at a shallow column (a call argument list continued at column 0) ends the body early.
+**Why it matters**: the extent of a `def` or `class` with a hanging continuation is too short without an error. Severity: low; it needs unusual formatting.
+**Open choices**: ignore lines that start inside an open pair instance (which pairs count: the registered ones, a named set, or none by default); whether the rule reads the same pairing as count, extent and block scope or a cheaper bracket depth; how it behaves on unclosed pairs (the extent then reaches the end of input and is marked unclosed, or falls back to the textual rule).
+### Lint for a literal that is not a token under the vocabulary
+**Type**: grammar lint (silent false negative); plan together with `lasp check <grammar>` and the undeclared-keyword lint.
+**Problem**: a sequence literal that no token of the grammar's vocabulary can have as its whole text loads without a diagnostic and never matches. Today a multi-character literal such as `"->"` never matches a token, even when a kind produces that text, and a word that equals no token text matches nothing.
+**Why it matters**: the pattern silently produces no events; the author sees only an empty result. Severity: medium.
+**Open choices**: load-time warning on stderr or a `lasp check` finding only; how to decide that a literal can be a token (tokenize it alone under the grammar's vocabulary, keywords and comments and require one token with that text, as a pair text check would); how to treat words that match only through the relaxed keyword weight; whether a custom vocabulary with a kind for the whole text counts as producing it.
+### A literal-set element
+**Type**: missing feature (grammar ergonomics).
+**Problem**: an element that accepts one of several literal words has to be written as one pattern per word. `examples/grammars/python.toml` carries 16 near-identical `builtin_call` patterns that differ only in the word, with the same extent and rejection tables repeated in each.
+**Why it matters**: repetition makes grammars long and easy to get out of step; the compactness of the shipped grammars depends on removing it.
+**Open choices**: the element form (a list of words in the sequence); whether it expands to one pattern per word at load or compiles to one automaton state with several transitions (the second interacts with the declaration-order step priority in `tests/alloy/automaton.als` and needs a model first); confidence for each word (full or relaxed); whether captures and the event `type` are shared by every word.
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
 
