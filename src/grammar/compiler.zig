@@ -2,6 +2,7 @@ const automaton_mod = @import("../automaton.zig");
 const loader = @import("loader.zig");
 const std = @import("std");
 const tokenizer = @import("../parser/tokenizer.zig");
+const types = @import("types.zig");
 
 const ComposableMatcher = loader.ComposableMatcher;
 const Capture = loader.Capture;
@@ -72,7 +73,7 @@ pub const LaspSpec = struct {
     }
 
     pub fn matchersEqual(a: Matcher, b: Matcher) bool {
-        return laspMatchersEqual(a, b);
+        return types.deepEql(LaspMatcher, a, b);
     }
 };
 
@@ -157,20 +158,6 @@ pub fn compile(patterns: []const Pattern, allocator: std.mem.Allocator) !Automat
     }
 
     return .{ .core = core, .state_captures = state_captures };
-}
-
-pub fn laspMatchersEqual(a: LaspMatcher, b: LaspMatcher) bool {
-    if (std.meta.activeTag(a.kind) != std.meta.activeTag(b.kind)) return false;
-    return switch (a.kind) {
-        .any => true,
-        .one => |ka| ka == b.kind.one,
-        .punctuation => true,
-        .id => |id| id == b.kind.id,
-        .comment_kind => |id| id == b.kind.comment_kind,
-    } and switch (a.text) {
-        .any => b.text == .any,
-        .exact => |ta| b.text == .exact and std.mem.eql(u8, ta, b.text.exact),
-    } and a.has_capture == b.has_capture;
 }
 
 fn findCaptureAtPosition(captures: []const Capture, position: usize) ?Capture {

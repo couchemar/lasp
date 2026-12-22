@@ -88,6 +88,12 @@ pub const Pattern = struct {
     extent: ?ExtentSpec = null,
     embed: ?EmbedSpec = null,
     comment_runs: []const CommentRunSpec = &.{},
+
+    /// Fields the equivalence view of `types.deepEqlIn` skips (the
+    /// pattern-equivalence rule of region discovery): labels and selection hints that do not change which
+    /// tokens a pattern describes. `captures` repeats the capture modifiers
+    /// each matcher already carries.
+    pub const eql_equivalence_ignore = .{ "type_name", "captures", "position", "constraints", "prior", "embed", "comment_runs" };
 };
 
 /// Kind axis: a resolved reference, not a per-kind variant. The fixed default Kind_Table
@@ -132,6 +138,10 @@ pub const Capture = struct {
     position: usize,
     separator: ?[]const u8 = null,
     suffix_set: ?[]const u8 = null,
+
+    /// The equivalence view skips the capture's name (pattern-equivalence rule): the same
+    /// tokens with another field name describe the same construct.
+    pub const eql_equivalence_ignore = .{"field_name"};
 };
 
 /// A [[patterns.count]] table: counts top-level `separator` tokens between a
@@ -144,10 +154,6 @@ pub const CountSpec = struct {
     separator: []const u8,
     /// Resolved nesting pair set (own pair excluded). Empty = own pair only.
     nest: []const types.BracketPair = &.{},
-    /// The one equality of count specs: every field, so a new field is compared without edits.
-    pub fn sameSpec(a: CountSpec, b: CountSpec) bool {
-        return types.deepEql(CountSpec, a, b);
-    }
 };
 
 /// A [[patterns.leading_comment]] table: attaches the run of comments of kind
@@ -184,10 +190,6 @@ pub const ExtentMode = union(enum) {
 pub const ExtentSpec = struct {
     field: []const u8,
     mode: ExtentMode,
-    /// The one equality of extent specs: every field and mode field.
-    pub fn sameSpec(a: ExtentSpec, b: ExtentSpec) bool {
-        return types.deepEql(ExtentSpec, a, b);
-    }
 };
 
 pub const EmbedFrom = enum { next_line, end };

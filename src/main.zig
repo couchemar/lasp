@@ -353,6 +353,8 @@ test {
     _ = @import("cli/line_render_test.zig");
     _ = @import("cli/enclosing_test.zig");
     _ = @import("grammar/toml_access_test.zig");
+    _ = @import("grammar/types_test.zig");
+    _ = @import("grammar/grammar_model_test.zig");
     _ = @import("grammar/token_parts_test.zig");
     _ = @import("grammar/token_vocab_test.zig");
     _ = @import("parser/tokenizer_test.zig");
@@ -369,6 +371,7 @@ test {
     _ = @import("regions/quint_replay_test.zig");
     _ = @import("regions/hints_test.zig");
     _ = @import("cli/regions_cmd_test.zig");
+    _ = @import("cli/regions_equivalence_reference_test_helpers.zig");
     _ = @import("cli/help_render_test.zig");
     _ = @import("cli/command_table_test.zig");
     _ = @import("cli/usage_docs_test.zig");

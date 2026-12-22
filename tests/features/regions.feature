@@ -346,3 +346,118 @@ Feature: regions discovery
     And stdout contains "\"line\":15,\"end_line\":15,\"outcome\":\"ambiguous\",\"languages\":[\"json\",\"typescript\"]"
     And stdout contains "\"line\":18,\"end_line\":18,\"outcome\":\"unknown\""
     And stderr is empty
+  # grammar-model-core: the Markdown embed run pinned before the structural-equality refactor.
+  Scenario: existing-syntax Markdown run is pinned (grammar-model-core)
+    Given a file "embed.md" with:
+      """
+      # Notes
+
+      Some prose here.
+
+      ```python
+      import os
+
+      def size(items, key):
+          return len(items)
+      ```
+
+      More prose.
+      """
+    When I run "regions embed.md --grammar-dir [ROOT]/examples/grammars --jsonl"
+    Then the exit code is 0
+    And stdout contains "\"line\":1,\"end_line\":5,\"outcome\":\"unknown\""
+    And stdout contains "\"line\":6,\"end_line\":9,\"outcome\":\"explained\",\"language\":\"python\""
+    And stdout contains "\"label\":\"python\",\"label_source\":\"markdown.toml:fence\""
+    And stdout contains "\"line\":10,\"end_line\":13,\"outcome\":\"unknown\""
+    And stderr is empty
+  # Pattern equivalence for classes, pinned before the structural-equality refactor.
+  Scenario: patterns differing only in an optional flag are two classes (grammar-model-core)
+    Given a file "g1.toml" with:
+      """
+      [language]
+      name = "x"
+      [keywords]
+      kw = ["fn"]
+      [[patterns]]
+      type = "p"
+      sequence = ["fn", "$n:IDENTIFIER"]
+      """
+    And a file "g2.toml" with:
+      """
+      [language]
+      name = "x"
+      [keywords]
+      kw = ["fn"]
+      [[patterns]]
+      type = "p"
+      sequence = ["fn", "$n:IDENTIFIER?"]
+      """
+    And a file "s.txt" with:
+      """
+      fn add
+      """
+    When I run "regions s.txt --grammar-dir . --jsonl --evidence"
+    Then the exit code is 0
+    And stdout contains "\"classes\":2"
+    And stderr is empty
+
+  Scenario: patterns differing only in one literal's text are two classes (grammar-model-core)
+    Given a file "g1.toml" with:
+      """
+      [language]
+      name = "x"
+      [keywords]
+      kw = ["fn"]
+      [[patterns]]
+      type = "p"
+      sequence = ["fn", "add"]
+      """
+    And a file "g2.toml" with:
+      """
+      [language]
+      name = "x"
+      [keywords]
+      kw = ["fn"]
+      [[patterns]]
+      type = "p"
+      sequence = ["fn", "sub"]
+      """
+    And a file "s.txt" with:
+      """
+      fn add
+      fn sub
+      """
+    When I run "regions s.txt --grammar-dir . --jsonl --evidence"
+    Then the exit code is 0
+    And stdout contains "\"classes\":2"
+    And stderr is empty
+
+  Scenario: identical patterns with different type and capture names are one class (grammar-model-core)
+    Given a file "g1.toml" with:
+      """
+      [language]
+      name = "x"
+      [keywords]
+      kw = ["fn"]
+      [[patterns]]
+      type = "a"
+      sequence = ["fn", "$x:IDENTIFIER"]
+      """
+    And a file "g2.toml" with:
+      """
+      [language]
+      name = "x"
+      [keywords]
+      kw = ["fn"]
+      [[patterns]]
+      type = "b"
+      sequence = ["fn", "$y:IDENTIFIER"]
+      """
+    And a file "s.txt" with:
+      """
+      fn add
+      """
+    When I run "regions s.txt --grammar-dir . --jsonl --evidence"
+    Then the exit code is 0
+    And stdout contains "\"classes\":1"
+    And stderr is empty

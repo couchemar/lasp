@@ -1,0 +1,83 @@
+# Fixture for the grammar-model-core coverage test: one grammar that
+# exercises every pattern-table form and every field the test mutates.
+[language]
+name = "coverage"
+extensions = [".cov"]
+
+[keywords]
+kw = ["foo"]
+
+[comments]
+line = ["#"]
+block_open = "/*"
+block_close = "*/"
+
+[comments.kinds]
+doc = ["##"]
+
+[tokens]
+extends = "c_family"
+word = { one_or_more = "a-z" }
+
+[brackets]
+extends = "c_family"
+
+[blocks]
+open = "{"
+close = "}"
+
+[weights]
+keyword = 0.6
+
+[[patterns]]
+type = "rich"
+sequence = ["word", "$x:IDENTIFIER", "foo", "(", "word?", "Config:IDENTIFIER"]
+position = "start"
+prior = 1.5
+
+[[patterns.capture]]
+field = "x"
+separator = "."
+suffix = "!?"
+
+[[patterns.constraints]]
+type = "not"
+depth = 5
+values = ["a", "b"]
+
+[[patterns.constraints]]
+type = "not"
+depth = 0
+field = "x"
+values = ["a"]
+
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+nest = "all"
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns.embed]]
+label = "x"
+from = "next_line"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns]]
+type = "term"
+sequence = ["bar"]
+
+[[patterns.extent]]
+field = "line_end"
+terminator = "."
+[[patterns]]
+type = "note"
+sequence = ["doc"]

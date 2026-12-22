@@ -1607,3 +1607,221 @@ Feature: parse output framing
       { "type": "function", "start": 10, "end": 15, "line": 1, "confidence": 0.56, "col": 10, "block_start": 8, "name": "b" }
       """
     And stderr is empty
+
+  # grammar-model-core: existing-syntax runs pinned before the structural-equality refactor.
+  Scenario: existing-syntax Zig run is pinned (grammar-model-core)
+    When I run "parse - -g examples/grammars/zig.toml --jsonl" with stdin:
+      """
+      /// doc
+      pub fn f(a: u8) void {
+          if (a) { g(a); }
+      }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "pub_function", "start": 8, "end": 17, "line": 2, "confidence": 1.00, "col": 0, "name": "f", "doc": "doc", "body_end": 53 }
+      { "type": "call", "start": 44, "end": 46, "line": 3, "confidence": 1.00, "col": 13, "block_start": 42, "callee": "g" }
+      """
+    And stderr is empty
+
+  Scenario: existing-syntax Erlang run is pinned (grammar-model-core)
+    Given a file "erl_current.toml" with:
+      """
+      [language]
+      name = "erlang"
+      extensions = [".erl", ".hrl"]
+
+      [keywords]
+      control = ["case", "of", "end", "if", "when", "try", "catch", "after", "receive", "begin", "fun"]
+
+      [comments]
+      line = ["%"]
+
+      [tokens]
+      extends = "c_family"
+      binary_open = "<<"
+      binary_close = ">>"
+      quoted_atom = { fragment = "sq_span" }
+      string = { fragment = "dq_span" }
+
+      [brackets]
+      extends = "c_family"
+      binary = { open = "<<", close = ">>" }
+
+      [[patterns]]
+      type = "function"
+      sequence = ["$name:IDENTIFIER", "("]
+      position = "start"
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      [[patterns.extent]]
+      field = "clause_end"
+      terminator = "."
+
+      [[patterns]]
+      type = "call"
+      sequence = ["$callee:IDENTIFIER", ":", "$name:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+
+      [blocks]
+      open = "begin"
+      close = "end"
+
+      [[patterns]]
+      type = "local_call"
+      sequence = ["$callee:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "sample.erl" with:
+      """
+      f(X) ->
+          begin g(X), case X of 1 -> h(2) end, k(3) end,
+          d(<<A, B>>, X),
+          lists:map(F, [1, 2]).
+      """
+    When I run "parse sample.erl -g erl_current.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "name": "f", "args": 1, "clause_end": 104 }
+      { "type": "local_call", "start": 18, "end": 20, "line": 2, "confidence": 1.00, "col": 10, "block_start": 12, "callee": "g", "args": 1 }
+      { "type": "local_call", "start": 39, "end": 41, "line": 2, "confidence": 1.00, "col": 31, "block_start": 12, "callee": "h", "args": 1 }
+      { "type": "local_call", "start": 49, "end": 51, "line": 2, "confidence": 1.00, "col": 41, "callee": "k", "args": 1 }
+      { "type": "local_call", "start": 63, "end": 65, "line": 3, "confidence": 1.00, "col": 4, "callee": "d", "args": 2 }
+      { "type": "call", "start": 83, "end": 93, "line": 4, "confidence": 1.00, "col": 4, "callee": "lists", "name": "map", "args": 2 }
+      """
+    And stderr is empty
+
+  Scenario: existing-syntax Python run is pinned (grammar-model-core)
+    Given a file "py_current.toml" with:
+      """
+      [language]
+      name = "python"
+      extensions = [".py"]
+
+      [comments]
+      line = ["#"]
+
+      [keywords]
+      definition = ["def", "class"]
+      module = ["import", "from", "as"]
+      builtin = ["print", "len"]
+
+      [[patterns]]
+      type = "function"
+      sequence = ["def", "$name:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      [[patterns.extent]]
+      field = "line_end"
+      terminator = "\n"
+
+      [[patterns]]
+      type = "class"
+      sequence = ["class", "$name:IDENTIFIER"]
+      [[patterns.extent]]
+      field = "line_end"
+      terminator = "\n"
+
+      [[patterns]]
+      type = "import"
+      sequence = ["import", "$module:IDENTIFIER"]
+      [[patterns.extent]]
+      field = "line_end"
+      terminator = "\n"
+
+      [[patterns]]
+      type = "builtin_call"
+      sequence = ["print", "("]
+      [[patterns.extent]]
+      field = "line_end"
+      terminator = "\n"
+      [[patterns.constraints]]
+      type = "not"
+      depth = 1
+      values = ["."]
+
+      [[patterns]]
+      type = "builtin_call"
+      sequence = ["len", "("]
+      [[patterns.extent]]
+      field = "line_end"
+      terminator = "\n"
+      [[patterns.constraints]]
+      type = "not"
+      depth = 1
+      values = ["."]
+      """
+    And a file "sample.py" with:
+      """
+      import os
+
+      class Box:
+          def size(self, items, key=(1, 2)):
+              # count the items
+              n = len(items)
+
+              print(n)
+              return n
+
+      def main():
+          b = Box()
+          print(b.size([1, 2], 3))
+      """
+    When I run "parse sample.py -g py_current.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "import", "start": 0, "end": 9, "line": 1, "confidence": 1.00, "col": 0, "module": "os", "line_end": 10 }
+      { "type": "class", "start": 11, "end": 20, "line": 3, "confidence": 1.00, "col": 0, "name": "Box", "line_end": 22 }
+      { "type": "function", "start": 26, "end": 35, "line": 4, "confidence": 1.00, "col": 4, "name": "size", "args": 3, "line_end": 61 }
+      { "type": "builtin_call", "start": 99, "end": 103, "line": 6, "confidence": 1.00, "col": 12, "line_end": 110 }
+      { "type": "builtin_call", "start": 119, "end": 125, "line": 8, "confidence": 1.00, "col": 8, "line_end": 128 }
+      { "type": "function", "start": 146, "end": 155, "line": 11, "confidence": 1.00, "col": 0, "name": "main", "args": 0, "line_end": 158 }
+      { "type": "builtin_call", "start": 176, "end": 182, "line": 13, "confidence": 1.00, "col": 4, "line_end": 201 }
+      """
+    And stderr is empty
+
+  Scenario: existing-syntax Markdown run is pinned (grammar-model-core)
+    Given a file "embed.md" with:
+      """
+      # Notes
+
+      Some prose here.
+
+      ```python
+      import os
+
+      def size(items, key):
+          return len(items)
+      ```
+
+      More prose.
+      """
+    When I run "parse embed.md -g [ROOT]/examples/grammars/markdown.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "heading", "start": 0, "end": 7, "line": 1, "confidence": 1.00, "col": 0, "title": "Notes", "line_end": 8 }
+      { "type": "fence", "start": 27, "end": 36, "line": 5, "confidence": 1.00, "col": 0, "lang": "python", "fence_end": 95 }
+      """
+    And stderr is empty

@@ -272,3 +272,182 @@ test "a prose-role grammar never appears as a candidate in the output" {
     try testing.expect(std.mem.indexOf(u8, result.stdout, "prose.toml") == null);
     try testing.expect(std.mem.indexOf(u8, result.stdout, "\"candidates\":[]") != null);
 }
+
+// ---- grammar-model-core, Property 3 ----------------------------------------
+
+const grammar_model = @import("../grammar/grammar_model_test_helpers.zig");
+const grammar_types = @import("../grammar/types.zig");
+const reference = @import("regions_equivalence_reference_test_helpers.zig");
+
+const Relation = enum { same, mutated, independent };
+
+const PatternCase = struct {
+    a: grammar_model.GrammarModel,
+    b: grammar_model.GrammarModel,
+    mutation: grammar_model.Mutation,
+    relation: Relation,
+};
+
+const pattern_case_gen = gen.structure(PatternCase, .{
+    .a = grammar_model.grammar_model_gen,
+    .b = grammar_model.grammar_model_gen,
+    .mutation = gen.enumValue(grammar_model.Mutation),
+    .relation = gen.enumValue(Relation),
+});
+
+/// The mutations the equivalence view ignores: labels and selection hints.
+fn isLabelMutation(m: grammar_model.Mutation) bool {
+    return m == .capture or m == .type or m == .prior;
+}
+
+fn predictsEqual(c: PatternCase) bool {
+    return c.relation == .same or (c.relation == .mutated and isLabelMutation(c.mutation));
+}
+
+fn predictsUnequal(c: PatternCase) bool {
+    return c.relation == .mutated and !isLabelMutation(c.mutation);
+}
+
+// Feature: grammar-model-core, Property 3: The equivalence view equals the old samePattern
+test "property: the equivalence view equals the old samePattern" {
+    var coverage = [_]minish.Coverage(PatternCase){
+        .{ .label = "equal result", .predicate = predictsEqual },
+        .{ .label = "unequal result", .predicate = predictsUnequal },
+    };
+    try minish.checkWithCoverage(testing.allocator, pattern_case_gen, struct {
+        fn prop(c: PatternCase) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const b_model = switch (c.relation) {
+                .same => c.a,
+                .mutated => grammar_model.applyMutation(c.a, c.mutation),
+                .independent => c.b,
+            };
+            const ta = try grammar_model.renderGrammar(a, c.a);
+            const tb = try grammar_model.renderGrammar(a, b_model);
+            const pa = (try loader.parseGrammar(ta, a)).patterns[0];
+            const pb = (try loader.parseGrammar(tb, a)).patterns[0];
+            const got = regions_cmd.samePattern(pa, pb);
+            const want = reference.samePattern(pa, pb);
+            try testing.expectEqual(want, got);
+            switch (c.relation) {
+                .same => try testing.expect(got),
+                .mutated => if (isLabelMutation(c.mutation)) {
+                    try testing.expect(got);
+                } else {
+                    try testing.expect(!got);
+                },
+                .independent => {},
+            }
+        }
+    }.prop, &coverage, .{ .num_runs = 300 });
+    for (coverage) |category| {
+        if (category.hits == 0) std.debug.print("no hit for {s}\n", .{category.label});
+        try testing.expect(category.hits > 0);
+    }
+}
+
+// ---- grammar-model-core, Property 4 ----------------------------------------
+
+/// A change to one key of a generated pattern grammar. Label changes add or
+/// remove a table or rename a label; structure changes move what the pattern
+/// matches.
+const Change = enum {
+    type_name,
+    capture_name,
+    position,
+    prior,
+    constraint,
+    embed,
+    leading_comment,
+    optional,
+    literal,
+    count_key,
+    extent_key,
+};
+
+fn isLabelChange(c: Change) bool {
+    return switch (c) {
+        .type_name, .capture_name, .position, .prior, .constraint, .embed, .leading_comment => true,
+        .optional, .literal, .count_key, .extent_key => false,
+    };
+}
+
+fn applyChange(m: grammar_model.GrammarModel, c: Change) grammar_model.GrammarModel {
+    var out = m;
+    switch (c) {
+        .type_name => out.type_name = grammar_model.nextEnum(grammar_model.TypePick, m.type_name),
+        .capture_name => out.capture_name = grammar_model.nextEnum(grammar_model.CaptureName, m.capture_name),
+        .position => out.position_start = !m.position_start,
+        .prior => out.prior = grammar_model.nextEnum(grammar_model.PriorChoice, m.prior),
+        .constraint => out.with_constraint = !m.with_constraint,
+        .embed => out.with_embed = !m.with_embed,
+        .leading_comment => out.with_leading_comment = !m.with_leading_comment,
+        .optional => out.with_optional = !m.with_optional,
+        .literal => out.literal = grammar_model.nextEnum(grammar_model.LiteralPick, m.literal),
+        .count_key => out.separator = grammar_model.nextEnum(grammar_model.SeparatorPick, m.separator),
+        .extent_key => {
+            if (m.extent == .terminator) {
+                out.terminator = grammar_model.nextEnum(grammar_model.TerminatorPick, m.terminator);
+            } else {
+                out.extent = .terminator;
+            }
+        },
+    }
+    return out;
+}
+
+const LabelCase = struct {
+    grammar: grammar_model.GrammarModel,
+    change: Change,
+};
+
+const label_case_gen = gen.structure(LabelCase, .{
+    .grammar = grammar_model.grammar_model_gen,
+    .change = gen.enumValue(Change),
+});
+
+fn labelChange(c: LabelCase) bool {
+    if (c.change == .embed and c.grammar.extent == .none) return false;
+    return isLabelChange(c.change);
+}
+
+fn structureChange(c: LabelCase) bool {
+    return !isLabelChange(c.change);
+}
+
+// Feature: grammar-model-core, Property 4: Labels never split a class, structure always does
+test "property: labels never split a class, structure always does" {
+    var coverage = [_]minish.Coverage(LabelCase){
+        .{ .label = "label change", .predicate = labelChange },
+        .{ .label = "structure change", .predicate = structureChange },
+    };
+    try minish.checkWithCoverage(testing.allocator, label_case_gen, struct {
+        fn prop(c: LabelCase) !void {
+            // Embed needs an extent; that case is not generated.
+            if (c.change == .embed and c.grammar.extent == .none) return;
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const changed = applyChange(c.grammar, c.change);
+            const before = try grammar_model.renderGrammar(a, c.grammar);
+            const after = try grammar_model.renderGrammar(a, changed);
+            try testing.expect(!std.mem.eql(u8, before, after));
+            const g1 = try loader.parseGrammar(before, a);
+            const g2 = try loader.parseGrammar(after, a);
+            // The model view is unequal in every case.
+            try testing.expect(!grammar_types.deepEql(loader.Grammar, g1, g2));
+            const equivalent = grammar_types.deepEqlIn(.equivalence, loader.Pattern, g1.patterns[0], g2.patterns[0]);
+            if (isLabelChange(c.change)) {
+                try testing.expect(equivalent);
+            } else {
+                try testing.expect(!equivalent);
+            }
+        }
+    }.prop, &coverage, .{ .num_runs = 300 });
+    for (coverage) |category| {
+        if (category.hits == 0) std.debug.print("no hit for {s}\n", .{category.label});
+        try testing.expect(category.hits > 0);
+    }
+}

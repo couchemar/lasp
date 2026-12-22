@@ -17,6 +17,7 @@ const source_reader = @import("source.zig");
 const specificity = @import("../evidence/specificity.zig");
 const std = @import("std");
 const tokenizer = @import("../parser/tokenizer.zig");
+const types = @import("../grammar/types.zig");
 const weights_table_mod = @import("../evidence/weights_table.zig");
 const fatalError = diagnostics.fatalError;
 
@@ -113,64 +114,11 @@ fn resolveWeights(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedAr
     return .{};
 }
 
-fn sameKind(a: loader.KindRef, b: loader.KindRef) bool {
-    return switch (a) {
-        .any => b == .any,
-        .one => |x| switch (b) {
-            .one => |y| x == y,
-            else => false,
-        },
-        .punctuation => b == .punctuation,
-        .id => |x| switch (b) {
-            .id => |y| x == y,
-            else => false,
-        },
-        .comment_kind => |x| switch (b) {
-            .comment_kind => |y| x == y,
-            else => false,
-        },
-    };
-}
-
-fn sameText(a: loader.TextConstraint, b: loader.TextConstraint) bool {
-    return switch (a) {
-        .any => b == .any,
-        .exact => |x| switch (b) {
-            .exact => |y| std.mem.eql(u8, x, y),
-            else => false,
-        },
-    };
-}
-
-fn sameCapture(a: ?loader.Capture, b: ?loader.Capture) bool {
-    if (a == null or b == null) return a == null and b == null;
-    const x = a.?;
-    const y = b.?;
-    return x.position == y.position and
-        regions_types.sameOptionalText(x.separator, y.separator) and
-        regions_types.sameOptionalText(x.suffix_set, y.suffix_set);
-}
-
-/// Decision D4: same sequence element by element ignoring capture names, and
-/// the same count and extent specs. Leading comment tables (`comment_runs`)
-/// are ignored: an attached field never changes a pattern's region.
-fn samePattern(a: loader.Pattern, b: loader.Pattern) bool {
-    if (a.sequence.len != b.sequence.len) return false;
-    for (a.sequence, b.sequence) |x, y| {
-        if (!sameKind(x.matcher.kind, y.matcher.kind)) return false;
-        if (!sameText(x.matcher.text, y.matcher.text)) return false;
-        if (!sameCapture(x.matcher.capture, y.matcher.capture)) return false;
-        if (x.is_optional != y.is_optional) return false;
-    }
-    if (a.count_specs.len != b.count_specs.len) return false;
-    for (a.count_specs, b.count_specs) |x, y| {
-        if (!x.sameSpec(y)) return false;
-    }
-    if ((a.extent == null) != (b.extent == null)) return false;
-    if (a.extent) |x| {
-        if (!x.sameSpec(b.extent.?)) return false;
-    }
-    return true;
+/// The pattern-equivalence rule: the equivalence view of the one structural equality (labels
+/// and selection hints are not compared). Leading comment tables are ignored:
+/// an attached field never changes a pattern's region.
+pub fn samePattern(a: loader.Pattern, b: loader.Pattern) bool {
+    return types.deepEqlIn(.equivalence, loader.Pattern, a, b);
 }
 
 fn isStringLike(grammar: Grammar, tok: Token) bool {

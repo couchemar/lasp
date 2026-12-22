@@ -34,47 +34,151 @@ pub const BracketPair = struct {
     name: []const u8,
     open: []const u8,
     close: []const u8,
-    /// Pairs are the same structure when their texts match; the name is a label.
-    pub fn eql(a: BracketPair, b: BracketPair) bool {
-        return std.mem.eql(u8, a.open, b.open) and std.mem.eql(u8, a.close, b.close);
-    }
+    /// The equivalence view skips the pair's name: a name is a label, the
+    /// texts are the structure (pattern-equivalence rule). The model view keeps it, because
+    /// `nest` refers to pairs by name in the grammar text.
+    pub const eql_equivalence_ignore = .{"name"};
 };
-/// Structural equality over every field of a spec type: strings and slices
-/// element by element, optionals, unions, structs and scalars. A type with its
-/// own `eql` decl is compared by it. A field added to a spec is covered
-/// without touching this function.
+/// Which declared field lists a comparison skips.
+pub const EqlView = enum {
+    /// Skips `eql_derived` fields only: two values are the same model.
+    model,
+    /// Also skips `eql_equivalence_ignore` fields: two patterns describe the
+    /// same construct (labels and selection hints are not compared).
+    equivalence,
+};
+
+/// Whether a struct declares its own `eql`: a compile error in `deepEqlIn`,
+/// so no hand-written comparison can come back.
+pub fn declaresEql(comptime T: type) bool {
+    return @hasDecl(T, "eql");
+}
+
+/// Whether `view` skips `field_name` of `T`: `eql_derived` in every view,
+/// `eql_equivalence_ignore` in the equivalence view too.
+fn skipsField(comptime view: EqlView, comptime T: type, comptime field_name: []const u8) bool {
+    if (@hasDecl(T, "eql_derived")) {
+        inline for (T.eql_derived) |name| {
+            if (std.mem.eql(u8, name, field_name)) return true;
+        }
+    }
+    if (view == .equivalence and @hasDecl(T, "eql_equivalence_ignore")) {
+        inline for (T.eql_equivalence_ignore) |name| {
+            if (std.mem.eql(u8, name, field_name)) return true;
+        }
+    }
+    return false;
+}
+
+/// The problem a declared ignore list has (comptime predicate).
+pub const EqlListProblem = enum { none, unknown_field, duplicate };
+
+/// One declared ignore list's finding: the problem and the offending field.
+pub const EqlListFinding = struct {
+    problem: EqlListProblem = .none,
+    field: []const u8 = "",
+};
+
+/// Checks one declared list: every name is a field of `T`, no name twice.
+pub fn eqlListProblem(comptime T: type, comptime list: anytype) EqlListFinding {
+    inline for (list, 0..) |name, i| {
+        if (!@hasField(T, name)) return .{ .problem = .unknown_field, .field = name };
+        inline for (list, 0..) |other, j| {
+            if (i < j and std.mem.eql(u8, name, other)) return .{ .problem = .duplicate, .field = name };
+        }
+    }
+    return .{};
+}
+
+/// The first name in both lists, if any.
+pub fn eqlSharedName(comptime derived: anytype, comptime ignore: anytype) ?[]const u8 {
+    inline for (ignore) |name| {
+        inline for (derived) |other| {
+            if (std.mem.eql(u8, name, other)) return name;
+        }
+    }
+    return null;
+}
+
+/// Turns one finding into its compile error, naming the type and the field.
+fn reportEqlList(comptime T: type, comptime kind: []const u8, comptime finding: EqlListFinding) void {
+    comptime switch (finding.problem) {
+        .none => {},
+        .unknown_field => @compileError("deepEql: " ++ @typeName(T) ++ " `" ++ kind ++ "` names unknown field \"" ++ finding.field ++ "\""),
+        .duplicate => @compileError("deepEql: " ++ @typeName(T) ++ " `" ++ kind ++ "` lists \"" ++ finding.field ++ "\" twice"),
+    };
+}
+
+/// The comptime ignore-list check, once per type: valid lists, and no name in
+/// both `eql_derived` and `eql_equivalence_ignore`.
+fn checkEqlDecls(comptime T: type) void {
+    if (@hasDecl(T, "eql_derived")) reportEqlList(T, "eql_derived", eqlListProblem(T, T.eql_derived));
+    if (@hasDecl(T, "eql_equivalence_ignore")) {
+        reportEqlList(T, "eql_equivalence_ignore", eqlListProblem(T, T.eql_equivalence_ignore));
+        if (@hasDecl(T, "eql_derived")) {
+            if (comptime eqlSharedName(T.eql_derived, T.eql_equivalence_ignore)) |name| {
+                @compileError("deepEql: " ++ @typeName(T) ++ " lists \"" ++ name ++ "\" in both `eql_derived` and `eql_equivalence_ignore`");
+            }
+        }
+    }
+}
+
+/// The one structural equality, model view.
 pub fn deepEql(comptime T: type, a: T, b: T) bool {
+    return deepEqlIn(.model, T, a, b);
+}
+
+/// The one structural equality, in a view: every field of every struct and
+/// every payload of every tagged union, over the type graph. A struct that
+/// declares its own `eql` is a compile error (no escape hatch). A field added
+/// to a spec is covered without touching this function.
+pub fn deepEqlIn(comptime view: EqlView, comptime T: type, a: T, b: T) bool {
     switch (@typeInfo(T)) {
-        .pointer => |p| {
-            if (p.size != .slice) @compileError("deepEql: unsupported pointer type " ++ @typeName(T));
-            if (a.len != b.len) return false;
+        .pointer => |p| switch (p.size) {
+            .slice => {
+                if (a.len != b.len) return false;
+                for (a, b) |x, y| {
+                    if (!deepEqlIn(view, p.child, x, y)) return false;
+                }
+                return true;
+            },
+            .one => return deepEqlIn(view, p.child, a.*, b.*),
+            else => @compileError("deepEql: unsupported pointer type " ++ @typeName(T)),
+        },
+        .array => |arr| {
             for (a, b) |x, y| {
-                if (!deepEql(p.child, x, y)) return false;
+                if (!deepEqlIn(view, arr.child, x, y)) return false;
             }
             return true;
         },
         .optional => |o| {
             if (a == null or b == null) return a == null and b == null;
-            return deepEql(o.child, a.?, b.?);
+            return deepEqlIn(view, o.child, a.?, b.?);
         },
         .@"union" => |u| {
             const Tag = u.tag_type orelse @compileError("deepEql: untagged union " ++ @typeName(T));
             if (@as(Tag, a) != @as(Tag, b)) return false;
             inline for (u.fields) |f| {
                 if (@as(Tag, a) == @field(Tag, f.name)) {
-                    return deepEql(f.type, @field(a, f.name), @field(b, f.name));
+                    return deepEqlIn(view, f.type, @field(a, f.name), @field(b, f.name));
                 }
             }
             return false;
         },
         .@"struct" => |s| {
-            if (@hasDecl(T, "eql")) return T.eql(a, b);
+            checkEqlDecls(T);
+            if (comptime declaresEql(T)) @compileError("deepEql: " ++ @typeName(T) ++ " declares `eql`; use deepEql or an ignore list instead");
             inline for (s.fields) |f| {
-                if (!deepEql(f.type, @field(a, f.name), @field(b, f.name))) return false;
+                if (!skipsField(view, T, f.name)) {
+                    if (!deepEqlIn(view, f.type, @field(a, f.name), @field(b, f.name))) return false;
+                }
             }
             return true;
         },
-        else => return a == b,
+        .float => return a == b,
+        .int, .bool, .@"enum" => return a == b,
+        .void => return true,
+        else => @compileError("deepEql: unsupported type " ++ @typeName(T)),
     }
 }
 pub const GrammarError = error{

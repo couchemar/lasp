@@ -1,4 +1,6 @@
+const comment_run_index = @import("comment_run_index.zig");
 const loader = @import("../grammar/loader.zig");
+const scan_index = @import("scan_index.zig");
 const std = @import("std");
 const tokenizer = @import("tokenizer.zig");
 const types = @import("../grammar/types.zig");
@@ -343,4 +345,28 @@ fn balancedRegionStack(
         return .{ .found_open = true, .closed = false, .close_end = source.len, .separators = f.separators, .has_content = f.has_content };
     }
     return .{ .found_open = true, .closed = true, .close_end = tokens[f.close_tok].end, .separators = f.separators, .has_content = f.has_content };
+}
+
+/// Frozen copy of `BalancedKey.eql` (`scan_index.zig`) before `grammar-model-core`.
+pub fn balancedKeyEql(a: scan_index.BalancedKey, b: scan_index.BalancedKey) bool {
+    if (!std.mem.eql(u8, a.open, b.open)) return false;
+    if (!std.mem.eql(u8, a.close, b.close)) return false;
+    if ((a.separator == null) != (b.separator == null)) return false;
+    if (a.separator) |sa| if (!std.mem.eql(u8, sa, b.separator.?)) return false;
+    if (a.nest.len != b.nest.len) return false;
+    for (a.nest, b.nest) |an, bn| {
+        if (!std.mem.eql(u8, an.open, bn.open)) return false;
+        if (!std.mem.eql(u8, an.close, bn.close)) return false;
+    }
+    return true;
+}
+
+/// Frozen copy of the inline `TerminatorKey` comparison in `ScanCache.terminator`.
+pub fn terminatorKeyEql(a: scan_index.TerminatorKey, b: scan_index.TerminatorKey) bool {
+    return std.mem.eql(u8, a.terminator, b.terminator) and a.at_column == b.at_column;
+}
+
+/// Frozen copy of the inline `RunKey` comparison in `ScanCache.commentRun`.
+pub fn runKeyEql(a: comment_run_index.RunKey, b: comment_run_index.RunKey) bool {
+    return a.kind_id == b.kind_id and std.mem.eql(u8, a.join, b.join);
 }

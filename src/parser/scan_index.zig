@@ -11,20 +11,6 @@ pub const BalancedKey = struct {
     separator: ?[]const u8,
     /// Pairs that nest, own pair excluded, canonical (grammar) order. Empty = today's behavior.
     nest: []const types.BracketPair = &.{},
-
-    /// The one key equality (texts, not names).
-    pub fn eql(a: BalancedKey, b: BalancedKey) bool {
-        if (!std.mem.eql(u8, a.open, b.open)) return false;
-        if (!std.mem.eql(u8, a.close, b.close)) return false;
-        if ((a.separator == null) != (b.separator == null)) return false;
-        if (a.separator) |sa| if (!std.mem.eql(u8, sa, b.separator.?)) return false;
-        if (a.nest.len != b.nest.len) return false;
-        for (a.nest, b.nest) |an, bn| {
-            if (!std.mem.eql(u8, an.open, bn.open)) return false;
-            if (!std.mem.eql(u8, an.close, bn.close)) return false;
-        }
-        return true;
-    }
 };
 
 /// One distinct terminator spec.
@@ -341,8 +327,7 @@ pub const ScanCache = struct {
         key: comment_run_index.RunKey,
     ) !*comment_run_index.CommentRunIndex {
         for (self.comment_run_entries.items) |*e| {
-            if (e.key.kind_id == key.kind_id and std.mem.eql(u8, e.key.join, key.join))
-                return &e.index;
+            if (types.deepEql(comment_run_index.RunKey, e.key, key)) return &e.index;
         }
         try self.comment_run_entries.append(allocator, .{ .key = key, .index = try comment_run_index.build(allocator, tokens, key) });
         return &self.comment_run_entries.items[self.comment_run_entries.items.len - 1].index;
@@ -356,7 +341,7 @@ pub const ScanCache = struct {
         key: BalancedKey,
     ) !*const BalancedIndex {
         for (self.balanced_entries.items) |*e| {
-            if (e.key.eql(key)) return &e.index;
+            if (types.deepEqlIn(.equivalence, BalancedKey, e.key, key)) return &e.index;
         }
         try self.balanced_entries.append(allocator, .{ .key = key, .index = try buildBalanced(allocator, tokens, source, key) });
         return &self.balanced_entries.items[self.balanced_entries.items.len - 1].index;
@@ -370,8 +355,7 @@ pub const ScanCache = struct {
         key: TerminatorKey,
     ) !*const TerminatorIndex {
         for (self.terminator_entries.items) |*e| {
-            if (std.mem.eql(u8, e.key.terminator, key.terminator) and e.key.at_column == key.at_column)
-                return &e.index;
+            if (types.deepEql(TerminatorKey, e.key, key)) return &e.index;
         }
         try self.terminator_entries.append(allocator, .{ .key = key, .index = try buildTerminator(allocator, tokens, source, key) });
         return &self.terminator_entries.items[self.terminator_entries.items.len - 1].index;

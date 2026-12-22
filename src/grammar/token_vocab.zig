@@ -50,14 +50,21 @@ pub const Kind = struct {
     class_declared: bool,
     origin: Origin,
     part: Part,
+    /// Derived: the compiled recognizer and program of `part`. Equal parts
+    /// compile to equal programs, so they are not part of the model.
     node: tp.Node,
     program: rec.Program,
+
+    pub const eql_derived = .{ "node", "program" };
 };
 
 pub const Vocabulary = struct {
     kinds: []const Kind,
     frags: []const NamedPart,
+    /// Derived: built from the kinds' first-byte sets by `buildDispatch`.
     dispatch: Dispatch,
+
+    pub const eql_derived = .{"dispatch"};
 };
 
 /// Per-byte candidate bitsets over kind indices, built once per

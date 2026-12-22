@@ -78,6 +78,7 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - TOML reads: only through `src/grammar/toml_access.zig`.
 - Grammar keys (flat sections and the seven `[[patterns]]` tables): one Schema_Table (`src/grammar/grammar_schema.zig`); the loader's `Key` values, defaults and the key tables of `AGENT_USAGE.md` come from its rows. `[tokens]` stays hand-written.
 - Bracket pair resolution and `nest` validation: `src/grammar/brackets.zig`.
+- Grammar spec and index-key equality: `types.deepEql` / `deepEqlIn` (model and equivalence views; `eql_derived` and `eql_equivalence_ignore` declarations).
 - Grammar error messages: one table of rows in `src/cli/diagnostics.zig`, one renderer, checked at compile time against `GrammarError`.
 - Match facts: `originAt` / `tailAfter`; `StructuralEvent` is built in one place.
 - Comment kind: `tryMatchComment` (longest prefix); kind name to id: the grammar's one `CommentConfig.kinds` list; opt-in visibility: `visibleKinds`; comment run adjacency and text: `comment_run_index.zig`.

@@ -444,6 +444,11 @@ Candidates raised while specifying the new grammar syntax from the semantic mode
 **Problem**: an element that accepts one of several literal words has to be written as one pattern per word. `examples/grammars/python.toml` carries 16 near-identical `builtin_call` patterns that differ only in the word, with the same extent and rejection tables repeated in each.
 **Why it matters**: repetition makes grammars long and easy to get out of step; the compactness of the shipped grammars depends on removing it.
 **Open choices**: the element form (a list of words in the sequence); whether it expands to one pattern per word at load or compiles to one automaton state with several transitions (the second interacts with the declaration-order step priority in `tests/alloy/automaton.als` and needs a model first); confidence for each word (full or relaxed); whether captures and the event `type` are shared by every word.
+### Region discovery: pattern-equivalence details
+**Type**: open questions (region discovery), from the grammar semantic model (`docs/grammar-semantic-model.md`).
+- **Compare `position` and constraints in pattern equivalence?** Two patterns that differ only in `position` or in a constraint table are one equivalence class today (the equivalence view ignores them, by the pattern-equivalence rule of `lasp regions`, `AGENT_USAGE.md`, Evidence). Splitting them would change class counts in `lasp regions`; the model can express either.
+- **Compare resolved kind names instead of vocabulary indices?** The equivalence compares `KindRef.id`/`comment_kind` indices, so two grammars with different vocabularies can give the same index to different kinds and merge classes wrongly (or split them). Comparing names needs the grammar's vocabulary inside the equality; the pairs/elements syntax work replaces kind references.
+
 ## Follow-ups from dogfooding LASP on its own sources (unspecced)
 ### A terminator extent that respects balanced brackets
 **Type**: DSL gap (extent modes); found on the shipped `examples/grammars/zig.toml` `const`/`var` events.
