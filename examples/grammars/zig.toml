@@ -43,6 +43,125 @@ close = "}"
 kind = "doc"
 field = "doc"
 
+# Top-level declarations, matching the starts tests/fixtures/grammars/zig_toplevel.toml
+# (used by tools/reachable.py) recognizes. `const`/`var` are exact text over the
+# identifier kind, not keyword literals: listing them in [keywords] would remove
+# them from every identifier slot. Column-0 declarations only (`position =
+# "start"`): container-level constants, `extern`/`export`/`threadlocal`
+# declarations and the second name of a destructuring get no event. `decl_end`
+# is the first `;` token, so a block value with a `;` inside ends it early
+# (`struct`/`enum` events carry `body_end`).
+[[patterns]]
+type = "const"
+sequence = ["const:IDENTIFIER", "$name:IDENTIFIER"]
+position = "start"
+
+[[patterns.extent]]
+field = "decl_end"
+terminator = ";"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns]]
+type = "const"
+sequence = ["pub", "const:IDENTIFIER", "$name:IDENTIFIER"]
+position = "start"
+
+[[patterns.extent]]
+field = "decl_end"
+terminator = ";"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns]]
+type = "var"
+sequence = ["var:IDENTIFIER", "$name:IDENTIFIER"]
+position = "start"
+
+[[patterns.extent]]
+field = "decl_end"
+terminator = ";"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns]]
+type = "var"
+sequence = ["pub", "var:IDENTIFIER", "$name:IDENTIFIER"]
+position = "start"
+
+[[patterns.extent]]
+field = "decl_end"
+terminator = ";"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+# `const X = struct/enum` keeps its struct/enum event (with `body_end`): these
+# start at the same token as the const event, tie on confidence (every element
+# full weight) and win as the longer match.
+[[patterns]]
+type = "struct"
+sequence = ["const:IDENTIFIER", "$name:IDENTIFIER", "=", "struct"]
+position = "start"
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns]]
+type = "struct"
+sequence = ["pub", "const:IDENTIFIER", "$name:IDENTIFIER", "=", "struct"]
+position = "start"
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns]]
+type = "enum"
+sequence = ["const:IDENTIFIER", "$name:IDENTIFIER", "=", "enum"]
+position = "start"
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
+[[patterns]]
+type = "enum"
+sequence = ["pub", "const:IDENTIFIER", "$name:IDENTIFIER", "=", "enum"]
+position = "start"
+
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+
 [[patterns]]
 type = "struct"
 sequence = ["$name:IDENTIFIER", "=", "struct"]

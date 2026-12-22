@@ -1214,6 +1214,122 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\join = "\n"
     \\
     \\[[patterns]]
+    \\type = "const"
+    \\sequence = ["const:IDENTIFIER", "$name:IDENTIFIER"]
+    \\position = "start"
+    \\
+    \\[[patterns.extent]]
+    \\field = "decl_end"
+    \\terminator = ";"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
+    \\[[patterns]]
+    \\type = "const"
+    \\sequence = ["pub", "const:IDENTIFIER", "$name:IDENTIFIER"]
+    \\position = "start"
+    \\
+    \\[[patterns.extent]]
+    \\field = "decl_end"
+    \\terminator = ";"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
+    \\[[patterns]]
+    \\type = "var"
+    \\sequence = ["var:IDENTIFIER", "$name:IDENTIFIER"]
+    \\position = "start"
+    \\
+    \\[[patterns.extent]]
+    \\field = "decl_end"
+    \\terminator = ";"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
+    \\[[patterns]]
+    \\type = "var"
+    \\sequence = ["pub", "var:IDENTIFIER", "$name:IDENTIFIER"]
+    \\position = "start"
+    \\
+    \\[[patterns.extent]]
+    \\field = "decl_end"
+    \\terminator = ";"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
+    \\[[patterns]]
+    \\type = "struct"
+    \\sequence = ["const:IDENTIFIER", "$name:IDENTIFIER", "=", "struct"]
+    \\position = "start"
+    \\
+    \\[[patterns.extent]]
+    \\field = "body_end"
+    \\open = "{"
+    \\close = "}"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
+    \\[[patterns]]
+    \\type = "struct"
+    \\sequence = ["pub", "const:IDENTIFIER", "$name:IDENTIFIER", "=", "struct"]
+    \\position = "start"
+    \\
+    \\[[patterns.extent]]
+    \\field = "body_end"
+    \\open = "{"
+    \\close = "}"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
+    \\[[patterns]]
+    \\type = "enum"
+    \\sequence = ["const:IDENTIFIER", "$name:IDENTIFIER", "=", "enum"]
+    \\position = "start"
+    \\
+    \\[[patterns.extent]]
+    \\field = "body_end"
+    \\open = "{"
+    \\close = "}"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
+    \\[[patterns]]
+    \\type = "enum"
+    \\sequence = ["pub", "const:IDENTIFIER", "$name:IDENTIFIER", "=", "enum"]
+    \\position = "start"
+    \\
+    \\[[patterns.extent]]
+    \\field = "body_end"
+    \\open = "{"
+    \\close = "}"
+    \\
+    \\[[patterns.leading_comment]]
+    \\kind = "doc"
+    \\field = "doc"
+    \\join = "\n"
+    \\
+    \\[[patterns]]
     \\type = "struct"
     \\sequence = ["$name:IDENTIFIER", "=", "struct"]
     \\

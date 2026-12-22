@@ -4,7 +4,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
-      { "events": [ { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 } ] }
+      { "events": [ { "type": "const", "start": 0, "end": 9, "line": 1, "confidence": 1.00, "col": 0, "name": "std", "decl_end": 27 }, { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }, { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 } ] }
       """
     And stderr is empty
 
@@ -13,6 +13,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
+      { "type": "const", "start": 0, "end": 9, "line": 1, "confidence": 1.00, "col": 0, "name": "std", "decl_end": 27 }
       { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }
       { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 }
       """
@@ -23,6 +24,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
+      std
       import
       add
       """
@@ -385,12 +387,97 @@ Feature: parse output framing
   Scenario: a lone capture or capture plus punctuation prefix is not a partial event
     When I run "parse - -g examples/grammars/zig.toml" with stdin:
       """
-      const x = foo;
+      let x = foo;
       """
     Then the exit code is 0
     And stdout is:
       """
       { "events": [] }
+      """
+    And stderr is empty
+  Scenario: a top-level const declaration emits a const event
+    When I run "parse - -g examples/grammars/zig.toml --node const" with stdin:
+      """
+      /// doc
+      const limit = 8;
+      pub const shared = 3;
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "const", "start": 8, "end": 19, "line": 2, "confidence": 1.00, "col": 0, "name": "limit", "doc": "doc", "decl_end": 24 }, { "type": "const", "start": 25, "end": 41, "line": 3, "confidence": 1.00, "col": 0, "name": "shared", "decl_end": 46 } ] }
+      """
+    And stderr is empty
+  Scenario: a top-level var declaration emits a var event
+    When I run "parse - -g examples/grammars/zig.toml" with stdin:
+      """
+      var counter = 0;
+      pub var limit: u8 = 1;
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "var", "start": 0, "end": 11, "line": 1, "confidence": 1.00, "col": 0, "name": "counter", "decl_end": 16 }, { "type": "var", "start": 17, "end": 30, "line": 2, "confidence": 1.00, "col": 0, "name": "limit", "decl_end": 39 } ] }
+      """
+    And stderr is empty
+  Scenario: a const decl_end skips a semicolon inside a string and spans lines
+    When I run "parse - -g examples/grammars/zig.toml --node const" with stdin:
+      """
+      const msg = "a;b";
+      const v =
+          foo(
+            1);
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "const", "start": 0, "end": 9, "line": 1, "confidence": 1.00, "col": 0, "name": "msg", "decl_end": 18 }, { "type": "const", "start": 19, "end": 26, "line": 2, "confidence": 1.00, "col": 0, "name": "v", "decl_end": 47 } ] }
+      """
+    And stderr is empty
+  Scenario: a const struct declaration is a struct event and no const event
+    When I run "parse - -g examples/grammars/zig.toml" with stdin:
+      """
+      const T = struct { x: u8 };
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "struct", "start": 0, "end": 16, "line": 1, "confidence": 1.00, "col": 0, "name": "T", "body_end": 26 } ] }
+      """
+    And stderr is empty
+  Scenario: a const enum declaration is an enum event and no const event
+    When I run "parse - -g examples/grammars/zig.toml" with stdin:
+      """
+      const E = enum { a };
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "enum", "start": 0, "end": 14, "line": 1, "confidence": 1.00, "col": 0, "name": "E", "body_end": 20 } ] }
+      """
+    And stderr is empty
+  Scenario: a const type inside a parameter type is not a struct event
+    When I run "parse - -g examples/grammars/zig.toml --node struct" with stdin:
+      """
+      fn f(a: []const u8) void {}
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty
+  Scenario: a local const inside a function emits no declaration event
+    When I run "parse - -g examples/grammars/zig.toml" with stdin:
+      """
+      fn g() void {
+          const loc = 1;
+      }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0, "name": "g", "body_end": 34 } ] }
       """
     And stderr is empty
   Scenario: an absent optional tail at end of input is a full event
@@ -439,6 +526,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
+      { "type": "const", "start": 0, "end": 9, "line": 1, "confidence": 1.00, "col": 0, "name": "std", "decl_end": 27 }
       { "type": "call", "start": 13, "end": 20, "line": 1, "confidence": 1.00, "col": 13, "callee": "import" }
       { "type": "pub_function", "start": 29, "end": 40, "line": 3, "confidence": 1.00, "col": 0, "name": "add", "body_end": 81 }
       """
@@ -490,6 +578,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
+      std
       import
       add
       """
@@ -498,18 +587,18 @@ Feature: parse output framing
   Scenario: field prints one named capture per event
     When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field name"
     Then the exit code is 0
-    And stdout is "add\n"
+    And stdout is "std\nadd\n"
     And stderr is empty
 
   Scenario: field prints an integer field per event
     When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field line"
     Then the exit code is 0
-    And stdout is "1\n3\n"
+    And stdout is "1\n1\n3\n"
 
   Scenario: field prints confidence with two decimals
     When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field confidence"
     Then the exit code is 0
-    And stdout is "1.00\n1.00\n"
+    And stdout is "1.00\n1.00\n1.00\n"
 
   Scenario: field absent on every event prints nothing
     When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --field nope"
@@ -521,6 +610,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
+      1:std
       1:
       3:add
       """
@@ -530,6 +620,7 @@ Feature: parse output framing
     Then the exit code is 0
     And stdout is:
       """
+      {x}
       {x}
       {x}
       """
