@@ -363,25 +363,6 @@ test "serializeEvents: block_start omitted when null" {
     try testing.expect(event.get("block_start") == null);
 }
 
-test "serializeEvents: block_end present when non-null" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
-        .type_name = "call",
-        .captures = &.{},
-        .start = 5,
-        .end = 10,
-        .line = 1,
-        .col = 0,
-        .confidence = 0.85,
-        .block_end = 42,
-    }}, .{});
-    defer testing.allocator.free(result);
-
-    const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
-    defer parsed.deinit();
-    const event = parsed.value.object.get("events").?.array.items[0].object;
-    try testing.expectEqual(@as(i64, 42), event.get("block_end").?.integer);
-}
-
 // Feature: phase2-grammar-automaton, Property 11: Event JSON serialization correctness
 test "property: event JSON serialization correctness" {
     const event_gen = comptime gen.tuple3(
@@ -465,7 +446,6 @@ test "property: JSON serialization of extended fields" {
                 .col = col,
                 .confidence = 0.90,
                 .block_start = if (has_block) block_offset else null,
-                .block_end = null,
             }};
 
             var aw: std.Io.Writer.Allocating = .init(testing.allocator);
@@ -490,9 +470,6 @@ test "property: JSON serialization of extended fields" {
             } else {
                 try testing.expect(event.get("block_start") == null);
             }
-
-            // (d) block_end omitted when null
-            try testing.expect(event.get("block_end") == null);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -1018,10 +995,6 @@ fn referenceEventArrayBody(events_list: []const StructuralEvent, include_alts: b
             try out.appendSlice(allocator, ", \"block_start\": ");
             try appendFmt(&out, allocator, "{d}", .{bs});
         }
-        if (ev.block_end) |be| {
-            try out.appendSlice(allocator, ", \"block_end\": ");
-            try appendFmt(&out, allocator, "{d}", .{be});
-        }
         for (ev.captures) |cap| {
             try out.appendSlice(allocator, ", \"");
             try appendEscaped(&out, cap.field_name, allocator);
@@ -1142,7 +1115,6 @@ const EventModel = struct {
     col: usize,
     confidence: f32,
     block_start: ?usize,
-    block_end: ?usize,
 };
 
 const AltModel = struct {
@@ -1168,7 +1140,6 @@ const event_model_gen = gen.structure(EventModel, .{
     .col = gen.intRange(usize, 0, 80),
     .confidence = gen.floatRange(f32, 0.0, 1.0),
     .block_start = gen.optional(usize, gen.intRange(usize, 0, 1000)),
-    .block_end = gen.optional(usize, gen.intRange(usize, 0, 1000)),
 });
 
 const alt_model_gen = gen.structure(AltModel, .{
@@ -1292,7 +1263,6 @@ fn buildEventSalted(m: EventModel, alts: []const AltModel, salt: ?[]const u8, al
         .col = m.col,
         .confidence = m.confidence,
         .block_start = m.block_start,
-        .block_end = m.block_end,
         .alternatives = altbuf,
         .int_fields = ints,
     };
@@ -2225,7 +2195,6 @@ test "serializer-written event keys are all reserved event keys" {
         .col = 0,
         .confidence = 0.9,
         .block_start = 3,
-        .block_end = 8,
         .alternatives = &alts,
         .partial = true,
         .matched = 1,
@@ -2239,7 +2208,7 @@ test "serializer-written event keys are all reserved event keys" {
     var parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, std.mem.trimEnd(u8, out, "\n"), .{});
     defer parsed.deinit();
     const obj = parsed.value.object;
-    try testing.expectEqual(@as(usize, 17), obj.count());
+    try testing.expectEqual(@as(usize, 16), obj.count());
     try testing.expect(obj.contains("pattern"));
     try testing.expect(grammar_types.isReservedEventKey("pattern"));
     for (obj.keys()) |k| try testing.expect(grammar_types.isReservedEventKey(k));

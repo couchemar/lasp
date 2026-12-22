@@ -1433,3 +1433,86 @@ Feature: parse output framing
       add
       """
     And stderr is empty
+  Scenario: a grammar with block delimiters marks the nested event with block_start
+    Given a file "grammar.toml" with:
+      """
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$name:IDENTIFIER", "("]
+      [blocks]
+      open = "{"
+      close = "}"
+      """
+    When I run "parse - -g grammar.toml --jsonl" with stdin:
+      """
+      fn a(x) { fn b(y) }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 0.56, "col": 0, "name": "a" }
+      { "type": "function", "start": 10, "end": 15, "line": 1, "confidence": 0.56, "col": 10, "block_start": 8, "name": "b" }
+      """
+    And stderr is empty
+  Scenario: a capture named block_end is an ordinary capture
+    Given a file "grammar.toml" with:
+      """
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$block_end:IDENTIFIER", "("]
+      """
+    When I run "parse - -g grammar.toml --jsonl" with stdin:
+      """
+      fn a(x)
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 0.56, "col": 0, "block_end": "a" }
+      """
+    And stderr is empty
+  Scenario: a stated blocks indentation key has no effect on the output
+    Given a file "grammar.toml" with:
+      """
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$name:IDENTIFIER", "("]
+      [blocks]
+      open = "{"
+      close = "}"
+      indentation = true
+      """
+    When I run "parse - -g grammar.toml --jsonl" with stdin:
+      """
+      fn a(x) { fn b(y) }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 0.56, "col": 0, "name": "a" }
+      { "type": "function", "start": 10, "end": 15, "line": 1, "confidence": 0.56, "col": 10, "block_start": 8, "name": "b" }
+      """
+    And stderr is empty
+  Scenario: a stated weights block key has no effect on the output
+    Given a file "grammar.toml" with:
+      """
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$name:IDENTIFIER", "("]
+      [blocks]
+      open = "{"
+      close = "}"
+      [weights]
+      block = 0.9
+      """
+    When I run "parse - -g grammar.toml --jsonl" with stdin:
+      """
+      fn a(x) { fn b(y) }
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 0.56, "col": 0, "name": "a" }
+      { "type": "function", "start": 10, "end": 15, "line": 1, "confidence": 0.56, "col": 10, "block_start": 8, "name": "b" }
+      """
+    And stderr is empty

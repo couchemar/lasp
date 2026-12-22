@@ -532,3 +532,20 @@ Feature: query results
       { "events": [ { "type": "bx", "start": 2, "end": 5, "line": 1, "confidence": 1.00, "col": 2 } ] }
       """
     And stderr is empty
+  Scenario: query selects an event by a capture named block_end
+    Given a file "grammar.toml" with:
+      """
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$block_end:IDENTIFIER", "("]
+      """
+    When I run "query function[block_end=\"a\"] - -g grammar.toml --jsonl" with stdin:
+      """
+      fn a(x)
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 0.56, "col": 0, "block_end": "a" }
+      """
+    And stderr is empty

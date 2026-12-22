@@ -33,7 +33,6 @@ pub const EvidenceWeights = struct {
     keyword: f32 = schema.defaultScalar(f32, schema.weights, "keyword"),
     identifier: f32 = schema.defaultScalar(f32, schema.weights, "identifier"),
     symbol: f32 = schema.defaultScalar(f32, schema.weights, "symbol"),
-    block: f32 = schema.defaultScalar(f32, schema.weights, "block"),
     relaxed_keyword: f32 = schema.defaultScalar(f32, schema.weights, "relaxed_keyword"),
 };
 
@@ -203,7 +202,6 @@ pub const EmbedSpec = struct {
 pub const BlockConfig = struct {
     open: ?[]const u8 = null,
     close: ?[]const u8 = null,
-    indentation: bool = schema.defaultScalar(bool, schema.blocks, "indentation"),
 };
 
 pub const CommentConfig = types.CommentConfig;
@@ -936,7 +934,6 @@ fn parseBlocksSection(ctx: LoadCtx, root: Node) GrammarError!BlockConfig {
         if (try ctx.read(?[]const u8, blocks_table, schema.blocks, "close")) |v| {
             if (v.len > 0) blocks.close = try ctx.allocator.dupe(u8, v);
         }
-        blocks.indentation = try ctx.read(bool, blocks_table, schema.blocks, "indentation");
     }
     return blocks;
 }

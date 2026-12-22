@@ -2105,7 +2105,6 @@ test "property: custom weights flow through to confidence" {
                 .keyword = custom_keyword_weight,
                 .identifier = 0.2,
                 .symbol = 0.2,
-                .block = 0.3,
                 .relaxed_keyword = 0.1,
             };
             const custom_result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = patterns, .vocab = null, .blocks = .{}, .weights = custom_weights, .resemble = false, .collect_alternatives = false }, alloc);
@@ -2180,7 +2179,6 @@ test "parse: custom weights produce different confidence than defaults for same 
         .keyword = 0.8,
         .identifier = 0.2,
         .symbol = 0.2,
-        .block = 0.3,
         .relaxed_keyword = 0.1,
     };
     const custom_result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = patterns, .vocab = null, .blocks = .{}, .weights = custom_weights, .resemble = false, .collect_alternatives = false }, alloc);
@@ -6485,7 +6483,6 @@ fn expectEventsEqual(a: []const StructuralEvent, b: []const StructuralEvent) !vo
         try testing.expectEqual(x.col, y.col);
         try testing.expectEqual(x.confidence, y.confidence);
         try testing.expectEqual(x.block_start, y.block_start);
-        try testing.expectEqual(x.block_end, y.block_end);
         try expectCapturesEqual(x.captures, y.captures);
         try testing.expectEqual(x.int_fields.len, y.int_fields.len);
         for (x.int_fields, y.int_fields) |p, q| {

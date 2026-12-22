@@ -838,14 +838,13 @@ Each key of `[keywords]` is a category name you choose; its list of words tokeni
 
 ### Blocks (`[blocks]`)
 
-`[blocks]` declares block delimiters, or `indentation = true` for indentation-based languages (generated from the grammar key table):
+`[blocks]` declares block delimiters (generated from the grammar key table):
 
 <!-- generated:keys blocks -->
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `open` | string | - | Block opening delimiter; empty means absent. |
 | `close` | string | - | Block closing delimiter; empty means absent. |
-| `indentation` | boolean | `false` | Indentation-based blocks. |
 <!-- /generated:keys -->
 
 The keys of `[[patterns]]` (generated from the grammar key table):
@@ -1018,7 +1017,6 @@ Override evidence weights per language:
 keyword = 0.6
 identifier = 0.2
 symbol = 0.15
-block = 0.3
 relaxed_keyword = 0.1
 ```
 
@@ -1032,7 +1030,6 @@ The keys of `[weights]` (generated from the grammar key table):
 | `keyword` | number | `0.5` | Weight of a matched keyword. |
 | `identifier` | number | `0.2` | Weight of a matched identifier. |
 | `symbol` | number | `0.2` | Weight of a matched symbol, operator or custom kind. |
-| `block` | number | `0.3` | Weight of a block. |
 | `relaxed_keyword` | number | `0.1` | Weight of an identifier accepted for a keyword. |
 <!-- /generated:keys -->
 
@@ -1147,7 +1144,7 @@ suffix = "!?"
 
 Attaches separator/suffix span behavior to a bare capture (the removed `$field:KIND(sep=...)` form). `field` must name a capture; one table per field; at least one of `separator`/`suffix` (1–8 bytes).
 ### Reserved field names
-A capture name (`$name:KIND`), an integer field name (`[[patterns.count]]` or `[[patterns.extent]]` `field`) or a leading comment field (`[[patterns.leading_comment]]` `field`) must not equal a key LASP writes into an event object itself: `type`, `start`, `end`, `line`, `col`, `confidence`, `partial`, `matched`, `total`, `unclosed`, `pattern`, `block_start`, `block_end`, `alternatives`, `source`, `resembled_kind`, `membership`, `file`, `grammar`, `language`. Such a name would produce a duplicate JSON key, so the grammar fails to load with `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (captures) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count, extent and leading comment fields).
+A capture name (`$name:KIND`), an integer field name (`[[patterns.count]]` or `[[patterns.extent]]` `field`) or a leading comment field (`[[patterns.leading_comment]]` `field`) must not equal a key LASP writes into an event object itself: `type`, `start`, `end`, `line`, `col`, `confidence`, `partial`, `matched`, `total`, `unclosed`, `pattern`, `block_start`, `alternatives`, `source`, `resembled_kind`, `membership`, `file`, `grammar`, `language`. Such a name would produce a duplicate JSON key, so the grammar fails to load with `error: invalid capture name '<name>': reserved for an event field: <grammar path>` (captures) or `error: invalid field name '<name>': reserved for an event field: <grammar path>` (count, extent and leading comment fields).
 
 ### Bracket pairs (`[brackets]`)
 
@@ -1249,7 +1246,7 @@ close = "}"
 - **Terminator mode** (`terminator`, optional `at_column`): extent = end of the first token byte-equal to `terminator`, restricted to 0-based `at_column` when supplied; none found ⇒ EOF.
 - **Captured terminator** (`terminator_capture = "<capture>"`, optional `at_column`): like terminator mode, but the delimiter text is the event's captured value (a heredoc `<<'PY' … PY`). Exclusive with `terminator`; the name must be a capture of the pattern. An absent capture, or one that never occurs, makes the extent unclosed (it reaches EOF).
 - **Embed tables** (`[[patterns.embed]]`): `label = "<capture>"` and/or `from = "next_line" | "end"`, on a pattern with an extent. The embedded Interior runs from the match end (`end`) or the next line's start (`next_line`) to the start of the extent's closing delimiter; an unclosed extent has no Interior. `label` must name a capture. An embed table never changes `parse`/`query` output.
-- Output: bare JSON integer (never quoted), queryable with numeric conditions (`[body>100]`), `--names-only` prints the first string capture and falls back to this integer only when the event has no string capture; `block_end` stays `null` (extent is the single region-end answer).
+- Output: bare JSON integer (never quoted), queryable with numeric conditions (`[body>100]`), `--names-only` prints the first string capture and falls back to this integer only when the event has no string capture.
 - **Unclosed extents**: an event whose extent ran to EOF (no close, no `open` after the match, or no terminator) also carries `"unclosed": true`, printed after the partial keys and before captures. Closed events have no `unclosed` key at all, so the output stays byte-identical for them. The field is queryable (`[unclosed="true"]`), printable (`--field unclosed`, `--format '{unclosed}'`), and never set on `--alternatives` entries. The extent field of an unclosed event keeps its value: it stays the source length (EOF), so `unclosed` is the only signal that the region did not close.
 - Validation: mode conflict (`terminator` with `open`/`close`: `cannot combine terminator with open/close`; `terminator_capture` with either: `cannot combine terminator_capture with terminator or open/close`) / missing mode / half-balanced / `field` empty or >64 bytes / delimiter empty or >8 bytes / `at_column` without terminator or outside 0–65535 / field collision with captures·counts / >1 table per pattern — each a load-time grammar error.
 - No extent table ⇒ byte-identical output.

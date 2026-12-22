@@ -508,7 +508,7 @@ fn writeEmbedTable(w: anytype, pattern: Pattern) !void {
 }
 
 fn writeBlocksSection(w: anytype, grammar: Grammar) !void {
-    if (grammar.blocks.open != null or grammar.blocks.close != null or grammar.blocks.indentation) {
+    if (grammar.blocks.open != null or grammar.blocks.close != null) {
         try w.writeAll("[blocks]\n");
         if (grammar.blocks.open) |open| {
             try w.writeAll("open = \"");
@@ -519,9 +519,6 @@ fn writeBlocksSection(w: anytype, grammar: Grammar) !void {
             try w.writeAll("close = \"");
             try writeTomlEscaped(w, close);
             try w.writeAll("\"\n");
-        }
-        if (grammar.blocks.indentation) {
-            try w.writeAll("indentation = true\n");
         }
     }
 }
@@ -585,7 +582,6 @@ fn writeWeightsSection(w: anytype, grammar: Grammar) !void {
     if (wts.keyword != defaults.keyword or
         wts.identifier != defaults.identifier or
         wts.symbol != defaults.symbol or
-        wts.block != defaults.block or
         wts.relaxed_keyword != defaults.relaxed_keyword)
     {
         try w.writeAll("\n[weights]\n");
@@ -597,9 +593,6 @@ fn writeWeightsSection(w: anytype, grammar: Grammar) !void {
         }
         if (wts.symbol != defaults.symbol) {
             try w.print("symbol = {d}\n", .{wts.symbol});
-        }
-        if (wts.block != defaults.block) {
-            try w.print("block = {d}\n", .{wts.block});
         }
         if (wts.relaxed_keyword != defaults.relaxed_keyword) {
             try w.print("relaxed_keyword = {d}\n", .{wts.relaxed_keyword});

@@ -110,10 +110,9 @@ const rows = [_]Row{
     .{ .table = "patterns.leading_comment", .key = "field", .order = 2, .snippet = plain_pattern ++ "\n[[patterns.leading_comment]]\nkind = \"line\"\nfield = 1\n", .expected = error.InvalidLeadingComment },
     .{ .table = "patterns.leading_comment", .key = "join", .order = 3, .snippet = plain_pattern ++ "\n[[patterns.leading_comment]]\nkind = \"line\"\nfield = \"doc\"\njoin = 1\n", .expected = error.InvalidLeadingComment },
 
-    // [blocks]: open, close, indentation.
+    // [blocks]: open, close.
     .{ .table = "blocks", .key = "open", .order = 1, .snippet = "[blocks]\nopen = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[blocks] open", .expected = .string } },
     .{ .table = "blocks", .key = "close", .order = 2, .snippet = "[blocks]\nclose = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[blocks] close", .expected = .string } },
-    .{ .table = "blocks", .key = "indentation", .order = 3, .snippet = "[blocks]\nindentation = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[blocks] indentation", .expected = .boolean } },
 
     // [comments]: line, block_open, block_close.
     .{ .table = "comments", .key = "line", .order = 1, .snippet = "[comments]\nline = \"x\"\n\n" ++ plain_pattern, .expected = error.InvalidCommentLineType },
@@ -121,12 +120,11 @@ const rows = [_]Row{
     .{ .table = "comments", .key = "block_open", .order = 3, .snippet = "[comments]\nblock_open = 1\nblock_close = \"*/\"\n\n" ++ plain_pattern, .expected = error.InvalidCommentBlockType },
     .{ .table = "comments", .key = "block_close", .order = 4, .snippet = "[comments]\nblock_open = \"/*\"\nblock_close = 1\n\n" ++ plain_pattern, .expected = error.InvalidCommentBlockType },
 
-    // [weights]: keyword, identifier, symbol, block, relaxed_keyword.
+    // [weights]: keyword, identifier, symbol, relaxed_keyword.
     .{ .table = "weights", .key = "keyword", .order = 1, .snippet = "[weights]\nkeyword = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
     .{ .table = "weights", .key = "identifier", .order = 2, .snippet = "[weights]\nidentifier = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
     .{ .table = "weights", .key = "symbol", .order = 3, .snippet = "[weights]\nsymbol = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
-    .{ .table = "weights", .key = "block", .order = 4, .snippet = "[weights]\nblock = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
-    .{ .table = "weights", .key = "relaxed_keyword", .order = 5, .snippet = "[weights]\nrelaxed_keyword = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
+    .{ .table = "weights", .key = "relaxed_keyword", .order = 4, .snippet = "[weights]\nrelaxed_keyword = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
 
     // The 9 presence (`has`) checks: patterns.capture separator/suffix,
     // patterns.extent open/close/terminator/terminator_capture/at_column,
@@ -179,7 +177,7 @@ test "grammar keys: every Key literal and presence check" {
             return err;
         };
     }
-    try testing.expectEqual(@as(usize, 63), typed);
+    try testing.expectEqual(@as(usize, 61), typed);
     try testing.expectEqual(@as(usize, 9), presence);
 }
 
@@ -232,7 +230,7 @@ const order_cases = [_]OrderCase{
     .{ .table = "patterns.constraints", .first = "type", .second = "depth", .snippet = plain_pattern ++ "\n[[patterns.constraints]]\ntype = \"bad\"\ndepth = \"x\"\nvalues = [\"x\"]\n", .expected = error.InvalidConstraintType },
     .{ .table = "patterns.extent", .first = "terminator", .second = "at_column", .snippet = plain_pattern ++ "\n[[patterns.extent]]\nfield = \"body\"\nterminator = 1\nat_column = \"x\"\n", .expected = error.InvalidExtentDelimiter },
     .{ .table = "patterns.embed", .first = "label", .second = "from", .snippet = plain_pattern ++ plain_extent ++ "\n[[patterns.embed]]\nlabel = 1\nfrom = 1\n", .expected = error.WrongValueType, .diag = .{ .path = "patterns[].embed.label", .expected = .string } },
-    .{ .table = "blocks", .first = "open", .second = "indentation", .snippet = "[blocks]\nopen = 1\nindentation = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[blocks] open", .expected = .string } },
+    .{ .table = "blocks", .first = "open", .second = "close", .snippet = "[blocks]\nopen = 1\nclose = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[blocks] open", .expected = .string } },
     .{ .table = "comments", .first = "line", .second = "block_open", .snippet = "[comments]\nline = \"x\"\nblock_open = 1\nblock_close = \"*/\"\n\n" ++ plain_pattern, .expected = error.InvalidCommentLineType },
     .{ .table = "weights", .first = "keyword", .second = "relaxed_keyword", .snippet = "[weights]\nkeyword = -1.0\nrelaxed_keyword = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
 };
@@ -302,7 +300,7 @@ test "grammar keys: the Schema_Table key set equals the inventory for the covere
         }
     }
     try testing.expectEqual(covered, schema_rows);
-    try testing.expectEqual(@as(usize, 63), schema_rows);
+    try testing.expectEqual(@as(usize, 61), schema_rows);
 }
 
 test "grammar keys: LoadCtx.key equals the literal each row replaced" {

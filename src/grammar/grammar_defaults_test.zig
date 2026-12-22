@@ -28,10 +28,8 @@ const expected = [_]Expected{
     .{ .table = "weights", .key = "keyword", .want = .{ .number = 0.5 } },
     .{ .table = "weights", .key = "identifier", .want = .{ .number = 0.2 } },
     .{ .table = "weights", .key = "symbol", .want = .{ .number = 0.2 } },
-    .{ .table = "weights", .key = "block", .want = .{ .number = 0.3 } },
     .{ .table = "weights", .key = "relaxed_keyword", .want = .{ .number = 0.1 } },
     .{ .table = "patterns", .key = "prior", .want = .{ .number = 1.0 } },
-    .{ .table = "blocks", .key = "indentation", .want = .{ .boolean = false } },
     .{ .table = "patterns.embed", .key = "from", .want = .{ .string = "next_line" } },
     .{ .table = "patterns.leading_comment", .key = "join", .want = .{ .string = "\n" } },
     .{ .table = "patterns.count", .key = "nest", .want = .{ .string = "none" } },
@@ -129,14 +127,11 @@ test "row defaults: struct defaults and the loaded empty grammar equal the pinne
     try testing.expectEqual(@as(f32, 0.5), w.keyword);
     try testing.expectEqual(@as(f32, 0.2), w.identifier);
     try testing.expectEqual(@as(f32, 0.2), w.symbol);
-    try testing.expectEqual(@as(f32, 0.3), w.block);
     try testing.expectEqual(@as(f32, 0.1), w.relaxed_keyword);
     try testing.expectEqual(w, g.weights);
     try testing.expectEqual(@as(f32, 1.0), (loader.Pattern{ .type_name = "t", .sequence = &.{}, .captures = &.{} }).prior);
     try testing.expectEqual(@as(f32, 1.0), g.patterns[0].prior);
     try testing.expectEqual(loader.EmbedFrom.next_line, (loader.EmbedSpec{}).from);
-    try testing.expect(!(loader.BlockConfig{}).indentation);
-    try testing.expect(!g.blocks.indentation);
     try testing.expect(g.blocks.open == null and g.blocks.close == null);
     try testing.expect(g.language == null and !g.prose_role);
     try testing.expectEqual(@as(usize, 0), g.extensions.len);
@@ -264,11 +259,9 @@ const samples = [_]Sample{
     .{ .table = "weights", .key = "keyword", .toml = "[weights]\nkeyword = 0.9\n", .stated = &.{.{ .key = "keyword", .want = "0.9" }} },
     .{ .table = "weights", .key = "identifier", .toml = "[weights]\nidentifier = 0.9\n", .stated = &.{.{ .key = "identifier", .want = "0.9" }} },
     .{ .table = "weights", .key = "symbol", .toml = "[weights]\nsymbol = 0.9\n", .stated = &.{.{ .key = "symbol", .want = "0.9" }} },
-    .{ .table = "weights", .key = "block", .toml = "[weights]\nblock = 0.9\n", .stated = &.{.{ .key = "block", .want = "0.9" }} },
     .{ .table = "weights", .key = "relaxed_keyword", .toml = "[weights]\nrelaxed_keyword = 0.9\n", .stated = &.{.{ .key = "relaxed_keyword", .want = "0.9" }} },
     .{ .table = "blocks", .key = "open", .toml = "[blocks]\nopen = \"{\"\n", .stated = &.{.{ .key = "open", .want = "{" }} },
     .{ .table = "blocks", .key = "close", .toml = "[blocks]\nclose = \"}\"\n", .stated = &.{.{ .key = "close", .want = "}" }} },
-    .{ .table = "blocks", .key = "indentation", .toml = "[blocks]\nindentation = true\n", .stated = &.{.{ .key = "indentation", .want = "true" }} },
     .{ .table = "language", .key = "name", .toml = "[language]\nname = \"x\"\n", .stated = &.{.{ .key = "name", .want = "x" }} },
     .{ .table = "language", .key = "extensions", .toml = "[language]\nextensions = [\".x\"]\n", .stated = &.{.{ .key = "extensions", .want = ".x" }} },
     .{ .table = "language", .key = "role", .toml = "[language]\nrole = \"prose\"\n", .stated = &.{.{ .key = "role", .want = "prose" }} },
@@ -296,7 +289,6 @@ fn effective(a: std.mem.Allocator, g: loader.Grammar, table: []const u8, key: []
     if (eq(u8, table, "blocks")) {
         if (eq(u8, key, "open")) return g.blocks.open orelse "-";
         if (eq(u8, key, "close")) return g.blocks.close orelse "-";
-        if (eq(u8, key, "indentation")) return if (g.blocks.indentation) "true" else "false";
     }
     if (eq(u8, table, "language")) {
         if (eq(u8, key, "name")) return g.language orelse "-";

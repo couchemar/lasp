@@ -103,7 +103,7 @@ nest = "all"
 open = "{"
 close = "}"
 ```
-or `indentation = true` for indentation-based languages. Empty-string delimiters are treated as absent.
+Empty-string delimiters are treated as absent.
 
 ## Comments Section
 Syntax is in `AGENT_USAGE.md`. Rules not repeated there:

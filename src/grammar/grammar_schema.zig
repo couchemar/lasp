@@ -81,7 +81,7 @@ pub const root = Table{ .id = "root", .header = "(top level)", .keys = &.{
     .{ .name = "tokens", .path = "tokens", .kind = .table, .doc = "The token vocabulary; absent means the c_family Preset.", .default = .preset, .merge = .extend },
     .{ .name = "brackets", .path = "brackets", .kind = .table, .doc = "Bracket pairs a count or extent table can nest; absent means the Preset `[brackets]`.", .default = .preset, .merge = .extend },
     .{ .name = "patterns", .path = "patterns", .kind = .table_array, .doc = "The structural patterns; at least one is required.", .missing = "MissingPatterns" },
-    .{ .name = "blocks", .path = "blocks", .kind = .table, .doc = "Block delimiters or indentation blocks." },
+    .{ .name = "blocks", .path = "blocks", .kind = .table, .doc = "Block delimiters." },
     .{ .name = "comments", .path = "comments", .kind = .table, .doc = "Comment syntax; absent means the Preset `[comments]`.", .default = .preset, .merge = .replace },
     .{ .name = "weights", .path = "weights", .kind = .table, .doc = "Evidence weights for confidence scoring." },
 } };
@@ -174,7 +174,6 @@ pub const patterns_leading_comment = Table{ .id = "patterns.leading_comment", .h
 pub const blocks = Table{ .id = "blocks", .header = "[blocks]", .keys = &.{
     .{ .name = "open", .path = "[blocks] open", .kind = .string, .doc = "Block opening delimiter; empty means absent." },
     .{ .name = "close", .path = "[blocks] close", .kind = .string, .doc = "Block closing delimiter; empty means absent." },
-    .{ .name = "indentation", .path = "[blocks] indentation", .kind = .boolean, .doc = "Indentation-based blocks.", .default = .{ .boolean = false } },
 } };
 
 pub const comments = Table{ .id = "comments", .header = "[comments]", .keys = &.{
@@ -188,7 +187,6 @@ pub const weights = Table{ .id = "weights", .header = "[weights]", .keys = &.{
     .{ .name = "keyword", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of a matched keyword.", .default = .{ .number = 0.5 } },
     .{ .name = "identifier", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of a matched identifier.", .default = .{ .number = 0.2 } },
     .{ .name = "symbol", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of a matched symbol, operator or custom kind.", .default = .{ .number = 0.2 } },
-    .{ .name = "block", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of a block.", .default = .{ .number = 0.3 } },
     .{ .name = "relaxed_keyword", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of an identifier accepted for a keyword.", .default = .{ .number = 0.1 } },
 } };
 

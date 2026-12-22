@@ -1187,7 +1187,6 @@ test "preservation: no blocks section returns null defaults" {
 
     try testing.expect(grammar.blocks.open == null);
     try testing.expect(grammar.blocks.close == null);
-    try testing.expect(grammar.blocks.indentation == false);
 }
 
 // Concrete preservation test: missing [[patterns]] still returns error
@@ -1207,24 +1206,24 @@ test "preservation: missing patterns still returns MissingPatterns" {
     try testing.expectError(error.MissingPatterns, result);
 }
 
-// Concrete preservation test: indentation-only blocks
-test "preservation: indentation-only blocks with null delimiters" {
-    const source =
-        \\[[patterns]]
-        \\type = "function"
-        \\sequence = ["def", "$name:IDENTIFIER", "("]
-        \\
-        \\[blocks]
-        \\indentation = true
-    ;
-
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const grammar = try parseGrammar(source, arena.allocator());
-
-    try testing.expect(grammar.blocks.open == null);
-    try testing.expect(grammar.blocks.close == null);
-    try testing.expect(grammar.blocks.indentation == true);
+// Keys the schema no longer names are ignored, whatever their value.
+test "unknown keys: blocks indentation and weights block load and have no effect" {
+    const extras = [_][]const u8{
+        "[blocks]\nindentation = true\n",
+        "[blocks]\nindentation = 1\n",
+        "[weights]\nblock = 0.9\n",
+        "[weights]\nblock = -0.5\n",
+        "[weights]\nblock = \"x\"\n",
+    };
+    for (extras) |extra| {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        const source = try std.fmt.allocPrint(arena.allocator(), "[[patterns]]\ntype = \"function\"\nsequence = [\"def\", \"$name:IDENTIFIER\", \"(\"]\n\n{s}", .{extra});
+        const grammar = try parseGrammar(source, arena.allocator());
+        try testing.expect(grammar.blocks.open == null);
+        try testing.expect(grammar.blocks.close == null);
+        try testing.expectEqual(EvidenceWeights{}, grammar.weights);
+    }
 }
 
 // Property-based test: non-empty delimiters are always preserved
@@ -1444,7 +1443,7 @@ test "property: weight parsing with defaults" {
     const tuple_gen = comptime gen.tuple2(
         u8,
         u8,
-        gen.intRange(u8, 0, 31),
+        gen.intRange(u8, 0, 15),
         gen.intRange(u8, 0, 100),
     );
 
@@ -1458,8 +1457,8 @@ test "property: weight parsing with defaults" {
             const pct = vals[1];
             const weight_val: f32 = @as(f32, @floatFromInt(pct)) / 100.0;
 
-            const keys = [_][]const u8{ "keyword", "identifier", "symbol", "block", "relaxed_keyword" };
-            const defaults = [_]f32{ 0.5, 0.2, 0.2, 0.3, 0.1 };
+            const keys = [_][]const u8{ "keyword", "identifier", "symbol", "relaxed_keyword" };
+            const defaults = [_]f32{ 0.5, 0.2, 0.2, 0.1 };
 
             // Build TOML with a [weights] section containing only selected keys
             var aw: std.Io.Writer.Allocating = .init(alloc);
@@ -1467,7 +1466,7 @@ test "property: weight parsing with defaults" {
             try w.writeAll("[[patterns]]\ntype = \"test\"\nsequence = [\"identifier\", \"(\"]\n\n");
 
             var has_any = false;
-            for (0..5) |i| {
+            for (0..4) |i| {
                 if (bitmask & (@as(u8, 1) << @intCast(i)) != 0) {
                     if (!has_any) {
                         try w.writeAll("[weights]\n");
@@ -1485,11 +1484,10 @@ test "property: weight parsing with defaults" {
                 grammar.weights.keyword,
                 grammar.weights.identifier,
                 grammar.weights.symbol,
-                grammar.weights.block,
                 grammar.weights.relaxed_keyword,
             };
 
-            for (0..5) |i| {
+            for (0..4) |i| {
                 if (bitmask & (@as(u8, 1) << @intCast(i)) != 0) {
                     // Specified key: should have custom value
                     try testing.expectApproxEqAbs(weight_val, parsed_vals[i], 0.01);
@@ -1505,11 +1503,11 @@ test "property: weight parsing with defaults" {
 // Feature: probabilistic-confidence-scoring, Property 10: Negative weight rejection
 // **Validates: Requirements 5.5**
 test "property: negative weight rejection" {
-    // Generate a random key index (0-4) and a random negative percentage (1-100)
+    // Generate a random key index (0-3) and a random negative percentage (1-100)
     const tuple_gen = comptime gen.tuple2(
         u8,
         u8,
-        gen.intRange(u8, 0, 4),
+        gen.intRange(u8, 0, 3),
         gen.intRange(u8, 1, 100),
     );
 
@@ -1523,7 +1521,7 @@ test "property: negative weight rejection" {
             const pct = vals[1];
             const neg_val: f32 = -@as(f32, @floatFromInt(pct)) / 100.0;
 
-            const keys = [_][]const u8{ "keyword", "identifier", "symbol", "block", "relaxed_keyword" };
+            const keys = [_][]const u8{ "keyword", "identifier", "symbol", "relaxed_keyword" };
 
             // Build TOML with a negative weight value
             var aw: std.Io.Writer.Allocating = .init(alloc);
@@ -1541,7 +1539,7 @@ test "property: negative weight rejection" {
 // Feature: probabilistic-confidence-scoring, Property 11: Grammar TOML round-trip with weights
 // **Validates: Requirements 5.6**
 test "property: grammar TOML round-trip with weights" {
-    // Generate 5 random percentage values (0-100) for each weight key
+    // Generate random percentage values (0-100) for the weight keys
     const tuple_gen = comptime gen.tuple3(
         u8,
         u8,
@@ -1557,12 +1555,11 @@ test "property: grammar TOML round-trip with weights" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            // Use the 3 generated values to derive 5 weight values
+            // Use the 3 generated values to derive 4 weight values
             const w_keyword: f32 = @as(f32, @floatFromInt(vals[0])) / 100.0;
             const w_identifier: f32 = @as(f32, @floatFromInt(vals[1])) / 100.0;
             const w_symbol: f32 = @as(f32, @floatFromInt(vals[2])) / 100.0;
-            // Derive block and relaxed_keyword from combinations
-            const w_block: f32 = @as(f32, @floatFromInt((vals[0] +% vals[1]) % 101)) / 100.0;
+            // Derive relaxed_keyword from a combination
             const w_relaxed: f32 = @as(f32, @floatFromInt((vals[1] +% vals[2]) % 101)) / 100.0;
 
             const original = Grammar{
@@ -1584,7 +1581,6 @@ test "property: grammar TOML round-trip with weights" {
                     .keyword = w_keyword,
                     .identifier = w_identifier,
                     .symbol = w_symbol,
-                    .block = w_block,
                     .relaxed_keyword = w_relaxed,
                 },
                 .comments = presetComments(),
@@ -1598,7 +1594,6 @@ test "property: grammar TOML round-trip with weights" {
             try testing.expectApproxEqAbs(w_keyword, parsed.weights.keyword, 0.01);
             try testing.expectApproxEqAbs(w_identifier, parsed.weights.identifier, 0.01);
             try testing.expectApproxEqAbs(w_symbol, parsed.weights.symbol, 0.01);
-            try testing.expectApproxEqAbs(w_block, parsed.weights.block, 0.01);
             try testing.expectApproxEqAbs(w_relaxed, parsed.weights.relaxed_keyword, 0.01);
         }
     }.prop, .{ .num_runs = 100 });
@@ -1625,7 +1620,6 @@ test "parseGrammar: partial weight spec uses defaults for omitted keys" {
     // others use defaults
     try testing.expectApproxEqAbs(@as(f32, 0.2), grammar.weights.identifier, 0.001);
     try testing.expectApproxEqAbs(@as(f32, 0.2), grammar.weights.symbol, 0.001);
-    try testing.expectApproxEqAbs(@as(f32, 0.3), grammar.weights.block, 0.001);
     try testing.expectApproxEqAbs(@as(f32, 0.1), grammar.weights.relaxed_keyword, 0.001);
 }
 
@@ -1668,7 +1662,6 @@ test "parseGrammar: round-trip with all weight fields" {
             .keyword = 0.7,
             .identifier = 0.3,
             .symbol = 0.15,
-            .block = 0.4,
             .relaxed_keyword = 0.05,
         },
         .comments = presetComments(),
@@ -1680,7 +1673,6 @@ test "parseGrammar: round-trip with all weight fields" {
     try testing.expectApproxEqAbs(@as(f32, 0.7), parsed.weights.keyword, 0.01);
     try testing.expectApproxEqAbs(@as(f32, 0.3), parsed.weights.identifier, 0.01);
     try testing.expectApproxEqAbs(@as(f32, 0.15), parsed.weights.symbol, 0.01);
-    try testing.expectApproxEqAbs(@as(f32, 0.4), parsed.weights.block, 0.01);
     try testing.expectApproxEqAbs(@as(f32, 0.05), parsed.weights.relaxed_keyword, 0.01);
 }
 
@@ -1699,7 +1691,6 @@ test "parseGrammar: omitted weights section uses all defaults" {
     try testing.expectApproxEqAbs(defaults.keyword, grammar.weights.keyword, 0.001);
     try testing.expectApproxEqAbs(defaults.identifier, grammar.weights.identifier, 0.001);
     try testing.expectApproxEqAbs(defaults.symbol, grammar.weights.symbol, 0.001);
-    try testing.expectApproxEqAbs(defaults.block, grammar.weights.block, 0.001);
     try testing.expectApproxEqAbs(defaults.relaxed_keyword, grammar.weights.relaxed_keyword, 0.001);
 }
 
@@ -4858,7 +4849,7 @@ test "characterize: omitted optional keys load as before" {
     try testing.expectEqual(@as(usize, 0), g.extensions.len);
     try testing.expectEqual(@as(usize, 0), input.keyword_categories.len);
     try testing.expectEqual(@as(usize, 0), g.keyword_table.len);
-    try testing.expect(g.blocks.open == null and g.blocks.close == null and !g.blocks.indentation);
+    try testing.expect(g.blocks.open == null and g.blocks.close == null);
     try testing.expect(input.declared.kinds.len == 0 and input.declared.preset_name == null);
     try testing.expectEqual((EvidenceWeights{}).keyword, g.weights.keyword);
     try testing.expectEqual((EvidenceWeights{}).relaxed_keyword, g.weights.relaxed_keyword);
@@ -4882,7 +4873,7 @@ test "characterize: omitted keys inside present sections load as before" {
     // [blocks] with only open.
     const g2 = try parseGrammar("[blocks]\nopen = \"{\"\n" ++ plain_pat, a);
     try testing.expectEqualStrings("{", g2.blocks.open.?);
-    try testing.expect(g2.blocks.close == null and !g2.blocks.indentation);
+    try testing.expect(g2.blocks.close == null);
     // Empty [comments] overrides the default with no recognition.
     const g3 = try parseGrammar("[comments]\n" ++ plain_pat, a);
     try testing.expectEqual(@as(usize, 0), g3.comments.line_prefixes.len);
@@ -4922,7 +4913,6 @@ test "characterize: guarded rows keep their variant (extensions, comments, weigh
     try expectLoadErrorWith(error.InvalidWeightValue, "[weights]\nkeyword = \"x\"\n\n", plain_pat, "");
     try expectLoadErrorWith(error.InvalidWeightValue, "[weights]\nidentifier = true\n\n", plain_pat, "");
     try expectLoadErrorWith(error.InvalidWeightValue, "[weights]\nsymbol = -1\n\n", plain_pat, "");
-    try expectLoadErrorWith(error.InvalidWeightValue, "[weights]\nblock = -0.5\n\n", plain_pat, "");
     try expectLoadErrorWith(error.InvalidWeightValue, "[weights]\nrelaxed_keyword = [1]\n\n", plain_pat, "");
     // Row 21: prior.
     try expectLoadErrorWith(error.InvalidPriorValue, "", plain_pat, "prior = \"x\"\n");
@@ -5042,7 +5032,6 @@ const typed_sites = [_]TypedSite{
     .{ .pre = "", .key = "tokens", .post = plain_pat, .expected = .table, .path = "tokens", .valid = "{ ident = { one_of = \"a-z\" } }" },
     .{ .pre = "", .key = "blocks", .post = plain_pat, .expected = .table, .path = "blocks", .valid = "{ open = \"{\", close = \"}\" }" },
     .{ .pre = "[blocks]\n", .key = "open", .post = plain_pat, .expected = .string, .path = "[blocks] open", .valid = "\"{\"" },
-    .{ .pre = "[blocks]\n", .key = "indentation", .post = plain_pat, .expected = .boolean, .path = "[blocks] indentation", .valid = "true" },
     .{ .pre = "", .key = "comments", .post = plain_pat, .expected = .table, .path = "comments", .valid = "{ line = [\"#\"] }" },
     .{ .pre = "", .key = "weights", .post = plain_pat, .expected = .table, .path = "weights", .valid = "{ keyword = 0.5 }" },
     .{ .pre = "[weights]\n", .key = "keyword", .post = plain_pat, .expected = .number, .path = "", .valid = "0.5" },
@@ -5331,6 +5320,22 @@ test "parseGrammar: a count, extent or capture named pattern is rejected" {
         \\sequence = ["fn", "$pattern:IDENTIFIER"]
     ;
     try testing.expectError(error.ReservedCaptureName, parseGrammar(capture_src, arena.allocator()));
+}
+test "parseGrammar: a capture, count, extent or leading-comment field named block_end loads" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const types = @import("types.zig");
+    try testing.expect(!types.isReservedEventKey("block_end"));
+    try testing.expect(types.isReservedEventKey("block_start"));
+    const capture = try parseGrammar("[[patterns]]\ntype = \"fn\"\nsequence = [\"fn\", \"$block_end:IDENTIFIER\"]\n", a);
+    try testing.expectEqualStrings("block_end", capture.patterns[0].captures[0].field_name);
+    const count = try parseGrammar(plain_pat ++ "\n[[patterns.count]]\nfield = \"block_end\"\nopen = \"(\"\nclose = \")\"\nseparator = \",\"\n", a);
+    try testing.expectEqual(@as(usize, 1), count.patterns[0].count_specs.len);
+    const extent = try parseGrammar(plain_pat ++ "\n[[patterns.extent]]\nfield = \"block_end\"\nopen = \"{\"\nclose = \"}\"\n", a);
+    try testing.expect(extent.patterns[0].extent != null);
+    const lead = try parseGrammar(kinds_head ++ doc_pat ++ "\n[[patterns.leading_comment]]\nkind = \"doc\"\nfield = \"block_end\"\n", a);
+    try testing.expectEqual(@as(usize, 1), lead.patterns[0].comment_runs.len);
 }
 test "parseGrammar: a non-ASCII association round trips" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);

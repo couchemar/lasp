@@ -180,7 +180,6 @@ pub const reserved_event_keys = [_][]const u8{
     "unclosed",
     "pattern",
     "block_start",
-    "block_end",
     "alternatives",
     "source",
     "resembled_kind",

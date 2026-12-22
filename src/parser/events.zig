@@ -52,7 +52,6 @@ pub const StructuralEvent = struct {
     /// 0-based index of the pattern in its grammar's `[[patterns]]` order.
     pattern_index: u32 = 0,
     block_start: ?usize = null,
-    block_end: ?usize = null,
     alternatives: []const Alternative = &.{},
     int_fields: []const IntegerField = &.{},
     /// True when emitted from a proper prefix of a pattern (partial code).

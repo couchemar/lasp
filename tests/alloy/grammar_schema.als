@@ -675,7 +675,7 @@ pred witnessNamedListExtendFromPreset {
 
 run witnessNamedListExtendFromPreset for 5 but 2 SRow, 1 STable, 2 SVal, 1 SLoad
 
-// Source: docs/architecture-engine.md "Schema_Table rows" (Default: a boolean row may carry a boolean default, as `[blocks] indentation` does)
+// Source: docs/architecture-engine.md "Schema_Table rows" (Default: a boolean row may carry a boolean default)
 pred witnessBooleanRowWithDefault {
   some r: SRow | {
     schemaAccepts[SchemaCheck]

@@ -334,7 +334,6 @@ Keys of `[blocks]`:
 |---|---|---|---|
 | `open` | string | - | Block opening delimiter; empty means absent. |
 | `close` | string | - | Block closing delimiter; empty means absent. |
-| `indentation` | boolean | `false` | Indentation-based blocks. |
 <!-- /generated:keys -->
 
 ### Sequence elements
@@ -462,7 +461,7 @@ close = "}"
 ```
 - **Balanced mode** (`open`/`close`): depth-balanced scan to the matching close; extent = that close token's end. Start rule: if the match's last token is an `open`, that pair is used; otherwise the first `open` at or after the match. `nest` works as in count tables (balanced mode only). Unclosed/missing open ⇒ EOF; `open == close` uses the same-text anchor rule (no nesting).
 - **Terminator mode** (`terminator` + optional `at_column`): extent = end of the first qualifying terminator token (column-filtered when `at_column` given; none ⇒ EOF).
-- Extent values are bare JSON integers, numerically queryable (`[body>N]`), and `--names-only` prints the first string capture (the leading integer field only when there is none). Use them to slice a file by construct range (e.g. read exactly one function). `block_end` stays `null`.
+- Extent values are bare JSON integers, numerically queryable (`[body>N]`), and `--names-only` prints the first string capture (the leading integer field only when there is none). Use them to slice a file by construct range (e.g. read exactly one function).
 - Load-time validation: exactly one mode; `field` 1–64 bytes; delimiters 1–8 bytes; `at_column` 0–65535 and terminator-only; no field collisions with captures/counts; at most one table per pattern.
 
 ### Position constraint
@@ -548,7 +547,6 @@ Keys of `[comments]` (generated from the grammar key table):
 keyword = 0.6
 identifier = 0.2
 symbol = 0.15
-block = 0.3
 relaxed_keyword = 0.1
 ```
 Keys of `[weights]` (generated from the grammar key table):
@@ -559,7 +557,6 @@ Keys of `[weights]` (generated from the grammar key table):
 | `keyword` | number | `0.5` | Weight of a matched keyword. |
 | `identifier` | number | `0.2` | Weight of a matched identifier. |
 | `symbol` | number | `0.2` | Weight of a matched symbol, operator or custom kind. |
-| `block` | number | `0.3` | Weight of a block. |
 | `relaxed_keyword` | number | `0.1` | Weight of an identifier accepted for a keyword. |
 <!-- /generated:keys -->
 

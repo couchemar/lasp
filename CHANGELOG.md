@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lasp regions` no longer treats two patterns that differ only in the `nest` of a `[[patterns.count]]` or balanced `[[patterns.extent]]` table as the same pattern: they now fall into different equivalence classes. Count and extent specs are compared by one function over every field (`CountSpec.sameSpec`, `ExtentSpec.sameSpec`), so a field added later is compared too.
 - `[brackets] remove = [...]` now names the offending entry in its error (`[brackets] remove: no pair "paren" to remove`), also when `extends` is absent; before, the message named an empty pair. `[tokens] remove` already behaved this way.
 
+### Changed
+- **Breaking:** `[blocks] indentation`, `[weights] block` and the event field `block_end` are removed; none of them ever influenced the output. A grammar that still states either key loads and ignores it, whatever its value, because an unknown key is not read. `block_end` leaves the reserved event names, so a capture, count, extent or leading-comment field may now be named `block_end`; no event output changes. `block_start` is unchanged.
 ## [0.12.0] - 2026-12-21
 
 ### Added

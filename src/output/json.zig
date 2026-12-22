@@ -153,7 +153,7 @@ fn writeEventObject(
     try writeEventHeader(writer, event, opts.provenance);
     if (event.partial) try writePartialFields(writer, event);
     if (event.unclosed) try writer.writeAll(", \"unclosed\": true");
-    try writeBlockFields(writer, event);
+    try writeBlockStart(writer, event);
     try writeCaptureFields(writer, event.captures);
 
     // Integer fields render as bare JSON numbers — never quoted (Req 7.1).
@@ -196,14 +196,10 @@ fn writePartialFields(writer: anytype, event: StructuralEvent) !void {
     try writer.print("{d}", .{event.total});
 }
 
-fn writeBlockFields(writer: anytype, event: StructuralEvent) !void {
+fn writeBlockStart(writer: anytype, event: StructuralEvent) !void {
     if (event.block_start) |bs| {
         try writer.writeAll(", \"block_start\": ");
         try writer.print("{d}", .{bs});
-    }
-    if (event.block_end) |be| {
-        try writer.writeAll(", \"block_end\": ");
-        try writer.print("{d}", .{be});
     }
 }
 

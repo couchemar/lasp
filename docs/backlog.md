@@ -249,7 +249,8 @@ is the third extent mode deliberately deferred from the region-extent spec; it f
 `ExtentMode` union arm + a `computeExtent` branch (the loader/serializer/query seams are already
 extent-aware). Separately, the report also wants a body-text predicate in queries
 (`function[body~="deadline"]`) — that depends on extent giving a body span AND on substring
-selectors (see Ergonomics), so track it with those.
+selectors (see Ergonomics), so track it with those. The grammar key `[blocks] indentation` was
+removed as inert; indentation-based structure returns with this extent rule, not as a `[blocks]` key.
 
 ### Extent end-line (not just byte offset)
 **Type**: missing-feature (dogfooding report 2026-10-27, Erlang — terminator extent validated
@@ -353,7 +354,6 @@ Found against `lasp 0.11.0-dev+7ea8f99` and rechecked there. Partial-event noise
 - Default `nest = "all"` for count tables (after the model passes): defaulting `nest` to all declared pairs would make nested literals safe by default; keep default `"none"` until the model/evidence confirms the broader default is wanted, then flip.
 - Erlang binary pair in `erlang.toml`: declare `<<`/`>>` as a bracket pair (and tokens as needed) so Erlang binary literals can be nested/counted with the balanced-region model.
 - Two bracket trackers: the engine's block stack (`BlockStack` in `src/parser/engine.zig`, one `[blocks]` open text and one close text; a close text pops the top, and a stray closer on an empty stack is ignored) and the index pairing in `src/parser/scan_index.zig` (the `[brackets]` pair set, `buildPairSet`, a closer with no open of its pair is ignored, a closer pops down to the nearest open of its pair; same-text pairs go through `buildSameText`) agree on a stray closer for a single pair. They diverge for same-text pairs (the block stack pushes and pops on the same token, so no `block_start`) and for a closer shared by several opener texts such as Erlang `end`: the block stack only counts its one `open` text, so the `end` of an inner `case` pops the outer `begin` scope. Decide whether `[blocks]` should become a `[brackets]` pair read through the same pairing, so one tracker answers both block scope and balanced regions, or whether the two stay apart and the docs say so.
-- Inert keys, accepted but ignored; implement or remove: `[blocks] indentation` is read into `BlockConfig` and nothing consumes it; `[weights] block` is read and nothing scores with it; the event field `block_end` exists in `events.zig` and the serializer but no engine code sets it, so it is never written. Decide per key whether to implement it or drop it from the loader, the schema and the docs.
 - Shared named-list merge: factor the named-list extend/remove/override pattern shared by token vocab kinds/fragments and `[brackets]` pairs.
 
 ### `[keywords]` removes the word from `$x:IDENTIFIER` and `identifier` elements

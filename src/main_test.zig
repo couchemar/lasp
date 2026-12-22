@@ -1788,9 +1788,6 @@ test "crash: blocks.open = 1" {
 test "crash: blocks.close = 1" {
     try expectCrashRejected("[blocks]\nclose = 1\n" ++ crash_pat, "close", "a string");
 }
-test "crash: blocks.indentation = 1" {
-    try expectCrashRejected("[blocks]\nindentation = 1\n" ++ crash_pat, "indentation", "a boolean");
-}
 test "crash: comments = 1 (scalar section)" {
     try expectCrashRejected("comments = 1\n" ++ crash_pat, "comments", "a table");
 }
