@@ -444,6 +444,17 @@ Candidates raised while specifying the new grammar syntax from the semantic mode
 **Problem**: an element that accepts one of several literal words has to be written as one pattern per word. `examples/grammars/python.toml` carries 16 near-identical `builtin_call` patterns that differ only in the word, with the same extent and rejection tables repeated in each.
 **Why it matters**: repetition makes grammars long and easy to get out of step; the compactness of the shipped grammars depends on removing it.
 **Open choices**: the element form (a list of words in the sequence); whether it expands to one pattern per word at load or compiles to one automaton state with several transitions (the second interacts with the declaration-order step priority in `tests/alloy/automaton.als` and needs a model first); confidence for each word (full or relaxed); whether captures and the event `type` are shared by every word.
+## Follow-ups from dogfooding LASP on its own sources (unspecced)
+### `zig.toml` has no event for a top-level `const` declaration
+**Type**: shipped grammar gap (dogfooding).
+**Problem**: `examples/grammars/zig.toml` emits functions, calls, structs and enums, but no event for a top-level `const` declaration such as `const delimiter_chars = "...";` in `src/grammar/loader.zig`. `lasp parse src/grammar/loader.zig -g examples/grammars/zig.toml --node const` prints nothing, so an agent cannot find a constant's line with LASP and falls back to text search, against the rule in `AGENTS.md`.
+**Why it matters**: constants, type aliases and imports (`const X = @import(...)`) are common lookup targets when checking a citation or a definition. Severity: medium for dogfooding.
+**Open choices**: one `const` event type or separate types for imports, type aliases and value constants; whether `pub const` gets its own type, as `pub fn` does; whether `var` is covered too; the captured name and an extent to the terminating `;` (terminator mode, which balanced brackets inside the value must not end early); interaction with `tests/fixtures/grammars/zig_toplevel.toml`, which `tools/reachable.sh` uses for the same declarations, so the shipped grammar and the tool fixture do not drift.
+### Field reads are invisible, so the absence of a reader cannot be shown
+**Type**: missing feature (query coverage); related to the `--tokens` text item above.
+**Problem**: a field access such as `row.merge` is not a `call`, and no shipped pattern emits an event for it. `lasp query 'call[callee="merge"]' src --grammar-dir examples/grammars` therefore cannot prove that nothing reads a field. The token stream cannot answer it either, because `--tokens` records carry no text. Checking a claim like "no production code reads the schema `merge` column" falls back to text search.
+**Why it matters**: "who reads this field" is the blast-radius question before changing a struct, and the dead-code and reachability reports share the same blind spot for fields. Severity: medium.
+**Open choices**: a field-access event in `zig.toml` (`$base:identifier`, `.`, `$field:identifier` not followed by `(`) versus a general token-text query; how to tell a field read from a method call or an enum literal (`.name`) with token patterns alone; whether the opt-in token `text` field from the `--tokens` item is enough (a token search for the name), which would make a grammar pattern unnecessary for this use.
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
 
