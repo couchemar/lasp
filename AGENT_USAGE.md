@@ -1097,7 +1097,7 @@ Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-k
 
 - **Matching is longest-match across kinds**; ties go to the earlier kind in vocabulary order (implicit keyword kind first, then new kinds in written order, then inherited Preset kinds in Preset order). A byte no kind claims advances one byte silently.
 - **Classes**: explicit `class`, else a kind named like a class (`string`, `number`, ...) takes it, else a finite-literal kind is a `symbol`, else `identifier`. Bare `"string"` elements and `$x:STRING` captures match string-class tokens (span kinds included).
-- **`extends`**: declared kinds are added; a kind naming a Preset kind overrides it in place; `remove = ["name", ...]` drops inherited kinds. `extends`, `remove`, `fragments` are reserved and cannot be kind names.
+- **`extends`**: one rule for `[tokens]` and `[brackets]`. With a Preset name, declared kinds are added in written order, a kind naming a Preset kind overrides it in place, and `remove = ["name", ...]` drops inherited kinds; without `extends` the section replaces the Preset and `remove` is an error. `extends`, `remove`, `fragments` are reserved and cannot be kind names. Three errors: `RemoveWithoutExtends` (`[tokens] remove: "<name>" needs extends: without extends the section has no base`), `UnknownRemovedName` (`[tokens] remove: no kind "<name>" to remove`), `DeclaredAndRemoved` (`[tokens] "<name>" is declared and listed in remove`).
 - **Fragments** (`[tokens.fragments]`): reusable parts, late-bound after the `extends` merge, so overriding a Preset fragment reaches the inherited kinds that use it. A fragment name must not collide with a kind, class or reserved name; cycles are load errors naming the chain (`a -> b -> a`); patterns cannot name fragments.
 - Patterns reference kinds by name: bare `ident`, exact-text `foo:ident`, or typed capture `$field:ident`.
 - The `[keywords]` section stays a keyword overlay over identifier-class kinds; a listed word no identifier-class kind can match (e.g. `-module`) forms the implicit keyword kind and tokenizes as one `keyword`.
@@ -1177,7 +1177,7 @@ open = "<"
 close = ">"
 ```
 
-A pair cannot be both declared and listed in `remove` in the same section: that is a load error. The tables above are generated from the grammar key schema (`zig build docs` / `zig build docs-check`).
+A pair cannot be both declared and listed in `remove` in the same section: that is a load error (`DeclaredAndRemoved`). The tables above are generated from the grammar key schema (`zig build docs` / `zig build docs-check`).
 
 ### Count tables (`[[patterns.count]]`)
 

@@ -3,8 +3,10 @@
 //! `Vocabulary` of kinds with classes, origins, resolved nodes and
 //! compiled programs. One pure function; the Alloy replay gates it.
 
+const collection = @import("collection.zig");
 const load_ctx = @import("load_ctx.zig");
 const rec = @import("../parser/recognizer.zig");
+const schema = @import("grammar_schema");
 const std = @import("std");
 const ta = @import("toml_access.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
@@ -115,21 +117,27 @@ fn diagFail(diag: *ta.Diagnostic, path: []const u8, err: GrammarError) GrammarEr
 /// order, then `[tokens.fragments]`; `extends`/`remove` are read here
 /// and acted on by `resolveVocabulary`).
 pub fn parseTokensSection(ctx: LoadCtx, tokens: ta.Node) GrammarError!Declared {
+    const extends_key = comptime LoadCtx.key(schema.get(schema.tokens, "extends"));
+    const remove_key = comptime LoadCtx.key(schema.get(schema.tokens, "remove"));
     var preset_name: ?[]const u8 = null;
-    if (try ctx.r.optString(tokens, .{ .name = "extends", .path = "extends" })) |s| {
+    if (try ctx.r.optString(tokens, extends_key)) |s| {
         preset_name = try ctx.allocator.dupe(u8, s);
     }
     var removes: []const []const u8 = &.{};
-    if (try ctx.r.optStringArray(tokens, .{ .name = "remove", .path = "remove" }, ctx.allocator)) |arr| {
+    if (try ctx.r.optStringArray(tokens, remove_key, ctx.allocator)) |arr| {
         const duped = try ctx.allocator.alloc([]const u8, arr.len);
         for (duped, arr) |*slot, s| slot.* = try ctx.allocator.dupe(u8, s);
         removes = duped;
+    }
+    // Before any kind is read, so this error precedes every kind error.
+    if (collection.removeWithoutExtends(preset_name != null, removes)) |failure| {
+        return tokensMergeError(ctx.diag(), failure);
     }
     var kinds: std.ArrayList(DeclaredKind) = .empty;
     var frags: std.ArrayList(NamedPart) = .empty;
     var it = try ctx.r.tableEntries(tokens, .{ .name = "" });
     while (it.next()) |e| {
-        if (std.mem.eql(u8, e.key, "extends") or std.mem.eql(u8, e.key, "remove")) continue;
+        if (std.mem.eql(u8, e.key, extends_key.name) or std.mem.eql(u8, e.key, remove_key.name)) continue;
         if (std.mem.eql(u8, e.key, "fragments")) {
             if (e.value.tag() != .table) {
                 return diagFail(ctx.diag(), "fragments", error.InvalidTokenSection);
@@ -278,61 +286,45 @@ pub fn resolveVocabulary(a: std.mem.Allocator, preset: ?*const Vocabulary, decla
         }
     }
     if (declared.preset_name != null and preset == null) {
+        diag.setNote("[tokens]");
         return diagFail(diag, declared.preset_name.?, error.UnknownPreset);
     }
     const extending = declared.preset_name != null;
     const base_kinds: []const Kind = if (extending) preset.?.kinds else &.{};
     const base_frags: []const NamedPart = if (extending) preset.?.frags else &.{};
-    for (declared.removes) |r| {
-        var found = false;
-        for (base_kinds) |bk| {
-            if (std.mem.eql(u8, bk.name, r)) found = true;
-        }
-        if (!found) return diagFail(diag, r, error.UnknownRemovedKind);
-    }
-    // Placement: new kinds first (written order), then surviving base
-    // kinds in Preset order with overrides substituted in place.
-    var placed: std.ArrayList(PlacedKind) = .empty;
-    for (declared.kinds) |dk| {
-        var is_override = false;
-        for (base_kinds) |bk| {
-            if (std.mem.eql(u8, bk.name, dk.name) and !tp.isOneOf(declared.removes, dk.name)) is_override = true;
-        }
-        if (!is_override) try placed.append(a, .{ .name = dk.name, .declared = dk, .base = null });
-    }
-    for (base_kinds) |bk| {
-        if (tp.isOneOf(declared.removes, bk.name)) continue;
-        var override: ?DeclaredKind = null;
-        for (declared.kinds) |dk| {
-            if (std.mem.eql(u8, dk.name, bk.name)) override = dk;
-        }
-        try placed.append(a, .{ .name = bk.name, .declared = override, .base = bk });
-    }
-    if (placed.items.len > tp.KIND_CAP) return diagFail(diag, "tokens", error.TokenExpressionTooLarge);
-    // Fragment merge: declared replaces same-named base fragments.
-    var merged: std.ArrayList(NamedPart) = .empty;
-    for (base_frags) |bf| {
-        var shadowed = false;
-        for (declared.frags) |df| {
-            if (std.mem.eql(u8, df.name, bf.name)) shadowed = true;
-        }
-        if (!shadowed) try merged.append(a, bf);
-    }
-    try merged.appendSlice(a, declared.frags);
-    const placed_names = try a.alloc([]const u8, placed.items.len);
-    for (placed.items, placed_names) |pk, *slot| slot.* = pk.name;
-    try tp.validateFragments(a, merged.items, placed_names, &class_names, diag, "fragments");
+
+    var failure: ?collection.MergeFailure = null;
+    // Kinds: new kinds first (written order), then surviving base kinds in
+    // Preset order with overrides substituted in place. `[tokens] remove`
+    // applies to kinds only.
+    var declared_placed: std.ArrayList(PlacedKind) = .empty;
+    for (declared.kinds) |dk| try declared_placed.append(a, .{ .name = dk.name, .declared = dk, .base = null });
+    const base_placed = try a.alloc(PlacedKind, base_kinds.len);
+    for (base_kinds, base_placed) |bk, *slot| slot.* = .{ .name = bk.name, .declared = null, .base = bk };
+    const placed = collection.mergeCollection(PlacedKind, a, base_placed, .{ .items = declared_placed.items, .extending = extending, .removes = declared.removes }, &failure) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.MergeFailed => return tokensMergeError(diag, failure.?),
+    };
+    if (placed.len > tp.KIND_CAP) return diagFail(diag, "tokens", error.TokenExpressionTooLarge);
+    // Fragment merge: one rule, no remove list.
+    const merged = collection.mergeCollection(NamedPart, a, base_frags, .{ .items = declared.frags, .extending = extending, .removes = &.{} }, &failure) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.MergeFailed => unreachable,
+    };
+    const placed_names = try a.alloc([]const u8, placed.len);
+    for (placed, placed_names) |pk, *slot| slot.* = pk.name;
+    try tp.validateFragments(a, merged, placed_names, &class_names, diag, "fragments");
     var kinds: std.ArrayList(Kind) = .empty;
-    for (placed.items) |pk| {
+    for (placed) |pk| {
         if (pk.declared) |dk| {
-            try kinds.append(a, try buildKind(a, dk, merged.items, diag));
+            try kinds.append(a, try buildKind(a, dk, merged, diag));
         } else {
             // Inherited kinds re-resolve against the merged fragment
             // table (late binding): an overridden fragment changes
             // their programs; name, class and class_declared are kept.
             var cloned = pk.base.?;
             cloned.origin = .inherited;
-            cloned.node = try tp.resolvePart(a, merged.items, cloned.part, diag, cloned.name);
+            cloned.node = try tp.resolvePart(a, merged, cloned.part, diag, cloned.name);
             cloned.program = try tp.compile(a, cloned.node, diag, cloned.name);
             try kinds.append(a, cloned);
         }
@@ -344,34 +336,31 @@ pub fn resolveVocabulary(a: std.mem.Allocator, preset: ?*const Vocabulary, decla
         try with_implicit.appendSlice(a, kinds.items);
         kinds = with_implicit;
     }
-    return .{ .kinds = kinds.items, .frags = merged.items, .dispatch = buildDispatch(kinds.items) };
+    return .{ .kinds = kinds.items, .frags = merged, .dispatch = buildDispatch(kinds.items) };
+}
+
+/// Maps a merge failure of a `[tokens]` collection to its grammar error.
+fn tokensMergeError(diag: *ta.Diagnostic, failure: collection.MergeFailure) GrammarError {
+    switch (failure) {
+        .remove_without_extends => |name| {
+            diag.setNote("[tokens] remove");
+            diag.set(name, .table, 0, 0);
+            return error.RemoveWithoutExtends;
+        },
+        .unknown_removed => |name| {
+            diag.setNote("[tokens] remove: no kind");
+            diag.set(name, .table, 0, 0);
+            return error.UnknownRemovedName;
+        },
+        .declared_and_removed => |name| {
+            diag.setNote("[tokens]");
+            diag.set(name, .table, 0, 0);
+            return error.DeclaredAndRemoved;
+        },
+    }
 }
 
 // ---- Preset loading ------------------------------------------------------------
-
-pub const preset_text = @embedFile("presets/c_family.toml");
-
-/// Loads a shipped Preset by name (`"c_family"`); no process-global cache.
-pub fn loadPreset(a: std.mem.Allocator, name: []const u8, diag: *ta.Diagnostic) GrammarError!Vocabulary {
-    if (!std.mem.eql(u8, name, "c_family")) {
-        return diagFail(diag, name, error.UnknownPreset);
-    }
-    const doc = try ta.parseDocument(a, preset_text);
-    const ctx = LoadCtx.init(diag, a);
-    const reader = ta.Reader{ .diag = diag };
-    const root = ta.Node.wrap(doc.root);
-    const tokens = (try reader.optTable(root, .{ .name = "tokens", .path = "tokens" })) orelse
-        return diagFail(diag, "tokens", error.InvalidTokenSection);
-    const declared = try parseTokensSection(ctx, tokens);
-    var vocab = try resolveVocabulary(a, null, declared, &.{}, diag);
-    // Preset kinds are not author-declared: inherited origin keeps them
-    // out of resemblance when a grammar uses the Preset whole (no
-    // `[tokens]`).
-    const mutable = try a.dupe(Kind, vocab.kinds);
-    for (mutable) |*k| k.origin = .inherited;
-    vocab.kinds = mutable;
-    return vocab;
-}
 
 // ---- tokenization over a resolved vocabulary ----------------------------
 

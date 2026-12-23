@@ -48,6 +48,11 @@ const rows = [_]Row{
     .{ .table = "root", .key = "comments", .order = 7, .snippet = "comments = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "comments", .expected = .table } },
     .{ .table = "root", .key = "weights", .order = 8, .snippet = "weights = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "weights", .expected = .table } },
 
+    // [tokens]: extends, remove, fragments.
+    .{ .table = "tokens", .key = "extends", .order = 1, .snippet = "[tokens]\nextends = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "extends", .expected = .string } },
+    .{ .table = "tokens", .key = "remove", .order = 2, .snippet = "[tokens]\nremove = \"x\"\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "remove", .expected = .string_array } },
+    .{ .table = "tokens", .key = "fragments", .order = 3, .snippet = "[tokens]\nfragments = 1\n\n" ++ plain_pattern, .expected = error.InvalidTokenSection },
+
     // [language]: name, extensions, role.
     .{ .table = "language", .key = "name", .order = 1, .snippet = "[language]\nname = 1\n\n" ++ plain_pattern, .expected = error.WrongValueType, .diag = .{ .path = "[language] name", .expected = .string } },
     .{ .table = "language", .key = "extensions", .order = 2, .snippet = "[language]\nextensions = \"x\"\n\n" ++ plain_pattern, .expected = error.InvalidExtensionsList },
@@ -177,7 +182,7 @@ test "grammar keys: every Key literal and presence check" {
             return err;
         };
     }
-    try testing.expectEqual(@as(usize, 61), typed);
+    try testing.expectEqual(@as(usize, 64), typed);
     try testing.expectEqual(@as(usize, 9), presence);
 }
 
@@ -300,7 +305,7 @@ test "grammar keys: the Schema_Table key set equals the inventory for the covere
         }
     }
     try testing.expectEqual(covered, schema_rows);
-    try testing.expectEqual(@as(usize, 61), schema_rows);
+    try testing.expectEqual(@as(usize, 64), schema_rows);
 }
 
 test "grammar keys: LoadCtx.key equals the literal each row replaced" {

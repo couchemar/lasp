@@ -2,7 +2,6 @@ const loader = @import("loader.zig");
 const schema = @import("grammar_schema");
 const std = @import("std");
 const testing = std.testing;
-const token_vocab = @import("token_vocab.zig");
 const toml_access = @import("toml_access.zig");
 
 const minimal_pattern =
@@ -59,6 +58,7 @@ const none_rows = [_]RowRef{
     .{ "patterns.extent", "at_column" },  .{ "patterns.extent", "open" },          .{ "patterns.extent", "close" },
     .{ "patterns.embed", "label" },       .{ "patterns.leading_comment", "kind" }, .{ "patterns.leading_comment", "field" },
     .{ "brackets", "extends" },           .{ "brackets", "remove" },               .{ "brackets.pair", "open" },
+    .{ "tokens", "extends" },             .{ "tokens", "remove" },                 .{ "tokens", "fragments" },
     .{ "brackets.pair", "close" },
 };
 
@@ -141,7 +141,7 @@ test "preset_rows: every listed key exists in the Preset text" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const doc = try toml_access.parseDocument(a, token_vocab.preset_text);
+    const doc = try toml_access.parseDocument(a, @import("presets.zig").find("c_family").?.text);
     defer doc.deinit();
     const root = toml_access.Node.wrap(doc.root);
     var diag: toml_access.Diagnostic = .{};
@@ -234,7 +234,7 @@ test "comments: absent section yields Preset comment syntax" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const g = try loader.parseGrammar(minimal_pattern, arena.allocator());
-    const preset = try loader.presetComments(arena.allocator());
+    const preset = @import("preset_comments_test_helpers.zig").presetComments();
     try testing.expectEqual(preset.line_prefixes.len, g.comments.line_prefixes.len);
     try testing.expectEqualStrings("//", g.comments.line_prefixes[0]);
     try testing.expectEqualStrings("#", g.comments.line_prefixes[1]);

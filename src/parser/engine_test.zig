@@ -16,7 +16,7 @@ fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u
     defer arena.deinit();
     const aa = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const preset = try tv.loadPreset(aa, "c_family", &diag);
+    const preset = (try presetHelper.presetVocabulary(aa, &diag));
     const toks = try tv.tokenize(source, &preset, kt, comments, aa, null);
     return a.dupe(tokenizer.Token, toks);
 }
@@ -810,6 +810,7 @@ test "parse: unmatched close delimiter does not crash" {
 // --- Property Tests ---
 
 const minish = @import("minish");
+const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const gen = minish.gen;
 
 // Feature: phase2-grammar-automaton, Property 7: Engine pattern match correctness

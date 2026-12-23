@@ -228,7 +228,6 @@ pub const GrammarError = error{
     UnknownTokenClass,
     KindClassConflict,
     UnknownPreset,
-    UnknownRemovedKind,
     ReservedKindName,
     DeprecatedField,
     OutOfMemory,
@@ -261,10 +260,11 @@ pub const GrammarError = error{
     ReservedFieldName,
     WrongValueType,
     InvalidBracketPair,
-    UnknownBracketsPreset,
-    UnknownRemovedBracket,
     InvalidNestKey,
     ExtentNestWithoutBalanced,
+    UnknownRemovedName,
+    RemoveWithoutExtends,
+    DeclaredAndRemoved,
 };
 /// Keys the event serializer writes itself (event body, partial and block
 /// fields, alternative entries, and the multi-record envelope). A capture

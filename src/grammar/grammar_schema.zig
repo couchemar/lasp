@@ -99,6 +99,17 @@ pub const keywords = Table{ .id = "keywords", .header = "[keywords]", .keys = &.
     .doc = "Any category name: a list of words that tokenize as keywords.",
 } };
 
+pub const tokens = Table{ .id = "tokens", .header = "[tokens]", .keys = &.{
+    .{ .name = "extends", .path = "extends", .kind = .string, .doc = "Preset to extend: the name of a shipped Preset." },
+    .{ .name = "remove", .path = "remove", .kind = .string_array, .doc = "Names of base kinds to drop." },
+    .{ .name = "fragments", .path = "fragments", .kind = .table, .doc = "Named fragments referenced by kinds." },
+}, .open_keys = .{
+    .placeholder = "<name>",
+    .kind = .table,
+    .path_prefix = "[tokens] ",
+    .doc = "A token kind: a part, a sequence of parts or a one-key table.",
+} };
+
 pub const brackets = Table{ .id = "brackets", .header = "[brackets]", .keys = &.{
     .{ .name = "extends", .path = "[brackets] extends", .kind = .string, .err = "WrongValueType", .doc = "Preset to extend; only `c_family`." },
     .{ .name = "remove", .path = "[brackets] remove", .kind = .string_array, .err = "WrongValueType", .doc = "Names of base pairs to drop." },
@@ -199,7 +210,7 @@ pub const UnknownKeys = enum { accept, reject };
 pub const unknown_keys: UnknownKeys = .accept;
 
 /// Every table of the schema, in loader read order.
-pub const tables = [_]Table{ root, language, keywords, brackets, brackets_pair, patterns, patterns_capture, patterns_count, patterns_constraints, patterns_extent, patterns_embed, patterns_leading_comment, blocks, comments, weights };
+pub const tables = [_]Table{ root, language, keywords, tokens, brackets, brackets_pair, patterns, patterns_capture, patterns_count, patterns_constraints, patterns_extent, patterns_embed, patterns_leading_comment, blocks, comments, weights };
 
 pub const ProblemKind = enum {
     duplicate_table,
@@ -436,14 +447,6 @@ pub fn defaultEnum(comptime E: type, comptime table: Table, comptime name: []con
         @compileError(std.fmt.comptimePrint("grammar schema: defaultEnum value '{s}' (len={d}) not a variant of {s} for {s}.{s}", .{ text, text.len, @typeName(E), table.id, name }));
     }
     return @field(E, text);
-}
-
-pub fn requirePreset(comptime table: Table, comptime name: []const u8) void {
-    const row = comptime get(table, name);
-    switch (comptime row.default) {
-        .preset => {},
-        else => @compileError("grammar schema: requirePreset expects a preset default for " ++ table.id ++ "." ++ name),
-    }
 }
 
 fn escapeCellText(comptime s: []const u8) []const u8 {

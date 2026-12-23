@@ -371,7 +371,7 @@ Feature: Grammar load errors
       """
     Then the exit code is 1
     And stdout is empty
-    And stderr contains "a pair cannot be both declared and listed in remove"
+    And stderr contains "[brackets] \"paren\" is declared and listed in remove"
 
   Scenario: an unknown brackets preset is a load error
     Given a file "bad_preset.g.toml" with:
@@ -424,7 +424,7 @@ Feature: Grammar load errors
       """
     Then the exit code is 1
     And stdout is empty
-    And stderr contains "[brackets] remove: no pair \"paren\" to remove"
+    And stderr contains "[brackets] remove: \"paren\" needs extends: without extends the section has no base"
 
   Scenario: a bad nest value is a load error
     Given a file "bad_nest.g.toml" with:
@@ -554,3 +554,97 @@ Feature: Grammar load errors
       { "type": "function", "start": 10, "end": 15, "line": 1, "confidence": 0.56, "col": 10, "block_start": 8, "name": "b" }
       """
     And stderr is empty
+  # named-collection-merge: remove/add errors of the named collections, pinned.
+  Scenario: removing a pair without extends names the first entry
+    Given a file "g.toml" with:
+      """
+      [brackets]
+      remove = ["square"]
+      [[patterns]]
+      type = "p"
+      sequence = ["x"]
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [brackets] remove: \"square\" needs extends: without extends the section has no base: g.toml\n"
+
+  Scenario: extending an unnamed preset is an error that names the preset
+    Given a file "g.toml" with:
+      """
+      [brackets]
+      extends = "other"
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [brackets] extends: unknown preset \"other\" (available: c_family): g.toml\n"
+
+  Scenario: a pair both declared and removed is an error
+    Given a file "g.toml" with:
+      """
+      [brackets]
+      extends = "c_family"
+      remove = ["square"]
+      [brackets.square]
+      open = "["
+      close = "]"
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [brackets] \"square\" is declared and listed in remove: g.toml\n"
+
+  Scenario: a kind both declared and removed is an error
+    Given a file "g.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      remove = ["number"]
+      number = { one_or_more = "0-9" }
+      [[patterns]]
+      type = "p"
+      sequence = ["$x:IDENTIFIER"]
+      """
+    When I run "parse - -g g.toml" with stdin:
+      """
+      42
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] \"number\" is declared and listed in remove: g.toml\n"
+
+  Scenario: removing a kind without extends names the first entry
+    Given a file "g.toml" with:
+      """
+      [tokens]
+      remove = ["number"]
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] remove: \"number\" needs extends: without extends the section has no base: g.toml\n"
+
+  Scenario: a remove without extends is reported before a malformed kind
+    Given a file "g.toml" with:
+      """
+      [tokens]
+      remove = ["x"]
+      bad = { nope = "x" }
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] remove: \"x\" needs extends: without extends the section has no base: g.toml\n"
+
+  Scenario: a remove without extends is reported before a malformed pair
+    Given a file "g.toml" with:
+      """
+      [brackets]
+      remove = ["x"]
+      bad = { open = "(", close = "(" }
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [brackets] remove: \"x\" needs extends: without extends the section has no base: g.toml\n"

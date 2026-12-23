@@ -5,13 +5,14 @@
 const preset_comments_helper = @import("../grammar/preset_comments_test_helpers.zig");
 const std = @import("std");
 const testing = std.testing;
+const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const ta = @import("../grammar/toml_access.zig");
 const tv = @import("../grammar/token_vocab.zig");
 const types = @import("../grammar/types.zig");
 
 fn loadPresetVocab(a: std.mem.Allocator) !tv.Vocabulary {
     var diag: ta.Diagnostic = .{};
-    return tv.loadPreset(a, "c_family", &diag);
+    return (try presetHelper.presetVocabulary(a, &diag));
 }
 
 fn collectFiles(a: std.mem.Allocator, dir_path: []const u8, out: *std.ArrayList([]const u8)) !void {

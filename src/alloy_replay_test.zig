@@ -744,6 +744,7 @@ fn tvInputs(a: std.mem.Allocator, inst: alloy.Instance, expected: TVExpected) !T
     };
 }
 
+const presetHelper = @import("grammar/preset_comments_test_helpers.zig");
 const ta = @import("grammar/toml_access.zig");
 
 fn replayTokenVocabCommon(a: std.mem.Allocator, inst: alloy.Instance, expect_cycle: bool) !void {
@@ -1462,7 +1463,7 @@ fn replayBalancedRegion(a: std.mem.Allocator, inst: alloy.Instance, name: []cons
     const grammar_types = @import("grammar/types.zig");
     const token_vocab_mod = @import("grammar/token_vocab.zig");
     var diag: ta.Diagnostic = .{};
-    const preset = try token_vocab_mod.loadPreset(a, "c_family", &diag);
+    const preset = (try presetHelper.presetVocabulary(a, &diag));
     var vocab = preset;
     const comments = grammar_types.CommentConfig{ .line_prefixes = &.{}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
     const toks = try token_vocab_mod.tokenize(source, &vocab, null, comments, a, null);

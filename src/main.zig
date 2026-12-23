@@ -178,15 +178,14 @@ fn runEvents(cfg: EventConfig) !void {
     const resemble = parsed.flags.resemble;
     const select = cfg.select;
     const inputs = try pipeline.loadInputs(io, allocator, parsed, policy);
-    const preset = pipeline.loadPresetVocab(allocator);
+    const preset = pipeline.loadBuiltinPreset(allocator);
     const framing = output.framingOf(parsed);
     // Names-only with several grammars is rejected after the first payload is
     // built, so a bad selector is still reported first (error precedence).
     if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
         pipeline.rejectFlagsWithoutGrammar(parsed, inputs.grammars.len);
         // No grammar applies: default-profile token output.
-        const comments = pipeline.loadPresetComments(allocator);
-        const tokens = try tv.tokenize(inputs.source, &preset, null, comments, allocator, null);
+        const tokens = try tv.tokenize(inputs.source, &preset.vocabulary, null, preset.comments, allocator, null);
         if (!parsed.flags.tokens) return output.write(stdout, .{ .tokens = .{ .list = tokens, .names = null } }, framing);
         // --tokens: the same --node filter as under a grammar, on built-in names.
         const names = try allocator.alloc([]const u8, tokens.len);
@@ -355,6 +354,11 @@ test {
     _ = @import("grammar/toml_access_test.zig");
     _ = @import("grammar/types_test.zig");
     _ = @import("grammar/grammar_model_test.zig");
+    _ = @import("grammar/merge_reference_test_helpers.zig");
+    _ = @import("grammar/collection_test.zig");
+    _ = @import("grammar/merge_rows_test.zig");
+    _ = @import("grammar/merge_equivalence_test.zig");
+    _ = @import("grammar/presets_test.zig");
     _ = @import("grammar/token_parts_test.zig");
     _ = @import("grammar/token_vocab_test.zig");
     _ = @import("parser/tokenizer_test.zig");

@@ -66,6 +66,13 @@ pub fn terminatorText(pick: TerminatorPick) []const u8 {
     };
 }
 
+/// The words the rendered `[keywords]` section declares.
+pub const keyword_words = [_][]const u8{ "foo", "foz" };
+/// The `[comments]` and `[brackets]` sections `renderGrammar` writes, each
+/// once (a property that varies them replaces these exact texts).
+pub const comments_section = "[comments]\nline = [\"#\"]\n\n[comments.kinds]\ndoc = [\"##\"]\n\n";
+pub const brackets_section = "[brackets]\nextends = \"c_family\"\n\n";
+
 /// Renders one model as valid grammar TOML text.
 pub fn renderGrammar(a: std.mem.Allocator, m: GrammarModel) ![]const u8 {
     var aw: std.Io.Writer.Allocating = .init(a);
@@ -73,9 +80,14 @@ pub fn renderGrammar(a: std.mem.Allocator, m: GrammarModel) ![]const u8 {
     const capture = @tagName(m.capture_name);
 
     try w.writeAll("[language]\nname = \"gen\"\nextensions = [\".gen\"]\n\n");
-    try w.writeAll("[keywords]\nkw = [\"foo\", \"foz\"]\n\n");
-    try w.writeAll("[comments]\nline = [\"#\"]\n\n[comments.kinds]\ndoc = [\"##\"]\n\n");
-    try w.writeAll("[brackets]\nextends = \"c_family\"\n\n");
+    try w.writeAll("[keywords]\nkw = [");
+    for (keyword_words, 0..) |word, i| {
+        if (i > 0) try w.writeAll(", ");
+        try w.print("\"{s}\"", .{word});
+    }
+    try w.writeAll("]\n\n");
+    try w.writeAll(comments_section);
+    try w.writeAll(brackets_section);
 
     try w.print("[[patterns]]\ntype = \"{s}\"\nsequence = [\"{s}\", \"${s}:IDENTIFIER\", \"(\"", .{ @tagName(m.type_name), @tagName(m.literal), capture });
     try w.writeAll(if (m.with_optional) ", \"bar?\"" else ", \"bar\"");

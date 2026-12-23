@@ -16,6 +16,7 @@ const expectedPos = tz.expectedPos;
 const Scanner = tz.Scanner;
 const PositionTracker = tz.PositionTracker;
 const H = @import("tokenizer_test_helpers.zig");
+const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const expectTokens = H.expectTokens;
 const expectTokensWithConfig = H.expectTokensWithConfig;
 const findTokenByText = H.findTokenByText;
@@ -30,7 +31,7 @@ fn tokenize(source: []const u8, keyword_table: ?[]const []const u8, comments: Co
     defer arena.deinit();
     const aa = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const preset = try tv.loadPreset(aa, "c_family", &diag);
+    const preset = (try presetHelper.presetVocabulary(aa, &diag));
     const toks = try tv.tokenize(source, &preset, keyword_table, comments, aa, null);
     return allocator.dupe(Token, toks);
 }

@@ -34,10 +34,10 @@ test "parseEvents equals the inline query sequence" {
     const lg: LoadedGrammar = .{ .name = "t", .grammar = grammar, .automaton = automaton, .hash = 0 };
     const src = "fn add(a) {}\nfn sub(b) { add(b) }\n";
 
-    const preset = pipeline_mod.loadPresetVocab(a);
+    const preset = pipeline_mod.loadBuiltinPreset(a);
     const got = try parseEvents(a, lg, src, .{});
 
-    const tokens = try tv.tokenize(src, &preset, grammar.keyword_table, grammar.comments, a, null);
+    const tokens = try tv.tokenize(src, &preset.vocabulary, grammar.keyword_table, grammar.comments, a, null);
     const want = try engine.parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
 
     try std.testing.expect(want.len > 0);

@@ -1332,3 +1332,305 @@ Feature: grammar features end to end
       { "events": [ { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "n": "foo", "body": 37 }, { "type": "function", "start": 38, "end": 51, "line": 4, "confidence": 1.00, "col": 0, "n": "bar", "body": 55 } ] }
       """
     And stderr is empty
+
+  # named-collection-merge: the four behaviors of each named collection, pinned.
+  Scenario: a grammar without [brackets] nests the Preset pairs
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "call"
+      sequence = ["$d:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "in.txt" with:
+      """
+      f([a, b])
+      """
+    When I run "parse in.txt -g g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "d": "f", "args": 1 }
+      """
+    And stderr is empty
+
+  Scenario: a [brackets] section without extends replaces the Preset pairs
+    Given a file "g.toml" with:
+      """
+      [brackets.angle]
+      open = "<"
+      close = ">"
+      [[patterns]]
+      type = "call"
+      sequence = ["$d:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "in.txt" with:
+      """
+      f([a, b])
+      f(<c, d>)
+      """
+    When I run "parse in.txt -g g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "d": "f", "args": 2 }
+      { "type": "call", "start": 10, "end": 12, "line": 2, "confidence": 1.00, "col": 0, "d": "f", "args": 1 }
+      """
+    And stderr is empty
+
+  Scenario: [brackets] extends adds a pair
+    Given a file "g.toml" with:
+      """
+      [brackets]
+      extends = "c_family"
+      [brackets.angle]
+      open = "<"
+      close = ">"
+      [[patterns]]
+      type = "call"
+      sequence = ["$d:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "in.txt" with:
+      """
+      f([a, b], <c, d>)
+      """
+    When I run "parse in.txt -g g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "d": "f", "args": 2 }
+      """
+    And stderr is empty
+
+  Scenario: [brackets] extends overrides a Preset pair by name
+    Given a file "g.toml" with:
+      """
+      [brackets]
+      extends = "c_family"
+      [brackets.square]
+      open = "<"
+      close = ">"
+      [[patterns]]
+      type = "call"
+      sequence = ["$d:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "in.txt" with:
+      """
+      f([a, b], <c, d>)
+      """
+    When I run "parse in.txt -g g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "d": "f", "args": 3 }
+      """
+    And stderr is empty
+
+  Scenario: a grammar without [comments] uses the Preset comments
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "p"
+      sequence = ["$x:IDENTIFIER"]
+      """
+    And a file "in.txt" with:
+      """
+      // x
+      """
+    When I run "parse in.txt -g g.toml --tokens --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 0, "end": 4, "line": 1, "col": 0 }
+      { "type": "newline", "start": 4, "end": 5, "line": 1, "col": 4 }
+      """
+    And stderr is empty
+
+  Scenario: a [comments] section without extends replaces the Preset comments
+    Given a file "g.toml" with:
+      """
+      [comments]
+      line = ["#"]
+      [[patterns]]
+      type = "p"
+      sequence = ["$x:IDENTIFIER"]
+      """
+    And a file "in.txt" with:
+      """
+      // x
+      # y
+      """
+    When I run "parse in.txt -g g.toml --tokens --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "operator", "start": 0, "end": 1, "line": 1, "col": 0 }
+      { "type": "operator", "start": 1, "end": 2, "line": 1, "col": 1 }
+      { "type": "identifier", "start": 3, "end": 4, "line": 1, "col": 3 }
+      { "type": "newline", "start": 4, "end": 5, "line": 1, "col": 4 }
+      { "type": "comment", "start": 5, "end": 8, "line": 2, "col": 0 }
+      { "type": "newline", "start": 8, "end": 9, "line": 2, "col": 3 }
+      """
+    And stderr is empty
+
+  Scenario: [tokens] extends places a new kind first and keeps the Preset kinds
+    Given a file "g.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      dollar = "$"
+      [[patterns]]
+      type = "p"
+      sequence = ["$x:IDENTIFIER"]
+      """
+    And a file "in.txt" with:
+      """
+      $x "s"
+      """
+    When I run "parse in.txt -g g.toml --tokens --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "dollar", "start": 0, "end": 1, "line": 1, "col": 0 }
+      { "type": "identifier", "start": 1, "end": 2, "line": 1, "col": 1 }
+      { "type": "string", "start": 3, "end": 6, "line": 1, "col": 3 }
+      { "type": "newline", "start": 6, "end": 7, "line": 1, "col": 6 }
+      """
+    And stderr is empty
+
+  Scenario: [tokens] extends places new kinds in written order
+    Given a file "g.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      zz = "x"
+      aa = "x"
+      [[patterns]]
+      type = "p"
+      sequence = ["$x:IDENTIFIER"]
+      """
+    And a file "in.txt" with:
+      """
+      x
+      """
+    When I run "parse in.txt -g g.toml --tokens --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "zz", "start": 0, "end": 1, "line": 1, "col": 0 }
+      { "type": "newline", "start": 1, "end": 2, "line": 1, "col": 1 }
+      """
+    And stderr is empty
+
+  Scenario: a grammar without [tokens] uses the Preset vocabulary
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "p"
+      sequence = ["$x:IDENTIFIER"]
+      """
+    And a file "in.txt" with:
+      """
+      "s" 1 ( //c
+      """
+    When I run "parse in.txt -g g.toml --tokens --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "string", "start": 0, "end": 3, "line": 1, "col": 0 }
+      { "type": "number", "start": 4, "end": 5, "line": 1, "col": 4 }
+      { "type": "delimiter", "start": 6, "end": 7, "line": 1, "col": 6 }
+      { "type": "comment", "start": 8, "end": 11, "line": 1, "col": 8 }
+      { "type": "newline", "start": 11, "end": 12, "line": 1, "col": 11 }
+      """
+    And stderr is empty
+
+  # named-collection-merge: run B9 and the custom vocabularies, pinned.
+  Scenario: a bracket pair whose texts are not tokens never matches, without a diagnostic
+    Given a file "g.toml" with:
+      """
+      [brackets]
+      binary = { open = "<<", close = ">>" }
+      [[patterns]]
+      type = "call"
+      sequence = ["$d:IDENTIFIER", "("]
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "in.txt" with:
+      """
+      d(<<A, B>>, X)
+      """
+    When I run "parse in.txt -g g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "d": "d", "args": 3 }
+      """
+    And stderr is empty
+
+  Scenario: erlang_tokens keeps its own vocabulary
+    When I run "parse - -g [ROOT]/examples/grammars/erlang_tokens.toml --tokens --jsonl" with stdin:
+      """
+      f(X) -> {ok, X}.
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "atom", "start": 0, "end": 1, "line": 1, "col": 0 }
+      { "type": "symbol", "start": 1, "end": 2, "line": 1, "col": 1 }
+      { "type": "variable", "start": 2, "end": 3, "line": 1, "col": 2 }
+      { "type": "symbol", "start": 3, "end": 4, "line": 1, "col": 3 }
+      { "type": "op", "start": 5, "end": 6, "line": 1, "col": 5 }
+      { "type": "op", "start": 6, "end": 7, "line": 1, "col": 6 }
+      { "type": "atom", "start": 9, "end": 11, "line": 1, "col": 9 }
+      { "type": "symbol", "start": 11, "end": 12, "line": 1, "col": 11 }
+      { "type": "variable", "start": 13, "end": 14, "line": 1, "col": 13 }
+      { "type": "symbol", "start": 15, "end": 16, "line": 1, "col": 15 }
+      { "type": "newline", "start": 16, "end": 17, "line": 1, "col": 16 }
+      """
+    And stderr is empty
+
+  Scenario: forth_tokens keeps its own vocabulary
+    When I run "parse - -g [ROOT]/examples/grammars/forth_tokens.toml --tokens --jsonl" with stdin:
+      """
+      : foo 1 2 ;
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "defn_start", "start": 0, "end": 1, "line": 1, "col": 0 }
+      { "type": "word", "start": 2, "end": 5, "line": 1, "col": 2 }
+      { "type": "word", "start": 6, "end": 7, "line": 1, "col": 6 }
+      { "type": "word", "start": 8, "end": 9, "line": 1, "col": 8 }
+      { "type": "defn_end", "start": 10, "end": 11, "line": 1, "col": 10 }
+      { "type": "newline", "start": 11, "end": 12, "line": 1, "col": 11 }
+      """
+    And stderr is empty

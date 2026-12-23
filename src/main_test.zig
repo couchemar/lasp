@@ -16,7 +16,7 @@ fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u
     defer arena.deinit();
     const aa = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const preset = try tv.loadPreset(aa, "c_family", &diag);
+    const preset = (try presetHelper.presetVocabulary(aa, &diag));
     const toks = try tv.tokenize(source, &preset, kt, comments, aa, null);
     return a.dupe(tokenizer.Token, toks);
 }
@@ -1915,6 +1915,7 @@ test "crash: weights = 1 (scalar section)" {
 // Executable contract: Gherkin `.feature` scenarios (spec: feature-contract)
 // ---------------------------------------------------------------------------
 const feature = @import("feature.zig");
+const presetHelper = @import("grammar/preset_comments_test_helpers.zig");
 const feature_grammar_path = "tests/features/gherkin.toml";
 const feature_root = "tests/features";
 

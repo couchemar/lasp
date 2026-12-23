@@ -1,5 +1,6 @@
 const loader = @import("../grammar/loader.zig");
 const preset_comments_helper = @import("../grammar/preset_comments_test_helpers.zig");
+const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const std = @import("std");
 const t = @import("tokenizer.zig");
 const ta = @import("../grammar/toml_access.zig");
@@ -10,7 +11,7 @@ const CommentConfig = t.CommentConfig;
 
 fn presetTokens(a: std.mem.Allocator, source: []const u8, keyword_table: ?[]const []const u8, comments: CommentConfig) ![]Token {
     var diag: ta.Diagnostic = .{};
-    const preset = try token_vocab.loadPreset(a, "c_family", &diag);
+    const preset = (try presetHelper.presetVocabulary(a, &diag));
     return token_vocab.tokenize(source, &preset, keyword_table, comments, a, null);
 }
 

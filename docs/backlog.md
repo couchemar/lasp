@@ -320,7 +320,7 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 
 - **`range` row field**: numeric row ranges (e.g. `prior` in `(0, 2]`) are still hand-checked in the loader; a `Range` field on `KeyRow` would make them schema data.
 - **`inherits` link for pattern-over-grammar keys**: the pattern-sub-table check "field names a declared capture" is still a loader cross-field check; an `inherits`/reference link in the schema could model it.
-- **Schema rows for `[tokens]` internals**: `[tokens]` stays hand-written (deferred); its keys/parts need their own row treatment.
+- **Schema rows for `[tokens]` internals**: the kind and part grammar of `[tokens]` stays hand-written (deferred; `extends`, `remove` and `fragments` are rows); its kinds/parts need their own row treatment.
 - **`unknown_keys` flip**: the enter seam is in place; flipping to `.reject` still needs the error variant/message row and a decision for `[tokens]` keys (R7).
 
 ## Follow-ups from agents-subcommand (unspecced)
@@ -354,7 +354,6 @@ Found against `lasp 0.11.0-dev+7ea8f99` and rechecked there. Partial-event noise
 - Default `nest = "all"` for count tables (after the model passes): defaulting `nest` to all declared pairs would make nested literals safe by default; keep default `"none"` until the model/evidence confirms the broader default is wanted, then flip.
 - Erlang binary pair in `erlang.toml`: declare `<<`/`>>` as a bracket pair (and tokens as needed) so Erlang binary literals can be nested/counted with the balanced-region model.
 - Two bracket trackers: the engine's block stack (`BlockStack` in `src/parser/engine.zig`, one `[blocks]` open text and one close text; a close text pops the top, and a stray closer on an empty stack is ignored) and the index pairing in `src/parser/scan_index.zig` (the `[brackets]` pair set, `buildPairSet`, a closer with no open of its pair is ignored, a closer pops down to the nearest open of its pair; same-text pairs go through `buildSameText`) agree on a stray closer for a single pair. They diverge for same-text pairs (the block stack pushes and pops on the same token, so no `block_start`) and for a closer shared by several opener texts such as Erlang `end`: the block stack only counts its one `open` text, so the `end` of an inner `case` pops the outer `begin` scope. Decide whether `[blocks]` should become a `[brackets]` pair read through the same pairing, so one tracker answers both block scope and balanced regions, or whether the two stay apart and the docs say so.
-- Shared named-list merge: factor the named-list extend/remove/override pattern shared by token vocab kinds/fragments and `[brackets]` pairs.
 
 ### `[keywords]` removes the word from `$x:IDENTIFIER` and `identifier` elements
 **Type**: missing feature plus docs gap (silent false negative).

@@ -89,8 +89,7 @@ const msg_cases = [_]MsgCase{
     .{ .err = error.TokenExpressionTooDeep, .message = "[tokens] too deeply nested (max 32)" },
     .{ .err = error.UnknownTokenClass, .message = "[tokens] unknown class (identifier, keyword, symbol, string, number, operator, delimiter)" },
     .{ .err = error.KindClassConflict, .message = "[tokens] a kind named like a class must have that class" },
-    .{ .err = error.UnknownPreset, .message = "[tokens] extends: unknown preset (available: c_family)" },
-    .{ .err = error.UnknownRemovedKind, .message = "[tokens] remove: no kind to remove" },
+    .{ .err = error.UnknownPreset, .message = "extends: unknown preset (available: c_family)" },
     .{ .err = error.ReservedKindName, .message = "[tokens] this name is reserved" },
     .{ .err = error.DeprecatedField, .message = "deprecated field (exclude/not_preceded_by), use [[patterns.constraints]] instead" },
     .{ .err = error.OutOfMemory, .message = "out of memory" },
@@ -121,16 +120,14 @@ const msg_cases = [_]MsgCase{
     .{ .err = error.TerminatorCaptureConflict, .message = "[[patterns.extent]] cannot combine terminator_capture with terminator or open/close" },
     .{ .err = error.ReservedCaptureName, .message = "invalid capture name: reserved for an event field" },
     .{ .err = error.ReservedFieldName, .message = "invalid field name: reserved for an event field" },
-    .{ .err = error.InvalidBracketPair, .message = "[brackets] a pair needs different open and close strings of 1-8 bytes, no text may appear in two pairs, at most 16 pairs, extends/remove are not pair names, and a pair cannot be both declared and listed in remove" },
-    .{ .err = error.UnknownBracketsPreset, .message = "[brackets] extends: unknown preset (available: c_family)" },
-    .{ .err = error.UnknownRemovedBracket, .message = "[brackets] remove: no pair to remove" },
+    .{ .err = error.InvalidBracketPair, .message = "[brackets] a pair needs different open and close strings of 1-8 bytes, no text may appear in two pairs, at most 16 pairs, and extends/remove are not pair names" },
     .{ .err = error.InvalidNestKey, .message = "nest must be \"none\", \"all\" or an array of distinct [brackets] pair names, none sharing a text with the table's open/close" },
     .{ .err = error.ExtentNestWithoutBalanced, .message = "[[patterns.extent]] nest requires balanced mode (open/close)" },
     .{ .err = error.WrongValueType, .message = "invalid value type" },
 };
 
 test "grammar messages: every variant" {
-    try testing.expectEqual(@as(usize, 77 - 1), msg_cases.len);
+    try testing.expectEqual(@as(usize, 74 - 1), msg_cases.len);
     for (msg_cases) |c| try testing.expectEqualStrings(c.message, grammarErrorMessage(c.err));
 }
 
@@ -153,13 +150,13 @@ const detail_cases = [_]DetailCase{
     .{ .err = error.TokenExpressionTooDeep, .filled = "[tokens] too deeply nested (max 32) at a.b.c", .empty = "[tokens] too deeply nested (max 32)", .small = "[tokens] too deeply nested (max 32)" },
     .{ .err = error.UnknownTokenClass, .filled = "[tokens] unknown class at a.b.c (identifier, keyword, symbol, string, number, operator, delimiter)", .empty = "[tokens] unknown class at  (identifier, keyword, symbol, string, number, operator, delimiter)", .small = "[tokens] unknown class (identifier, keyword, symbol, string, number, operator, delimiter)" },
     .{ .err = error.KindClassConflict, .filled = "[tokens] kind \"a.b.c\" is named like a class, so its class must be \"a.b.c\"", .empty = "[tokens] kind \"\" is named like a class, so its class must be \"\"", .small = "[tokens] a kind named like a class must have that class" },
-    .{ .err = error.UnknownPreset, .filled = "[tokens] extends: unknown preset \"a.b.c\" (available: c_family)", .empty = "[tokens] extends: unknown preset \"\" (available: c_family)", .small = "[tokens] extends: unknown preset (available: c_family)" },
-    .{ .err = error.UnknownRemovedKind, .filled = "[tokens] remove: no kind \"a.b.c\" to remove", .empty = "[tokens] remove: no kind \"\" to remove", .small = "[tokens] remove: no kind to remove" },
+    .{ .err = error.UnknownPreset, .filled = "n extends: unknown preset \"a.b.c\" (available: c_family)", .empty = " extends: unknown preset \"\" (available: c_family)", .small = "extends: unknown preset (available: c_family)" },
+    .{ .err = error.UnknownRemovedName, .filled = "n \"a.b.c\" to remove", .empty = " \"\" to remove", .small = "remove: no item to remove" },
+    .{ .err = error.RemoveWithoutExtends, .filled = "n: \"a.b.c\" needs extends: without extends the section has no base", .empty = ": \"\" needs extends: without extends the section has no base", .small = "remove needs extends: without extends the section has no base" },
+    .{ .err = error.DeclaredAndRemoved, .filled = "n \"a.b.c\" is declared and listed in remove", .empty = " \"\" is declared and listed in remove", .small = "a name is declared and listed in remove" },
     .{ .err = error.ReservedKindName, .filled = "[tokens] kind name \"a.b.c\" is reserved (extends, remove, fragments)", .empty = "[tokens] kind name \"\" is reserved (extends, remove, fragments)", .small = "[tokens] this name is reserved" },
     .{ .err = error.ReservedCaptureName, .filled = "invalid capture name 'a.b.c': reserved for an event field", .empty = "invalid capture name '': reserved for an event field", .small = "invalid capture name: reserved for an event field" },
     .{ .err = error.ReservedFieldName, .filled = "invalid field name 'a.b.c': reserved for an event field", .empty = "invalid field name '': reserved for an event field", .small = "invalid field name: reserved for an event field" },
-    .{ .err = error.UnknownBracketsPreset, .filled = "[brackets] extends: unknown preset \"a.b.c\" (available: c_family)", .empty = "[brackets] extends: unknown preset \"\" (available: c_family)", .small = "[brackets] extends: unknown preset (available: c_family)" },
-    .{ .err = error.UnknownRemovedBracket, .filled = "[brackets] remove: no pair \"a.b.c\" to remove", .empty = "[brackets] remove: no pair \"\" to remove", .small = "[brackets] remove: no pair to remove" },
 };
 
 test "grammar messages: detail forms (filled, empty, 4-byte buffer)" {

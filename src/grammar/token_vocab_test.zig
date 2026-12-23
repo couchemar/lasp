@@ -11,6 +11,7 @@ const types = @import("types.zig");
 const testing = std.testing;
 const H = @import("toml_access_test_helpers.zig");
 const loader = @import("loader.zig");
+const presetHelper = @import("preset_comments_test_helpers.zig");
 const rec = @import("../parser/recognizer.zig");
 const ta = @import("toml_access.zig");
 const tp = @import("token_parts.zig");
@@ -33,7 +34,7 @@ test "preset: c_family loads with legacy order, classes and origins" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const vocab = try tv.loadPreset(a, "c_family", &diag);
+    const vocab = (try presetHelper.presetVocabulary(a, &diag));
     const want_names = [_][]const u8{ "string", "number", "identifier", "operator", "delimiter", "symbol" };
     try testing.expectEqual(want_names.len, vocab.kinds.len);
     for (want_names, vocab.kinds) |want, kind| {
@@ -49,7 +50,7 @@ test "preset: programs match the built-in profile samples" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const vocab = try tv.loadPreset(a, "c_family", &diag);
+    const vocab = (try presetHelper.presetVocabulary(a, &diag));
     const number = kindByName(vocab, "number");
     try testing.expectEqual(@as(?usize, 2), matchEnd(number, "1."));
     try testing.expectEqual(@as(?usize, 3), matchEnd(number, "1.5"));
@@ -65,7 +66,7 @@ test "loadPreset: UnknownPreset lists extends path" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     var diag: ta.Diagnostic = .{};
-    try testing.expectError(error.UnknownPreset, tv.loadPreset(arena.allocator(), "bogus", &diag));
+    try testing.expectError(error.UnknownPreset, loader.loadPreset(loader.LoadCtx.init(&diag, arena.allocator()), "bogus"));
     try testing.expectEqualStrings("bogus", diag.path());
 }
 
@@ -121,7 +122,7 @@ test "parseTokensSection: EmptyKindName for a quoted empty key" {
     try testing.expectError(error.EmptyKindName, parseDoc(arena.allocator(), "[tokens]\n\"\" = \"x\"\n", &diag));
 }
 
-test "resolve: KindClassConflict, ReservedKindName, DuplicateKindName, UnknownRemovedKind" {
+test "resolve: KindClassConflict, ReservedKindName, DuplicateKindName, UnknownRemovedName" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -144,14 +145,14 @@ test "resolve: KindClassConflict, ReservedKindName, DuplicateKindName, UnknownRe
         .{ .name = "k", .class = null, .part = .{ .text = "y" } },
     }, .frags = &.{} };
     try testing.expectError(error.DuplicateKindName, tv.resolveVocabulary(a, null, dup, &.{}, &diag));
-    const base = try tv.loadPreset(a, "c_family", &diag);
+    const base = (try presetHelper.presetVocabulary(a, &diag));
     diag = .{};
     const bad_remove = tv.Declared{ .preset_name = "c_family", .removes = &.{"bogus"}, .kinds = &.{}, .frags = &.{} };
-    try testing.expectError(error.UnknownRemovedKind, tv.resolveVocabulary(a, &base, bad_remove, &.{}, &diag));
+    try testing.expectError(error.UnknownRemovedName, tv.resolveVocabulary(a, &base, bad_remove, &.{}, &diag));
     try testing.expectEqualStrings("bogus", diag.path());
     diag = .{};
     const remove_frag = tv.Declared{ .preset_name = "c_family", .removes = &.{"digits"}, .kinds = &.{}, .frags = &.{} };
-    try testing.expectError(error.UnknownRemovedKind, tv.resolveVocabulary(a, &base, remove_frag, &.{}, &diag));
+    try testing.expectError(error.UnknownRemovedName, tv.resolveVocabulary(a, &base, remove_frag, &.{}, &diag));
     try testing.expectEqualStrings("digits", diag.path());
 }
 
@@ -173,7 +174,7 @@ test "resolve: extend overrides in place, new kinds first, remove drops" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const base = try tv.loadPreset(a, "c_family", &diag);
+    const base = (try presetHelper.presetVocabulary(a, &diag));
     const d2 = tv.Declared{
         .preset_name = "c_family",
         .removes = &.{"symbol"},
@@ -197,7 +198,7 @@ test "resolve: a fragment override reaches an inherited kind" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const base = try tv.loadPreset(a, "c_family", &diag);
+    const base = (try presetHelper.presetVocabulary(a, &diag));
     const digits_seq = try a.alloc(tp.Part, 2);
     digits_seq[0] = .{ .one_of = tp.CharClass.of("0123456789") };
     digits_seq[1] = .{ .zero_or_more = tp.CharClass.of("0123456789_") };
@@ -278,7 +279,7 @@ test "tokenize: preset sample covers identifier, string escapes, classes" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const vocab = try tv.loadPreset(a, "c_family", &diag);
+    const vocab = (try presetHelper.presetVocabulary(a, &diag));
     try expectTokens(a, "fn add() { return \"a\\\"b\"; } + ;", &vocab, null, &.{
         .{ .kind = .identifier, .start = 0, .end = 2, .kind_id = 2 },
         .{ .kind = .identifier, .start = 3, .end = 6, .kind_id = 2 },
@@ -299,7 +300,7 @@ test "tokenize: numbers keep the built-in fraction rule" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const vocab = try tv.loadPreset(a, "c_family", &diag);
+    const vocab = (try presetHelper.presetVocabulary(a, &diag));
     try expectTokens(a, "1. 1.5e3 0x1F", &vocab, null, &.{
         .{ .kind = .number, .start = 0, .end = 2, .kind_id = 1 },
         .{ .kind = .number, .start = 3, .end = 6, .kind_id = 1 },
@@ -314,7 +315,7 @@ test "tokenize: unclosed string runs to EOF; multiline span keeps positions" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const vocab = try tv.loadPreset(a, "c_family", &diag);
+    const vocab = (try presetHelper.presetVocabulary(a, &diag));
     try expectTokens(a, "\"open", &vocab, null, &.{
         .{ .kind = .string, .start = 0, .end = 5, .kind_id = 0 },
     });
@@ -331,7 +332,7 @@ test "tokenize: comments, skipped bytes and the keyword overlay" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const vocab = try tv.loadPreset(a, "c_family", &diag);
+    const vocab = (try presetHelper.presetVocabulary(a, &diag));
     try expectTokens(a, "// hi\nx", &vocab, null, &.{
         .{ .kind = .comment, .start = 0, .end = 5, .kind_id = 0 },
         .{ .kind = .newline, .start = 5, .end = 6, .kind_id = 0 },
@@ -409,7 +410,7 @@ test "counter gate: preset bytes examined are linear on the corpus" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const vocab = try tv.loadPreset(a, "c_family", &diag);
+    const vocab = (try presetHelper.presetVocabulary(a, &diag));
     var files: std.ArrayList([]const u8) = .empty;
     try collectAll(a, "src", &files);
     try collectAll(a, "tests/fixtures", &files);

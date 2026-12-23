@@ -6,6 +6,7 @@ const selectorErrorMessage = diagnostics.selectorErrorMessage;
 const grammar_set = @import("grammar_set.zig");
 const source_reader = @import("source.zig");
 const LoadedGrammar = grammar_set.LoadedGrammar;
+const load_ctx = @import("../grammar/load_ctx.zig");
 const loader = @import("../grammar/loader.zig");
 const ta = @import("../grammar/toml_access.zig");
 const tv = @import("../grammar/token_vocab.zig");
@@ -80,22 +81,13 @@ pub fn loadDirGrammars(io: std.Io, allocator: std.mem.Allocator, grammar_dir: ?[
     return grammar_set.loadDefaultGrammars(io, allocator);
 }
 
-/// The built-in `c_family` Preset, resolved once per run by the caller and
-/// held for the run (no global cache). A load failure is an internal error:
-/// the Preset ships embedded in the binary.
-pub fn loadPresetVocab(allocator: std.mem.Allocator) tv.Vocabulary {
+/// The built-in `c_family` Preset (vocabulary, comments and pairs), resolved
+/// once per run by the caller and held for the run (no global cache). A load
+/// failure is an internal error: the Preset ships embedded in the binary.
+pub fn loadBuiltinPreset(allocator: std.mem.Allocator) loader.Preset {
     var diag: ta.Diagnostic = .{};
-    return tv.loadPreset(allocator, "c_family", &diag) catch {
+    return loader.loadPreset(load_ctx.LoadCtx.init(&diag, allocator), "c_family") catch {
         fatalError("internal error: built-in token preset failed to load", .{});
-    };
-}
-
-/// The built-in `c_family` comment syntax (from the Preset's `[comments]`),
-/// resolved once per run when no grammar applies. A load failure is an
-/// internal error: the Preset ships embedded in the binary.
-pub fn loadPresetComments(allocator: std.mem.Allocator) loader.CommentConfig {
-    return loader.presetComments(allocator) catch {
-        fatalError("internal error: built-in comment preset failed to load", .{});
     };
 }
 

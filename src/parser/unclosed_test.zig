@@ -15,10 +15,11 @@ fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u
     defer arena.deinit();
     const aa = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const preset = try tv.loadPreset(aa, "c_family", &diag);
+    const preset = (try presetHelper.presetVocabulary(aa, &diag));
     const toks = try tv.tokenize(source, &preset, kt, comments, aa, null);
     return a.dupe(tokenizer.Token, toks);
 }
+const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const ta = @import("../grammar/toml_access.zig");
 const tv = @import("../grammar/token_vocab.zig");
 const gen = minish.gen;

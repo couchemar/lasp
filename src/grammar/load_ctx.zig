@@ -39,6 +39,8 @@ pub const LoadCtx = struct {
     /// Read a scalar key as `T` (`f32`, `bool` or `?[]const u8`), falling
     /// back to the row's default (`schema.defaultScalar`).
     pub fn read(self: LoadCtx, comptime T: type, node: ta.Node, comptime table: schema.Table, comptime name: []const u8) GrammarError!T {
+        if (comptime schema.get(table, name).merge != .override)
+            @compileError("LoadCtx.read reads only override rows, not " ++ table.id ++ "." ++ name);
         const k = comptime key(schema.get(table, name));
         const fallback = comptime schema.defaultScalar(T, table, name);
         return switch (T) {

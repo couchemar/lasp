@@ -64,7 +64,7 @@ close = "}"
 ```
 
 - Forms: `[brackets] extends = "c_family"` (start from preset), `[brackets] remove = ["name", ...]` (drop named preset pairs), `[brackets.<name>] open/close` (add or override by name). Omitting `[brackets]` gives the Preset's three pairs; a present section without `extends` has only the pairs it declares. With `extends`, a pair with a Preset pair's name overrides it in place and new pairs come first.
-- Names and texts: a pair name is 1-32 bytes; `open`/`close` are non-empty 1-8 byte strings and must differ, no text may appear in two pairs, and there are at most 16 pairs (`InvalidBracketPair`). A remove name must exist (`UnknownRemovedBracket`); a pair cannot be both declared and listed in `remove` in the same section (`InvalidBracketPair`); an unknown preset is `UnknownBracketsPreset`.
+- Names and texts: a pair name is 1-32 bytes; `open`/`close` are non-empty 1-8 byte strings and must differ, no text may appear in two pairs, and there are at most 16 pairs (`InvalidBracketPair`). A remove name must exist (`UnknownRemovedName`); a pair cannot be both declared and listed in `remove` in the same section (`DeclaredAndRemoved`); an unknown preset is `UnknownPreset`.
 - Owner rule: a balanced region is owned by its own `open`/`close` pair. A nested pair listed in `nest` is structural inside the region but does not produce a region by itself.
 - Recovery: a stray closer (no matching open on the stack) is ignored; a closer that matches a pair below the top closes that pair and leaves pairs above it unclosed.
 - Same-text pairs: when `open == close`, each occurrence is an anchor (a token can act as open or close by position); nesting is not used for a same-text pair.
@@ -161,7 +161,9 @@ Every kind has a **class**: `identifier`, `keyword`, `symbol`, `string`, `number
 `[keywords]` is an overlay, not a kind declaration: a token of identifier class whose text is listed emits as a `keyword` token. A listed word that no identifier-class kind can match (an attribute like `-module`) forms the implicit keyword kind, placed first; the longest match then keeps it one token while the bare name elsewhere stays an identifier.
 
 ### Extends, overrides, remove
-With `extends = "c_family"`, declared kinds are added; a kind with a Preset kind's name **overrides** it in place; `remove = ["name", ...]` drops inherited kinds (naming an absent kind is `UnknownRemovedKind`). `extends`, `remove` and `fragments` are reserved and cannot be kind names (`ReservedKindName`).
+One rule covers every named collection (`[tokens]` kinds and fragments, `[brackets]` pairs). With `extends = "c_family"`, declared items are added in written order, an item with a Preset name **overrides** it in place, and `remove = ["name", ...]` drops inherited names. Without `extends` the section replaces the Preset and `remove` is an error. `extends`, `remove` and `fragments` are reserved and cannot be kind names (`ReservedKindName`).
+
+Three errors: `RemoveWithoutExtends` (`<section> remove: "<name>" needs extends: without extends the section has no base`), `UnknownRemovedName` (`<section> remove: no <noun> "<name>" to remove`), `DeclaredAndRemoved` (`<section> "<name>" is declared and listed in remove`).
 
 ### Fragments
 `[tokens.fragments]` names reusable part lists (`name = part` or `name = [part, ...]`). References are late-bound: after `extends` merges the tables, a grammar fragment overrides a same-named Preset fragment and inherited kinds re-resolve against the merged table - overriding a fragment reaches every kind that uses it. Fragment names live apart from kinds but must not collide with a kind name, a class name, or a reserved name (`FragmentNameConflict`). Cycles are load errors naming the chain (`FragmentCycle: a -> b -> a`); unknown references are `UnknownFragment`; an unused fragment loads fine; patterns cannot name fragments (`$x:run` is `InvalidKindName`).
@@ -221,6 +223,8 @@ dq_span     = [ "\"", { until = { close = "\"", escape = "\\" } } ]
 sq_span     = [ "'",  { until = { close = "'",  escape = "\\" } } ]
 ```
 <!-- preset:c_family:end -->
+
+The Preset is found by name in one registry (`src/grammar/presets.zig`): `extends` accepts exactly the names it holds, and `c_family` is the only one today.
 
 ## Resemblance (`--resemble`)
 Behavior and output are in `AGENT_USAGE.md`. Scoring runs over the resolved parts of **declared** kinds with a run shape - a start-set part followed by a `zero_or_more`/`one_or_more` continue-set part - whether the shape was written directly or reached through fragment references: membership = 0.5 x first-char start-set membership + 0.5 x fraction of remaining bytes in the continue set; the floor is 0.5; ties go to the earlier kind in vocabulary order. Inherited Preset kinds take no part, even when a fragment they use was overridden, so a grammar without `[tokens]` (or one that only extends) resembles nothing through inherited kinds.

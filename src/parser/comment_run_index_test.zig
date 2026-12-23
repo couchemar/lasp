@@ -1,6 +1,7 @@
 const comment_run_index = @import("comment_run_index.zig");
 const engine = @import("engine.zig");
 const minish = @import("minish");
+const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const std = @import("std");
 const ta = @import("../grammar/toml_access.zig");
 const tokenizer = @import("tokenizer.zig");
@@ -29,7 +30,7 @@ const module_id: usize = 2;
 
 fn runTokens(a: std.mem.Allocator, source: []const u8) ![]const Token {
     var diag: ta.Diagnostic = .{};
-    const preset = try tv.loadPreset(a, "c_family", &diag);
+    const preset = (try presetHelper.presetVocabulary(a, &diag));
     return tv.tokenize(source, &preset, null, run_cfg, a, null);
 }
 

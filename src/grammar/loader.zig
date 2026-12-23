@@ -1,12 +1,13 @@
 const brackets_mod = @import("brackets.zig");
 const load_ctx = @import("load_ctx.zig");
+const presets = @import("presets.zig");
 const schema = @import("grammar_schema");
 const std = @import("std");
 const toml_access = @import("toml_access.zig");
 const types = @import("types.zig");
 const Node = toml_access.Node;
 const Reader = toml_access.Reader;
-const LoadCtx = load_ctx.LoadCtx;
+pub const LoadCtx = load_ctx.LoadCtx;
 /// The `Key` of the Schema_Table row `name` in `table` (compile error for
 /// an unknown name).
 fn rowKey(comptime table: schema.Table, comptime name: []const u8) toml_access.Key {
@@ -481,14 +482,46 @@ pub fn parseSequenceElementK(raw: []const u8, position: usize, allocator: std.me
 /// The grammar's resolved token vocabulary: the `c_family` Preset when
 /// `[tokens]` is absent, otherwise the declared section resolved over its
 /// `extends` base (no base when `extends` is absent).
-fn loadTokens(ctx: LoadCtx, root: Node, keyword_table: []const []const u8) GrammarError!token_vocab.Vocabulary {
+fn loadTokens(ctx: LoadCtx, root: Node, keyword_table: []const []const u8, preset_cache: *PresetCache) GrammarError!token_vocab.Vocabulary {
+    comptime std.debug.assert(sectionMerge("tokens") == .extend);
     const tokens_node = (try ctx.r.optTable(root, rowKey(schema.root, "tokens"))) orelse {
-        return token_vocab.loadPreset(ctx.allocator, "c_family", ctx.diag());
+        return (try preset_cache.get(presets.default_name)).vocabulary;
     };
     const declared = try token_vocab.parseTokensSection(ctx, tokens_node);
     var preset: ?token_vocab.Vocabulary = null;
-    if (declared.preset_name) |name| preset = try token_vocab.loadPreset(ctx.allocator, name, ctx.diag());
+    if (declared.preset_name) |name| {
+        if (presets.find(name) == null) {
+            ctx.diag().setNote("[tokens]");
+            ctx.diag().set(name, .table, 0, 0);
+            return error.UnknownPreset;
+        }
+        preset = (try preset_cache.get(name)).vocabulary;
+    }
     return token_vocab.resolveVocabulary(ctx.allocator, if (preset) |*p| p else null, declared, keyword_table, ctx.diag());
+}
+
+/// The merge rule a root section row declares.
+fn sectionMerge(comptime id: []const u8) schema.Merge {
+    return schema.get(schema.root, id).merge;
+}
+
+/// Every row whose merge is not `override` has one implementation, named here
+/// (`<table id>.<row name>`). A new such row with no entry fails the build.
+const merge_implementations = [_][]const u8{ "root.tokens", "root.brackets", "root.comments" };
+
+comptime {
+    for (schema.tables) |table| {
+        for (table.keys) |row| {
+            if (row.merge != .override) {
+                const id = std.fmt.comptimePrint("{s}.{s}", .{ table.id, row.name });
+                var implemented = false;
+                for (merge_implementations) |known| {
+                    if (std.mem.eql(u8, known, id)) implemented = true;
+                }
+                if (!implemented) @compileError("grammar schema: merge rule of " ++ id ++ " has no implementation");
+            }
+        }
+    }
 }
 
 /// Parses a TOML grammar file from bytes into a Grammar struct.
@@ -502,20 +535,30 @@ pub fn parseGrammar(source: []const u8, allocator: std.mem.Allocator) GrammarErr
 
 /// Same as `parseGrammar`, and fills `diag` when the error is `WrongValueType`.
 pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: *Diagnostic) GrammarError!Grammar {
+    var preset_parses: usize = 0;
+    return parseGrammarCounting(source, allocator, diag, &preset_parses);
+}
+/// Same as `parseGrammarDiag`, and sets `preset_parses` to the number of
+/// Presets the load parsed (a grammar that states every section itself parses none).
+pub fn parseGrammarCounting(source: []const u8, allocator: std.mem.Allocator, diag: *Diagnostic, preset_parses: *usize) GrammarError!Grammar {
     const ctx = LoadCtx.init(diag, allocator);
     var doc = try toml_access.parseDocument(allocator, source);
     defer doc.deinit();
 
     const root = ctx.enter(schema.root, Node.wrap(doc.root));
 
+    // The Presets of this load, each parsed at most once, on first use.
+    var preset = PresetCache{ .ctx = ctx };
+    defer preset_parses.* = preset.parses;
+
     const language = try parseLanguageSection(ctx, root);
     const keyword_table = try parseKeywordsSection(ctx, root);
-    const tokens_vocab = try loadTokens(ctx, root, keyword_table);
-    const brackets = try brackets_mod.resolve(ctx, root);
+    const tokens_vocab = try loadTokens(ctx, root, keyword_table, &preset);
+    const brackets = try brackets_mod.resolve(ctx, root, &preset);
     const comment_kinds = commentKindNames(ctx, root);
     const parsed_patterns = try parsePatternsSection(ctx, root, &tokens_vocab, comment_kinds, brackets);
     const blocks = try parseBlocksSection(ctx, root);
-    const comments = try parseCommentsSection(ctx, root, &tokens_vocab);
+    const comments = try parseCommentsSection(ctx, root, &tokens_vocab, &preset);
     const weights = try parseWeightsSection(ctx, root);
     const patterns = try resolveLeadingKinds(ctx.allocator, parsed_patterns, comments);
 
@@ -940,23 +983,73 @@ fn parseBlocksSection(ctx: LoadCtx, root: Node) GrammarError!BlockConfig {
     return blocks;
 }
 
-/// `[comments]` of the Preset document, parsed by the same function a grammar's section goes through.
-pub fn presetComments(allocator: std.mem.Allocator) GrammarError!CommentConfig {
-    comptime schema.requirePreset(schema.root, "comments");
-    comptime schema.requirePreset(schema.comments, "line");
-    comptime schema.requirePreset(schema.comments, "block_open");
-    comptime schema.requirePreset(schema.comments, "block_close");
-    var diag = toml_access.Diagnostic{};
-    const ctx = LoadCtx.init(&diag, allocator);
-    const doc = try toml_access.parseDocument(allocator, token_vocab.preset_text);
+/// One shipped Preset, read once: every layer a grammar can inherit.
+pub const Preset = struct {
+    vocabulary: token_vocab.Vocabulary,
+    comments: CommentConfig,
+    pairs: []const types.BracketPair,
+};
+
+/// The empty Preset: a cache that never loads, used while the Preset document
+/// itself is parsed (its layers cannot fall back to another Preset).
+const empty_preset = Preset{
+    .vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} },
+    .comments = CommentConfig.none,
+    .pairs = &.{},
+};
+
+/// The one Preset reader: finds `name` in `presets.registry` and parses its
+/// text once. Each layer goes through the function a grammar's own section
+/// uses. `UnknownPreset` names `name` and lists `presets.available`.
+pub fn loadPreset(ctx: LoadCtx, name: []const u8) GrammarError!Preset {
+    const entry = presets.find(name) orelse {
+        ctx.diag().setNote("[tokens]");
+        ctx.diag().set(name, .table, 0, 0);
+        return error.UnknownPreset;
+    };
+    var doc = try toml_access.parseDocument(ctx.allocator, entry.text);
     defer doc.deinit();
     const root = toml_access.Node.wrap(doc.root);
-    const empty_vocab = token_vocab.Vocabulary{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} };
-    return parseCommentsSection(ctx, root, &empty_vocab);
+    const preset_ctx = LoadCtx.init(ctx.diag(), ctx.allocator);
+    const tokens_node = (try preset_ctx.r.optTable(root, .{ .name = "tokens", .path = "tokens" })) orelse
+        return error.InvalidTokenSection;
+    const declared = try token_vocab.parseTokensSection(preset_ctx, tokens_node);
+    var vocabulary = try token_vocab.resolveVocabulary(ctx.allocator, null, declared, &.{}, ctx.diag());
+    // Preset kinds are not author-declared: inherited origin keeps them out of
+    // resemblance when a grammar uses the Preset whole (no `[tokens]`).
+    const mutable = try ctx.allocator.dupe(token_vocab.Kind, vocabulary.kinds);
+    for (mutable) |*k| k.origin = .inherited;
+    vocabulary.kinds = mutable;
+    var no_other_preset = PresetCache{ .ctx = preset_ctx, .slot = empty_preset };
+    const comments = try parseCommentsSection(preset_ctx, root, &vocabulary, &no_other_preset);
+    const pairs = try brackets_mod.resolve(preset_ctx, root, &no_other_preset);
+    return .{ .vocabulary = vocabulary, .comments = comments, .pairs = pairs };
 }
 
-fn parseCommentsSection(ctx: LoadCtx, root: Node, vocab: *const token_vocab.Vocabulary) GrammarError!CommentConfig {
-    const comments_table = (try ctx.r.optTable(root, rowKey(schema.root, "comments"))) orelse return presetComments(ctx.allocator);
+/// The Presets of one grammar load, each parsed on first use. One Preset
+/// ships, so there is one slot and `name` is only checked by `loadPreset`.
+/// When a second Preset ships, key the slot by name and pass the base per name.
+const PresetCache = struct {
+    ctx: LoadCtx,
+    slot: ?Preset = null,
+    /// How many times `loadPreset` ran for this load.
+    parses: usize = 0,
+    fn get(self: *PresetCache, name: []const u8) GrammarError!Preset {
+        if (self.slot) |preset| return preset;
+        const preset = try loadPreset(self.ctx, name);
+        self.parses += 1;
+        self.slot = preset;
+        return preset;
+    }
+    /// The pair set of the named Preset (the base `brackets.resolve` asks for).
+    pub fn pairs(self: *PresetCache, name: []const u8) GrammarError![]const types.BracketPair {
+        return (try self.get(name)).pairs;
+    }
+};
+
+fn parseCommentsSection(ctx: LoadCtx, root: Node, vocab: *const token_vocab.Vocabulary, preset_cache: *PresetCache) GrammarError!CommentConfig {
+    comptime std.debug.assert(sectionMerge("comments") == .replace);
+    const comments_table = (try ctx.r.optTable(root, rowKey(schema.root, "comments"))) orelse return (try preset_cache.get(presets.default_name)).comments;
     const comments_node = ctx.enter(schema.comments, comments_table);
     // Explicit [comments] section exists, so we start with empty config
     // (overrides defaults / replace semantics).

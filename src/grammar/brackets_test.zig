@@ -11,10 +11,11 @@ fn ctxWithDiag(diag: *ta.Diagnostic, a: std.mem.Allocator) LoadCtx {
     return LoadCtx.init(diag, a);
 }
 
-test "presetBrackets returns c_family pairs" {
+test "the Preset returns c_family pairs" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const pairs = try brackets.presetBrackets(arena.allocator());
+    var diag: ta.Diagnostic = .{};
+    const pairs = (try loader.loadPreset(loader.LoadCtx.init(&diag, arena.allocator()), "c_family")).pairs;
     try testing.expectEqual(@as(usize, 3), pairs.len);
     try testing.expectEqualStrings("paren", pairs[0].name);
     try testing.expectEqualStrings("(", pairs[0].open);
@@ -118,10 +119,10 @@ test "brackets reject equal open and close (InvalidBracketPair)" {
     , arena.allocator()));
 }
 
-test "brackets reject unknown preset (UnknownBracketsPreset)" {
+test "brackets reject unknown preset (UnknownPreset)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.UnknownBracketsPreset, loader.parseGrammar(
+    try testing.expectError(error.UnknownPreset, loader.parseGrammar(
         \\[brackets]
         \\extends = "bogus"
         \\
@@ -131,10 +132,10 @@ test "brackets reject unknown preset (UnknownBracketsPreset)" {
     , arena.allocator()));
 }
 
-test "brackets reject unknown remove (UnknownRemovedBracket)" {
+test "brackets reject unknown remove (UnknownRemovedName)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.UnknownRemovedBracket, loader.parseGrammar(
+    try testing.expectError(error.UnknownRemovedName, loader.parseGrammar(
         \\[brackets]
         \\extends = "c_family"
         \\remove = ["nope"]
@@ -188,10 +189,10 @@ test "nest = none on a terminator extent stays accepted (it is the default)" {
     , arena.allocator());
     try testing.expectEqual(@as(usize, 1), g.patterns.len);
 }
-test "a pair re-declared and listed in remove is InvalidBracketPair" {
+test "a pair re-declared and listed in remove is DeclaredAndRemoved" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.InvalidBracketPair, loader.parseGrammar(
+    try testing.expectError(error.DeclaredAndRemoved, loader.parseGrammar(
         \\[brackets]
         \\extends = "c_family"
         \\remove = ["paren"]
