@@ -42,7 +42,7 @@ tests/quint/         Quint models of the region rules (regions_common, classify,
 tests/quint/traces/  checked-in ITF JSON, one directory per model (traces/<model>/),
                      replayed by src/regions/quint_replay_test.zig
 tests/alloy/         Alloy models of structural rules (intervals, engine_cursor, grammar_schema,
-                     cli_flags, architecture, token_vocab, automaton; *.als) + README.md
+                     cli_flags, architecture, token_vocab, automaton, balanced, pairing; *.als) + README.md
 tests/alloy/instances/ checked-in Alloy JSON solutions (instances/<model>/), replayed by
                      src/alloy_replay_test.zig (decoder: src/alloy_decode_test_helpers.zig)
 tools/       gate runner (gates.sh, gates.catalog), caps.inc (the one cap source), dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,

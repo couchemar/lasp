@@ -333,6 +333,8 @@ test {
     _ = @import("feature.zig");
     _ = @import("feature_test.zig");
     _ = @import("parser/scan_index_test.zig");
+    _ = @import("parser/pairing_reference_test_helpers.zig");
+    _ = @import("parser/pairing_reference_test.zig");
     _ = @import("parser/comment_run_index_test.zig");
     _ = @import("parser/unclosed_test.zig");
     _ = @import("parser/provenance_test.zig");

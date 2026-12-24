@@ -78,6 +78,14 @@ PINNED=(
   "balanced:MutantTriviaIsContent"
   "balanced:MutantNestedPairsFlat"
   "balanced:MutantNestedOpenNotContent"
+  "pairing:witnessNestedHidesSeparator"
+  "pairing:witnessAnchorOverlap"
+  "pairing:witnessScopeOwnLast"
+  "pairing:witnessSharedCloser"
+  "pairing:witnessScopeSharedCloser"
+  "pairing:MutantOpenerTextIsPair"
+  "pairing:MutantScopeOuterPops"
+  "pairing:MutantFifoPairs"
 )
 MODELS="tests/alloy"
 # shellcheck source=tools/caps.inc

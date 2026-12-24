@@ -54,6 +54,10 @@ const Kind = enum {
     grammar_schema_mutant,
     grammar_schema_witness,
     balanced_region,
+    pairing_index,
+    pairing_anchor,
+    pairing_scope,
+    pairing_pending,
 };
 
 const Case = struct { model: []const u8, name: []const u8, kind: Kind };
@@ -105,6 +109,14 @@ const cases = [_]Case{
     .{ .model = "balanced", .name = "MutantTriviaIsContent", .kind = .balanced_region },
     .{ .model = "balanced", .name = "MutantNestedPairsFlat", .kind = .balanced_region },
     .{ .model = "balanced", .name = "MutantNestedOpenNotContent", .kind = .balanced_region },
+    .{ .model = "pairing", .name = "witnessNestedHidesSeparator", .kind = .pairing_index },
+    .{ .model = "pairing", .name = "witnessAnchorOverlap", .kind = .pairing_anchor },
+    .{ .model = "pairing", .name = "witnessScopeOwnLast", .kind = .pairing_scope },
+    .{ .model = "pairing", .name = "witnessSharedCloser", .kind = .pairing_pending },
+    .{ .model = "pairing", .name = "witnessScopeSharedCloser", .kind = .pairing_pending },
+    .{ .model = "pairing", .name = "MutantOpenerTextIsPair", .kind = .pairing_pending },
+    .{ .model = "pairing", .name = "MutantScopeOuterPops", .kind = .pairing_pending },
+    .{ .model = "pairing", .name = "MutantFifoPairs", .kind = .pairing_index },
 };
 
 fn expect(ok: bool, comptime fmt: []const u8, args: anytype) error{ReplayMismatch}!void {
@@ -1723,6 +1735,10 @@ fn replay(arena: std.mem.Allocator, case: Case, inst: alloy.Instance) !void {
         .grammar_schema_mutant => try replayGrammarSchemaMutant(arena, inst, case.name),
         .grammar_schema_witness => try replayGrammarSchemaWitness(arena, inst, case.name),
         .balanced_region => try replayBalancedRegion(arena, inst, case.name),
+        .pairing_index => try replayPairingIndex(arena, inst, case.name),
+        .pairing_anchor => try replayPairingAnchor(arena, inst, case.name),
+        .pairing_scope => try replayPairingScope(arena, inst, case.name),
+        .pairing_pending => try replayPairingPending(arena, inst, case.name),
     }
 }
 
@@ -1821,4 +1837,450 @@ test "negative control: the hints replay rejects a Region labeled by the outer s
     const outer_label = (try alloy.lone(inst, outer_host, "hLabel")).?;
     try tamperField(inst, region, "rLabel", outer_label);
     try std.testing.expectError(error.ReplayMismatch, replay(a, case, inst));
+}
+
+// ---- pairing (tests/alloy/pairing.als) --------------------------------------
+
+const pairing_ref = @import("parser/pairing_reference_test_helpers.zig");
+
+const PairingPair = struct {
+    openers: []const []const u8, // Text atom names
+    closer: ?[]const u8, // Text atom name
+    anchor: ?[]const u8, // Text atom name
+};
+
+const PairingDecoded = struct {
+    pos_atoms: []const []const u8,
+    text_atoms: []const []const u8,
+    texts: []const ?[]const u8,
+    trivia: []const bool,
+    stacks: []const []const usize,
+    pair_atoms: []const []const u8,
+    pairs: []const PairingPair,
+    pair_of_pos: []?usize,
+    owner: usize,
+    nest: []const usize,
+    scope: ?usize,
+    sep: ?[]const u8,
+};
+
+fn pairingPairIndex(d: PairingDecoded, atom: []const u8) !usize {
+    for (d.pair_atoms, 0..) |pa, i| {
+        if (std.mem.eql(u8, pa, atom)) return i;
+    }
+    return alloy.invalid("pair atom {s} is not in the instance", .{atom});
+}
+
+fn pairingPairOfText(d: PairingDecoded, text: []const u8) ?usize {
+    for (d.pairs, 0..) |p, i| {
+        for (p.openers) |o| {
+            if (std.mem.eql(u8, o, text)) return i;
+        }
+        if (p.closer) |c| {
+            if (std.mem.eql(u8, c, text)) return i;
+        }
+        if (p.anchor) |an| {
+            if (std.mem.eql(u8, an, text)) return i;
+        }
+    }
+    return null;
+}
+
+fn appendUnique(a: std.mem.Allocator, list: *std.ArrayList([]const u8), item: []const u8) !void {
+    for (list.items) |x| {
+        if (std.mem.eql(u8, x, item)) return;
+    }
+    try list.append(a, item);
+}
+
+fn decodePairing(a: std.mem.Allocator, inst: alloy.Instance) !PairingDecoded {
+    const pos_atoms = try alloy.orderedAtoms(a, inst, "posOrd/Ord$0");
+    const texts = try a.alloc(?[]const u8, pos_atoms.len);
+    const trivia = try a.alloc(bool, pos_atoms.len);
+    const stacks = try a.alloc([]const usize, pos_atoms.len);
+    for (pos_atoms, 0..) |p_atom, i| {
+        texts[i] = try alloy.lone(inst, p_atom, "text");
+        trivia[i] = (try alloy.lone(inst, p_atom, "trivia")) != null;
+        const entries = try alloy.seqAtoms(a, inst, p_atom, "stk");
+        const idxs = try a.alloc(usize, entries.len);
+        for (entries, idxs) |e, *slot| slot.* = try balPosIndex(pos_atoms, e);
+        stacks[i] = idxs;
+    }
+    const pair_atoms = try alloy.atoms(a, inst, "Pair$", "shape");
+    const pairs = try a.alloc(PairingPair, pair_atoms.len);
+    for (pair_atoms, pairs) |pa, *slot| {
+        slot.* = .{
+            .openers = try alloy.many(a, inst, pa, "openers"),
+            .closer = try alloy.lone(inst, pa, "closer"),
+            .anchor = try alloy.lone(inst, pa, "anchor"),
+        };
+    }
+    // Text is abstract with no field, so collect the texts the instance uses.
+    var text_list: std.ArrayList([]const u8) = .empty;
+    for (texts) |t| {
+        if (t) |x| try appendUnique(a, &text_list, x);
+    }
+    for (pairs) |p| {
+        for (p.openers) |o| try appendUnique(a, &text_list, o);
+        if (p.closer) |c| try appendUnique(a, &text_list, c);
+        if (p.anchor) |an| try appendUnique(a, &text_list, an);
+    }
+    std.mem.sort([]const u8, text_list.items, {}, struct {
+        fn less(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.less);
+    var d = PairingDecoded{
+        .pos_atoms = pos_atoms,
+        .text_atoms = text_list.items,
+        .texts = texts,
+        .trivia = trivia,
+        .stacks = stacks,
+        .pair_atoms = pair_atoms,
+        .pairs = pairs,
+        .pair_of_pos = try a.alloc(?usize, pos_atoms.len),
+        .owner = 0,
+        .nest = &.{},
+        .scope = null,
+        .sep = null,
+    };
+    for (d.texts, 0..) |text, i| d.pair_of_pos[i] = if (text) |t| pairingPairOfText(d, t) else null;
+    d.owner = try pairingPairIndex(d, try alloy.one(inst, "Spec$0", "owner"));
+    const nest_atoms = try alloy.many(a, inst, "Spec$0", "nest");
+    const nest = try a.alloc(usize, nest_atoms.len);
+    for (nest_atoms, nest) |na, *slot| slot.* = try pairingPairIndex(d, na);
+    d.nest = nest;
+    if (try alloy.lone(inst, "Spec$0", "scope")) |sa| d.scope = try pairingPairIndex(d, sa);
+    d.sep = try alloy.lone(inst, "Spec$0", "sep");
+    return d;
+}
+
+/// One byte per Text atom (a..e), so every position is one token.
+fn pairingTextChar(d: PairingDecoded, atom: []const u8) u8 {
+    for (d.text_atoms, 0..) |t, i| {
+        if (std.mem.eql(u8, t, atom)) return 'a' + @as(u8, @intCast(i));
+    }
+    return 'z';
+}
+
+fn oneChar(a: std.mem.Allocator, c: u8) ![]const u8 {
+    const out = try a.alloc(u8, 1);
+    out[0] = c;
+    return out;
+}
+
+/// The modeled token stream: one token per position, trivia as a block comment.
+fn pairingSource(a: std.mem.Allocator, d: PairingDecoded) ![]const u8 {
+    var src: std.ArrayList(u8) = .empty;
+    for (0..d.texts.len) |i| {
+        if (i > 0) try src.append(a, ' ');
+        if (d.trivia[i]) {
+            try src.appendSlice(a, "/*c*/");
+        } else if (d.texts[i]) |t| {
+            try src.append(a, pairingTextChar(d, t));
+        } else {
+            try src.append(a, 'z');
+        }
+    }
+    return src.items;
+}
+
+fn pairingInSet(d: PairingDecoded, pi: usize) bool {
+    if (pi == d.owner) return true;
+    for (d.nest) |n| {
+        if (n == pi) return true;
+    }
+    return false;
+}
+
+fn pairingRole(d: PairingDecoded, i: usize) BalRole {
+    if (d.trivia[i]) return .trivia;
+    if (d.texts[i]) |t| {
+        if (d.sep) |sp| {
+            if (std.mem.eql(u8, t, sp)) return .sep;
+        }
+        if (d.pair_of_pos[i]) |pi| {
+            if (pairingInSet(d, pi)) {
+                const pair = d.pairs[pi];
+                for (pair.openers) |o| {
+                    if (std.mem.eql(u8, o, t)) return .open;
+                }
+                if (pair.closer) |c| {
+                    if (std.mem.eql(u8, c, t)) return .close;
+                }
+            }
+        }
+    }
+    return .word;
+}
+
+/// The decoded instance as the shared balanced shape, so the same facts and
+/// comparison serve both models.
+fn pairingAsBalanced(a: std.mem.Allocator, d: PairingDecoded) !BalDecoded {
+    const roles = try a.alloc(BalRole, d.pos_atoms.len);
+    const pairs = try a.alloc(?[]const u8, d.pos_atoms.len);
+    for (0..d.pos_atoms.len) |i| {
+        roles[i] = pairingRole(d, i);
+        pairs[i] = if (d.pair_of_pos[i]) |pi| d.pair_atoms[pi] else null;
+    }
+    const nest_atoms = try a.alloc([]const u8, d.nest.len);
+    for (d.nest, nest_atoms) |ni, *slot| slot.* = d.pair_atoms[ni];
+    return .{ .roles = roles, .pairs = pairs, .stacks = d.stacks, .own = d.pair_atoms[d.owner], .nest = nest_atoms };
+}
+
+fn pairingTokenize(a: std.mem.Allocator, source: []const u8) ![]const tokenizer.Token {
+    var diag: ta.Diagnostic = .{};
+    const preset = try loader.loadPreset(loader.LoadCtx.init(&diag, a), "c_family");
+    var vocab = preset.vocabulary;
+    return tv.tokenize(source, &vocab, null, preset.comments, a, null);
+}
+
+fn pairingNestPairs(a: std.mem.Allocator, d: PairingDecoded) ![]const @import("grammar/types.zig").BracketPair {
+    const out = try a.alloc(@import("grammar/types.zig").BracketPair, d.nest.len);
+    for (d.nest, out) |pi, *slot| {
+        const pair = d.pairs[pi];
+        const open = try oneChar(a, pairingTextChar(d, pair.openers[0]));
+        const close = try oneChar(a, pairingTextChar(d, pair.closer.?));
+        slot.* = .{ .name = d.pair_atoms[pi], .open = open, .close = close };
+    }
+    return out;
+}
+
+fn replayPairingIndex(a: std.mem.Allocator, inst: alloy.Instance, name: []const u8) !void {
+    const d = try decodePairing(a, inst);
+    const bd = try pairingAsBalanced(a, d);
+    const source = try pairingSource(a, d);
+    const toks = try pairingTokenize(a, source);
+    try expect(toks.len == d.pos_atoms.len, "pairing replay {s}: token count {d} != pos count {d}", .{ name, toks.len, d.pos_atoms.len });
+    const own = d.pairs[d.owner];
+    const key = scan_index.BalancedKey{
+        .open = try oneChar(a, pairingTextChar(d, own.openers[0])),
+        .close = try oneChar(a, pairingTextChar(d, own.closer.?)),
+        .separator = try oneChar(a, pairingTextChar(d, d.sep orelse d.text_atoms[0])),
+        .nest = try pairingNestPairs(a, d),
+    };
+    const idx = try scan_index.buildBalanced(a, toks, source, key);
+    const facts = try derivedBalancedFacts(a, bd);
+    const is_mutant = std.mem.startsWith(u8, name, "Mutant");
+    var own_count: usize = 0;
+    var differs = false;
+    for (facts, 0..) |maybe, i| {
+        const f = maybe orelse continue;
+        own_count += 1;
+        const real = idx.region(i, i, toks);
+        const ok = realMatches(real, f, toks, source.len);
+        if (!ok) differs = true;
+        if (!is_mutant) try expect(ok, "pairing replay {s}: own open {d} differs from the instance", .{ name, i });
+    }
+    try expect(own_count > 0, "pairing replay {s}: no own open to compare", .{name});
+    if (is_mutant) {
+        // The instance follows the mutated step rule; the index must not show that outcome.
+        // The index takes one opener text per pair, so every pair in the set needs exactly one.
+        for (d.pairs, 0..) |pair, pi| {
+            if (pairingInSet(d, pi)) try expect(pair.openers.len == 1, "pairing replay {s}: pair {d} has {d} opener texts", .{ name, pi, pair.openers.len });
+        }
+        try expect(differs, "pairing replay {s}: the code shows the outcome of the mutated step rule", .{name});
+        // The index shows the real rule's outcome: the facts of the reference stepper's stacks.
+        const ref = try pairingReference(a, d);
+        const ref_stacks = try a.alloc([]const usize, ref.steps.len);
+        for (ref.steps, ref_stacks) |step, *slot| {
+            const s = try a.alloc(usize, step.stk.len);
+            for (step.stk, s) |x, *y| y.* = x;
+            slot.* = s;
+        }
+        var ref_bd = bd;
+        ref_bd.stacks = ref_stacks;
+        const ref_facts = try derivedBalancedFacts(a, ref_bd);
+        for (ref_facts, 0..) |maybe, i| {
+            const f = maybe orelse continue;
+            try expect(realMatches(idx.region(i, i, toks), f, toks, source.len), "pairing replay {s}: own open {d} differs from the reference stepper", .{ name, i });
+        }
+    }
+}
+
+const PairingReference = struct {
+    pairs: []const pairing_ref.RefPair,
+    tokens: []const pairing_ref.RefToken,
+    steps: []const pairing_ref.Step,
+};
+
+/// The decoded instance in the reference stepper's terms, and the real rule's steps over it.
+fn pairingReference(a: std.mem.Allocator, d: PairingDecoded) !PairingReference {
+    const ref_pairs = try a.alloc(pairing_ref.RefPair, d.pairs.len);
+    for (d.pairs, ref_pairs) |pair, *slot| {
+        const openers = try a.alloc([]const u8, pair.openers.len);
+        for (pair.openers, openers) |o, *s2| s2.* = try oneChar(a, pairingTextChar(d, o));
+        slot.* = .{
+            .openers = openers,
+            .closer = if (pair.closer) |c| try oneChar(a, pairingTextChar(d, c)) else null,
+        };
+    }
+    const ref_tokens = try a.alloc(pairing_ref.RefToken, d.texts.len);
+    for (d.texts, d.trivia, ref_tokens) |text, triv, *slot| {
+        slot.* = if (triv) .{ .trivia = true } else if (text) |t| .{ .text = try oneChar(a, pairingTextChar(d, t)) } else .{};
+    }
+    const steps = try pairing_ref.stepPairing(a, ref_tokens, ref_pairs, d.owner, d.nest);
+    return .{ .pairs = ref_pairs, .tokens = ref_tokens, .steps = steps };
+}
+
+fn replayPairingAnchor(a: std.mem.Allocator, inst: alloy.Instance, name: []const u8) !void {
+    const d = try decodePairing(a, inst);
+    const source = try pairingSource(a, d);
+    const toks = try pairingTokenize(a, source);
+    try expect(toks.len == d.pos_atoms.len, "pairing replay {s}: token count differs", .{name});
+    const anchor = d.pairs[d.owner].anchor.?;
+    const anchor_char = pairingTextChar(d, anchor);
+    const key = scan_index.BalancedKey{
+        .open = try oneChar(a, anchor_char),
+        .close = try oneChar(a, anchor_char),
+        .separator = try oneChar(a, pairingTextChar(d, d.sep orelse d.text_atoms[0])),
+    };
+    const idx = try scan_index.buildBalanced(a, toks, source, key);
+    // The occurrences in order; occurrence k closes at k+1, the last is unclosed.
+    var occ: std.ArrayList(usize) = .empty;
+    for (0..d.texts.len) |i| {
+        if (d.texts[i]) |t| {
+            if (std.mem.eql(u8, t, anchor)) try occ.append(a, i);
+        }
+    }
+    try expect(occ.items.len > 1, "pairing replay {s}: fewer than two anchor occurrences", .{name});
+    for (occ.items, 0..) |o, k| {
+        const real = idx.region(o, o, toks);
+        const next: ?usize = if (k + 1 < occ.items.len) occ.items[k + 1] else null;
+        const want_end: usize = if (next) |n| toks[n].end else source.len;
+        try expect(real.found_open and real.closed == (next != null) and real.close_end == want_end, "pairing replay {s}: anchor occurrence {d} closes wrong", .{ name, k });
+    }
+}
+
+fn replayPairingScope(a: std.mem.Allocator, inst: alloy.Instance, name: []const u8) !void {
+    const d = try decodePairing(a, inst);
+    const scope = d.scope orelse return expect(false, "pairing replay {s}: no scope pair", .{name});
+    const scope_pair = d.pairs[scope];
+    const open_text = try oneChar(a, pairingTextChar(d, scope_pair.openers[0]));
+    const close_text = try oneChar(a, pairingTextChar(d, scope_pair.closer.?));
+    const source = try pairingSource(a, d);
+    const grammar_text = try std.fmt.allocPrint(a,
+        \\[blocks]
+        \\open = "{s}"
+        \\close = "{s}"
+        \\[[patterns]]
+        \\type = "tok"
+        \\sequence = ["$t:IDENTIFIER"]
+    , .{ open_text, close_text });
+    const grammar = try loader.parseGrammar(grammar_text, a);
+    const automaton = try compiler.compile(grammar.patterns, a);
+    const toks = try tv.tokenize(source, &grammar.tokens, grammar.keyword_table, grammar.comments, a, null);
+    const parsed = try engine.parse(.{ .automaton = automaton, .tokens = toks, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
+    // Each event's block_start equals the scope at its position.
+    var checked: usize = 0;
+    for (parsed) |ev| {
+        var pos_i: usize = 0;
+        while (pos_i < toks.len and toks[pos_i].start != ev.start) : (pos_i += 1) {}
+        if (pos_i == toks.len) return expect(false, "pairing replay {s}: event start {d} is not a token start", .{ name, ev.start });
+        const want = pairingScopeAt(d, scope, pos_i);
+        const want_start: ?usize = if (want) |w| @as(usize, toks[w].start) else null;
+        try expect(ev.block_start == want_start, "pairing replay {s}: block_start {?d} != scope {?d} at position {d}", .{ name, ev.block_start, want_start, pos_i });
+        checked += 1;
+    }
+    try expect(checked > 0, "pairing replay {s}: no event to compare", .{name});
+}
+
+fn pairingScopeAt(d: PairingDecoded, scope: usize, p: usize) ?u32 {
+    const stk = d.stacks[p];
+    var k = stk.len;
+    while (k > 0) {
+        k -= 1;
+        if (d.pair_of_pos[stk[k]]) |pi| {
+            if (pi == scope) return @intCast(stk[k]);
+        }
+    }
+    return null;
+}
+
+fn replayPairingPending(a: std.mem.Allocator, inst: alloy.Instance, name: []const u8) !void {
+    const d = try decodePairing(a, inst);
+    if (std.mem.eql(u8, name, "MutantScopeOuterPops")) return replayPairingScopeMutant(a, inst, d, name);
+    const ref = try pairingReference(a, d);
+    var differs = false;
+    for (ref.steps, 0..) |step, i| {
+        var same = step.stk.len == d.stacks[i].len;
+        if (same) {
+            for (step.stk, d.stacks[i]) |x, y| {
+                if (x != y) same = false;
+            }
+        }
+        if (!same) differs = true;
+        if (step.closes != pairingClosesAt(d, i)) differs = true;
+        if (step.pending_return != pairingIsPendingReturn(d, i)) differs = true;
+    }
+    if (d.scope) |scope| {
+        for (0..d.texts.len) |i| {
+            const want = pairingScopeAt(d, scope, i);
+            const got = pairing_ref.scopeAt(ref.steps, ref.tokens, ref.pairs, scope, i);
+            if (want != got) differs = true;
+        }
+    }
+    if (std.mem.startsWith(u8, name, "Mutant")) {
+        // The instance follows the mutated rule, so the real rule must not match it.
+        try expect(differs, "pairing replay {s}: the instance shows the real step rule, not the mutation", .{name});
+    } else {
+        try expect(!differs, "pairing replay {s}: the instance differs from the reference stepper", .{name});
+    }
+}
+
+/// The opener a closer closes, read from the instance: the lowest stack entry it removes.
+fn pairingClosesAt(d: PairingDecoded, i: usize) ?u32 {
+    if (pairingRole(d, i) != .close) return null;
+    const before: []const usize = if (i == 0) &.{} else d.stacks[i - 1];
+    for (before) |e| {
+        var kept = false;
+        for (d.stacks[i]) |x| {
+            if (x == e) kept = true;
+        }
+        if (!kept) return @intCast(e);
+    }
+    return null;
+}
+
+/// A closer with no entry of its pair on the stack before it, read from the instance.
+fn pairingIsPendingReturn(d: PairingDecoded, i: usize) bool {
+    if (pairingRole(d, i) != .close) return false;
+    const before: []const usize = if (i == 0) &.{} else d.stacks[i - 1];
+    for (before) |e| {
+        if (d.pair_of_pos[e] == d.pair_of_pos[i]) return false;
+    }
+    return true;
+}
+
+/// The shared-closer scope Mutant against the reference stepper: the instance's
+/// block-only stack equals the reference scope stack of today's block tracking,
+/// and that outcome differs from the real scope at some position.
+fn replayPairingScopeMutant(a: std.mem.Allocator, inst: alloy.Instance, d: PairingDecoded, name: []const u8) !void {
+    const scope = d.scope orelse return expect(false, "pairing replay {s}: no scope pair", .{name});
+    const flag = "BadScopeOuterPops$0";
+    const tracked = try alloy.many(a, inst, flag, "tracked");
+    try expect(tracked.len == 1, "pairing replay {s}: {d} tracked texts", .{ name, tracked.len });
+    const ref = try pairingReference(a, d);
+    const tops = try pairing_ref.scopeTopsSharedCloser(a, ref.tokens, ref.pairs, scope, try oneChar(a, pairingTextChar(d, tracked[0])));
+    // The instance's block-only stack: per position the entry at the highest index.
+    const pos_atoms = d.pos_atoms;
+    const inst_tops = try a.alloc(?u32, pos_atoms.len);
+    const inst_idx = try a.alloc(i64, pos_atoms.len);
+    for (inst_tops) |*t| t.* = null;
+    for (inst_idx) |*x| x.* = -1;
+    for (try alloy.tuples(inst, flag, "sstk")) |row| {
+        const cells = row.array.items;
+        const p = try balPosIndex(pos_atoms, cells[0].string);
+        const idx = try std.fmt.parseInt(i64, cells[1].string, 10);
+        if (idx > inst_idx[p]) {
+            inst_idx[p] = idx;
+            inst_tops[p] = @intCast(try balPosIndex(pos_atoms, cells[2].string));
+        }
+    }
+    var shows_mutation = false;
+    for (0..pos_atoms.len) |i| {
+        try expect(tops[i] == inst_tops[i], "pairing replay {s}: scope stack top at position {d} differs from the reference", .{ name, i });
+        if (tops[i] != pairing_ref.scopeAt(ref.steps, ref.tokens, ref.pairs, scope, i)) shows_mutation = true;
+    }
+    try expect(shows_mutation, "pairing replay {s}: the mutated scope equals the real scope at every position", .{name});
 }

@@ -1634,3 +1634,151 @@ Feature: grammar features end to end
       { "type": "newline", "start": 11, "end": 12, "line": 1, "col": 11 }
       """
     And stderr is empty
+
+  # pairing-law-model: today's pairing/scope behavior, pinned before the model.
+  Scenario: a same-text pair counts three items and reports no block_start
+    Given a file "anchor.toml" with:
+      """
+      [blocks]
+      open = "|"
+      close = "|"
+      [[patterns]]
+      type = "f"
+      sequence = ["let", "$name:IDENTIFIER"]
+      [[patterns.count]]
+      field = "n"
+      open = "|"
+      close = "|"
+      separator = ","
+      """
+    When I run "parse - -g anchor.toml --jsonl" with stdin:
+      """
+      let f = |x, y, z|
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "f", "start": 0, "end": 5, "line": 1, "confidence": 0.43, "col": 0, "name": "f", "n": 3 }
+      """
+    And stderr is empty
+
+  Scenario: a same-text pair's second instance starts at the next occurrence
+    Given a file "anchor.toml" with:
+      """
+      [blocks]
+      open = "|"
+      close = "|"
+      [[patterns]]
+      type = "f"
+      sequence = ["let", "$name:IDENTIFIER"]
+      [[patterns.count]]
+      field = "n"
+      open = "|"
+      close = "|"
+      separator = ","
+      """
+    When I run "parse - -g anchor.toml --jsonl" with stdin:
+      """
+      let f = |x, y| z |
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "f", "start": 0, "end": 5, "line": 1, "confidence": 0.43, "col": 0, "name": "f", "n": 2 }
+      """
+    And stderr is empty
+
+  Scenario: a same-text pair counts from the first anchor at or after the match
+    Given a file "anchor.toml" with:
+      """
+      [blocks]
+      open = "|"
+      close = "|"
+      [[patterns]]
+      type = "f"
+      sequence = ["let", "$name:IDENTIFIER"]
+      [[patterns.count]]
+      field = "n"
+      open = "|"
+      close = "|"
+      separator = ","
+      """
+    When I run "parse - -g anchor.toml --jsonl" with stdin:
+      """
+      |a| let f = |x, y, w|
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "f", "start": 4, "end": 9, "line": 1, "confidence": 0.43, "col": 4, "name": "f", "n": 3 }
+      """
+    And stderr is empty
+
+  Scenario: block scope is the innermost open instance
+    Given a file "scope.toml" with:
+      """
+      [blocks]
+      open = "{"
+      close = "}"
+      [[patterns]]
+      type = "call"
+      sequence = ["$callee:IDENTIFIER", "("]
+      """
+    When I run "parse - -g scope.toml --jsonl" with stdin:
+      """
+      a( { b( { c( } d( } e(
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "callee": "a" }
+      { "type": "call", "start": 5, "end": 7, "line": 1, "confidence": 1.00, "col": 5, "block_start": 3, "callee": "b" }
+      { "type": "call", "start": 10, "end": 12, "line": 1, "confidence": 1.00, "col": 10, "block_start": 8, "callee": "c" }
+      { "type": "call", "start": 15, "end": 17, "line": 1, "confidence": 1.00, "col": 15, "block_start": 3, "callee": "d" }
+      { "type": "call", "start": 20, "end": 22, "line": 1, "confidence": 1.00, "col": 20, "callee": "e" }
+      """
+    And stderr is empty
+
+  Scenario: a stray closer is ignored
+    Given a file "scope.toml" with:
+      """
+      [blocks]
+      open = "{"
+      close = "}"
+      [[patterns]]
+      type = "call"
+      sequence = ["$callee:IDENTIFIER", "("]
+      """
+    When I run "parse - -g scope.toml --jsonl" with stdin:
+      """
+      a( } b( { c(
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "callee": "a" }
+      { "type": "call", "start": 5, "end": 7, "line": 1, "confidence": 1.00, "col": 5, "callee": "b" }
+      { "type": "call", "start": 10, "end": 12, "line": 1, "confidence": 1.00, "col": 10, "block_start": 8, "callee": "c" }
+      """
+    And stderr is empty
+
+  Scenario: the match's own last token counts for block scope
+    Given a file "own.toml" with:
+      """
+      [blocks]
+      open = "{"
+      close = "}"
+      [[patterns]]
+      type = "fn"
+      sequence = ["fn", "$name:IDENTIFIER", "{"]
+      """
+    When I run "parse - -g own.toml --jsonl" with stdin:
+      """
+      fn f {
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "fn", "start": 0, "end": 6, "line": 1, "confidence": 0.56, "col": 0, "block_start": 5, "name": "f" }
+      """
+    And stderr is empty
