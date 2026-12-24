@@ -469,6 +469,22 @@ Candidates raised while specifying the new grammar syntax from the semantic mode
 **Problem**: a field access such as `row.merge` is not a `call`, and no shipped pattern emits an event for it. `lasp query 'call[callee="merge"]' src --grammar-dir examples/grammars` therefore cannot prove that nothing reads a field. The token stream cannot answer it either, because `--tokens` records carry no text. Checking a claim like "no production code reads the schema `merge` column" falls back to text search.
 **Why it matters**: "who reads this field" is the blast-radius question before changing a struct, and the dead-code and reachability reports share the same blind spot for fields. Severity: medium.
 **Open choices**: a field-access event in `zig.toml` (`$base:identifier`, `.`, `$field:identifier` not followed by `(`) versus a general token-text query; how to tell a field read from a method call or an enum literal (`.name`) with token patterns alone; whether the opt-in token `text` field from the `--tokens` item is enough (a token search for the name), which would make a grammar pattern unnecessary for this use.
+### No file-level event to attach a `//!` comment run to
+**Type**: DSL gap (dogfooding); related to the `--tokens` text item above.
+**Problem**: `[[patterns.leading_comment]]` attaches a comment run to the event of the pattern that matches below it. A run of `//!` lines at the top of a Zig file belongs to the file, and no pattern matches "the file". So no grammar can report a file's module doc as a field of an event. `tools/models.sh` finds the `@alloy_model` and `@quint_model` markers on `//!` lines through `parse --tokens --node module_doc`, then slices the source at the token offsets, because token records carry no text. `tools/public_api.sh` does the same for module headers.
+**Why it matters**: file-level facts written as comments (ownership markers, module summaries, license headers) need a second reader outside LASP, against the "use LASP" rule in `AGENTS.md`. Severity: low.
+**Open choices**:
+- a built-in file event (one per input, start 0, end = source length) that `leading_comment` and patterns can attach to, against keeping events strictly pattern-made;
+- a pattern anchor for "start of input" (a `position` value), so a grammar can declare the file event itself;
+- whether the opt-in token `text` field alone is enough for these readers (no attachment, only text).
+### A leading comment run is one kind, so two kinds above one declaration cannot both attach
+**Type**: DSL gap (dogfooding).
+**Problem**: a `[[patterns.leading_comment]]` table takes one `kind`, and the run must end on the line directly above the match. If a grammar gives special doc lines their own comment kind (for example `/// @alloy_model ...` markers among ordinary `///` doc lines), the two kinds split the run. Then only the kind directly above the declaration attaches, and the other run is lost: either the marker field or the `doc` field disappears. `tools/models.sh` therefore reads the whole `doc` field and picks the marker lines out in Python.
+**Why it matters**: tagged lines inside doc comments (`@param`, `@deprecated`, ownership markers) are common, and each one forces a reader outside LASP today. Severity: low.
+**Open choices**:
+- `kind` takes a list, and the run is any mix of the listed kinds, with each table keeping only its own kind's lines;
+- a run filter by prefix instead of a separate kind;
+- whether the marker text should be captured without its trailing part (today a prefix is stripped, a suffix is not), or the marker syntax should end at the line end.
 ## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
 
