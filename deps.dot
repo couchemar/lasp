@@ -36,10 +36,12 @@ digraph lasp_deps {
     style="rounded";
     color="#cccccc";
     "grammar/brackets" [label="grammar/brackets"];
+    "grammar/collection" [label="grammar/collection"];
     "grammar/compiler" [label="grammar/compiler"];
     "grammar/grammar_schema" [label="grammar/grammar_schema"];
     "grammar/load_ctx" [label="grammar/load_ctx"];
     "grammar/loader" [label="grammar/loader"];
+    "grammar/presets" [label="grammar/presets"];
     "grammar/token_parts" [label="grammar/token_parts"];
     "grammar/token_vocab" [label="grammar/token_vocab"];
     "grammar/toml_access" [label="grammar/toml_access"];
@@ -122,6 +124,7 @@ digraph lasp_deps {
   "cli/pipeline" -> "cli/diagnostics";
   "cli/pipeline" -> "cli/grammar_set";
   "cli/pipeline" -> "cli/source";
+  "cli/pipeline" -> "grammar/load_ctx";
   "cli/pipeline" -> "grammar/loader";
   "cli/pipeline" -> "grammar/token_vocab";
   "cli/pipeline" -> "grammar/toml_access";
@@ -139,6 +142,7 @@ digraph lasp_deps {
   "cli/regions_cmd" -> "evidence/specificity";
   "cli/regions_cmd" -> "evidence/weights_table";
   "cli/regions_cmd" -> "grammar/loader";
+  "cli/regions_cmd" -> "grammar/types";
   "cli/regions_cmd" -> "parser/events";
   "cli/regions_cmd" -> "parser/tokenizer";
   "cli/regions_cmd" -> "regions/hints";
@@ -161,17 +165,20 @@ digraph lasp_deps {
   "feature" -> "grammar/token_vocab";
   "feature" -> "parser/engine";
   "feature" -> "parser/events";
+  "grammar/brackets" -> "grammar/collection";
   "grammar/brackets" -> "grammar/load_ctx";
-  "grammar/brackets" -> "grammar/token_vocab";
+  "grammar/brackets" -> "grammar/presets";
   "grammar/brackets" -> "grammar/toml_access";
   "grammar/brackets" -> "grammar/types";
   "grammar/compiler" -> "automaton";
   "grammar/compiler" -> "grammar/loader";
+  "grammar/compiler" -> "grammar/types";
   "grammar/compiler" -> "parser/tokenizer";
   "grammar/load_ctx" -> "grammar/toml_access";
   "grammar/load_ctx" -> "grammar/types";
   "grammar/loader" -> "grammar/brackets";
   "grammar/loader" -> "grammar/load_ctx";
+  "grammar/loader" -> "grammar/presets";
   "grammar/loader" -> "grammar/token_vocab";
   "grammar/loader" -> "grammar/toml_access";
   "grammar/loader" -> "grammar/types";
@@ -180,6 +187,7 @@ digraph lasp_deps {
   "grammar/token_parts" -> "grammar/toml_access";
   "grammar/token_parts" -> "grammar/types";
   "grammar/token_parts" -> "parser/recognizer";
+  "grammar/token_vocab" -> "grammar/collection";
   "grammar/token_vocab" -> "grammar/load_ctx";
   "grammar/token_vocab" -> "grammar/token_parts";
   "grammar/token_vocab" -> "grammar/toml_access";

@@ -12,6 +12,7 @@
 //! it; an error variant is therefore named as a string and turned into the
 //! `GrammarError` value on the loader side, where a wrong name is a compile
 //! error.
+//! @alloy_model("tests/alloy/grammar_schema.als")
 const std = @import("std");
 
 /// The TOML type a key holds. Documents the key; it does not select the

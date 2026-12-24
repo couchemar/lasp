@@ -1,3 +1,4 @@
+//! @alloy_model("tests/alloy/intervals.als")
 const events = @import("../parser/events.zig");
 const std = @import("std");
 const StructuralEvent = events.StructuralEvent;

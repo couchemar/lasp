@@ -68,6 +68,8 @@ pub const WindowStats = struct {
 /// `labeled` is the class-hint Candidate of the Window's line (decision D8):
 /// `unknown` when it is unobservable (4.3), else its score is multiplied by
 /// `1 + class_hint` when it is eligible on its unscaled evidence.
+/// @quint_model("tests/quint/classify.qnt")
+/// @quint_model("tests/quint/relations.qnt")
 pub fn classify(allocator: std.mem.Allocator, params: types.Params, stats: WindowStats, labeled: ?u32) !types.Outcome {
     if (stats.content > 0 and
         @as(f32, @floatFromInt(stats.prose)) / @as(f32, @floatFromInt(stats.content)) >= params.prose_win) return .prose;
@@ -224,6 +226,7 @@ pub fn smooth(allocator: std.mem.Allocator, outcomes: []const types.Outcome, hys
 
 /// `smooth` run independently on each segment between sorted `boundaries`
 /// (decision D9): a run never absorbs, or is absorbed by, a run across an edge.
+/// @quint_model("tests/quint/smooth.qnt")
 pub fn smoothSegmented(allocator: std.mem.Allocator, outcomes: []const types.Outcome, hysteresis: u32, boundaries: []const usize) ![]types.Outcome {
     if (boundaries.len == 0) return smoothOne(allocator, outcomes, hysteresis);
     const out = try allocator.alloc(types.Outcome, outcomes.len);

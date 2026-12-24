@@ -2,7 +2,15 @@
 # Quint model checks for the LASP region rules. A report like the other
 # tools/*.sh, NOT a gate: zig build test never calls it (the Replay_Test is).
 # Usage: ./tools/quint_check.sh [MODELS_DIR]   (default tests/quint)
+#        ./tools/quint_check.sh --list
+#        ./tools/quint_check.sh --only <module>.qnt#<invariant> [MODELS_DIR]
 # Run inside `nix develop` (quint comes from the dev shell).
+#
+# --list prints one line per row of ROWS (kind, module, invariant, step and
+# expectation, or verify steps) and starts no solver. --only runs the rows of one
+# invariant of one module (typecheck and source lint of that module first);
+# an unknown module or invariant exits 2. Both read the one ROWS list below, as
+# does the no-argument run, so none can miss a row.
 #
 # One line per check, the Quint version once:
 #   Properties  every `check_` value holds (`quint run`, fixed seed, 1000 samples)
@@ -18,12 +26,90 @@
 # Exit codes: 0 every result as expected, 1 a result differs, 2 `quint` or a
 # model file is missing.
 set -u
+MODE=all
+ONLY=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list) MODE=list; shift ;;
+    --only)
+      if [ $# -lt 2 ]; then echo "error: --only needs <module>.qnt#<invariant>" >&2; exit 2; fi
+      MODE=only; ONLY="$2"; shift 2 ;;
+    --*) echo "error: unknown option: $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
 MODELS="${1:-tests/quint}"
 SEED=1
 MAX_STEPS=10
 MAX_SAMPLES=1000
 VERIFY_TIMEOUT=60
 FAILED=0
+# The one row list. Lines: `check <module> <value> <step> <pass|violation>` or
+# `verify <module> <invariant> <max-steps>`; `#` lines are comments.
+ROWS='
+check classwindow.qnt check_generatedWellFormed step pass
+check classwindow.qnt check_presentIsClassCount step pass
+check classwindow.qnt check_presentIsClassCount stepBackwards violation
+verify classwindow.qnt check_presentIsClassCount 8
+check classify.qnt check_generatedWellFormed step pass
+check classify.qnt check_classHintNoEvidence step pass
+check classify.qnt check_classHintOnlyLabeledGains step pass
+check classify.qnt check_classHintFactor step pass
+# Class-hint Mutants (factor 1 + 2*class_hint; hint scaling the other
+# candidates; hint lifting the labeled candidate coverage): each violates its law.
+check classify.qnt mutant_hintFactorDoubledHolds step violation
+check classify.qnt mutant_hintScalesOthersHolds step violation
+check classify.qnt mutant_hintLiftsCoverageHolds step violation
+# Mutants of the classify Reference_Function: each must disagree with it on a
+# generated input (the Zig replay then kills it).
+check classify.qnt mutant_eligibleScoreNonNegAgrees step violation
+check classify.qnt mutant_proseLastAgrees step violation
+# Winner-rule laws over two runs, then the Mutant of Requirement 4.6 for each:
+# a step that records the Mutant answers must violate its law.
+check relations.qnt check_generatedWellFormed step pass
+check relations.qnt check_irrelevantCompetitor step pass
+check relations.qnt check_moreCreditKeepsWinner step pass
+check relations.qnt check_belowMinCovCompetitor step pass
+check relations.qnt check_marginMonotone step pass
+check relations.qnt check_irrelevantCompetitor stepWinnersOverAll violation
+check relations.qnt check_moreCreditKeepsWinner stepStaleWinnerScore violation
+check relations.qnt check_belowMinCovCompetitor stepIgnoreMinCov violation
+check relations.qnt check_marginMonotone stepRisingFloor violation
+# classify.qnt eligibility Mutant (score >= 0) is also killed by a law.
+check relations.qnt check_irrelevantCompetitor stepEligibleScoreNonNeg violation
+# Smoothing laws, then the Mutant of Requirement 5.5 for each. The pilot
+# Mutant noRule (identity) satisfies every law and is killed only by the Zig
+# replay; firstReplaced is killed by idempotence.
+check smooth.qnt check_generatedWellFormed step pass
+check smooth.qnt check_smoothIdempotent step pass
+check smooth.qnt check_smoothNoLeakage step pass
+check smooth.qnt check_hysteresisOneIdentity step pass
+check smooth.qnt check_smoothIdempotent stepPrevInput violation
+check smooth.qnt check_smoothNoLeakage stepAcrossBoundary violation
+check smooth.qnt check_hysteresisOneIdentity stepShortAtMost violation
+check smooth.qnt check_smoothIdempotent stepFirstReplaced violation
+# Witnesses (tests/quint/README.md): each must find an example, that is, its
+# invariant must be violated. A Witness that finds none within the budget fails.
+check witnesses.qnt witness_fiveEighthsUnknown step violation
+check witnesses.qnt witness_ambiguousToExplainedByOneEdit step violation
+check witnesses.qnt witness_minCovAddsWinner step violation
+'
+if [ "$MODE" = list ]; then
+  printf '%s\n' "$ROWS" | grep -v '^#' | grep -v '^$'
+  exit 0
+fi
+ONLY_MODULE=""
+ONLY_INV=""
+if [ "$MODE" = only ]; then
+  case "$ONLY" in
+    *.qnt#?*) ONLY_MODULE="${ONLY%%#*}"; ONLY_INV="${ONLY#*#}" ;;
+    *) echo "error: --only needs <module>.qnt#<invariant>, got: $ONLY" >&2; exit 2 ;;
+  esac
+  if ! printf '%s\n' "$ROWS" | grep -v '^#' | awk -v m="$ONLY_MODULE" -v i="$ONLY_INV" '$2 == m && $3 == i { f = 1 } END { exit !f }'; then
+    echo "error: no invariant $ONLY_INV in $ONLY_MODULE" >&2
+    exit 2
+  fi
+fi
 if ! command -v quint >/dev/null 2>&1; then
   echo "error: quint not found on PATH (run inside nix develop: nix develop --command $0)" >&2
   exit 2
@@ -105,58 +191,21 @@ lint_sources() {
 }
 # A model that does not typecheck would make every expected-violation row pass
 # for the wrong reason (check() also demands a verdict), so typecheck first.
-for m in $MODEL_FILES; do
+CHECK_FILES="$MODEL_FILES"
+[ "$MODE" = only ] && CHECK_FILES="${ONLY_MODULE%.qnt}"
+for m in $CHECK_FILES; do
   if quint typecheck "$MODELS/$m.qnt" >/dev/null 2>&1 </dev/null; then
     echo "PASS  typecheck $MODELS/$m.qnt"
   else
     echo "FAIL  typecheck $MODELS/$m.qnt"; FAILED=1
   fi
 done
-for m in $MODEL_FILES; do lint_sources "$MODELS/$m.qnt"; done
-check "$MODELS/classwindow.qnt" check_generatedWellFormed step pass
-check "$MODELS/classwindow.qnt" check_presentIsClassCount step pass
-check "$MODELS/classwindow.qnt" check_presentIsClassCount stepBackwards violation
-verify "$MODELS/classwindow.qnt" check_presentIsClassCount 8
-check "$MODELS/classify.qnt" check_generatedWellFormed step pass
-check "$MODELS/classify.qnt" check_classHintNoEvidence step pass
-check "$MODELS/classify.qnt" check_classHintOnlyLabeledGains step pass
-check "$MODELS/classify.qnt" check_classHintFactor step pass
-# Class-hint Mutants (factor 1 + 2*class_hint; hint scaling the other
-# candidates; hint lifting the labeled candidate's coverage): each violates its law.
-check "$MODELS/classify.qnt" mutant_hintFactorDoubledHolds step violation
-check "$MODELS/classify.qnt" mutant_hintScalesOthersHolds step violation
-check "$MODELS/classify.qnt" mutant_hintLiftsCoverageHolds step violation
-# Mutants of the classify Reference_Function: each must disagree with it on a
-# generated input (the Zig replay then kills it).
-check "$MODELS/classify.qnt" mutant_eligibleScoreNonNegAgrees step violation
-check "$MODELS/classify.qnt" mutant_proseLastAgrees step violation
-# Winner-rule laws over two runs, then the Mutant of Requirement 4.6 for each:
-# a step that records the Mutant's answers must violate its law.
-check "$MODELS/relations.qnt" check_generatedWellFormed step pass
-check "$MODELS/relations.qnt" check_irrelevantCompetitor step pass
-check "$MODELS/relations.qnt" check_moreCreditKeepsWinner step pass
-check "$MODELS/relations.qnt" check_belowMinCovCompetitor step pass
-check "$MODELS/relations.qnt" check_marginMonotone step pass
-check "$MODELS/relations.qnt" check_irrelevantCompetitor stepWinnersOverAll violation
-check "$MODELS/relations.qnt" check_moreCreditKeepsWinner stepStaleWinnerScore violation
-check "$MODELS/relations.qnt" check_belowMinCovCompetitor stepIgnoreMinCov violation
-check "$MODELS/relations.qnt" check_marginMonotone stepRisingFloor violation
-# classify.qnt's eligibility Mutant (score >= 0) is also killed by a law.
-check "$MODELS/relations.qnt" check_irrelevantCompetitor stepEligibleScoreNonNeg violation
-# Smoothing laws, then the Mutant of Requirement 5.5 for each. The pilot
-# Mutant noRule (identity) satisfies every law and is killed only by the Zig
-# replay; firstReplaced is killed by idempotence.
-check "$MODELS/smooth.qnt" check_generatedWellFormed step pass
-check "$MODELS/smooth.qnt" check_smoothIdempotent step pass
-check "$MODELS/smooth.qnt" check_smoothNoLeakage step pass
-check "$MODELS/smooth.qnt" check_hysteresisOneIdentity step pass
-check "$MODELS/smooth.qnt" check_smoothIdempotent stepPrevInput violation
-check "$MODELS/smooth.qnt" check_smoothNoLeakage stepAcrossBoundary violation
-check "$MODELS/smooth.qnt" check_hysteresisOneIdentity stepShortAtMost violation
-check "$MODELS/smooth.qnt" check_smoothIdempotent stepFirstReplaced violation
-# Witnesses (tests/quint/README.md): each must find an example, that is, its
-# invariant must be violated. A Witness that finds none within the budget fails.
-check "$MODELS/witnesses.qnt" witness_fiveEighthsUnknown step violation
-check "$MODELS/witnesses.qnt" witness_ambiguousToExplainedByOneEdit step violation
-check "$MODELS/witnesses.qnt" witness_minCovAddsWinner step violation
+for m in $CHECK_FILES; do lint_sources "$MODELS/$m.qnt"; done
+while read -r kind mod inv a b; do
+  case "$kind" in ''|'#'*) continue ;; esac
+  if [ "$MODE" = only ] && { [ "$mod" != "$ONLY_MODULE" ] || [ "$inv" != "$ONLY_INV" ]; }; then continue; fi
+  if [ "$kind" = verify ]; then verify "$MODELS/$mod" "$inv" "$a"; else check "$MODELS/$mod" "$inv" "$a" "$b"; fi
+done <<EOF
+$ROWS
+EOF
 exit "$FAILED"

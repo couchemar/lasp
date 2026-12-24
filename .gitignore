@@ -11,3 +11,4 @@ zig-pkg/
 .omp
 .gates/
 opencode.json
+tools/__pycache__/

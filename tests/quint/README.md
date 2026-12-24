@@ -9,7 +9,7 @@ Mutants and Witnesses. Run everything inside `nix develop`.
 
 | File | Content |
 |---|---|
-| `regions_common.qnt` | shared types, exact arithmetic, well-formedness helpers |
+| `regions_common.qnt` | shared import: types, exact arithmetic, well-formedness helpers; no law and no check row of its own |
 | `classify.qnt` | winner rule, its Mutants, input generator |
 | `relations.qnt` | winner-rule laws over two runs |
 | `smooth.qnt` | smoothing laws |
@@ -23,6 +23,9 @@ Commands (reports, not gates; `zig build test` is the gate and never needs Quint
 ./tools/quint_check.sh                      # properties, Mutants, Witnesses, bounded verify
 ./tools/quint_traces.sh --check             # do the checked-in traces still match the models?
 ./tools/quint_witness.sh <model> <witness>  # one example for one Witness
+./tools/quint_check.sh --list               # the check rows, no solver
+./tools/quint_check.sh --only classify.qnt#check_classHintFactor  # the rows of one invariant
+./tools/models.sh run src/regions/window.zig::advance --only quint  # the models a declaration names
 ```
 
 ## Asking a "why" question: Witnesses

@@ -1,3 +1,4 @@
+//! @alloy_model("tests/alloy/automaton.als")
 const std = @import("std");
 
 /// Compile-time specification of a token-predicate trie alphabet:

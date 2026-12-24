@@ -31,6 +31,25 @@ Commands (reports, not gates; `zig build test` is the gate and never needs Alloy
 ```
 `pairing.als` has no whole-model catalog row: its laws run at the design bound (`for 7 but 4 Pair, 5 Text, 8 Pos, 5 Int, 8 seq`), two of them at a lower bound named in the model, and each is a per-command report run on demand. Its Mutants and Witnesses are quick, and its pinned commands use the smallest bounds that keep the instance shape.
 
+`./tools/models.sh run <path>::<name>` runs the commands of the models a Zig declaration names with an `@alloy_model` marker; `./tools/models.sh audit` lists which models are marked (`docs/testing.md`, "Model ownership").
+
+### `balanced.als` and `pairing.als`
+
+Both models cover balanced pairing. The corresponding names:
+
+| `balanced.als` | `pairing.als` |
+|---|---|
+| `RegionsNestOrDisjoint` | `InstancesNestOrDisjoint` |
+| `StartRuleOwnOpenAtTail` | `StartRuleOwnerOpenAtTail` |
+| `RecoveryClosesNearestOpen` | `RecoveryClosesNearestOfItsPair` |
+| `StrayCloserPairsNothing` | `PendingReturnIgnored` |
+| `UnclosedAboveRecoveryStayUnclosed` | `PendingCallRunsToEnd` |
+| `MutantSinglePopNoRecovery` | `MutantSinglePop` |
+| `MutantStrayCloserPops` | `MutantStrayPops` |
+| `MutantStartAfterTail` | `MutantStartAfterTail` |
+
+`OwnPairOnlyEqualsDepthCounter` has no partner: it states that today's one-pair depth counter is preserved, which `pairing.als` does not restate. Both models and their replays stay. Retiring `balanced.als` is a decision for the single-pairing work, which changes the engine to match `pairing.als`.
+
 ## Model rules: assertions, Mutants, and Witnesses
 
 1. **Assertions (`check`)** state intended invariants or temporal laws and must evaluate to `UNSAT` (no counterexample within the declared scope).

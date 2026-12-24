@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Model ownership: a Zig file or function names the Alloy or Quint model of its law with a doc-comment marker (`//! @alloy_model("tests/alloy/automaton.als")`, `/// @quint_model("tests/quint/classify.qnt#check_classHintFactor")`). `tools/models.sh` reads the markers through LASP and has `list`, `audit` (every model with its class, broken or detached markers, unowned properties) and `run` (the selected Alloy commands and Quint invariants, `--only alloy|quint`, `--dry-run`, `--all`). The existing models carry their first markers. `tools/quint_check.sh` gains `--list` and `--only <module>#<invariant>` from one row list; its no-argument run is unchanged. `tools/alloy_instances.sh --check --changed` skips a model whose fingerprint (model, local opens, pinned commands, instances, solver versions) equals the one recorded after its last passing check; it is opt-in and `tools/gates.sh` still runs the full check. No product behavior changes.
+
 ### Fixed
 - `lasp regions` no longer treats two patterns that differ only in the `nest` of a `[[patterns.count]]` or balanced `[[patterns.extent]]` table as the same pattern: they now fall into different equivalence classes. Count and extent specs are compared by one function over every field (`CountSpec.sameSpec`, `ExtentSpec.sameSpec`), so a field added later is compared too.
 - `[brackets] remove = [...]` now names the offending entry in its error (`[brackets] remove: no pair "paren" to remove`), also when `extends` is absent; before, the message named an empty pair. `[tokens] remove` already behaved this way.

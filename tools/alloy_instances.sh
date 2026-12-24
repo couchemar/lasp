@@ -2,7 +2,7 @@
 # Export and drift-check the pinned Alloy solutions that `zig build test` replays
 # (src/alloy_replay_test.zig). A report like tools/quint_traces.sh, NOT a gate:
 # zig build test never calls it and never needs Alloy or Java.
-# Usage: ./tools/alloy_instances.sh [--check] [--model <name>] [INSTANCES_DIR]
+# Usage: ./tools/alloy_instances.sh [--check [--changed]] [--model <name>] [INSTANCES_DIR]
 #        (default instances dir tests/alloy/instances). With --model, only that
 #        model's pinned commands run (the cap total still covers the whole dir).
 # Run inside `nix develop` (alloy6 comes from the dev shell).
@@ -12,6 +12,15 @@
 #   --check    Re-run the same commands into a temp dir and compare with the checked-in
 #              files after dropping the volatile fields (duration, localtime, utctime,
 #              timezone, timestamp, builddate). Reports MISSING, DRIFT and EXTRA files.
+#   --check --changed
+#              Opt-in, not what tools/gates.sh runs. Per model with a pinned command,
+#              `python3 tools/models.py fingerprint` digests the model, its local opens,
+#              its pinned command names and instance files and the alloy6/java version
+#              lines; a digest equal to the one recorded under .gates/models/ (override
+#              with MODELS_FINGERPRINT_DIR) after a passing check prints
+#              `SKIP  <model>: unchanged` and starts no alloy6 for it. Other models are
+#              checked as above and, when all their commands pass, their fingerprint is
+#              recorded. The EXTRA scan and the cap always cover the whole directory.
 #
 # Export format: alloy6 6.2.0's `-t json` writer drops atoms from `values` (for
 # example `Event$0` of witnessUnclosedMasksClosed, present in the XML export of the
@@ -94,11 +103,14 @@ CAP="$ALLOY_INSTANCES_CAP"
 CHECK=0
 INSTANCES="tests/alloy/instances"
 FAILED=0
+CHANGED=0
+FAILED_MODELS=" "
 
 MODEL_FILTER=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK=1 ;;
+    --changed) CHANGED=1 ;;
     --model)
       [ $# -ge 2 ] || { echo "error: --model needs a model name" >&2; exit 2; }
       MODEL_FILTER="$2"; shift ;;
@@ -119,6 +131,11 @@ if [ -n "$MODEL_FILTER" ]; then
   fi
   PINNED=("${FILTERED[@]}")
 fi
+if [ "$CHANGED" -eq 1 ] && [ "$CHECK" -eq 0 ]; then
+  echo "error: --changed needs --check" >&2
+  exit 2
+fi
+ALL_PINNED=("${PINNED[@]}")
 
 for tool in alloy6 python3; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -139,20 +156,53 @@ done
 
 echo "alloy6 $(alloy6 version 2>/dev/null | head -n1)"
 
+# The pinned command names of one model, comma-separated.
+pinned_commands() {
+  local entry list=""
+  for entry in "${ALL_PINNED[@]}"; do
+    [ "${entry%%:*}" = "$1" ] && list="$list${list:+,}${entry#*:}"
+  done
+  printf '%s' "$list"
+}
+# fingerprint <model> [--record 0]: the one digest, in tools/models.py.
+fingerprint() {
+  local model="$1"; shift
+  python3 "$(dirname "$0")/models.py" fingerprint "$model" --commands "$(pinned_commands "$model")" --instances "$INSTANCES" "$@"
+}
+if [ "$CHANGED" -eq 1 ]; then
+  KEPT=()
+  CHECKED_MODELS=()
+  for model in "${MODEL_NAMES[@]}"; do
+    if ! answer="$(fingerprint "$model")"; then
+      echo "error: fingerprint failed for $model" >&2
+      exit 2
+    fi
+    case "${answer#* }" in
+      hit) echo "SKIP  $model: unchanged"; continue ;;
+      unreadable) echo "fingerprint unreadable, exporting $model" ;;
+    esac
+    CHECKED_MODELS+=("$model")
+    for entry in "${PINNED[@]}"; do
+      [ "${entry%%:*}" = "$model" ] && KEPT+=("$entry")
+    done
+  done
+  PINNED=(${KEPT[@]+"${KEPT[@]}"})
+fi
+
 TMP_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
 # Run one pinned command at a time (a whole-model run also proves the UNSAT
 # laws, which is alloy_check.sh's job and costs minutes); solutions land in
 # $TMP_ROOT/<model>/<command>-solution-0.xml.
-for entry in "${PINNED[@]}"; do
+for entry in ${PINNED[@]+"${PINNED[@]}"}; do
   model="${entry%%:*}"
   command="${entry#*:}"
   mkdir -p "$TMP_ROOT/$model/$command.d"
   if ! alloy6 exec -f -o "$TMP_ROOT/$model/$command.d" -c "$command" -t xml "$MODELS/$model.als" >"$TMP_ROOT/$model-$command.log" 2>&1 </dev/null; then
     echo "FAIL  exec $MODELS/$model.als -c $command"
     head -n 20 "$TMP_ROOT/$model-$command.log"
-    FAILED=1
+    FAILED=1; FAILED_MODELS="$FAILED_MODELS$model "
   fi
 done
 
@@ -211,7 +261,7 @@ print(json.dumps(strip(data), sort_keys=True, indent=1))
 PY
 }
 
-for entry in "${PINNED[@]}"; do
+for entry in ${PINNED[@]+"${PINNED[@]}"}; do
   model="${entry%%:*}"
   command="${entry#*:}"
   xml="$TMP_ROOT/$model/$command.d/$command-solution-0.xml"
@@ -219,12 +269,12 @@ for entry in "${PINNED[@]}"; do
   target="$INSTANCES/$model/$command.json"
   if [ ! -f "$xml" ]; then
     echo "FAIL  $model $command: alloy6 wrote no solution (command missing or UNSAT)"
-    FAILED=1
+    FAILED=1; FAILED_MODELS="$FAILED_MODELS$model "
     continue
   fi
   if ! to_json "$xml" "$fresh"; then
     echo "FAIL  $model $command: cannot convert $xml"
-    FAILED=1
+    FAILED=1; FAILED_MODELS="$FAILED_MODELS$model "
     continue
   fi
   if [ "$CHECK" -eq 0 ]; then
@@ -233,15 +283,25 @@ for entry in "${PINNED[@]}"; do
     echo "WROTE $target"
   elif [ ! -f "$target" ]; then
     echo "MISSING  $target"
-    FAILED=1
+    FAILED=1; FAILED_MODELS="$FAILED_MODELS$model "
   elif diff <(normalize "$fresh") <(normalize "$target") >"$TMP_ROOT/diff.txt" 2>&1; then
     echo "PASS  $target"
   else
     echo "DRIFT  $target differs from a fresh export"
     head -n 10 "$TMP_ROOT/diff.txt"
-    FAILED=1
+    FAILED=1; FAILED_MODELS="$FAILED_MODELS$model "
   fi
 done
+# --changed: record the fingerprint of every checked model whose commands all passed.
+if [ "$CHANGED" -eq 1 ]; then
+  for model in ${CHECKED_MODELS[@]+"${CHECKED_MODELS[@]}"}; do
+    case "$FAILED_MODELS" in *" $model "*) continue ;; esac
+    if ! fingerprint "$model" --record 0 >/dev/null; then
+      echo "error: cannot record the fingerprint of $model" >&2
+      exit 2
+    fi
+  done
+fi
 
 # Files in INSTANCES that no pinned command names.
 if [ -d "$INSTANCES" ]; then
@@ -251,7 +311,7 @@ if [ -d "$INSTANCES" ]; then
       continue
     fi
     pinned=0
-    for entry in "${PINNED[@]}"; do
+    for entry in "${ALL_PINNED[@]}"; do
       if [ "$rel" = "${entry%%:*}/${entry#*:}.json" ]; then pinned=1; fi
     done
     if [ "$pinned" -eq 0 ]; then
