@@ -20,7 +20,7 @@ docstring. The module header is the run of `module_doc` tokens (`//!`) from
 line 1, read from `parse --tokens --jsonl --node module_doc`.
 Call attribution (shared rule of reachable.py): a call belongs to the nearest
 preceding start among function definitions and top-level declarations
-(tests/fixtures/grammars/zig_toplevel.toml); a call after a top-level
+(tools/grammars/zig_toplevel.toml); a call after a top-level
 declaration start is file-level code and belongs to no function. Test files
 (tools/test_files.inc, via the environment) and `test` blocks are skipped.
 Limits: name-based. Same-name functions in different files are conflated (one
@@ -32,29 +32,18 @@ import glob
 import json
 import os
 import re
-import subprocess
 import sys
-from bisect import bisect_right
 from collections import defaultdict
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lasp_toolkit as tk
 
 ZIG_GRAMMAR = "examples/grammars/zig.toml"
-TEST_BLOCK_GRAMMAR = "tests/fixtures/grammars/zig_test_blocks.toml"
-TOPLEVEL_GRAMMAR = "tests/fixtures/grammars/zig_toplevel.toml"
+TEST_BLOCK_GRAMMAR = "tools/grammars/zig_test_blocks.toml"
+TOPLEVEL_GRAMMAR = "tools/grammars/zig_toplevel.toml"
 DEF_TYPES = {"function", "pub_function"}
 PUB_PREFIX = re.compile(rb'^\s*pub\s+((inline|noinline|export|extern(\s+"[^"]*")?)\s+)*$')
 
 
-def run(lasp, args):
-    cmd = [lasp] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        sys.exit(2)
-    if p.returncode != 0:
-        print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
-        sys.exit(2)
-    return [json.loads(line) for line in p.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
 
 
 def strip_prefix(text, prefix):
@@ -65,7 +54,7 @@ def strip_prefix(text, prefix):
 def module_header(lasp, f, src):
     """The run of `module_doc` tokens (`//!`) on consecutive lines from line 1."""
     lines = {}
-    for t in run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--tokens", "--jsonl", "--node", "module_doc"]):
+    for t in tk.run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--tokens", "--jsonl", "--node", "module_doc"]):
         lines[t["line"]] = src[t["start"]:t["end"]].decode("utf-8", "replace").rstrip("\r")
     out = []
     i = 1
@@ -79,10 +68,8 @@ def main():
     lasp = sys.argv[1]
     depth = int(sys.argv[2])
     scan_glob = os.environ.get("SCAN_GLOB", "src/**/*.zig")
-    test_suffixes = tuple(os.environ["TEST_FILE_SUFFIXES"].split())
-    test_names = set(os.environ["TEST_FILE_NAMES"].split())
     files = sorted(f for f in glob.glob(scan_glob, recursive=True)
-                   if not (os.path.basename(f).endswith(test_suffixes) or os.path.basename(f) in test_names))
+                   if not tk.is_test_file(f))
     if not files:
         print("error: no files match %s" % scan_glob, file=sys.stderr)
         return 2
@@ -92,16 +79,12 @@ def main():
     for f in files:
         with open(f, "rb") as fh:
             src = fh.read()
-        regions = sorted((e["start"], e["body_end"]) for e in run(lasp, ["parse", f, "-g", TEST_BLOCK_GRAMMAR, "--jsonl"]) if "body_end" in e)
-        rstarts = [r[0] for r in regions]
-
-        def in_test(pos):
-            i = bisect_right(rstarts, pos) - 1
-            return i >= 0 and regions[i][1] > pos
+        regions = tk.load_test_regions(lasp, f, TEST_BLOCK_GRAMMAR)
+        in_test = tk.make_in_test(regions, False)
 
         file_defs = []
         file_pubs = []
-        events = run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--jsonl"])
+        events = tk.run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--jsonl"])
         for e in events:
             if e.get("type") in DEF_TYPES and "name" in e and not in_test(e["start"]):
                 file_defs.append((e["start"], e["name"]))
@@ -113,18 +96,17 @@ def main():
                 if is_pub:
                     doc = e.get("doc")
                     file_pubs.append((e["line"], e["name"], doc.split("\n") if doc is not None else []))
-        for e in run(lasp, ["parse", f, "-g", TOPLEVEL_GRAMMAR, "--jsonl"]):
+        for e in tk.run(lasp, ["parse", f, "-g", TOPLEVEL_GRAMMAR, "--jsonl"]):
             if not in_test(e["start"]):
                 file_defs.append((e["start"], None))
         file_defs.sort(key=lambda d: (d[0], d[1] or ""))
-        dstarts = [d[0] for d in file_defs]
+        attribute = tk.make_attributor(file_defs)
         for e in events:
             if e.get("type") != "call" or in_test(e["start"]):
                 continue
-            i = bisect_right(dstarts, e["start"]) - 1
-            if i < 0 or file_defs[i][1] is None:
+            caller = attribute(e["start"])
+            if caller is None:
                 continue
-            caller = file_defs[i][1]
             if e["callee"] not in edges[caller]:
                 edges[caller].append(e["callee"])
         if file_pubs:

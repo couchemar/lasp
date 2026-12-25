@@ -10,6 +10,8 @@ import re
 import shutil
 import subprocess
 import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lasp_toolkit as tk
 
 # Ref forms (design D1).
 _ALLOY_REF = re.compile(r'^tests/alloy/([A-Za-z0-9_]+)\.als(?:#([A-Za-z_][A-Za-z0-9_]*))?$')
@@ -385,7 +387,7 @@ def _first_line(cmd, stream):
 def fingerprint_parts(model, commands, instances_dir, models_dir="tests/alloy"):
     """The covered inputs of one Alloy model, in the order of design D8."""
     lasp = os.environ.get("LASP_BIN", ".bin/lasp")
-    grammar = os.environ.get("ALLOY_GRAMMAR", "tests/fixtures/grammars/alloy_commands.toml")
+    grammar = os.environ.get("ALLOY_GRAMMAR", "tools/grammars/alloy_commands.toml")
     path = os.path.join(models_dir, model + ".als")
     with open(path, "rb") as fh:
         parts = [("model", fh.read())]
@@ -507,92 +509,32 @@ MODEL_CLASSES = {
 
 
 def _run_json(cmd):
-    import subprocess
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        raise SystemExit(2)
-    if p.returncode != 0:
-        err = p.stderr.decode("utf-8", "replace").strip()
-        print("error: lasp failed (exit %d): %s%s" % (p.returncode, " ".join(cmd),
-              (" :: " + err) if err else ""), file=sys.stderr)
-        raise SystemExit(2)
-    out = []
-    for i, line in enumerate(p.stdout.decode("utf-8", "replace").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            out.append(json.loads(line))
-        except Exception as e:
-            print("error: no parseable JSON from %s (line %d): %s" % (" ".join(cmd), i, e), file=sys.stderr)
-            raise SystemExit(2)
-    return out
-
-
-def _is_test_file(path, suffixes, names):
-    base = os.path.basename(path)
-    return base.endswith(tuple(suffixes)) or base in set(names)
+    return tk.run(cmd[0], cmd[1:])
 
 
 def _load_test_block_ranges(lasp, grammar, path):
-    # test blocks; if grammar missing, return empty (but D3 expects it exists)
-    import subprocess
-    try:
-        p = subprocess.run([lasp, "parse", path, "-g", grammar, "--jsonl"], capture_output=True)
-    except OSError as e:
-        print("error: failed to run lasp for test blocks on %s: %s" % (path, e), file=sys.stderr)
-        raise SystemExit(2)
-    if p.returncode != 0:
-        err = p.stderr.decode("utf-8", "replace").strip()
-        print("error: lasp failed on %s: %s" % (path, err), file=sys.stderr)
-        raise SystemExit(2)
-    ranges = []
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        if not line.strip():
-            continue
-        try:
-            ev = json.loads(line)
-        except Exception as e:
-            print("error: no parseable JSON for test blocks on %s: %s" % (path, e), file=sys.stderr)
-            raise SystemExit(2)
-        if "start" in ev and "body_end" in ev:
-            ranges.append((ev["start"], ev["body_end"]))
-    return ranges
-
-
-def _in_ranges(pos, ranges):
-    # ranges sorted by start
-    lo, hi = 0, len(ranges)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if ranges[mid][0] <= pos:
-            lo = mid + 1
-        else:
-            hi = mid
-    i = lo - 1
-    return i >= 0 and ranges[i][1] > pos
+    return tk.load_test_regions(lasp, path, grammar)
 
 
 def read_tree(lasp, files, *, zig_grammar=None, test_block_grammar=None):
     """Read markers from scanned Zig files via LASP (D3)."""
     zig_grammar = zig_grammar or os.environ.get("ZIG_GRAMMAR", "examples/grammars/zig.toml")
-    test_block_grammar = test_block_grammar or os.environ.get("TEST_BLOCK_GRAMMAR", "tests/fixtures/grammars/zig_test_blocks.toml")
+    test_block_grammar = test_block_grammar or os.environ.get("TEST_BLOCK_GRAMMAR", "tools/grammars/zig_test_blocks.toml")
     suffixes = os.environ.get("TEST_FILE_SUFFIXES", "").split()
     names = os.environ.get("TEST_FILE_NAMES", "").split()
     out = []
     for path in files:
-        if _is_test_file(path, suffixes, names):
+        if tk.is_test_file(path, suffixes, names):
             continue
         with open(path, "rb") as fh:
             src = fh.read()
-        ranges = _load_test_block_ranges(lasp, test_block_grammar, path)
+        in_test = tk.make_in_test(_load_test_block_ranges(lasp, test_block_grammar, path), False)
         mod_tokens = _run_json([lasp, "parse", path, "-g", zig_grammar, "--tokens", "--jsonl", "--node", "module_doc"])
         events = _run_json([lasp, "parse", path, "-g", zig_grammar, "--jsonl"])
         # build module doc lines
         mod_lines = []
         for t in mod_tokens:
-            if _in_ranges(t.get("start", -1), ranges):
+            if in_test(t.get("start", -1)):
                 continue
             s = t.get("start")
             e = t.get("end")
@@ -602,7 +544,7 @@ def read_tree(lasp, files, *, zig_grammar=None, test_block_grammar=None):
             text = src[s:e].decode("utf-8", "replace").rstrip("\r")
             mod_lines.append({"line": t.get("line"), "text": text})
         # filter events in test blocks
-        filtered = [ev for ev in events if not _in_ranges(ev.get("start", -1), ranges)]
+        filtered = [ev for ev in events if not in_test(ev.get("start", -1))]
         markers = markers_of(mod_lines, filtered, file=path, detached_docs=[])
         # collect declarations
         decls = []
@@ -654,7 +596,7 @@ def _scan_files():
     files = sorted(glob.glob(scan_glob, recursive=True))
     suffixes = os.environ.get("TEST_FILE_SUFFIXES", "").split()
     names = os.environ.get("TEST_FILE_NAMES", "").split()
-    return [f for f in files if not _is_test_file(f, suffixes, names)]
+    return [f for f in files if not tk.is_test_file(f, suffixes, names)]
 
 
 def _lasp_bin():
@@ -663,7 +605,7 @@ def _lasp_bin():
 
 def _load_alloy_inventory(lasp=None):
     lasp = lasp or _lasp_bin()
-    grammar = os.environ.get("ALLOY_GRAMMAR", "tests/fixtures/grammars/alloy_commands.toml")
+    grammar = os.environ.get("ALLOY_GRAMMAR", "tools/grammars/alloy_commands.toml")
     events_by_file = {}
     for path in sorted(glob.glob("tests/alloy/*.als")):
         events_by_file[path] = _run_json([lasp, "parse", path, "-g", grammar, "--jsonl"])
@@ -677,7 +619,7 @@ def _load_alloy_inventory(lasp=None):
 
 def _load_quint_inventory(lasp=None):
     lasp = lasp or _lasp_bin()
-    grammar = os.environ.get("QUINT_ROWS_GRAMMAR", "tests/fixtures/grammars/quint_rows.toml")
+    grammar = os.environ.get("QUINT_ROWS_GRAMMAR", "tools/grammars/quint_rows.toml")
     script = os.environ.get("QUINT_CHECK", "tools/quint_check.sh")
     events = _run_json([lasp, "parse", script, "-g", grammar, "--jsonl"])
     row_events = [e for e in events if e.get("type") in ("row_pass", "row_violation", "row_verify") or e.get("partial")]
@@ -921,6 +863,7 @@ def _cmd_run(args, lasp):
 
 
 def main(argv):
+    tk.sigpipe_guard()
     lasp = os.environ.get("LASP_BIN", ".bin/lasp")
     args = list(argv)
     if not args:

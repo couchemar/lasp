@@ -156,8 +156,8 @@ changing the declaration. The replay test in `zig build test` stays the gate.
   (`name: check X`, `  check X`) stop `run --all` (exit 2, naming
   `file:line`) and fail `audit`; write every command at column 0 with its name.
 - `list` and `audit` start no solver; `run` needs `nix develop`. Alloy commands
-  are read with `tests/fixtures/grammars/alloy_commands.toml` and Quint rows
-  with `tests/fixtures/grammars/quint_rows.toml` (from `tools/quint_check.sh`,
+  are read with `tools/grammars/alloy_commands.toml` and Quint rows
+  with `tools/grammars/quint_rows.toml` (from `tools/quint_check.sh`,
   one row per line at column 0).
 
 `tools/alloy_instances.sh --check --changed` is the opt-in form of the

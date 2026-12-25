@@ -43,7 +43,7 @@ close = "}"
 kind = "doc"
 field = "doc"
 
-# Top-level declarations, matching the starts tests/fixtures/grammars/zig_toplevel.toml
+# Top-level declarations, matching the starts tools/grammars/zig_toplevel.toml
 # (used by tools/reachable.py) recognizes. `const`/`var` are exact text over the
 # identifier kind, not keyword literals: listing them in [keywords] would remove
 # them from every identifier slot. Column-0 declarations only (`position =

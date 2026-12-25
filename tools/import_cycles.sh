@@ -16,7 +16,7 @@ set -u
 
 # --- All Zig-specific knowledge lives here ---------------------------------
 LASP="${1:-.bin/lasp}"
-IMPORT_GRAMMAR="tests/fixtures/grammars/zig_imports.toml"
+IMPORT_GRAMMAR="tools/grammars/zig_imports.toml"
 SCAN_GLOB="src/**/*.zig"
 TOP=10
 # ---------------------------------------------------------------------------
@@ -29,49 +29,20 @@ command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" 
 
 export IMPORT_GRAMMAR SCAN_GLOB TOP
 exec python3 - "$LASP" <<'PY'
-import glob, json, os, signal, subprocess, sys
+import os, sys
 from collections import defaultdict
+sys.path.insert(0, "tools")
+import lasp_toolkit as tk
 
-signal.signal(signal.SIGPIPE, lambda *_: os._exit(0))
+tk.sigpipe_guard()
 
 lasp = sys.argv[1]
 import_grammar = os.environ["IMPORT_GRAMMAR"]
 scan_glob = os.environ["SCAN_GLOB"]
 top = int(os.environ["TOP"])
 
-
-def run(args):
-    cmd = [lasp] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        sys.exit(2)
-    if p.returncode != 0:
-        print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
-        sys.exit(2)
-    out = []
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        if line.strip():
-            out.append(json.loads(line))
-    return out
-
-
-files = sorted(glob.glob(scan_glob, recursive=True))
-if not files:
-    print("error: no files match %s" % scan_glob, file=sys.stderr)
-    sys.exit(2)
-known = set(files)
-
-edges = defaultdict(set)
-for f in files:
-    for e in run(["parse", f, "-g", import_grammar, "--jsonl"]):
-        path = e.get("path", "").strip('"')
-        if not path.endswith(".zig"):
-            continue
-        target = os.path.normpath(os.path.join(os.path.dirname(f), path))
-        if target in known:
-            edges[f].add(target)
+files = tk.scan_files(scan_glob)
+edges = tk.import_edges(lasp, files, import_grammar)
 
 index, low, on_stack, stack, counter, components = {}, {}, set(), [], [0], []
 for v in files:

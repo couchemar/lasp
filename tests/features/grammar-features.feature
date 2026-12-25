@@ -929,7 +929,7 @@ Feature: grammar features end to end
           y();
       }
       """
-    When I run "parse f1_test.txt -g [ROOT]/tests/fixtures/grammars/zig_test_blocks.toml --node test_block_anon --jsonl"
+    When I run "parse f1_test.txt -g [ROOT]/tools/grammars/zig_test_blocks.toml --node test_block_anon --jsonl"
     Then the exit code is 0
     And stdout is:
       """

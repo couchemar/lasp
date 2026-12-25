@@ -39,7 +39,7 @@ FAILED=0
 # The one row list. Lines: `check <module> <value> <step> <pass|violation>` or
 # `verify <module> <invariant> <max-steps>`; `#` lines are comments.
 # Each row is one line at column 0, and tools/models.py reads the list with
-# tests/fixtures/grammars/quint_rows.toml.
+# tools/grammars/quint_rows.toml.
 ROWS='
 check classwindow.qnt check_generatedWellFormed step pass
 check classwindow.qnt check_presentIsClassCount step pass

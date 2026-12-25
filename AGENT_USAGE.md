@@ -520,7 +520,7 @@ Only grammars whose `[language] extensions` match a file run on it; when no file
 `lasp enclosing <file> <line>` prints the innermost structural event whose region covers a 1-based line. It answers "grep found a line — which construct is it in?".
 
 ```bash
-lasp enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --node function
+lasp enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --node function
 ```
 
 Arguments and flags of `enclosing` (generated from the command table; `zig build docs` rewrites this table):

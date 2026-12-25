@@ -42,8 +42,11 @@ if [ ! -d "$BENCH_DIR/sources" ] || [ ! -d "$GRAMMAR_DIR" ]; then
 fi
 export BENCH_DIR GRAMMAR_DIR
 exec python3 - "$LASP" <<'PY'
-import json, os, signal, subprocess, sys
-signal.signal(signal.SIGPIPE, lambda *_: os._exit(0))
+import json, os, sys
+sys.path.insert(0, "tools")
+import lasp_toolkit as tk
+
+tk.sigpipe_guard()
 lasp = sys.argv[1]
 bench = os.environ["BENCH_DIR"]
 sources_dir = os.path.join(bench, "sources")
@@ -70,16 +73,9 @@ def read_truth(path):
     return truth
 
 def run(src):
-    cmd = [lasp, "regions", src, "--grammar-dir", grammars_dir, "--jsonl", "--evidence"]
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        fail("failed to run: %s (%s)" % (" ".join(cmd), e))
-    if p.returncode != 0:
-        fail("command failed (exit %d): %s\n%s" % (p.returncode, " ".join(cmd), p.stderr.decode("utf-8", "replace")))
+    events = tk.run(lasp, ["regions", src, "--grammar-dir", grammars_dir, "--jsonl", "--evidence"])
     regions, outcomes = [], {}
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        rec = json.loads(line)
+    for rec in events:
         if rec["kind"] == "region":
             regions.append((rec["line"], rec["end_line"]))
         elif rec["kind"] == "evidence":

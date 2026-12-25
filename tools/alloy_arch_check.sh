@@ -5,7 +5,7 @@
 #        (defaults: zig-out/bin/lasp, src). Run from the repository root inside `nix develop`.
 #
 # Extracts every relative `@import("*.zig")` edge of SRC_DIR/**/*.zig with LASP and
-# tests/fixtures/grammars/zig_imports.toml (same approach as tools/import_cycles.sh), writes
+# tools/grammars/zig_imports.toml (same approach as tools/import_cycles.sh), writes
 # them as constant facts into a temporary live_arch.als that opens tests/alloy/architecture.als,
 # runs alloy6 once, and prints one PASS/FAIL line per layering invariant. A FAIL line names
 # each offending edge as `importer -> imported`.
@@ -21,7 +21,7 @@ set -u
 # --- All Zig-specific knowledge lives here ---------------------------------
 LASP="${1:-zig-out/bin/lasp}"
 SRC_DIR="${2:-src}"
-IMPORT_GRAMMAR="tests/fixtures/grammars/zig_imports.toml"
+IMPORT_GRAMMAR="tools/grammars/zig_imports.toml"
 POLICY="tests/alloy/architecture.als"
 # ---------------------------------------------------------------------------
 if [ ! -f "$LASP" ] || [ ! -x "$LASP" ]; then
@@ -45,6 +45,8 @@ echo "$("$LASP" --version 2>/dev/null | head -n1) ($LASP)"
 export IMPORT_GRAMMAR SRC_DIR TMP_ROOT
 exec python3 - "$LASP" <<'PY'
 import glob, json, os, re, subprocess, sys
+sys.path.insert(0, "tools")
+import lasp_toolkit as tk
 lasp = sys.argv[1]
 grammar = os.environ["IMPORT_GRAMMAR"]
 src = os.path.normpath(os.environ["SRC_DIR"])
@@ -55,25 +57,7 @@ def fail(msg):
 files = sorted(os.path.normpath(f) for f in glob.glob(os.path.join(src, "**", "*.zig"), recursive=True))
 if not files:
     fail("no files match %s/**/*.zig" % src)
-known = set(files)
-edges = set()
-for f in files:
-    cmd = [lasp, "parse", f, "-g", grammar, "--jsonl"]
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        fail("failed to run: %s (%s)" % (" ".join(cmd), e))
-    if p.returncode != 0:
-        fail("command failed (exit %d): %s" % (p.returncode, " ".join(cmd)))
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        if not line.strip():
-            continue
-        path = json.loads(line).get("path", "").strip('"')
-        if not path.endswith(".zig"):
-            continue
-        target = os.path.normpath(os.path.join(os.path.dirname(f), path))
-        if target in known:
-            edges.add((f, target))
+edges = {(f, t) for f, targets in tk.import_edges(lasp, files, grammar).items() for t in targets}
 def rel(f):
     return os.path.relpath(f, src).replace(os.sep, "/")
 def is_test(r):

@@ -29,7 +29,7 @@ Commands (reports, not gates; `zig build test` is the gate and never needs Quint
 
 The row list lives in `tools/quint_check.sh` (`ROWS`): one row per line at
 column 0; `#` lines are comments. `tools/models.py` reads it with
-`tests/fixtures/grammars/quint_rows.toml`.
+`tools/grammars/quint_rows.toml`.
 
 ## Asking a "why" question: Witnesses
 

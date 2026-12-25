@@ -45,8 +45,10 @@ tests/alloy/         Alloy models of structural rules (intervals, engine_cursor,
                      cli_flags, architecture, token_vocab, automaton, balanced, pairing; *.als) + README.md
 tests/alloy/instances/ checked-in Alloy JSON solutions (instances/<model>/), replayed by
                      src/alloy_replay_test.zig (decoder: src/alloy_decode_test_helpers.zig)
-tools/       gate runner (gates.sh, gates.catalog), caps.inc (the one cap source), dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,
-                     import_cycles, dep_graph, callers, union_reads, scale_check, ...),
+tools/       gate runner (gates.sh, gates.catalog), caps.inc (the one cap source), lasp_toolkit.py (shared report helpers),
+                     grammars/ (tool grammars used by reports and model tools),
+                     dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,
+                     import_cycles, dep_graph, callers, union_reads, scale_check, complexity_report, ...),
                      models.sh/models.py (model ownership: markers, list, audit, run) and
                      gen_usage_docs.zig (the generator behind `zig build docs` / `docs-check`)
 ```

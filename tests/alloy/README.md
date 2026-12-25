@@ -32,7 +32,7 @@ Commands (reports, not gates; `zig build test` is the gate and never needs Alloy
 `pairing.als` has no whole-model catalog row: its laws run at the design bound (`for 7 but 4 Pair, 5 Text, 8 Pos, 5 Int, 8 seq`), two of them at a lower bound named in the model, and each is a per-command report run on demand. Its Mutants and Witnesses are quick, and its pinned commands use the smallest bounds that keep the instance shape.
 
 `./tools/models.sh run <path>::<name>` runs the commands of the models a Zig declaration names with an `@alloy_model` marker; `./tools/models.sh audit` lists which models are marked (`docs/testing.md`, "Model ownership").
-Alloy command inventory (named check/run commands, unnamed commands, and `open` targets) is read from the `.als` files with `tests/fixtures/grammars/alloy_commands.toml`; an unnamed Alloy command (`check { ... }` / `run { ... }`) and a labeled or indented command (`name: check X`, `  check X`) are reported by `audit` (and fail it) and stop `run --all`; write each command at column 0 with its name.
+Alloy command inventory (named check/run commands, unnamed commands, and `open` targets) is read from the `.als` files with `tools/grammars/alloy_commands.toml`; an unnamed Alloy command (`check { ... }` / `run { ... }`) and a labeled or indented command (`name: check X`, `  check X`) are reported by `audit` (and fail it) and stop `run --all`; write each command at column 0 with its name.
 
 ### `balanced.als` and `pairing.als`
 

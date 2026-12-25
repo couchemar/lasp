@@ -1,0 +1,38 @@
+[language]
+name = "zig"
+extensions = [".zig"]
+
+[keywords]
+branch = ["if", "while", "for", "catch", "orelse", "and", "or", "switch"]
+
+[[patterns]]
+type = "branch"
+sequence = ["if"]
+
+[[patterns]]
+type = "branch"
+sequence = ["while"]
+
+[[patterns]]
+type = "branch"
+sequence = ["for"]
+
+[[patterns]]
+type = "branch"
+sequence = ["catch"]
+
+[[patterns]]
+type = "branch"
+sequence = ["orelse"]
+
+[[patterns]]
+type = "branch"
+sequence = ["and"]
+
+[[patterns]]
+type = "branch"
+sequence = ["or"]
+
+[[patterns]]
+type = "branch"
+sequence = ["switch"]

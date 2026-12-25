@@ -14,7 +14,7 @@
 set -u
 
 LASP="${1:-.bin/lasp}"
-GRAMMAR="tests/fixtures/grammars/zig_structs.toml"
+GRAMMAR="tools/grammars/zig_structs.toml"
 SCAN_GLOB="src/**/*.zig"
 TOP=15
 
@@ -26,38 +26,19 @@ command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" 
 
 export GRAMMAR SCAN_GLOB TOP
 exec python3 - "$LASP" <<'PY'
-import glob, json, os, signal, subprocess, sys
+import os, sys
 from collections import defaultdict
+sys.path.insert(0, "tools")
+import lasp_toolkit as tk
 
-signal.signal(signal.SIGPIPE, lambda *_: os._exit(0))
+tk.sigpipe_guard()
 
 lasp = sys.argv[1]
 grammar = os.environ["GRAMMAR"]
 scan_glob = os.environ["SCAN_GLOB"]
 top = int(os.environ["TOP"])
 
-
-def run(args):
-    cmd = [lasp] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        sys.exit(2)
-    if p.returncode != 0:
-        print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
-        sys.exit(2)
-    out = []
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        if line.strip():
-            out.append(json.loads(line))
-    return out
-
-
-files = sorted(glob.glob(scan_glob, recursive=True))
-if not files:
-    print("error: no files match %s" % scan_glob, file=sys.stderr)
-    sys.exit(2)
+files = tk.scan_files(scan_glob)
 
 srcs = {}
 for f in files:
@@ -67,7 +48,7 @@ for f in files:
 structs = []  # (name, file, start, body_end)
 fields = []   # (name, file, start, colon_end, comma_end)
 for f in files:
-    for e in run(["parse", f, "-g", grammar, "--jsonl"]):
+    for e in tk.run(lasp, ["parse", f, "-g", grammar, "--jsonl"]):
         t = e.get("type")
         if t == "struct" and e.get("name"):
             end = e.get("body_end") or e.get("end") or 0

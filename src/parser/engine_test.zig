@@ -6457,11 +6457,19 @@ test "property: work counters stay within the linear bound on generated many-mat
         }
     }.prop, .{ .num_runs = 150 });
 }
-const prop_fixture_grammars = [_][]const u8{
-    "charset_escape",    "colliding_function_call", "counts",                  "extent_brace",
-    "extent_terminator", "multiline_span",          "multiline_span_position", "number",
-    "resemblance",       "typed",                   "union",                   "zig",
-    "zig_test_blocks",   "zig_union_reads",
+const prop_fixture_grammars = [_]struct { name: []const u8, dir: []const u8 }{
+    .{ .name = "charset_escape", .dir = "tests/fixtures/grammars" },
+    .{ .name = "colliding_function_call", .dir = "tests/fixtures/grammars" },
+    .{ .name = "counts", .dir = "tests/fixtures/grammars" },
+    .{ .name = "extent_brace", .dir = "tests/fixtures/grammars" },
+    .{ .name = "extent_terminator", .dir = "tests/fixtures/grammars" },
+    .{ .name = "multiline_span", .dir = "tests/fixtures/grammars" },
+    .{ .name = "multiline_span_position", .dir = "tests/fixtures/grammars" },
+    .{ .name = "number", .dir = "tests/fixtures/grammars" },
+    .{ .name = "resemblance", .dir = "tests/fixtures/grammars" },
+    .{ .name = "typed", .dir = "tests/fixtures/grammars" },
+    .{ .name = "union", .dir = "tests/fixtures/grammars" },
+    .{ .name = "zig", .dir = "tests/fixtures/grammars" },
 };
 const prop_pieces = [_][]const u8{
     "fn ",             "foo ",      "bar",   "x",   "(",    ")",    "{",       "}",    ",",     "\n", " ", ".", "!", "=",
@@ -6518,8 +6526,8 @@ test "property: counting parse path with reference asserts equals the production
             while (p < vals[1]) : (p += 1) {
                 try src.appendSlice(alloc, prop_pieces[rnd.uintLessThan(usize, prop_pieces.len)]);
             }
-            for (prop_fixture_grammars) |name| {
-                const path = try std.fmt.allocPrint(alloc, "tests/fixtures/grammars/{s}.toml", .{name});
+            for (prop_fixture_grammars) |g| {
+                const path = try std.fmt.allocPrint(alloc, "{s}/{s}.toml", .{ g.dir, g.name });
                 const text = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, alloc, .limited(1 << 20));
                 const grammar = try loader.parseGrammar(text, alloc);
                 const automaton = try compiler.compile(grammar.patterns, alloc);

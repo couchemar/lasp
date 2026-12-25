@@ -1654,56 +1654,6 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\block_close = "*/"
     \\
     },
-    .{ .path = "tests/fixtures/grammars/zig_test_blocks.toml", .rendered =
-    \\[language]
-    \\name = "zig"
-    \\extensions = [".zig"]
-    \\
-    \\[[patterns]]
-    \\type = "test_block"
-    \\sequence = ["test:IDENTIFIER", "$name:STRING"]
-    \\position = "start"
-    \\
-    \\[[patterns.extent]]
-    \\field = "body_end"
-    \\open = "{"
-    \\close = "}"
-    \\
-    \\[[patterns]]
-    \\type = "test_block_anon"
-    \\sequence = ["test:IDENTIFIER", "{"]
-    \\position = "start"
-    \\
-    \\[[patterns.extent]]
-    \\field = "body_end"
-    \\open = "{"
-    \\close = "}"
-    \\
-    \\
-    \\[comments]
-    \\line = ["//", "#"]
-    \\block_open = "/*"
-    \\block_close = "*/"
-    \\
-    },
-    .{ .path = "tests/fixtures/grammars/zig_union_reads.toml", .rendered =
-    \\[language]
-    \\name = "zig"
-    \\extensions = [".zig"]
-    \\
-    \\[[patterns]]
-    \\type = "union_read"
-    \\sequence = ["$base:IDENTIFIER", ".", "$field:IDENTIFIER"]
-    \\
-    \\[[patterns]]
-    \\type = "union_read"
-    \\sequence = ["*", ".", "$field:IDENTIFIER"]
-    \\
-    \\
-    \\[comments]
-    \\line = ["//"]
-    \\
-    },
 };
 test "characterize: shipped and fixture grammars load and render as captured" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -2421,25 +2371,26 @@ test "broken pipe: enclosing with early-closing reader exits cleanly" {
     try std.testing.expectEqual(@as(usize, 0), result.stderr.len);
 }
 
+// Keeps a tool-grammar path: the .feature vocabulary cannot state a relation between two runs.
 test "enclosing --all --jsonl emits the same event bytes as parse" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
     defer sb.deinit();
 
     const parsed = try runLasp(allocator, &.{
-        "parse", "tests/fixtures/enclosing/nested.zig", "-g", "tests/fixtures/grammars/zig_extent.toml", "--jsonl",
+        "parse", "tests/fixtures/enclosing/nested.zig", "-g", "tools/grammars/zig_extent.toml", "--jsonl",
     }, sb.active());
     defer allocator.free(parsed.stdout);
     defer allocator.free(parsed.stderr);
 
     const enclosed = try runLasp(allocator, &.{
-        "enclosing", "tests/fixtures/enclosing/nested.zig", "3", "-g", "tests/fixtures/grammars/zig_extent.toml", "--all", "--jsonl",
+        "enclosing", "tests/fixtures/enclosing/nested.zig", "3", "-g", "tools/grammars/zig_extent.toml", "--all", "--jsonl",
     }, sb.active());
     defer allocator.free(enclosed.stdout);
     defer allocator.free(enclosed.stderr);
 
     const single = try runLasp(allocator, &.{
-        "enclosing", "tests/fixtures/enclosing/nested.zig", "3", "-g", "tests/fixtures/grammars/zig_extent.toml", "--jsonl",
+        "enclosing", "tests/fixtures/enclosing/nested.zig", "3", "-g", "tools/grammars/zig_extent.toml", "--jsonl",
     }, sb.active());
     defer allocator.free(single.stdout);
     defer allocator.free(single.stderr);

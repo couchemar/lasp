@@ -20,8 +20,8 @@ set -u
 
 # --- All Zig-specific knowledge lives here ---------------------------------
 LASP="${1:-.bin/lasp}"
-ZIG_GRAMMAR="tests/fixtures/grammars/zig_extent.toml"
-TEST_BLOCK_GRAMMAR="tests/fixtures/grammars/zig_test_blocks.toml"
+ZIG_GRAMMAR="tools/grammars/zig_extent.toml"
+TEST_BLOCK_GRAMMAR="tools/grammars/zig_test_blocks.toml"
 SCAN_GLOB="src/**/*.zig"
 # Shared test-file list (TEST_FILE_SUFFIXES / TEST_FILE_NAMES).
 . "$(dirname "${BASH_SOURCE[0]}")/test_files.inc"
@@ -37,47 +37,21 @@ command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" 
 
 export ZIG_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB DEFINITION_TYPES TOP
 exec python3 - "$LASP" <<'PY'
-import glob, hashlib, json, os, signal, subprocess, sys
-from bisect import bisect_left, bisect_right
+import hashlib, os, sys
+from bisect import bisect_left
 from collections import defaultdict
+sys.path.insert(0, "tools")
+import lasp_toolkit as tk
 
-
-# A closed downstream pipe (`| head`) is a clean exit, not a traceback.
-signal.signal(signal.SIGPIPE, lambda *_: os._exit(0))
+tk.sigpipe_guard()
 lasp = sys.argv[1]
 zig_grammar = os.environ["ZIG_GRAMMAR"]
 test_grammar = os.environ["TEST_BLOCK_GRAMMAR"]
 scan_glob = os.environ["SCAN_GLOB"]
 def_types = set(os.environ["DEFINITION_TYPES"].split())
-test_suffixes = tuple(os.environ["TEST_FILE_SUFFIXES"].split())
-test_names = set(os.environ["TEST_FILE_NAMES"].split())
-def is_test_file(f):
-    base = os.path.basename(f)
-    return base.endswith(test_suffixes) or base in test_names
 top = int(os.environ["TOP"])
 
-
-def run(args):
-    cmd = [lasp] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        sys.exit(2)
-    if p.returncode != 0:
-        print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
-        sys.exit(2)
-    out = []
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        if line.strip():
-            out.append(json.loads(line))
-    return out
-
-
-files = sorted(glob.glob(scan_glob, recursive=True))
-if not files:
-    print("error: no files match %s" % scan_glob, file=sys.stderr)
-    sys.exit(2)
+files = tk.scan_files(scan_glob)
 
 call_counts = defaultdict(int)          # callee name -> production call sites
 distinct_callees = defaultdict(set)     # function name -> callee names
@@ -87,28 +61,14 @@ dup_groups = defaultdict(list)          # shape hash -> [(file, line, name)]
 for f in files:
     with open(f, "rb") as fh:
         src = fh.read()
-    regions = sorted((e["start"], e["body_end"]) for e in run(["parse", f, "-g", test_grammar, "--jsonl"]) if "body_end" in e)
-    starts = [r[0] for r in regions]
-    ends = [r[1] for r in regions]
+    regions = tk.load_test_regions(lasp, f, test_grammar)
+    in_test = tk.make_in_test(regions, tk.is_test_file(f))
 
-    file_is_test = is_test_file(f)
-    def in_test(pos):
-        if file_is_test:
-            return True
-        i = bisect_right(starts, pos) - 1
-        return i >= 0 and ends[i] > pos
-
-    funcs = []
-    calls = []
-    for e in run(["parse", f, "-g", zig_grammar, "--jsonl"]):
-        if in_test(e["start"]):
-            continue
-        if e.get("type") in def_types and "name" in e and "body_end" in e:
-            funcs.append((e["start"], e["body_end"], e["name"], e["line"]))
-        elif e.get("type") == "call" and "callee" in e:
-            calls.append((e["start"], e["end"], e["callee"]))
-    funcs.sort()
-    calls.sort()
+    events = [e for e in tk.run(lasp, ["parse", f, "-g", zig_grammar, "--jsonl"])
+              if not in_test(e["start"])]
+    funcs = tk.functions_from_events(events, def_types)
+    calls = sorted((e["start"], e["end"], e["callee"]) for e in events
+                   if e.get("type") == "call" and "callee" in e)
 
     for _, _, callee in calls:
         call_counts[callee] += 1
@@ -128,23 +88,9 @@ for f in files:
         distinct_callees[name].update(seen)
 
     # Duplicate bodies: normalized token sequence inside each function extent.
-    tokens = [t for t in run(["parse", f, "--jsonl"]) if t.get("type") not in ("newline", "indent", "comment")]
-    tok_starts = [t["start"] for t in tokens]
+    tokens = [t for t in tk.run(lasp, ["parse", f, "--jsonl"]) if t.get("type") not in ("newline", "indent", "comment")]
     for fstart, fend, name, line in funcs:
-        i = bisect_left(tok_starts, fstart)
-        shape = []
-        while i < len(tokens) and tokens[i]["start"] < fend:
-            t = tokens[i]
-            kind = t.get("type")
-            if kind in ("identifier", "keyword"):
-                shape.append("I")
-            elif kind == "string":
-                shape.append("S")
-            elif kind == "number":
-                shape.append("N")
-            else:
-                shape.append(src[t["start"]:t["end"]].decode("utf-8", "replace"))
-            i += 1
+        shape = tk.token_shape(tokens, src, fstart, fend)
         if len(shape) < 8:
             continue
         key = hashlib.sha1("\x00".join(shape).encode("utf-8", "replace")).hexdigest()

@@ -346,8 +346,8 @@ def main():
     # --- LASP-backed Alloy grammar (task 1.3) ---
     repo = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     lasp = os.environ.get("LASP_BIN", os.path.join(repo, ".bin", "lasp"))
-    alloy_grammar = os.path.join(repo, "tests", "fixtures", "grammars", "alloy_commands.toml")
-    quint_rows_grammar = os.path.join(repo, "tests", "fixtures", "grammars", "quint_rows.toml")
+    alloy_grammar = os.path.join(repo, "tools", "grammars", "alloy_commands.toml")
+    quint_rows_grammar = os.path.join(repo, "tools", "grammars", "quint_rows.toml")
     tmp = "/tmp/models-on-lasp"
     os.makedirs(tmp, exist_ok=True)
 

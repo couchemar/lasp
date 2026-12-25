@@ -3,11 +3,12 @@ const std = @import("std");
 /// Scratch directory for CLI tests that must create files (fixture trees,
 /// throwaway grammars, `.lasp/grammars`). It lives under `.zig-cache/tmp`
 /// (`std.testing.tmpDir`: unique random name, removed by `deinit`), never in the
-/// repo root. `tests` and `examples` are symlinked into it, so after `enter()`
-/// the spawned binary runs with the sandbox as its cwd and repo-relative
-/// arguments (`tests/fixtures/...`, `examples/grammars/...`) plus sandbox-relative
-/// ones (`tree/a.erl`, `.lasp/grammars`) resolve exactly as they did from the
-/// repo root, so output and error-message assertions are unchanged.
+/// repo root. `tests`, `examples`, and `tools` are symlinked into it, so after
+/// `enter()` the spawned binary runs with the sandbox as its cwd and
+/// repo-relative arguments (`tests/fixtures/...`, `examples/grammars/...`,
+/// `tools/grammars/...`) plus sandbox-relative ones (`tree/a.erl`,
+/// `.lasp/grammars`) resolve exactly as they did from the repo root, so output
+/// and error-message assertions are unchanged.
 pub const Sandbox = struct {
     allocator: std.mem.Allocator,
     tmp: std.testing.TmpDir,
@@ -41,7 +42,7 @@ pub const Sandbox = struct {
         const repo = buf[0..try std.Io.Dir.cwd().realPathFile(io, ".", &buf)];
         const bin = try std.fmt.allocPrint(allocator, "{s}/zig-out/bin/lasp", .{repo});
         errdefer allocator.free(bin);
-        if (options.link_repo) for ([_][]const u8{ "tests", "examples" }) |name| {
+        if (options.link_repo) for ([_][]const u8{ "tests", "examples", "tools" }) |name| {
             const target = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ repo, name });
             defer allocator.free(target);
             try tmp.dir.symLink(io, target, name, .{ .is_directory = true });

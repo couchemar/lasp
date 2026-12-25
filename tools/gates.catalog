@@ -20,6 +20,7 @@ struct_report	reports	report	-	./tools/struct_report.sh {lasp}	0
 reachable	reports	report	-	./tools/reachable.sh {lasp}	0
 dead_patterns	reports	report	-	./tools/dead_patterns.sh {lasp}	0
 regions_bench	reports	report	-	./tools/regions_bench.sh {lasp}	0
+complexity_report	reports	report	-	./tools/complexity_report.sh {lasp}	0
 quint_check	models	report	-	./tools/quint_check.sh	0
 alloy:architecture	models	report	-	./tools/alloy_check.sh {alloy_model}	0
 alloy:cli_flags	models	report	-	./tools/alloy_check.sh {alloy_model}	0

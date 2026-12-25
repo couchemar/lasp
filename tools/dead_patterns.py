@@ -15,30 +15,16 @@ Exit 0 on a successful report, 2 on usage/tool failure.
 import glob
 import json
 import os
-import subprocess
 import sys
 import tomllib
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lasp_toolkit as tk
 
 GRAMMAR_DIR = "examples/grammars"
 CORPUS_GLOBS = ["src/**/*.zig", "tests/fixtures/**"]
 SKIP_SUFFIXES = (".toml", ".truth", ".feature")
 
 
-def run(lasp, args):
-    cmd = [lasp] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        sys.exit(2)
-    if p.returncode != 0:
-        print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
-        sys.exit(2)
-    out = []
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        if line.strip():
-            out.append(json.loads(line))
-    return out
 
 
 def corpus_files():
@@ -77,7 +63,7 @@ def main():
             files = corpus
         counts = [0] * len(patterns)
         for f in files:
-            for e in run(lasp, ["parse", f, "-g", gpath, "--provenance", "--jsonl"]):
+            for e in tk.run(lasp, ["parse", f, "-g", gpath, "--provenance", "--jsonl"]):
                 idx = e.get("pattern")
                 if idx is not None and len(counts) > idx >= 0:
                     counts[idx] += 1

@@ -91,6 +91,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Near-duplicates | `./tools/near_dups.sh $L` | similar-looking pairs in the files the change touched (mergeable helper families) |
 | Function sizes | `./tools/function_sizes.sh $L` | functions the change pushed into the top of either list |
 | Arity | `./tools/arity_report.sh $L` | new functions with many parameters (default threshold 4) |
+| Complexity | `./tools/complexity_report.sh $L` | functions whose decision count grew (report, not gate) |
 | Structs | `./tools/struct_report.sh $L` | new repeated field groups (a shared struct candidate) |
 | Callers | `./tools/callers.sh --exclude-tests <symbol> src --grammar-dir <dir>` | blast radius before changing a function's contract |
 | Region benchmark | `./tools/regions_bench.sh $L` | after a change to `lasp regions` or its fixture grammars: correct / honest-ambiguous / wrong / unknown shares, boundary error, purity |
@@ -103,19 +104,19 @@ Situational:
 - Changes to the Alloy models (`tests/alloy/`): the replay of the checked-in solutions in `zig build test` is the gate. Three reports, run inside `nix develop`, are not gates (`zig build test` stays free of Alloy and Java): `./tools/alloy_check.sh` runs every model's assertions, Mutants and Witnesses and lints the `// Source:` lines; per-model forms `./tools/alloy_check.sh <model>.als` and `./tools/alloy_check.sh --command '<pattern>' <model>.als`, and `./tools/alloy_instances.sh --check --model <name>`, run one model or command group; `./tools/alloy_arch_check.sh` checks the live `@import` edges against `architecture.md`'s layering model (`architecture.als`); `./tools/alloy_instances.sh --check` reports drift between the checked-in solutions and the models and enforces the 512 KiB cap. After changing a file or function with an `@alloy_model` marker, `./tools/models.sh run <target> --only alloy` runs the commands that marker names, and `./tools/models.sh audit` lists which models are marked (`docs/testing.md`, "Model ownership"). See [tests/alloy/README.md](tests/alloy/README.md).
 - Changes to imports or to which functions call which: regenerate the checked-in graphs with `nix develop --command make all` (`make deps` for `deps.dot`/`deps.svg`, `make deps-functions` for `deps-functions.dot`/`deps-functions.svg`; `LASP=`, `ENGINE=` override the binary and the Graphviz layout engine).
 
-The report scripts are name-based. `dead_code.sh`, `hot_paths.sh`, `function_sizes.sh` and `arity_report.sh` exclude test blocks (test-block grammar) and test files (shared list in `tools/test_files.inc`: `*_test.zig`, `*_test_helpers.zig`, `test_support.zig`, `feature.zig`). Other reports may still surface helper functions from those files as production code; read such entries as test code.
+The report scripts are name-based. Every LASP report tool that excludes test code uses the shared list in `tools/test_files.inc` (`*_test.zig`, `*_test_helpers.zig`, `test_support.zig`, `feature.zig`) and the test-block grammar (`tools/grammars/zig_test_blocks.toml`). Reports that do not exclude test code may surface test helpers as production code; read such entries as test code.
 
 **Dead-code report (LASP on its own `src/**/*.zig`):**
 ```bash
 ./tools/dead_code.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Section 1 `Unreferenced functions` lists production functions nothing mentions; exit 1 means section 1 is non-empty (outside the script's `ALLOWLIST`, initially `main`). Section 2 `Test-only functions` lists production functions mentioned only in tests (test blocks or test files; informational). Exit 2 is a usage or tool failure (missing or failing binary). It uses `tests/fixtures/grammars/zig_test_blocks.toml` to find test blocks. The report is name-based, so it cannot see same-name collisions, write-only locals, test-only fields, transitively dead types, discarded parameters, or duplicate shapes.
+Section 1 `Unreferenced functions` lists production functions nothing mentions; exit 1 means section 1 is non-empty (outside the script's `ALLOWLIST`, initially `main`). Section 2 `Test-only functions` lists production functions mentioned only in tests (test blocks or test files; informational). Exit 2 is a usage or tool failure (missing or failing binary). It uses `tools/grammars/zig_test_blocks.toml` to find test blocks. The report is name-based, so it cannot see same-name collisions, write-only locals, test-only fields, transitively dead types, discarded parameters, or duplicate shapes.
 
 **Reachability report (LASP on its own `src/**/*.zig`):**
 ```bash
 ./tools/reachable.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Lists production functions unreachable from `main` and from any mention in tests, over a name-based reference graph (an identifier token inside a function body is an edge; test files via `tools/test_files.inc` and test blocks via the test-block grammar supply the test roots). It catches chains only a dead function mentions, which the dead-code report cannot see. Attribution uses the nearest preceding start among function definitions and top-level declarations (column-0 `const`/`var`, `comptime {`; `tests/fixtures/grammars/zig_toplevel.toml`), not grammar extents: after a function start a reference is an edge from that function, after a top-level declaration it is a file-level root. Exit 0 on a report, 2 on a usage or tool failure.
+Lists production functions unreachable from `main` and from any mention in tests, over a name-based reference graph (an identifier token inside a function body is an edge; test files via `tools/test_files.inc` and test blocks via the test-block grammar supply the test roots). It catches chains only a dead function mentions, which the dead-code report cannot see. Attribution uses the nearest preceding start among function definitions and top-level declarations (column-0 `const`/`var`, `comptime {`; `tools/grammars/zig_toplevel.toml`), not grammar extents: after a function start a reference is an edge from that function, after a top-level declaration it is a file-level root. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Dead-patterns report (shipped grammars on `src/**` + `tests/fixtures/**`):**
 ```bash
@@ -127,7 +128,7 @@ Per grammar in `examples/grammars`, counts primary events per `[[patterns]]` ent
 ```bash
 ./tools/hot_paths.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Section 1 `Hot functions` ranks callees by production call sites, section 2 `Widest functions` ranks production functions by distinct callees, section 3 `Duplicate bodies` groups production functions whose normalized token sequences are identical (identifiers, keywords, strings and numbers collapsed) as factoring candidates. It uses `tests/fixtures/grammars/zig_extent.toml` for function extents, the test-block grammar, and the shared test-file list (`tools/test_files.inc`) to exclude tests. Name-based, so same-name collisions and method-style calls count per name; clone detection finds token-shape clones, not near-misses. Exit 0 on a report, 2 on a usage or tool failure.
+Section 1 `Hot functions` ranks callees by production call sites, section 2 `Widest functions` ranks production functions by distinct callees, section 3 `Duplicate bodies` groups production functions whose normalized token sequences are identical (identifiers, keywords, strings and numbers collapsed) as factoring candidates. It uses `tools/grammars/zig_extent.toml` for function extents, the test-block grammar, and the shared test-file list (`tools/test_files.inc`) to exclude tests. Name-based, so same-name collisions and method-style calls count per name; clone detection finds token-shape clones, not near-misses. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Near-duplicate report (LASP on its own `src/**/*.zig`):**
 ```bash
@@ -145,25 +146,31 @@ Runs `lasp regions <file> --grammar-dir examples/grammars --jsonl --evidence` (t
 ```bash
 ./tools/function_sizes.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Section 1 `Largest functions (bytes)` ranks production functions by byte length (`body_end - start`), section 2 `Largest functions (lines)` ranks them by body line span, section 3 prints count, mean and median in both units. Uses `tests/fixtures/grammars/zig_extent.toml`, the test-block grammar, and the shared test-file list (`tools/test_files.inc`). Name-based; a body-less declaration has no size. Exit 0 on a report, 2 on a usage or tool failure.
+Section 1 `Largest functions (bytes)` ranks production functions by byte length (`body_end - start`), section 2 `Largest functions (lines)` ranks them by body line span, section 3 prints count, mean and median in both units. Uses `tools/grammars/zig_extent.toml`, the test-block grammar, and the shared test-file list (`tools/test_files.inc`). Name-based; a body-less declaration has no size. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Arity report (LASP on its own `src/**/*.zig`):**
 ```bash
 ./tools/arity_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Lists production functions with at least `MIN_PARAMS` (default 4) parameters, descending, plus totals. Uses `tests/fixtures/grammars/zig_arity.toml` (a `[[patterns.count]]` table plus an extent for the closing `)`), the test-block grammar, and the shared test-file list (`tools/test_files.inc`). The count table yields the parameter-list item count; the report drops a trailing comma. Name-based. Exit 0 on a report, 2 on a usage or tool failure.
+Lists production functions with at least `MIN_PARAMS` (default 4) parameters, descending, plus totals. Uses `tools/grammars/zig_arity.toml` (a `[[patterns.count]]` table plus an extent for the closing `)`), the test-block grammar, and the shared test-file list (`tools/test_files.inc`). The count table yields the parameter-list item count; the report drops a trailing comma. Name-based. Exit 0 on a report, 2 on a usage or tool failure.
+
+**Complexity report (LASP on its own `src/**/*.zig`):**
+```bash
+./tools/complexity_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
+```
+Ranks production functions by cyclomatic-style complexity: `1 + decisions`, where decisions are `if`, `while`, `for`, `catch`, `orelse`, `and`, `or`, and `switch` (a `switch` counts once, not per prong). Two parses per file: function extents from `tools/grammars/zig_extent.toml`, branch points from `tools/grammars/zig_branches.toml`; a branch is attributed to the innermost enclosing function extent. Test blocks and test files are excluded (`tools/test_files.inc` + test-block grammar). Branch points outside any function extent are reported as a summary note. Name-based; same-name functions are reported per extent but not told apart by name. Rows read `<complexity> file:line name`. Report, not a gate. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Import-cycle report (LASP on its own `src/**/*.zig`):**
 ```bash
 ./tools/import_cycles.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Builds the module graph from `@import("*.zig")` and lists strongly-connected components (cycles), then the most-imported modules. Uses `tests/fixtures/grammars/zig_imports.toml`. Non-relative imports (`std`, `build_options`) and paths outside the scan glob are ignored. Exit 0 no cycles, 1 at least one cycle, 2 on a usage or tool failure.
+Builds the module graph from `@import("*.zig")` and lists strongly-connected components (cycles), then the most-imported modules. Uses `tools/grammars/zig_imports.toml`. Non-relative imports (`std`, `build_options`) and paths outside the scan glob are ignored. Exit 0 no cycles, 1 at least one cycle, 2 on a usage or tool failure.
 
 **Struct report (LASP on its own `src/**/*.zig`):**
 ```bash
 ./tools/struct_report.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Lists structs by declared field count, repeated field groups (same-typed field names co-occurring in at least two structs), and same-type clusters (at least three fields of one type). Uses `tests/fixtures/grammars/zig_structs.toml`. Name-based: fields are attributed to the innermost enclosing `struct` by region, so method `self` parameters and nested structs are conflated. Exit 0 on a report, 2 on a usage or tool failure.
+Lists structs by declared field count, repeated field groups (same-typed field names co-occurring in at least two structs), and same-type clusters (at least three fields of one type). Uses `tools/grammars/zig_structs.toml`. Name-based: fields are attributed to the innermost enclosing `struct` by region, so method `self` parameters and nested structs are conflated. Exit 0 on a report, 2 on a usage or tool failure.
 
 **Dependency-graph report (LASP on its own `src/**/*.zig`):**
 ```bash
@@ -178,7 +185,7 @@ Builds the module graph from `@import("*.zig")` (same grammar as the import-cycl
 ./tools/callers.sh [--exclude-tests] <symbol> <path> [lasp flags]   # default binary: zig-out/bin/lasp
 # single file: -g <grammar.toml>;  directory: --grammar-dir <dir>
 ```
-Runs one `lasp query '*' <path> … --jsonl`, attributes each `call` to the nearest preceding `function`/`pub_function` definition start in the same file, then walks the reverse call graph. Prints `file:line name` per transitive caller definition site, then distinct names and sites. `--exclude-tests` drops events inside a `test` block using `tests/fixtures/grammars/zig_test_blocks.toml` (Zig), which removes the test-local `prop` closures. Name-based: same-name functions in different files are conflated and method-style calls count under the method name. Exit 0 on a report (including none), 2 on a usage or tool failure.
+Runs one `lasp query '*' <path> … --jsonl`, attributes each `call` to the nearest preceding `function`/`pub_function` definition start in the same file, then walks the reverse call graph. Prints `file:line name` per transitive caller definition site, then distinct names and sites. `--exclude-tests` drops events inside a `test` block using `tools/grammars/zig_test_blocks.toml` (Zig), which removes the test-local `prop` closures. Name-based: same-name functions in different files are conflated and method-style calls count under the method name. Exit 0 on a report (including none), 2 on a usage or tool failure.
 
 **Public-API listing (LASP on its own `src/**/*.zig`):**
 ```bash
@@ -190,7 +197,7 @@ Prints, per module in sorted path order, each public function (source order) wit
 ```bash
 bash ./tools/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig
 ```
-Lists direct TOML union reads outside test blocks, using `tests/fixtures/grammars/zig_union_reads.toml` and the test-block grammar. Exit 0 means none (every typed read goes through `src/grammar/toml_access.zig`), exit 1 means some were found, exit 2 is a usage or tool failure.
+Lists direct TOML union reads outside test blocks, using `tools/grammars/zig_union_reads.toml` and the test-block grammar. Exit 0 means none (every typed read goes through `src/grammar/toml_access.zig`), exit 1 means some were found, exit 2 is a usage or tool failure.
 
 **Scaling check (LASP on generated Zig files):**
 ```bash

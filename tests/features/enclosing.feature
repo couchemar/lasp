@@ -1,6 +1,6 @@
 Feature: enclosing lookup
   Scenario: a body line with --node function returns the enclosing function
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --node function"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --node function"
     Then the exit code is 0
     And stdout is:
       """
@@ -9,7 +9,7 @@ Feature: enclosing lookup
     And stderr is empty
 
   Scenario: a nested call line returns the inner call without --node
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml"
     Then the exit code is 0
     And stdout is:
       """
@@ -18,7 +18,7 @@ Feature: enclosing lookup
     And stderr is empty
 
   Scenario: the closing brace line returns the function
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 6 -g tests/fixtures/grammars/zig_extent.toml"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 6 -g tools/grammars/zig_extent.toml"
     Then the exit code is 0
     And stdout is:
       """
@@ -27,7 +27,7 @@ Feature: enclosing lookup
     And stderr is empty
 
   Scenario: the line just after a region ends has no containing event
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 7 -g tests/fixtures/grammars/zig_extent.toml"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 7 -g tools/grammars/zig_extent.toml"
     Then the exit code is 0
     And stdout is:
       """
@@ -36,7 +36,7 @@ Feature: enclosing lookup
     And stderr is empty
 
   Scenario: --all lists the containing events outermost first
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --all"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --all"
     Then the exit code is 0
     And stdout is:
       """
@@ -45,25 +45,25 @@ Feature: enclosing lookup
     And stderr is empty
 
   Scenario: --names-only prints the captured name
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 1 -g tests/fixtures/grammars/zig_extent.toml --names-only"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 1 -g tools/grammars/zig_extent.toml --names-only"
     Then the exit code is 0
     And stdout is "outer\n"
     And stderr is empty
 
   Scenario: --jsonl prints one event per line
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --jsonl"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --jsonl"
     Then the exit code is 0
     And stdout is "{ \"type\": \"call\", \"start\": 53, \"end\": 59, \"line\": 3, \"confidence\": 1.00, \"col\": 15, \"callee\": \"inner\" }\n"
     And stderr is empty
 
   Scenario: --jsonl with an empty result prints zero bytes
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 7 -g tests/fixtures/grammars/zig_extent.toml --jsonl"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 7 -g tools/grammars/zig_extent.toml --jsonl"
     Then the exit code is 0
     And stdout is empty
     And stderr is empty
 
   Scenario: stdin source with -g
-    When I run "enclosing - 2 -g tests/fixtures/grammars/zig_extent.toml" with stdin:
+    When I run "enclosing - 2 -g tools/grammars/zig_extent.toml" with stdin:
       """
       fn a() {
         b();
@@ -96,31 +96,31 @@ Feature: enclosing lookup
     And stderr is empty
 
   Scenario: line zero is rejected
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 0 -g tests/fixtures/grammars/zig_extent.toml"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 0 -g tools/grammars/zig_extent.toml"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid line '0', expected a positive integer\n"
 
   Scenario: a non-integer line is rejected
-    When I run "enclosing tests/fixtures/enclosing/nested.zig abc -g tests/fixtures/grammars/zig_extent.toml"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig abc -g tools/grammars/zig_extent.toml"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid line 'abc', expected a positive integer\n"
 
   Scenario: a negative line is rejected
-    When I run "enclosing tests/fixtures/enclosing/nested.zig -1 -g tests/fixtures/grammars/zig_extent.toml"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig -1 -g tools/grammars/zig_extent.toml"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: invalid line '-1', expected a positive integer\n"
 
   Scenario: a line past the end of the file is rejected
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 9 -g tests/fixtures/grammars/zig_extent.toml"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 9 -g tools/grammars/zig_extent.toml"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: line 9 is past the end of the file (8 lines)\n"
 
   Scenario: empty stdin has no lines
-    When I run "enclosing - 1 -g tests/fixtures/grammars/zig_extent.toml" with stdin:
+    When I run "enclosing - 1 -g tools/grammars/zig_extent.toml" with stdin:
       """
       """
     Then the exit code is 1
@@ -128,7 +128,7 @@ Feature: enclosing lookup
     And stderr is "error: line 1 is past the end of the file (0 lines)\n"
 
   Scenario: a missing source file reports the parse error
-    When I run "enclosing tests/fixtures/nope.zig 1 -g tests/fixtures/grammars/zig_extent.toml"
+    When I run "enclosing tests/fixtures/nope.zig 1 -g tools/grammars/zig_extent.toml"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: file not found: tests/fixtures/nope.zig\nerror: failed to read file: tests/fixtures/nope.zig\n"
@@ -152,31 +152,31 @@ Feature: enclosing lookup
     And stderr is "error: enclosing command requires a line number\n"
 
   Scenario: --alternatives is rejected as on query
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --alternatives"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --alternatives"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --alternatives is supported on the parse command only\n"
 
   Scenario: --resemble is rejected as on query
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --resemble"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --resemble"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --resemble is supported on the parse command only\n"
 
   Scenario: --jsonl with --names-only is rejected
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --jsonl --names-only"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --jsonl --names-only"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --jsonl and --names-only are mutually exclusive\n"
 
   Scenario: --node without a value is rejected
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --node"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --node"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: --node requires a value\n"
 
   Scenario: an unknown flag is rejected
-    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tests/fixtures/grammars/zig_extent.toml --bogus"
+    When I run "enclosing tests/fixtures/enclosing/nested.zig 3 -g tools/grammars/zig_extent.toml --bogus"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: unrecognized flag\n"

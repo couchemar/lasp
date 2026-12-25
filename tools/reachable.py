@@ -18,35 +18,19 @@ Limits: same-name collisions are conflated (one graph node per name) and
 method-style references count under the method name.
 """
 import glob
-import json
 import os
-import subprocess
 import sys
-from bisect import bisect_right
 from collections import defaultdict, deque
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lasp_toolkit as tk
 
 ZIG_GRAMMAR = "examples/grammars/zig.toml"
-TEST_BLOCK_GRAMMAR = "tests/fixtures/grammars/zig_test_blocks.toml"
-TOPLEVEL_GRAMMAR = "tests/fixtures/grammars/zig_toplevel.toml"
+TEST_BLOCK_GRAMMAR = "tools/grammars/zig_test_blocks.toml"
+TOPLEVEL_GRAMMAR = "tools/grammars/zig_toplevel.toml"
 SCAN_GLOB = "src/**/*.zig"
 DEF_TYPES = {"function", "pub_function"}
 ROOTS = {"main"}
 
-def run(lasp, args):
-    cmd = [lasp] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        sys.exit(2)
-    if p.returncode != 0:
-        print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
-        sys.exit(2)
-    out = []
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
-        if line.strip():
-            out.append(json.loads(line))
-    return out
 
 
 def main():
@@ -54,12 +38,6 @@ def main():
     if not (os.path.isfile(lasp) and os.access(lasp, os.X_OK)):
         print("error: LASP binary not found or not executable: %s" % lasp, file=sys.stderr)
         return 2
-    test_suffixes = tuple(os.environ["TEST_FILE_SUFFIXES"].split())
-    test_names = set(os.environ["TEST_FILE_NAMES"].split())
-
-    def is_test_file(f):
-        base = os.path.basename(f)
-        return base.endswith(test_suffixes) or base in test_names
 
     files = sorted(glob.glob(SCAN_GLOB, recursive=True))
     if not files:
@@ -74,54 +52,42 @@ def main():
     for f in files:
         with open(f, "rb") as fh:
             src = fh.read()
-        file_is_test = is_test_file(f)
+        file_is_test = tk.is_test_file(f)
         if file_is_test:
             regions = []
         else:
-            regions = sorted((e["start"], e["body_end"]) for e in run(lasp, ["parse", f, "-g", TEST_BLOCK_GRAMMAR, "--jsonl"]) if "body_end" in e)
-        starts = [r[0] for r in regions]
-        ends = [r[1] for r in regions]
-
-        def in_test(pos):
-            if file_is_test:
-                return True
-            i = bisect_right(starts, pos) - 1
-            return i >= 0 and ends[i] > pos
+            regions = tk.load_test_regions(lasp, f, TEST_BLOCK_GRAMMAR)
+        in_test = tk.make_in_test(regions, file_is_test)
 
         file_defs = []
         if not file_is_test:
-            for e in run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--jsonl"]):
+            for e in tk.run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--jsonl"]):
                 if e.get("type") in DEF_TYPES and "name" in e and not in_test(e["start"]):
                     file_defs.append((e["start"], e["name"]))
                     defs[e["name"]].append((f, e["line"]))
-            for e in run(lasp, ["parse", f, "-g", TOPLEVEL_GRAMMAR, "--jsonl"]):
+            for e in tk.run(lasp, ["parse", f, "-g", TOPLEVEL_GRAMMAR, "--jsonl"]):
                 if not in_test(e["start"]):
                     file_defs.append((e["start"], None))
         file_defs.sort()
-        def_starts = [d[0] for d in file_defs]
+        # Nearest preceding start wins: a function start gives an edge
+        # source, a top-level declaration start (name None) a root region.
+        # Grammar extent ends are not used: a return-type struct brace
+        # can end an extent early.
+        attribute = tk.make_attributor(file_defs)
 
-        def enclosing_def(pos):
-            # Nearest preceding start wins: a function start gives an edge
-            # source, a top-level declaration start (name None) a root region.
-            # Grammar extent ends are not used: a return-type struct brace
-            # can end an extent early.
-            i = bisect_right(def_starts, pos) - 1
-            return file_defs[i] if i >= 0 else None
+        def on_prod(name, start):
+            caller = attribute(start)
+            if caller is None:
+                # File-level code (initializers, comptime blocks): root.
+                file_roots.add(name)
+            elif caller != name:
+                edges[caller].add(name)
 
-        for t in run(lasp, ["parse", f, "--jsonl"]):
-            if t.get("type") != "identifier":
-                continue
-            name = src[t["start"]:t["end"]].decode("utf-8", "replace")
-            if in_test(t["start"]):
-                mentions_test[name] += 1
-            else:
-                mentions_prod[name] += 1
-                caller = enclosing_def(t["start"])
-                if caller is None or caller[1] is None:
-                    # File-level code (initializers, comptime blocks): root.
-                    file_roots.add(name)
-                elif caller[1] != name:
-                    edges[caller[1]].add(name)
+        prod, test = tk.identifier_mentions(lasp, f, src, in_test, on_prod)
+        for name, n in prod.items():
+            mentions_prod[name] += n
+        for name, n in test.items():
+            mentions_test[name] += n
 
     reachable = set()
     queue = deque()

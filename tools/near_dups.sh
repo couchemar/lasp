@@ -26,9 +26,11 @@ set -u
 # --- All Zig-specific knowledge lives here ---------------------------------
 LASP=".bin/lasp"
 INCLUDE_TESTS=0
-ZIG_GRAMMAR="tests/fixtures/grammars/zig_extent.toml"
-TEST_BLOCK_GRAMMAR="tests/fixtures/grammars/zig_test_blocks.toml"
+ZIG_GRAMMAR="tools/grammars/zig_extent.toml"
+TEST_BLOCK_GRAMMAR="tools/grammars/zig_test_blocks.toml"
 SCAN_GLOB="${SCAN_GLOB:-src/**/*.zig}"
+# Shared test-file list (TEST_FILE_SUFFIXES / TEST_FILE_NAMES).
+. "$(dirname "${BASH_SOURCE[0]}")/test_files.inc"
 DEFINITION_TYPES="function pub_function"
 THRESHOLD="${NEAR_DUP_THRESHOLD:-0.8}"
 MIN_TOKENS="${NEAR_DUP_MIN_TOKENS:-8}"
@@ -50,13 +52,14 @@ fi
 command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" >&2; exit 2; }
 
 export LASP ZIG_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB DEFINITION_TYPES \
-       THRESHOLD MIN_TOKENS TOP INCLUDE_TESTS
+       THRESHOLD MIN_TOKENS TOP INCLUDE_TESTS TEST_FILE_SUFFIXES TEST_FILE_NAMES
 exec python3 - <<'PY'
-import difflib, glob, json, os, signal, subprocess, sys
+import difflib, os, sys
 from bisect import bisect_right
+sys.path.insert(0, "tools")
+import lasp_toolkit as tk
 
-# A closed downstream pipe (`| head`) is a clean exit, not a traceback.
-signal.signal(signal.SIGPIPE, lambda *_: os._exit(0))
+tk.sigpipe_guard()
 lasp = os.environ["LASP"]
 zig_grammar = os.environ["ZIG_GRAMMAR"]
 test_grammar = os.environ["TEST_BLOCK_GRAMMAR"]
@@ -67,26 +70,6 @@ min_tokens = int(os.environ["MIN_TOKENS"])
 top = int(os.environ["TOP"])
 include_tests = os.environ["INCLUDE_TESTS"] == "1"
 
-TEST_FILE_SUFFIXES = ("_test.zig", "_test_helpers.zig")
-TEST_FILE_NAMES = ("test_support.zig",)
-
-
-def run(args):
-    cmd = [lasp] + args
-    try:
-        p = subprocess.run(cmd, capture_output=True)
-    except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        sys.exit(2)
-    if p.returncode != 0:
-        print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
-        sys.exit(2)
-    return [json.loads(line) for line in p.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
-
-
-def is_test_file(path):
-    base = os.path.basename(path)
-    return base in TEST_FILE_NAMES or base.endswith(TEST_FILE_SUFFIXES)
 
 
 def test_name(event):
@@ -103,20 +86,17 @@ def annotation(name):
     return "" if name is None else '  [test: "%s"]' % name
 
 
-files = sorted(glob.glob(scan_glob, recursive=True))
-if not files:
-    print("error: no files match %s" % scan_glob, file=sys.stderr)
-    sys.exit(2)
+files = tk.scan_files(scan_glob)
 
 funcs = []  # (file, line, name, shape)
 for f in files:
-    if not include_tests and is_test_file(f):
+    if not include_tests and tk.is_test_file(f):
         continue
     with open(f, "rb") as fh:
         src = fh.read()
 
     regions = []
-    for e in run(["parse", f, "-g", test_grammar, "--jsonl"]):
+    for e in tk.run(lasp, ["parse", f, "-g", test_grammar, "--jsonl"]):
         if "body_end" in e:
             regions.append((e["start"], e["body_end"], test_name(e)))
     regions.sort()
@@ -128,7 +108,7 @@ for f in files:
         return regions[i][2] if i >= 0 and pos < ends[i] else None
 
     extents = []
-    for e in run(["parse", f, "-g", zig_grammar, "--jsonl"]):
+    for e in tk.run(lasp, ["parse", f, "-g", zig_grammar, "--jsonl"]):
         if e.get("type") not in def_types or "name" not in e or "body_end" not in e:
             continue
         enclosing = enclosing_test(e["start"])
@@ -138,25 +118,9 @@ for f in files:
     if not extents:
         continue
 
-    tokens = [t for t in run(["parse", f, "--jsonl"]) if t.get("type") not in ("newline", "indent", "comment")]
-    tok_starts = [t["start"] for t in tokens]
+    tokens = [t for t in tk.run(lasp, ["parse", f, "--jsonl"]) if t.get("type") not in ("newline", "indent", "comment")]
     for fstart, fend, name, line, enclosing in extents:
-        i = bisect_right(tok_starts, fstart) - 1
-        if i < 0 or tok_starts[i] < fstart:
-            i += 1
-        shape = []
-        while i < len(tokens) and tokens[i]["start"] < fend:
-            t = tokens[i]
-            kind = t.get("type")
-            if kind in ("identifier", "keyword"):
-                shape.append("I")
-            elif kind == "string":
-                shape.append("S")
-            elif kind == "number":
-                shape.append("N")
-            else:
-                shape.append(src[t["start"]:t["end"]].decode("utf-8", "replace"))
-            i += 1
+        shape = tk.token_shape(tokens, src, fstart, fend)
         if len(shape) >= min_tokens:
             funcs.append((f, line, name, shape, enclosing))
 
