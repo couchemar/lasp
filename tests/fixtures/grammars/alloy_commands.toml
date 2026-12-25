@@ -1,0 +1,43 @@
+# Alloy command inventory for tools/models.py. Emits one `check` or `run`
+# event (field `name`) per named command, one `unnamed_check` or
+# `unnamed_run` event per inline `check {` / `run {`, and one `open` event
+# (field `target`, path joined with `/`) per column-0 `open`. The command
+# patterns have no `position`, so a labeled (`name: check P`) or indented
+# command is an event too; each event carries `col`, and tools/models.py
+# reports every command that is unnamed or not at column 0 instead of
+# running it silently or not at all.
+# `//`, `--` and `/* */` are comments; `#` is Alloy's cardinality, not a
+# comment. `'` is the prime, not a string opener: a `c_family` single-quote
+# string would run from one primed name to the next and hide the commands
+# between them.
+# Limit: a command name ends before a prime (`check P'` reads `P`).
+[language]
+name = "alloy"
+extensions = [".als"]
+[comments]
+line = ["//", "--"]
+block_open = "/*"
+block_close = "*/"
+[tokens]
+extends = "c_family"
+string = { fragment = "dq_span" }
+prime = "'"
+[[patterns]]
+type = "check"
+sequence = ["check:IDENTIFIER", "$name:IDENTIFIER"]
+[[patterns]]
+type = "run"
+sequence = ["run:IDENTIFIER", "$name:IDENTIFIER"]
+[[patterns]]
+type = "unnamed_check"
+sequence = ["check:IDENTIFIER", "{"]
+[[patterns]]
+type = "unnamed_run"
+sequence = ["run:IDENTIFIER", "{"]
+[[patterns]]
+type = "open"
+sequence = ["open:IDENTIFIER", "$target:IDENTIFIER"]
+position = "start"
+[[patterns.capture]]
+field = "target"
+separator = "/"

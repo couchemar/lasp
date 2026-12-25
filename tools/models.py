@@ -14,21 +14,14 @@ import sys
 # Ref forms (design D1).
 _ALLOY_REF = re.compile(r'^tests/alloy/([A-Za-z0-9_]+)\.als(?:#([A-Za-z_][A-Za-z0-9_]*))?$')
 _QUINT_REF = re.compile(r'^tests/quint/([A-Za-z0-9_]+)\.qnt(?:#([A-Za-z_][A-Za-z0-9_]*))?$')
-_MARKER = re.compile(r'^(?P<prefix>@(?:alloy|quint)_model)\("(?P<ref>[^"]*)"\)\s*$')
+_MARKER = re.compile(r'^@(?P<kind>alloy|quint)_model (?P<ref>\S+)$')
+_MARKER_WORD = re.compile(r'^@(?:alloy|quint)_model\b')
 
 
 def _strip_doc_prefix(text):
     s = text.lstrip()
-    if s.startswith('//!'):
-        s = s[3:]
-        if s.startswith(' '):
-            s = s[1:]
-        return s.rstrip()
-    if s.startswith('///'):
-        s = s[3:]
-        if s.startswith(' '):
-            s = s[1:]
-        return s.rstrip()
+    if s.startswith('//!') or s.startswith('///'):
+        return s[3:].strip()
     return text.strip()
 
 
@@ -43,17 +36,17 @@ def parse_marker(line):
         s = _strip_doc_prefix(raw)
     else:
         s = raw.strip()
+    if not _MARKER_WORD.match(s):
+        return None
     m = _MARKER.match(s)
     if not m:
-        # A line that contains a marker-like token mid-sentence is not a marker.
-        return None
-    prefix = m.group('prefix')
+        kind = 'alloy' if s.startswith('@alloy_model') else 'quint'
+        return {"error": "malformed marker", "kind": kind, "ref": s}
+    kind = m.group('kind')
     ref = m.group('ref')
-    if prefix == '@alloy_model':
-        kind = 'alloy'
+    if kind == 'alloy':
         rm = _ALLOY_REF.match(ref)
     else:
-        kind = 'quint'
         rm = _QUINT_REF.match(ref)
     if not rm:
         return {"error": "broken ref", "kind": kind, "ref": ref}
@@ -118,54 +111,72 @@ def markers_of(module_docs, events, file=None, detached_docs=None):
     return out
 
 
-def inventory_alloy(texts):
-    """Build Alloy inventory from a mapping of path/name -> file text (D4)."""
+def inventory_alloy(events_by_file):
+    """Build Alloy inventory from LASP command events (D3). Returns (models, errors)."""
     items = []
-    if isinstance(texts, dict):
-        iterable = sorted(texts.items())
+    errors = []
+    if isinstance(events_by_file, dict):
+        iterable = sorted(events_by_file.items())
     else:
-        iterable = list(texts)
-    for path, text in iterable:
+        iterable = list(events_by_file)
+    for path, events in iterable:
         name = path.rsplit('/', 1)[-1]
         if name.endswith('.als'):
             name = name[:-4]
         props = []
-        for line in str(text).splitlines():
-            m = re.match(r'^[ \t]*(check|run)[ \t]+([A-Za-z_][A-Za-z0-9_\']*)', line)
-            if m:
-                props.append(m.group(2))
+        unnamed = []
+        has_runnable = False
+        for ev in events or []:
+            if ev.get("partial"):
+                errors.append({"error": "partial command", "file": path, "line": ev.get("line")})
+                continue
+            etype = ev.get("type")
+            if etype in ("check", "run") and ev.get("col", 0) != 0:
+                # labeled or indented command: reported, never read silently
+                unnamed.append({"file": path, "line": ev.get("line")})
+                has_runnable = True
+            elif etype in ("check", "run"):
+                prop = ev.get("name")
+                if prop:
+                    props.append(prop)
+                    has_runnable = True
+            elif etype in ("unnamed_check", "unnamed_run"):
+                unnamed.append({"file": path, "line": ev.get("line")})
+                has_runnable = True
+            # open/other events ignored
         items.append({
             "kind": "alloy",
             "file": path if str(path).startswith("tests/alloy/") else "tests/alloy/" + path.rsplit('/', 1)[-1],
             "model": name,
             "properties": props,
-            "runnable": len(props) > 0,
+            "runnable": has_runnable,
+            "unnamed": unnamed,
         })
-    return items
+    return items, errors
 
 
-def inventory_quint(list_output):
-    """Build Quint inventory from `quint_check.sh --list` output (D4)."""
-    if isinstance(list_output, str):
-        lines = list_output.splitlines()
-    else:
-        lines = list(list_output)
+_QMOD = re.compile(r'^[A-Za-z0-9_]+\.qnt$')
+
+
+def inventory_quint(events):
+    """Build Quint inventory from LASP row events (D3). Returns (models, errors)."""
     by_module = {}
     order = []
-    for raw in lines:
-        line = raw.strip()
-        if not line or line.startswith('#'):
+    errors = []
+    script = os.environ.get("QUINT_CHECK", "tools/quint_check.sh")
+    for ev in events or []:
+        if ev.get("partial"):
+            errors.append({"error": "malformed row", "file": script, "line": ev.get("line")})
             continue
-        parts = line.split('\t') if '\t' in line else line.split()
-        # formats: check <module> <invariant> <step> <expect>
-        #          verify <module> <invariant> <maxSteps>
-        if len(parts) < 4:
+        etype = ev.get("type")
+        if etype not in ("row_pass", "row_violation", "row_verify"):
             continue
-        kind = parts[0]
-        if kind not in ("check", "verify"):
+        module = ev.get("module")
+        invariant = ev.get("invariant")
+        line = ev.get("line")
+        if not module or not _QMOD.match(module) or not invariant:
+            errors.append({"error": "malformed row", "file": script, "line": line})
             continue
-        module = parts[1]
-        invariant = parts[2]
         if module not in by_module:
             by_module[module] = {"kind": "quint", "file": "tests/quint/" + module,
                                  "model": module.replace('.qnt', ''),
@@ -174,14 +185,17 @@ def inventory_quint(list_output):
         entry = by_module[module]
         if invariant not in entry["properties"]:
             entry["properties"].append(invariant)
-        row = {"kind": kind, "module": module, "invariant": invariant}
-        if kind == "check":
-            row["step"] = parts[3] if len(parts) > 3 else None
-            row["expect"] = parts[4] if len(parts) > 4 else None
+        if etype == "row_pass":
+            row = {"kind": "check", "module": module, "invariant": invariant,
+                   "step": ev.get("step"), "expect": "pass"}
+        elif etype == "row_violation":
+            row = {"kind": "check", "module": module, "invariant": invariant,
+                   "step": ev.get("step"), "expect": "violation"}
         else:
-            row["maxSteps"] = parts[3] if len(parts) > 3 else None
+            row = {"kind": "verify", "module": module, "invariant": invariant,
+                   "maxSteps": ev.get("steps")}
         entry["rows"].append(row)
-    return [by_module[m] for m in order]
+    return [by_module[m] for m in order], errors
 
 
 def _inventory_index(inventory):
@@ -264,6 +278,7 @@ def audit(tree, alloy_inv, quint_inv, classes=None):
     model_lines = []
     unaccounted = []
     unowned = []
+    unnamed = []
     known_files = set()
     for mod in all_models:
         mfile = mod.get("file")
@@ -273,6 +288,8 @@ def audit(tree, alloy_inv, quint_inv, classes=None):
         if cls is None:
             cls = "marked" if has_marker else "unmarked"
         model_lines.append({"file": mfile, "class": cls, "runnable": mod.get("runnable", True), "properties": mod.get("properties", [])})
+        for u in mod.get("unnamed", []) or []:
+            unnamed.append({"file": u.get("file", mfile), "line": u.get("line")})
         owned_props = set()
         for mm in markers_by_file.get(mfile, []):
             p = mm.get("property")
@@ -312,12 +329,13 @@ def audit(tree, alloy_inv, quint_inv, classes=None):
         ("MutantStrayCloserPops", "MutantStrayPops"),
         ("MutantStartAfterTail", "MutantStartAfterTail"),
     ]
-    ok = (len(unaccounted) == 0 and len(broken) == 0 and len(detached) == 0)
+    ok = (len(unaccounted) == 0 and len(broken) == 0 and len(detached) == 0 and len(unnamed) == 0)
     return {
         "models": model_lines,
         "unaccounted": unaccounted,
         "broken": broken,
         "detached": detached,
+        "unnamed": unnamed,
         "unowned": unowned,
         "overlap": overlap,
         "ok": ok,
@@ -354,9 +372,6 @@ def fingerprint_is_trusted(path, expected_hex):
     return lines[0] == expected_hex
 
 
-_OPEN = re.compile(r'^[ \t]*open[ \t]+([A-Za-z0-9_/]+)')
-
-
 def _first_line(cmd, stream):
     try:
         p = subprocess.run(cmd, capture_output=True, text=True)
@@ -369,6 +384,8 @@ def _first_line(cmd, stream):
 
 def fingerprint_parts(model, commands, instances_dir, models_dir="tests/alloy"):
     """The covered inputs of one Alloy model, in the order of design D8."""
+    lasp = os.environ.get("LASP_BIN", ".bin/lasp")
+    grammar = os.environ.get("ALLOY_GRAMMAR", "tests/fixtures/grammars/alloy_commands.toml")
     path = os.path.join(models_dir, model + ".als")
     with open(path, "rb") as fh:
         parts = [("model", fh.read())]
@@ -377,19 +394,20 @@ def fingerprint_parts(model, commands, instances_dir, models_dir="tests/alloy"):
     opens = []
     while todo:
         cur = todo.pop()
-        with open(cur, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                m = _OPEN.match(line)
-                if not m:
-                    continue
-                target = os.path.join(os.path.dirname(cur), m.group(1) + ".als")
-                key = os.path.normpath(target) if os.path.isfile(target) else "text:" + m.group(1)
-                if key in seen:
-                    continue
-                seen.add(key)
-                opens.append(key)
-                if not key.startswith("text:"):
-                    todo.append(key)
+        for ev in _run_json([lasp, "parse", cur, "-g", grammar, "--jsonl"]):
+            if ev.get("type") != "open":
+                continue
+            target_name = ev.get("target")
+            if not target_name:
+                continue
+            target = os.path.join(os.path.dirname(cur), target_name + ".als")
+            key = os.path.normpath(target) if os.path.isfile(target) else "text:" + target_name
+            if key in seen:
+                continue
+            seen.add(key)
+            opens.append(key)
+            if not key.startswith("text:"):
+                todo.append(key)
     for key in sorted(opens):
         if key.startswith("text:"):
             parts.append(("open", key[5:].encode()))
@@ -448,6 +466,10 @@ def _cmd_fingerprint(args):
         i += 1
     if model is None or not commands:
         print("error: fingerprint needs <model> and --commands", file=sys.stderr)
+        return 2
+    lasp = os.environ.get("LASP_BIN", ".bin/lasp")
+    if not os.path.isfile(lasp) or not os.access(lasp, os.X_OK):
+        print("error: LASP binary not found: %s" % lasp, file=sys.stderr)
         return 2
     try:
         digest = fingerprint(fingerprint_parts(model, commands, instances))
@@ -635,24 +657,39 @@ def _scan_files():
     return [f for f in files if not _is_test_file(f, suffixes, names)]
 
 
-def _load_alloy_inventory():
-    texts = {}
+def _lasp_bin():
+    return os.environ.get("LASP_BIN", ".bin/lasp")
+
+
+def _load_alloy_inventory(lasp=None):
+    lasp = lasp or _lasp_bin()
+    grammar = os.environ.get("ALLOY_GRAMMAR", "tests/fixtures/grammars/alloy_commands.toml")
+    events_by_file = {}
     for path in sorted(glob.glob("tests/alloy/*.als")):
-        with open(path) as f:
-            texts[path] = f.read()
-    return inventory_alloy(texts)
+        events_by_file[path] = _run_json([lasp, "parse", path, "-g", grammar, "--jsonl"])
+    inv, errors = inventory_alloy(events_by_file)
+    for e in errors:
+        print("error: malformed command %s:%s" % (e.get("file"), e.get("line")), file=sys.stderr)
+    if errors:
+        raise SystemExit(2)
+    return inv
 
 
-def _load_quint_inventory():
-    try:
-        p = subprocess.run(["bash", "tools/quint_check.sh", "--list"], capture_output=True, text=True)
-    except OSError as e:
-        print("error: failed to run tools/quint_check.sh --list: %s" % e, file=sys.stderr)
+def _load_quint_inventory(lasp=None):
+    lasp = lasp or _lasp_bin()
+    grammar = os.environ.get("QUINT_ROWS_GRAMMAR", "tests/fixtures/grammars/quint_rows.toml")
+    script = os.environ.get("QUINT_CHECK", "tools/quint_check.sh")
+    events = _run_json([lasp, "parse", script, "-g", grammar, "--jsonl"])
+    row_events = [e for e in events if e.get("type") in ("row_pass", "row_violation", "row_verify") or e.get("partial")]
+    if not row_events:
+        print("error: no Quint rows in %s" % script, file=sys.stderr)
         raise SystemExit(2)
-    if p.returncode != 0 or not p.stdout.strip():
-        print("error: tools/quint_check.sh --list failed (exit %d)" % p.returncode, file=sys.stderr)
+    inv, errors = inventory_quint(events)
+    for e in errors:
+        print("error: malformed row %s:%s" % (e.get("file", script), e.get("line")), file=sys.stderr)
+    if errors:
         raise SystemExit(2)
-    return inventory_quint(p.stdout)
+    return inv
 
 
 def _print_audit(report):
@@ -668,6 +705,9 @@ def _print_audit(report):
         print("  %s:%s\t%s\t%s" % (m.get("file"), m.get("line"), m.get("ref"), reason))
     print("detached")
     for m in report["detached"]:
+        print("  %s:%s" % (m.get("file"), m.get("line")))
+    print("unnamed")
+    for m in report.get("unnamed", []):
         print("  %s:%s" % (m.get("file"), m.get("line")))
     print("unowned")
     for m in report["unowned"]:
@@ -785,8 +825,8 @@ def _cmd_list(args, lasp):
 def _cmd_audit(args, lasp):
     files = _scan_files()
     tree = read_tree(lasp, files)
-    alloy_inv = _load_alloy_inventory()
-    quint_inv = _load_quint_inventory()
+    alloy_inv = _load_alloy_inventory(lasp)
+    quint_inv = _load_quint_inventory(lasp)
     report = audit(tree, alloy_inv, quint_inv)
     _print_audit(report)
     return 0 if report["ok"] else 1
@@ -822,10 +862,18 @@ def _cmd_run(args, lasp):
     if run_all == (target is not None):
         print("error: run needs --all or one <target>", file=sys.stderr)
         return 2
-    alloy_inv = _load_alloy_inventory()
-    quint_inv = _load_quint_inventory()
+    alloy_inv = _load_alloy_inventory(lasp)
+    quint_inv = _load_quint_inventory(lasp)
     inventory = [m for m in alloy_inv if m.get("runnable")] + quint_inv
     if run_all:
+        unnamed = []
+        for m in alloy_inv:
+            for u in m.get("unnamed", []) or []:
+                unnamed.append(u)
+        if unnamed:
+            for u in unnamed:
+                print("error: unnamed or misplaced command %s:%s" % (u.get("file"), u.get("line")), file=sys.stderr)
+            return 2
         jobs = [{"kind": m["kind"], "model": m["model"], "file": m["file"], "property": p}
                 for m in inventory if only in (None, m["kind"]) for p in m["properties"]]
         header = "full run: %d alloy jobs, %d quint jobs" % (

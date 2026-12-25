@@ -1,0 +1,31 @@
+# The ROWS list of tools/quint_check.sh, for tools/models.py. Emits one event
+# per column-0 row: `row_pass` / `row_violation` (`check <module> <invariant>
+# <step> pass|violation`, fields module, invariant, step) and `row_verify`
+# (`verify <module> <invariant> <steps>`, fields module, invariant, steps).
+# `#` lines are comments. Every other byte of the script is a `punct` or
+# `quote` token, so shell code (`check() {`) cannot be skipped into a row; a
+# row with a missing or unknown last field is a partial event. No extensions:
+# the grammar applies to that one script, named with -g.
+[language]
+name = "quint_rows"
+[comments]
+line = ["#"]
+[keywords]
+row = ["check", "verify", "pass", "violation"]
+[tokens]
+word = [{ one_of = "a-zA-Z_" }, { zero_or_more = "a-zA-Z0-9_." }]
+number = { one_or_more = "0-9" }
+punct = { one_of = '()[]{}$"=<>|&;*%/!+:,@?\\~`^\-' }
+quote = "'"
+[[patterns]]
+type = "row_pass"
+sequence = ["check", "$module:word", "$invariant:word", "$step:word", "pass"]
+position = "start"
+[[patterns]]
+type = "row_violation"
+sequence = ["check", "$module:word", "$invariant:word", "$step:word", "violation"]
+position = "start"
+[[patterns]]
+type = "row_verify"
+sequence = ["verify", "$module:word", "$invariant:word", "$steps:number"]
+position = "start"

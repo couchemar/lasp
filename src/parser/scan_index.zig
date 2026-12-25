@@ -125,7 +125,7 @@ pub fn buildBalanced(
 
 /// Builder for a same-text pair (`open == close`): every occurrence opens, and the next
 /// occurrence closes it. Facts come from prefix sums over the tokens between the two.
-/// @alloy_model("tests/alloy/balanced.als")
+/// @alloy_model tests/alloy/balanced.als
 fn buildSameText(
     allocator: std.mem.Allocator,
     tokens: []const Token,
@@ -181,7 +181,7 @@ fn ownOwner(stack: []const StackEntry) ?StackEntry {
 /// (own pair first, then `nest`). A closer pops down to its nearest open (opens above it
 /// stay unclosed); a closer with no open on the stack is ignored. Each token is credited
 /// to the own-pair instance on top of the stack. Returns the pushes plus pops made.
-/// @alloy_model("tests/alloy/balanced.als")
+/// @alloy_model tests/alloy/balanced.als
 fn buildPairSet(
     allocator: std.mem.Allocator,
     tokens: []const Token,

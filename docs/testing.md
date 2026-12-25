@@ -116,16 +116,19 @@ A Zig declaration names the model that states its law with a marker: one
 doc-comment line holding nothing else.
 
 ```text
-@alloy_model("tests/alloy/<name>.als")
-@alloy_model("tests/alloy/<name>.als#<command>")
-@quint_model("tests/quint/<name>.qnt")
-@quint_model("tests/quint/<name>.qnt#<invariant>")
+@alloy_model tests/alloy/<name>.als
+@alloy_model tests/alloy/<name>.als#<command>
+@quint_model tests/quint/<name>.qnt
+@quint_model tests/quint/<name>.qnt#<invariant>
 ```
 
 A `//!` marker belongs to the file, a `///` marker to the function LASP
 attaches the doc to. Without `#` the marker names every command (Alloy) or
 every row (Quint) of the model; with `#` one Alloy command, or every Quint row
 of that invariant (a law and the Mutant that must violate it run together).
+A doc line that starts with `@alloy_model` or `@quint_model` but is not that
+exact form (one space before the ref, nothing after) is a broken
+`malformed marker`; a marker word mid-sentence is not a marker.
 `tools/models.sh` reads markers only from LASP's `doc` fields and `module_doc`
 tokens, so a string holding the same text is not a marker.
 
@@ -139,19 +142,23 @@ changing the declaration. The replay test in `zig build test` stays the gate.
 - `tools/models.sh audit` prints every model with its class (`marked`,
   `unmarked`, `global` for `architecture.als`, `shared` for
   `regions_common.qnt`, `prospective` for `pairing.als`), then unaccounted
-  model files, broken markers, detached doc runs, unowned properties and the
-  `balanced.als`/`pairing.als` name table. It fails only on unaccounted,
-  broken or detached entries; unmarked models and unowned properties are
-  printed and do not fail it.
+  model files, broken markers, detached doc runs, unnamed Alloy commands,
+  unowned properties and the `balanced.als`/`pairing.als` name table. It fails
+  on unaccounted, broken, detached or unnamed entries; unmarked models and
+  unowned properties are printed and do not fail it.
 - `tools/models.sh run [--only alloy|quint] [--dry-run] <target>` runs the
   selected properties, one `tools/alloy_check.sh --command <name>` per Alloy
   command and one `tools/quint_check.sh --only <module>#<invariant>` per Quint
   invariant, and prints `partial run`. `run --all` runs the whole inventory,
   markers or not, and prints `full run`. Duplicate selections run once, and a
-  whole-model marker covers the `#` markers of that model.
-- `list` and `audit` start no solver; `run` needs `nix develop`. The Quint
-  rows come from `tools/quint_check.sh --list`, the same row list its full run
-  uses.
+  whole-model marker covers the `#` markers of that model. An unnamed Alloy
+  command (`check { ... }` / `run { ... }`) and a labeled or indented one
+  (`name: check X`, `  check X`) stop `run --all` (exit 2, naming
+  `file:line`) and fail `audit`; write every command at column 0 with its name.
+- `list` and `audit` start no solver; `run` needs `nix develop`. Alloy commands
+  are read with `tests/fixtures/grammars/alloy_commands.toml` and Quint rows
+  with `tests/fixtures/grammars/quint_rows.toml` (from `tools/quint_check.sh`,
+  one row per line at column 0).
 
 `tools/alloy_instances.sh --check --changed` is the opt-in form of the
 instance check. Per model with pinned commands it digests the model, its local
@@ -160,5 +167,7 @@ and `java` version lines (`tools/models.py fingerprint`), and skips the model
 (`SKIP  <model>: unchanged`, no `alloy6` started) when the digest equals the
 one recorded under `.gates/models/` after its last passing check. It does not
 skip on any input outside that list (an Alloy option, a JVM setting); the
-extra-file scan and the size cap always cover the whole directory. The full
-`--check` stays what `tools/gates.sh` runs.
+extra-file scan and the size cap always cover the whole directory. The `open`
+lines are read with lasp (`.bin/lasp`, or the binary named by `LASP_BIN`), so
+`--changed` fails with exit 2 when that binary is missing. The full `--check`
+stays what `tools/gates.sh` runs.

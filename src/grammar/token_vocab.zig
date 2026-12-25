@@ -2,7 +2,7 @@
 //! and fragments) resolved against a Preset into an ordered
 //! `Vocabulary` of kinds with classes, origins, resolved nodes and
 //! compiled programs. One pure function; the Alloy replay gates it.
-//! @alloy_model("tests/alloy/token_vocab.als")
+//! @alloy_model tests/alloy/token_vocab.als
 
 const collection = @import("collection.zig");
 const load_ctx = @import("load_ctx.zig");

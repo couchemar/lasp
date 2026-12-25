@@ -2,7 +2,7 @@
 //! forbids, `needs_grammar` and the texts help and the reference render. Imports
 //! only `std`, so `args.zig` (parsing) and the help renderer both read it
 //! without a cycle.
-//! @alloy_model("tests/alloy/cli_flags.als")
+//! @alloy_model tests/alloy/cli_flags.als
 const std = @import("std");
 
 pub const Command = enum {

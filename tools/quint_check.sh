@@ -2,15 +2,8 @@
 # Quint model checks for the LASP region rules. A report like the other
 # tools/*.sh, NOT a gate: zig build test never calls it (the Replay_Test is).
 # Usage: ./tools/quint_check.sh [MODELS_DIR]   (default tests/quint)
-#        ./tools/quint_check.sh --list
 #        ./tools/quint_check.sh --only <module>.qnt#<invariant> [MODELS_DIR]
 # Run inside `nix develop` (quint comes from the dev shell).
-#
-# --list prints one line per row of ROWS (kind, module, invariant, step and
-# expectation, or verify steps) and starts no solver. --only runs the rows of one
-# invariant of one module (typecheck and source lint of that module first);
-# an unknown module or invariant exits 2. Both read the one ROWS list below, as
-# does the no-argument run, so none can miss a row.
 #
 # One line per check, the Quint version once:
 #   Properties  every `check_` value holds (`quint run`, fixed seed, 1000 samples)
@@ -30,7 +23,6 @@ MODE=all
 ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --list) MODE=list; shift ;;
     --only)
       if [ $# -lt 2 ]; then echo "error: --only needs <module>.qnt#<invariant>" >&2; exit 2; fi
       MODE=only; ONLY="$2"; shift 2 ;;
@@ -46,6 +38,8 @@ VERIFY_TIMEOUT=60
 FAILED=0
 # The one row list. Lines: `check <module> <value> <step> <pass|violation>` or
 # `verify <module> <invariant> <max-steps>`; `#` lines are comments.
+# Each row is one line at column 0, and tools/models.py reads the list with
+# tests/fixtures/grammars/quint_rows.toml.
 ROWS='
 check classwindow.qnt check_generatedWellFormed step pass
 check classwindow.qnt check_presentIsClassCount step pass
@@ -94,10 +88,6 @@ check witnesses.qnt witness_fiveEighthsUnknown step violation
 check witnesses.qnt witness_ambiguousToExplainedByOneEdit step violation
 check witnesses.qnt witness_minCovAddsWinner step violation
 '
-if [ "$MODE" = list ]; then
-  printf '%s\n' "$ROWS" | grep -v '^#' | grep -v '^$'
-  exit 0
-fi
 ONLY_MODULE=""
 ONLY_INV=""
 if [ "$MODE" = only ]; then

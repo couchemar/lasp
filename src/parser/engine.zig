@@ -1,4 +1,4 @@
-//! @alloy_model("tests/alloy/engine_cursor.als")
+//! @alloy_model tests/alloy/engine_cursor.als
 const comment_run_index = @import("comment_run_index.zig");
 const compiler = @import("../grammar/compiler.zig");
 const events_mod = @import("events.zig");

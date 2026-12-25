@@ -77,7 +77,7 @@ pub const ClassWindow = struct {
         return .{ .entries = entries, .counts = counts };
     }
     /// Moves the Window to `[lo, hi)` and returns the number of classes present.
-    /// @quint_model("tests/quint/classwindow.qnt")
+    /// @quint_model tests/quint/classwindow.qnt
     pub fn advance(self: *ClassWindow, lo: usize, hi: usize) u32 {
         while (self.added < self.entries.len and self.entries[self.added].line < hi) : (self.added += 1) {
             const c = self.entries[self.added].class;

@@ -21,6 +21,8 @@
 #              `SKIP  <model>: unchanged` and starts no alloy6 for it. Other models are
 #              checked as above and, when all their commands pass, their fingerprint is
 #              recorded. The EXTRA scan and the cap always cover the whole directory.
+#              The `open` lines are read with lasp (`.bin/lasp`, or the binary named
+#              by LASP_BIN); without it --changed fails with exit 2.
 #
 # Export format: alloy6 6.2.0's `-t json` writer drops atoms from `values` (for
 # example `Event$0` of witnessUnclosedMasksClosed, present in the XML export of the

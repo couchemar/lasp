@@ -23,10 +23,13 @@ Commands (reports, not gates; `zig build test` is the gate and never needs Quint
 ./tools/quint_check.sh                      # properties, Mutants, Witnesses, bounded verify
 ./tools/quint_traces.sh --check             # do the checked-in traces still match the models?
 ./tools/quint_witness.sh <model> <witness>  # one example for one Witness
-./tools/quint_check.sh --list               # the check rows, no solver
 ./tools/quint_check.sh --only classify.qnt#check_classHintFactor  # the rows of one invariant
 ./tools/models.sh run src/regions/window.zig::advance --only quint  # the models a declaration names
 ```
+
+The row list lives in `tools/quint_check.sh` (`ROWS`): one row per line at
+column 0; `#` lines are comments. `tools/models.py` reads it with
+`tests/fixtures/grammars/quint_rows.toml`.
 
 ## Asking a "why" question: Witnesses
 
