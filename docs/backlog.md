@@ -324,7 +324,9 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 ## Follow-ups from schema-defaults (unspecced)
 
 - **`range` row field**: numeric row ranges (e.g. `prior` in `(0, 2]`) are still hand-checked in the loader; a `Range` field on `KeyRow` would make them schema data.
-- **`inherits` link for pattern-over-grammar keys**: the pattern-sub-table check "field names a declared capture" is still a loader cross-field check; an `inherits`/reference link in the schema could model it.
+- **`inherits` link for pattern-over-grammar keys**: the loader-side duplicate-field / capture-name checks are now one place (`FieldClaims`/`claimField`/`findCapture` in `src/grammar/loader.zig`), but the check is still loader code; a schema `inherits`/reference link could model it.
+- **Delimiter length-cap difference**: `[blocks]`/`[comments]` delimiter limits are still hand-checked in `loader.zig`/`brackets.zig` (survivors of the 1-8 byte `checkBounded` rule). Unify them on the same one-place rule or document the intentional difference.
+- **Repeated capture names**: `tests/alloy/grammar_schema.als` `DupCaptureNames` requires distinct capture names, but the loader does not reject a repeated capture name (`$a:IDENTIFIER $a:IDENTIFIER` loads). Either add the loader check or relax/rename the model rule; keep model and loader in agreement.
 - **Schema rows for `[tokens]` internals**: the kind and part grammar of `[tokens]` stays hand-written (deferred; `extends`, `remove` and `fragments` are rows); its kinds/parts need their own row treatment.
 - **`unknown_keys` flip**: the enter seam is in place; flipping to `.reject` still needs the error variant/message row and a decision for `[tokens]` keys (R7).
 

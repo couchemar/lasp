@@ -81,6 +81,8 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - Grammar-defined kind names: `vocabKindRef`. Char-set specs: `SpecItems`.
 - TOML reads: only through `src/grammar/toml_access.zig`.
 - Grammar keys (flat sections and the seven `[[patterns]]` tables): one Schema_Table (`src/grammar/grammar_schema.zig`); the loader's `Key` values, defaults and the key tables of `AGENT_USAGE.md` come from its rows. The kind and part grammar of `[tokens]` stays hand-written.
+- Grammar delimiter bounds (1-8 bytes) and bounded string reads: `readDelimiter` / `readOptDelimiter` / `checkBounded` in `src/grammar/loader.zig`.
+- Pattern field-name claims (captures, counts, extent, leading comments): `FieldClaims` / `claimField` / `findCapture` in `src/grammar/loader.zig`.
 - Bracket pair resolution and `nest` validation: `src/grammar/brackets.zig`.
 - Grammar spec and index-key equality: `types.deepEql` / `deepEqlIn` (model and equivalence views; `eql_derived` and `eql_equivalence_ignore` declarations).
 - Grammar error messages: one table of rows in `src/cli/diagnostics.zig`, one renderer, checked at compile time against `GrammarError`.

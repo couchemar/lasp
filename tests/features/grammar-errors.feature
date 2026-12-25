@@ -648,3 +648,54 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: [brackets] remove: \"x\" needs extends: without extends the section has no base: g.toml\n"
+
+  Scenario: duplicate count field wins over an empty open delimiter
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["identifier", "$x:IDENTIFIER"]
+
+      [[patterns.count]]
+      field = "x"
+      open = ""
+      close = ")"
+      separator = ","
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.count]] field duplicates a capture or earlier count field: g.toml\n"
+
+  Scenario: extent delimiter wins over a duplicate extent field
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["identifier", "$x:IDENTIFIER"]
+
+      [[patterns.extent]]
+      field = "x"
+      open = ""
+      close = ")"
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.extent]] open/close/terminator must be 1-8 bytes: g.toml\n"
+
+  Scenario: a 9-byte extent terminator is rejected
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "fn"
+      sequence = ["identifier"]
+
+      [[patterns.extent]]
+      field = "e"
+      terminator = "123456789"
+      """
+    When I run "parse [ROOT]/tests/fixtures/sample.zig -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.extent]] open/close/terminator must be 1-8 bytes: g.toml\n"

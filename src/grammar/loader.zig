@@ -277,14 +277,63 @@ fn parseCaptureTail(tail: []const u8, vocab: *const token_vocab.Vocabulary, comm
     return vocabKindRef(tail, vocab, comment_kinds) orelse error.InvalidKindName;
 }
 
+const ExtentKeys = struct { open: bool, close: bool, terminator: bool, terminator_capture: bool, at_column: bool };
+const ExtentKind = enum { balanced, terminator, terminator_capture };
+
+/// The mode matrix: pure; picks the extent mode from the keys present, applying
+/// the six conflict and completeness rules in order.
+fn extentKind(keys: ExtentKeys) GrammarError!ExtentKind {
+    if (keys.terminator_capture and (keys.terminator or keys.open or keys.close)) return error.TerminatorCaptureConflict;
+    if (keys.terminator and (keys.open or keys.close)) return error.ExtentModeConflict;
+    if (!keys.open and !keys.close and !keys.terminator and !keys.terminator_capture) return error.ExtentNoMode;
+    if (keys.open != keys.close) return error.ExtentIncompleteBalanced;
+    if (keys.at_column and !keys.terminator and !keys.terminator_capture) return error.ExtentAtColumnWithoutTerminator;
+    if (keys.terminator) return .terminator;
+    if (keys.terminator_capture) return .terminator_capture;
+    return .balanced;
+}
+
+fn terminatorMode(ctx: LoadCtx, et: Node, claims: FieldClaims, kind: ExtentKind, at_column: bool) GrammarError!ExtentMode {
+    var terminator: []const u8 = "";
+    var terminator_capture: ?[]const u8 = null;
+    if (kind == .terminator) {
+        terminator = try readDelimiter(ctx, et, schema.patterns_extent, "terminator");
+    } else {
+        const cap_name = try ctx.r.reqString(et, comptime rowKey(schema.patterns_extent, "terminator_capture"), error.InvalidExtentDelimiter);
+        if (cap_name.len == 0) return error.InvalidExtentDelimiter;
+        if (findCapture(claims.captures, cap_name) == null) return error.TerminatorCaptureNotCapture;
+        terminator_capture = try ctx.allocator.dupe(u8, cap_name);
+    }
+    var at_col: ?u16 = null;
+    if (at_column) {
+        const col = (try ctx.r.optInt(et, comptime rowKey(schema.patterns_extent, "at_column"), 0, 65535)).?;
+        at_col = std.math.cast(u16, col) orelse return error.InvalidExtentAtColumn;
+    }
+    return .{ .terminator = .{
+        .terminator = terminator,
+        .capture = terminator_capture,
+        .at_column = at_col,
+    } };
+}
+
+fn balancedMode(ctx: LoadCtx, et: Node, brackets: []const types.BracketPair, nest_spec: brackets_mod.NestSpec) GrammarError!ExtentMode {
+    const open_delim = try readDelimiter(ctx, et, schema.patterns_extent, "open");
+    const close_delim = try readDelimiter(ctx, et, schema.patterns_extent, "close");
+    const nest = try brackets_mod.resolveNest(ctx, brackets, open_delim, close_delim, nest_spec);
+    return .{ .balanced = .{
+        .open = open_delim,
+        .close = close_delim,
+        .nest = nest,
+    } };
+}
+
 /// Parses and validates the optional `[[patterns.extent]]` table on a pattern.
 /// Absent/invalid-length-0 ⇒ null (byte-identical path). Runs after captures
 /// and count specs exist so field-collision checks see both lists.
 fn parseExtentSpec(
     ctx: LoadCtx,
     pattern_table: Node,
-    captures: []const Capture,
-    count_specs: []const CountSpec,
+    claims: FieldClaims,
     brackets: []const types.BracketPair,
 ) GrammarError!?ExtentSpec {
     const extent_list = (try ctx.r.optTableArray(pattern_table, rowKey(schema.patterns, "extent"))) orelse return null;
@@ -294,78 +343,31 @@ fn parseExtentSpec(
 
     const field_row = comptime schema.get(schema.patterns_extent, "field");
     const field_str = try ctx.r.reqString(et, comptime rowKey(schema.patterns_extent, "field"), @field(GrammarError, field_row.missing));
-    if (field_str.len == 0 or field_str.len > 64) return error.InvalidExtentField;
+    try checkBounded(field_str, 64, error.InvalidExtentField);
     try rejectReserved(ctx.r, field_str, error.ReservedFieldName);
     const field = try ctx.allocator.dupe(u8, field_str);
 
-    const has_open = hasRow(et, schema.patterns_extent, "open");
-    const has_close = hasRow(et, schema.patterns_extent, "close");
-    const has_terminator = hasRow(et, schema.patterns_extent, "terminator");
-    const has_terminator_capture = hasRow(et, schema.patterns_extent, "terminator_capture");
-    const has_at_column = hasRow(et, schema.patterns_extent, "at_column");
-    const has_terminator_mode = has_terminator or has_terminator_capture;
-
-    if (has_terminator and has_terminator_capture) return error.TerminatorCaptureConflict;
-    if (has_terminator_capture and (has_open or has_close)) return error.TerminatorCaptureConflict;
-    if (has_terminator and (has_open or has_close)) return error.ExtentModeConflict;
-    if (!has_open and !has_close and !has_terminator_mode) return error.ExtentNoMode;
-    if (has_open != has_close and !has_terminator_mode) return error.ExtentIncompleteBalanced;
-    if (has_at_column and !has_terminator_mode) return error.ExtentAtColumnWithoutTerminator;
+    const keys: ExtentKeys = .{
+        .open = hasRow(et, schema.patterns_extent, "open"),
+        .close = hasRow(et, schema.patterns_extent, "close"),
+        .terminator = hasRow(et, schema.patterns_extent, "terminator"),
+        .terminator_capture = hasRow(et, schema.patterns_extent, "terminator_capture"),
+        .at_column = hasRow(et, schema.patterns_extent, "at_column"),
+    };
+    const kind = try extentKind(keys);
 
     const nest_spec = try brackets_mod.readNest(ctx, et, comptime rowKey(schema.patterns_extent, "nest"));
-    if (has_terminator_mode) {
-        switch (nest_spec) {
-            .none => {},
-            else => return error.ExtentNestWithoutBalanced,
-        }
+    switch (nest_spec) {
+        .none => {},
+        else => if (kind != .balanced) return error.ExtentNestWithoutBalanced,
     }
 
-    const mode: ExtentMode = if (has_terminator_mode) blk: {
-        var terminator: []const u8 = "";
-        var terminator_capture: ?[]const u8 = null;
-        if (has_terminator) {
-            const term_str = try ctx.r.reqString(et, comptime rowKey(schema.patterns_extent, "terminator"), error.InvalidExtentDelimiter);
-            if (term_str.len == 0 or term_str.len > 8) return error.InvalidExtentDelimiter;
-            terminator = try ctx.allocator.dupe(u8, term_str);
-        } else {
-            const cap_name = try ctx.r.reqString(et, comptime rowKey(schema.patterns_extent, "terminator_capture"), error.InvalidExtentDelimiter);
-            if (cap_name.len == 0) return error.InvalidExtentDelimiter;
-            var found = false;
-            for (captures) |cap| {
-                if (std.mem.eql(u8, cap.field_name, cap_name)) found = true;
-            }
-            if (!found) return error.TerminatorCaptureNotCapture;
-            terminator_capture = try ctx.allocator.dupe(u8, cap_name);
-        }
-        var at_column: ?u16 = null;
-        if (has_at_column) {
-            const col = (try ctx.r.optInt(et, comptime rowKey(schema.patterns_extent, "at_column"), 0, 65535)).?;
-            at_column = std.math.cast(u16, col) orelse return error.InvalidExtentAtColumn;
-        }
-        break :blk .{ .terminator = .{
-            .terminator = terminator,
-            .capture = terminator_capture,
-            .at_column = at_column,
-        } };
-    } else blk: {
-        const open_str = try ctx.r.reqString(et, comptime rowKey(schema.patterns_extent, "open"), error.InvalidExtentDelimiter);
-        const close_str = try ctx.r.reqString(et, comptime rowKey(schema.patterns_extent, "close"), error.InvalidExtentDelimiter);
-        if (open_str.len == 0 or open_str.len > 8) return error.InvalidExtentDelimiter;
-        if (close_str.len == 0 or close_str.len > 8) return error.InvalidExtentDelimiter;
-        const nest = try brackets_mod.resolveNest(ctx, brackets, open_str, close_str, nest_spec);
-        break :blk .{ .balanced = .{
-            .open = try ctx.allocator.dupe(u8, open_str),
-            .close = try ctx.allocator.dupe(u8, close_str),
-            .nest = nest,
-        } };
+    const mode: ExtentMode = switch (kind) {
+        .balanced => try balancedMode(ctx, et, brackets, nest_spec),
+        .terminator, .terminator_capture => try terminatorMode(ctx, et, claims, kind, keys.at_column),
     };
 
-    for (captures) |cap| {
-        if (std.mem.eql(u8, cap.field_name, field)) return error.DuplicateExtentField;
-    }
-    for (count_specs) |spec| {
-        if (std.mem.eql(u8, spec.field, field)) return error.DuplicateExtentField;
-    }
+    try claimField(.{ .captures = claims.captures, .counts = claims.counts }, field, error.DuplicateExtentField);
 
     return .{ .field = field, .mode = mode };
 }
@@ -386,11 +388,7 @@ fn parseEmbedSpec(
     const et = ctx.enter(schema.patterns_embed, embed_list.at(0));
 
     const label = if (try ctx.read(?[]const u8, et, schema.patterns_embed, "label")) |name| blk: {
-        var found = false;
-        for (captures) |cap| {
-            if (std.mem.eql(u8, cap.field_name, name)) found = true;
-        }
-        if (!found) return error.EmbedLabelNotCapture;
+        if (findCapture(captures, name) == null) return error.EmbedLabelNotCapture;
         break :blk try ctx.allocator.dupe(u8, name);
     } else null;
 
@@ -706,17 +704,19 @@ fn parsePattern(
     // field already declared bare in `sequence`.
     try applyCaptureTables(ctx, pattern_table, captures.items);
 
+    const base_claims: FieldClaims = .{ .captures = captures.items };
+
     // Phase C: [[patterns.count]] tables.
-    const count_specs = try parseCountTables(ctx, pattern_table, captures.items, brackets);
+    const count_specs = try parseCountTables(ctx, pattern_table, base_claims, brackets);
 
     // Phase D: [[patterns.extent]] tables (validated after captures and
     // count specs exist so field collisions are caught deterministically).
-    const extent_spec = try parseExtentSpec(ctx, pattern_table, captures.items, count_specs, brackets);
+    const extent_spec = try parseExtentSpec(ctx, pattern_table, .{ .captures = captures.items, .counts = count_specs }, brackets);
     const embed_spec = try parseEmbedSpec(ctx, pattern_table, captures.items, extent_spec);
 
     // Phase E: [[patterns.leading_comment]] tables (after every other field
     // source, so collisions with captures, counts and the extent are all visible).
-    const comment_runs = try parseLeadingComments(ctx, pattern_table, captures.items, count_specs, extent_spec);
+    const comment_runs = try parseLeadingComments(ctx, pattern_table, .{ .captures = captures.items, .counts = count_specs, .extent = extent_spec });
 
     return .{
         .comment_runs = comment_runs,
@@ -730,6 +730,63 @@ fn parsePattern(
         .prior = try parsePatternPrior(ctx, pattern_table),
         .constraints = try parsePatternConstraints(ctx, pattern_table),
     };
+}
+
+const max_delimiter_bytes = 8;
+
+/// The one length rule: 1 to `max` bytes, else `err`.
+fn checkBounded(text: []const u8, max: usize, err: GrammarError) GrammarError!void {
+    if (text.len == 0 or text.len > max) return err;
+}
+
+/// A required string row of `table`, 1 to `max_delimiter_bytes` bytes, copied into the load allocator.
+/// The error (wrong type, absent, empty, too long) is the row's `err`.
+fn readDelimiter(ctx: LoadCtx, node: Node, comptime table: schema.Table, comptime row_name: []const u8) GrammarError![]const u8 {
+    const row = comptime schema.get(table, row_name);
+    comptime std.debug.assert(row.missing.len == 0 or std.mem.eql(u8, row.missing, row.err));
+    const text = try ctx.r.reqString(node, comptime rowKey(table, row_name), @field(GrammarError, row.err));
+    try checkBounded(text, max_delimiter_bytes, @field(GrammarError, row.err));
+    return try ctx.allocator.dupe(u8, text);
+}
+
+/// The same for an optional row: null when the key is absent.
+fn readOptDelimiter(ctx: LoadCtx, node: Node, comptime table: schema.Table, comptime row_name: []const u8) GrammarError!?[]const u8 {
+    const row = comptime schema.get(table, row_name);
+    const text = (try ctx.r.optString(node, comptime rowKey(table, row_name))) orelse return null;
+    try checkBounded(text, max_delimiter_bytes, @field(GrammarError, row.err));
+    return try ctx.allocator.dupe(u8, text);
+}
+
+/// Names of the fields already declared on one pattern.
+const FieldClaims = struct {
+    captures: []const Capture = &.{},
+    counts: []const CountSpec = &.{},
+    extent: ?ExtentSpec = null,
+    comment_runs: []const CommentRunSpec = &.{},
+};
+
+/// The one duplicate-field check; `err` is the error of the table that claims `name`.
+fn claimField(claims: FieldClaims, name: []const u8, err: GrammarError) GrammarError!void {
+    for (claims.captures) |cap| {
+        if (std.mem.eql(u8, cap.field_name, name)) return err;
+    }
+    for (claims.counts) |spec| {
+        if (std.mem.eql(u8, spec.field, name)) return err;
+    }
+    if (claims.extent) |ext| {
+        if (std.mem.eql(u8, ext.field, name)) return err;
+    }
+    for (claims.comment_runs) |spec| {
+        if (std.mem.eql(u8, spec.field, name)) return err;
+    }
+}
+
+/// Index of the first capture named `name`.
+fn findCapture(captures: []const Capture, name: []const u8) ?usize {
+    for (captures, 0..) |cap, i| {
+        if (std.mem.eql(u8, cap.field_name, name)) return i;
+    }
+    return null;
 }
 
 /// The one reserved-name check: a capture or integer field named like a key
@@ -752,28 +809,20 @@ fn applyCaptureTables(
             const field = try ctx.r.reqString(ct, comptime rowKey(schema.patterns_capture, "field"), @field(GrammarError, field_row.missing));
             if (field.len == 0) return @field(GrammarError, field_row.missing);
 
-            var found = false;
-            for (captures) |*cap| {
-                if (std.mem.eql(u8, cap.field_name, field)) {
-                    if (cap.separator != null or cap.suffix_set != null) return error.DuplicateCaptureField;
-                    const sep_row = comptime schema.get(schema.patterns_capture, "separator");
-                    const suf_row = comptime schema.get(schema.patterns_capture, "suffix");
-                    const sep_has = ct.has(sep_row.name);
-                    const suf_has = ct.has(suf_row.name);
-                    if (!sep_has and !suf_has) return error.InvalidCaptureTable;
-                    if (try ctx.r.optString(ct, comptime rowKey(schema.patterns_capture, "separator"))) |sep| {
-                        if (sep.len == 0 or sep.len > 8) return error.InvalidCaptureTable;
-                        cap.separator = try ctx.allocator.dupe(u8, sep);
-                    }
-                    if (try ctx.r.optString(ct, comptime rowKey(schema.patterns_capture, "suffix"))) |suf| {
-                        if (suf.len == 0 or suf.len > 8) return error.InvalidCaptureTable;
-                        cap.suffix_set = try ctx.allocator.dupe(u8, suf);
-                    }
-                    found = true;
-                    break;
-                }
+            const cap_idx = findCapture(captures, field) orelse return error.UnknownCaptureField;
+            const cap = &captures[cap_idx];
+            if (cap.separator != null or cap.suffix_set != null) return error.DuplicateCaptureField;
+            const sep_row = comptime schema.get(schema.patterns_capture, "separator");
+            const suf_row = comptime schema.get(schema.patterns_capture, "suffix");
+            const sep_has = ct.has(sep_row.name);
+            const suf_has = ct.has(suf_row.name);
+            if (!sep_has and !suf_has) return error.InvalidCaptureTable;
+            if (try readOptDelimiter(ctx, ct, schema.patterns_capture, "separator")) |sep| {
+                cap.separator = sep;
             }
-            if (!found) return error.UnknownCaptureField;
+            if (try readOptDelimiter(ctx, ct, schema.patterns_capture, "suffix")) |suf| {
+                cap.suffix_set = suf;
+            }
         }
     }
 }
@@ -781,7 +830,7 @@ fn applyCaptureTables(
 fn parseCountTables(
     ctx: LoadCtx,
     pattern_table: Node,
-    captures: []const Capture,
+    claims: FieldClaims,
     brackets: []const types.BracketPair,
 ) GrammarError![]const CountSpec {
     var count_specs: std.ArrayList(CountSpec) = .empty;
@@ -794,28 +843,11 @@ fn parseCountTables(
             if (field.len == 0) return error.InvalidCountTable;
             try rejectReserved(ctx.r, field, error.ReservedFieldName);
 
-            for (captures) |cap| {
-                if (std.mem.eql(u8, cap.field_name, field)) return error.DuplicateCountField;
-            }
-            for (count_specs.items) |spec| {
-                if (std.mem.eql(u8, spec.field, field)) return error.DuplicateCountField;
-            }
+            try claimField(.{ .captures = claims.captures, .counts = count_specs.items }, field, error.DuplicateCountField);
 
-            const open = blk: {
-                const v = try ctx.r.reqString(ct, comptime rowKey(schema.patterns_count, "open"), rowMissing(schema.patterns_count, "open"));
-                if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                break :blk try ctx.allocator.dupe(u8, v);
-            };
-            const close = blk: {
-                const v = try ctx.r.reqString(ct, comptime rowKey(schema.patterns_count, "close"), rowMissing(schema.patterns_count, "close"));
-                if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                break :blk try ctx.allocator.dupe(u8, v);
-            };
-            const separator = blk: {
-                const v = try ctx.r.reqString(ct, comptime rowKey(schema.patterns_count, "separator"), rowMissing(schema.patterns_count, "separator"));
-                if (v.len == 0 or v.len > 8) return error.InvalidCountTable;
-                break :blk try ctx.allocator.dupe(u8, v);
-            };
+            const open = try readDelimiter(ctx, ct, schema.patterns_count, "open");
+            const close = try readDelimiter(ctx, ct, schema.patterns_count, "close");
+            const separator = try readDelimiter(ctx, ct, schema.patterns_count, "separator");
 
             const nest_spec = try brackets_mod.readNest(ctx, ct, comptime rowKey(schema.patterns_count, "nest"));
             const nest = try brackets_mod.resolveNest(ctx, brackets, open, close, nest_spec);
@@ -836,16 +868,14 @@ fn parseCountTables(
 /// empty or too long is `InvalidLeadingComment`. Absent is null.
 fn leadingString(ctx: LoadCtx, table: Node, comptime field_name: []const u8, max: usize) GrammarError!?[]const u8 {
     const v = (try ctx.r.optString(table, comptime rowKey(schema.patterns_leading_comment, field_name))) orelse return null;
-    if (v.len == 0 or v.len > max) return error.InvalidLeadingComment;
+    try checkBounded(v, max, error.InvalidLeadingComment);
     return try ctx.allocator.dupe(u8, v);
 }
 
 fn parseLeadingComments(
     ctx: LoadCtx,
     pattern_table: Node,
-    captures: []const Capture,
-    count_specs: []const CountSpec,
-    extent: ?ExtentSpec,
+    claims: FieldClaims,
 ) GrammarError![]const CommentRunSpec {
     const tables = (try ctx.r.optTableArray(pattern_table, rowKey(schema.patterns, "leading_comment"))) orelse return &.{};
     if (tables.len() > 4) return error.TooManyLeadingComments;
@@ -855,18 +885,7 @@ fn parseLeadingComments(
         const kind = (try leadingString(ctx, lt, "kind", 32)) orelse return rowMissing(schema.patterns_leading_comment, "kind");
         const field = (try leadingString(ctx, lt, "field", 64)) orelse return rowMissing(schema.patterns_leading_comment, "field");
         try rejectReserved(ctx.r, field, error.ReservedFieldName);
-        for (captures) |cap| {
-            if (std.mem.eql(u8, cap.field_name, field)) return error.DuplicateLeadingCommentField;
-        }
-        for (count_specs) |spec| {
-            if (std.mem.eql(u8, spec.field, field)) return error.DuplicateLeadingCommentField;
-        }
-        if (extent) |ext| {
-            if (std.mem.eql(u8, ext.field, field)) return error.DuplicateLeadingCommentField;
-        }
-        for (specs.items) |spec| {
-            if (std.mem.eql(u8, spec.field, field)) return error.DuplicateLeadingCommentField;
-        }
+        try claimField(.{ .captures = claims.captures, .counts = claims.counts, .extent = claims.extent, .comment_runs = specs.items }, field, error.DuplicateLeadingCommentField);
         const default_join = comptime schema.defaultScalar(?[]const u8, schema.patterns_leading_comment, "join").?;
         const join = (try leadingString(ctx, lt, "join", 8)) orelse default_join;
         try specs.append(ctx.allocator, .{ .field = field, .kind = kind, .join = join });
@@ -1104,7 +1123,7 @@ fn parseCommentKinds(ctx: LoadCtx, comments_node: Node, vocab: *const token_voca
     var it = try ctx.r.tableEntries(kinds_table, key);
     while (it.next()) |entry| {
         if (kinds.items.len >= 8) return error.TooManyCommentKinds;
-        if (entry.key.len == 0 or entry.key.len > 32) return error.InvalidCommentKinds;
+        try checkBounded(entry.key, 32, error.InvalidCommentKinds);
         const list_key: toml_access.Key = .{ .name = entry.key, .invalid = error.InvalidCommentKinds };
         const item_key: toml_access.Key = .{ .name = entry.key, .invalid = error.InvalidCommentLineType };
         const prefixes = try parsePrefixList(ctx, kinds_table, list_key, item_key);

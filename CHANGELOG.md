@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[brackets] remove = [...]` now names the offending entry in its error (`[brackets] remove: no pair "paren" to remove`), also when `extends` is absent; before, the message named an empty pair. `[tokens] remove` already behaved this way.
 
 ### Changed
+- Internal refactor, no behavior change: grammar loader validation uses one delimiter-bounds path (`checkBounded`/`readDelimiter`/`readOptDelimiter`), one field-claim check (`FieldClaims`/`claimField`/`findCapture`), and one pure extent mode matrix (`extentKind` + `terminatorMode`/`balancedMode`) in `src/grammar/loader.zig`; no grammar TOML, CLI flag, or output format change.
 - `tools/near_dups.sh` and `tools/dep_graph.sh` exclude test files via the shared `tools/test_files.inc` list (the same list used by the other LASP report tools), so `feature.zig` is now excluded like other test support files.
 - **Breaking:** `[blocks] indentation`, `[weights] block` and the event field `block_end` are removed; none of them ever influenced the output. A grammar that still states either key loads and ignores it, whatever its value, because an unknown key is not read. `block_end` leaves the reserved event names, so a capture, count, extent or leading-comment field may now be named `block_end`; no event output changes. `block_start` is unchanged.
 ## [0.12.0] - 2026-12-21

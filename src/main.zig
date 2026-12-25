@@ -340,6 +340,7 @@ test {
     _ = @import("parser/provenance_test.zig");
     _ = @import("output/json_test.zig");
     _ = @import("grammar/loader_test.zig");
+    _ = @import("grammar/loader_validation_test.zig");
     _ = @import("grammar/grammar_defaults_test.zig");
     _ = @import("grammar/grammar_keys_test.zig");
     _ = @import("grammar/brackets_test.zig");
