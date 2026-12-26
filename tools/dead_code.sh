@@ -60,14 +60,12 @@ mentions_prod = defaultdict(int)
 mentions_test = defaultdict(int)
 
 for f in files:
-    with open(f, "rb") as fh:
-        src = fh.read()
     regions = tk.load_test_regions(lasp, f, test_grammar)
     in_test = tk.make_in_test(regions, tk.is_test_file(f))
     for e in tk.run(lasp, ["parse", f, "-g", zig_grammar, "--jsonl"]):
         if e.get("type") in def_types and "name" in e and not in_test(e["start"]):
             prod_defs[e["name"]].append((f, e["line"]))
-    prod, test = tk.identifier_mentions(lasp, f, src, in_test)
+    prod, test = tk.identifier_mentions(lasp, f, in_test)
     for name, n in prod.items():
         mentions_prod[name] += n
     for name, n in test.items():

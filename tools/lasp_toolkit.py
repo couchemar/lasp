@@ -31,7 +31,12 @@ def run(lasp, args):
         print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
         sys.exit(2)
     out = []
-    for line in p.stdout.decode("utf-8", "replace").splitlines():
+    # split("\n"), not splitlines(): splitlines also cuts at U+0085, U+2028
+    # and U+2029, which a token's `text` or an event's `doc` may hold.
+    lines = p.stdout.decode("utf-8", "replace").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    for line in lines:
         if line.strip():
             out.append(json.loads(line))
     return out
@@ -100,15 +105,15 @@ def load_functions(lasp, path, extent_grammar, def_types=None):
     return functions_from_events(run(lasp, ["parse", path, "-g", extent_grammar, "--jsonl"]), def_types)
 
 
-def identifier_mentions(lasp, path, src, in_test, on_prod=None):
+def identifier_mentions(lasp, path, in_test, on_prod=None):
     """Return (prod_mentions, test_mentions) as defaultdict(int) by name.
     on_prod(name, start), when given, is called for each production mention."""
     mentions_prod = defaultdict(int)
     mentions_test = defaultdict(int)
-    for t in run(lasp, ["parse", path, "--jsonl"]):
+    for t in run(lasp, ["parse", path, "--tokens", "--jsonl", "--token-text"]):
         if t.get("type") != "identifier":
             continue
-        name = src[t["start"]:t["end"]].decode("utf-8", "replace")
+        name = t["text"]
         if in_test(t["start"]):
             mentions_test[name] += 1
         else:
@@ -118,8 +123,9 @@ def identifier_mentions(lasp, path, src, in_test, on_prod=None):
     return mentions_prod, mentions_test
 
 
-def token_shape(tokens, src, start, end):
-    """Normalized token shape in [start, end): I/S/N or punctuation text."""
+def token_shape(tokens, start, end):
+    """Normalized token shape in [start, end): I/S/N or punctuation text.
+    tokens come from `parse --tokens --jsonl --token-text` (sorted by start)."""
     shape = []
     # tokens are sorted by start; find the first token starting at or after start.
     lo = 0
@@ -141,7 +147,7 @@ def token_shape(tokens, src, start, end):
         elif kind == "number":
             shape.append("N")
         else:
-            shape.append(src[t["start"]:t["end"]].decode("utf-8", "replace"))
+            shape.append(t["text"])
         i += 1
     return shape
 

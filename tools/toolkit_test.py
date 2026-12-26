@@ -68,19 +68,21 @@ def main():
         {"type": "punct", "start": 28, "end": 29},      # ;
         {"type": "punct", "start": 30, "end": 31},      # }
     ]
-    shape = tk.token_shape(tokens, src, 0, 31)
+    # the `text` field of `parse --tokens --token-text`
+    for t in tokens:
+        t["text"] = src[t["start"]:t["end"]].decode("utf-8")
+    shape = tk.token_shape(tokens, 0, 31)
     T("token_shape: basic", shape == ["I", "I", "(", "I", ":", "I", ")", "{", "I", "S", ";", "}"], repr(shape))
     # range selects subset
-    shape2 = tk.token_shape(tokens, src, 17, 31)
+    shape2 = tk.token_shape(tokens, 17, 31)
     T("token_shape: range", shape2 == ["I", "S", ";", "}"], repr(shape2))
     # number collapses
-    src2 = b"x = 42"
     toks2 = [
-        {"type": "identifier", "start": 0, "end": 1},
-        {"type": "punct", "start": 2, "end": 3},
-        {"type": "number", "start": 4, "end": 6},
+        {"type": "identifier", "start": 0, "end": 1, "text": "x"},
+        {"type": "punct", "start": 2, "end": 3, "text": "="},
+        {"type": "number", "start": 4, "end": 6, "text": "42"},
     ]
-    shape3 = tk.token_shape(toks2, src2, 0, 6)
+    shape3 = tk.token_shape(toks2, 0, 6)
     T("token_shape: number", shape3 == ["I", "=", "N"], repr(shape3))
 
     # --- attribute_nearest_start ---
@@ -148,6 +150,21 @@ def main():
         os.chmod(stub, os.stat(stub).st_mode | stat.S_IEXEC)
         out = tk.run(stub, ["parse", "x.zig"])
         T("run: parses jsonl lines", [o["name"] for o in out] == ["foo", "bar"], repr(out))
+        # U+2028 inside a token's text (written raw, as lasp passes bytes
+        # of 0x80 and above through) must not split the line
+        stub3 = os.path.join(td, "lasp_stub_u2028.py")
+        with open(stub3, "w", encoding="utf-8") as f:
+            f.write(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "sys.stdout.buffer.write('{\"type\":\"comment\",\"start\":0,\"end\":8,\"text\":\"// a\\u2028b\"}\\n'.encode('utf-8'))\n"
+                "sys.stdout.buffer.write(b'{\"type\":\"newline\",\"start\":8,\"end\":9,\"text\":\"\\\\n\"}\\n')\n"
+                "sys.exit(0)\n"
+            )
+        os.chmod(stub3, os.stat(stub3).st_mode | stat.S_IEXEC)
+        out3 = tk.run(stub3, ["parse", "x.zig", "--tokens", "--jsonl", "--token-text"])
+        T("run: U+2028 in token text stays one record",
+          [o.get("text") for o in out3] == ["// a\u2028b", "\n"], repr(out3))
 
         # failing stub
         bad = os.path.join(td, "bad_stub.py")
@@ -179,12 +196,14 @@ def main():
         os.makedirs(os.path.dirname(scratch), exist_ok=True)
         with open(scratch, "w") as f:
             f.write("fn hello() void {}\n")
-        # tokens (no grammar): emits token events
-        toks = tk.run(lasp, ["parse", scratch, "--jsonl"])
+        # tokens (no grammar), the form the reports read: token records with text
+        toks = tk.run(lasp, ["parse", scratch, "--tokens", "--jsonl", "--token-text"])
         T("real binary: token stream non-empty", len(toks) > 0, repr(toks[:3]))
-        T("real binary: token events have type/start/end",
-          all("type" in t and "start" in t and "end" in t for t in toks),
+        T("real binary: token records have type/start/end/text",
+          all("type" in t and "start" in t and "end" in t and "text" in t for t in toks),
           repr(toks[:2]))
+        idents = [t["text"] for t in toks if t.get("type") == "identifier"]
+        T("real binary: identifier text", idents == ["fn", "hello", "void"], repr(idents))
         # extent grammar gives function event with body_end
         ext_grammar = os.path.join(repo, "tools", "grammars", "zig_extent.toml")
         if os.path.isfile(ext_grammar):

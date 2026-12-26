@@ -526,23 +526,19 @@ def read_tree(lasp, files, *, zig_grammar=None, test_block_grammar=None):
     for path in files:
         if tk.is_test_file(path, suffixes, names):
             continue
-        with open(path, "rb") as fh:
-            src = fh.read()
         in_test = tk.make_in_test(_load_test_block_ranges(lasp, test_block_grammar, path), False)
-        mod_tokens = _run_json([lasp, "parse", path, "-g", zig_grammar, "--tokens", "--jsonl", "--node", "module_doc"])
+        mod_tokens = _run_json([lasp, "parse", path, "-g", zig_grammar, "--tokens", "--jsonl", "--token-text", "--node", "module_doc"])
         events = _run_json([lasp, "parse", path, "-g", zig_grammar, "--jsonl"])
         # build module doc lines
         mod_lines = []
         for t in mod_tokens:
             if in_test(t.get("start", -1)):
                 continue
-            s = t.get("start")
-            e = t.get("end")
-            if not isinstance(s, int) or not isinstance(e, int):
+            text = t.get("text")
+            if not isinstance(text, str):
                 print("error: malformed module_doc token in %s" % path, file=sys.stderr)
                 raise SystemExit(2)
-            text = src[s:e].decode("utf-8", "replace").rstrip("\r")
-            mod_lines.append({"line": t.get("line"), "text": text})
+            mod_lines.append({"line": t.get("line"), "text": text.rstrip("\r")})
         # filter events in test blocks
         filtered = [ev for ev in events if not in_test(ev.get("start", -1))]
         markers = markers_of(mod_lines, filtered, file=path, detached_docs=[])

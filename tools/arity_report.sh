@@ -55,12 +55,10 @@ files = tk.scan_files(scan_glob)
 
 rows = []
 for f in files:
-    with open(f, "rb") as fh:
-        data = fh.read()
     regions = tk.load_test_regions(lasp, f, test_grammar)
     in_test = tk.make_in_test(regions, tk.is_test_file(f))
 
-    tokens = tk.run(lasp, ["parse", f, "--jsonl"])
+    tokens = tk.run(lasp, ["parse", f, "--tokens", "--jsonl", "--token-text"])
     by_end = {}
     for ti, t in enumerate(tokens):
         by_end.setdefault(t["end"], ti)
@@ -78,7 +76,7 @@ for f in files:
             k = ti - 1
             while k >= 0 and tokens[k].get("type") in SKIP_KINDS:
                 k -= 1
-            if k >= 0 and data[tokens[k]["start"]:tokens[k]["end"]] == b",":
+            if k >= 0 and tokens[k]["text"] == ",":
                 params -= 1
         rows.append((params, e["name"], f, e["line"]))
 

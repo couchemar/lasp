@@ -50,8 +50,6 @@ def main():
     mentions_test = defaultdict(int)
     file_roots = set()
     for f in files:
-        with open(f, "rb") as fh:
-            src = fh.read()
         file_is_test = tk.is_test_file(f)
         if file_is_test:
             regions = []
@@ -83,7 +81,7 @@ def main():
             elif caller != name:
                 edges[caller].add(name)
 
-        prod, test = tk.identifier_mentions(lasp, f, src, in_test, on_prod)
+        prod, test = tk.identifier_mentions(lasp, f, in_test, on_prod)
         for name, n in prod.items():
             mentions_prod[name] += n
         for name, n in test.items():

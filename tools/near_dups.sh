@@ -92,9 +92,6 @@ funcs = []  # (file, line, name, shape)
 for f in files:
     if not include_tests and tk.is_test_file(f):
         continue
-    with open(f, "rb") as fh:
-        src = fh.read()
-
     regions = []
     for e in tk.run(lasp, ["parse", f, "-g", test_grammar, "--jsonl"]):
         if "body_end" in e:
@@ -118,9 +115,9 @@ for f in files:
     if not extents:
         continue
 
-    tokens = [t for t in tk.run(lasp, ["parse", f, "--jsonl"]) if t.get("type") not in ("newline", "indent", "comment")]
+    tokens = [t for t in tk.run(lasp, ["parse", f, "--tokens", "--jsonl", "--token-text"]) if t.get("type") not in ("newline", "indent", "comment")]
     for fstart, fend, name, line, enclosing in extents:
-        shape = tk.token_shape(tokens, src, fstart, fend)
+        shape = tk.token_shape(tokens, fstart, fend)
         if len(shape) >= min_tokens:
             funcs.append((f, line, name, shape, enclosing))
 

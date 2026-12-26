@@ -59,8 +59,6 @@ func_sites = defaultdict(list)          # function name -> [(file, line)]
 dup_groups = defaultdict(list)          # shape hash -> [(file, line, name)]
 
 for f in files:
-    with open(f, "rb") as fh:
-        src = fh.read()
     regions = tk.load_test_regions(lasp, f, test_grammar)
     in_test = tk.make_in_test(regions, tk.is_test_file(f))
 
@@ -88,9 +86,9 @@ for f in files:
         distinct_callees[name].update(seen)
 
     # Duplicate bodies: normalized token sequence inside each function extent.
-    tokens = [t for t in tk.run(lasp, ["parse", f, "--jsonl"]) if t.get("type") not in ("newline", "indent", "comment")]
+    tokens = [t for t in tk.run(lasp, ["parse", f, "--tokens", "--jsonl", "--token-text"]) if t.get("type") not in ("newline", "indent", "comment")]
     for fstart, fend, name, line in funcs:
-        shape = tk.token_shape(tokens, src, fstart, fend)
+        shape = tk.token_shape(tokens, fstart, fend)
         if len(shape) < 8:
             continue
         key = hashlib.sha1("\x00".join(shape).encode("utf-8", "replace")).hexdigest()

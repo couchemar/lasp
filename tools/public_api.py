@@ -17,7 +17,8 @@ Docstring: the `doc` field of the event, attached by the Zig grammar's
 the definition, prefix and one space removed, lines joined with a newline). A
 `///` inside a string literal is no comment token, so it is never a
 docstring. The module header is the run of `module_doc` tokens (`//!`) from
-line 1, read from `parse --tokens --jsonl --node module_doc`.
+line 1, read from the `text` field of
+`parse --tokens --jsonl --token-text --node module_doc`.
 Call attribution (shared rule of reachable.py): a call belongs to the nearest
 preceding start among function definitions and top-level declarations
 (tools/grammars/zig_toplevel.toml); a call after a top-level
@@ -51,11 +52,11 @@ def strip_prefix(text, prefix):
     return body[1:] if body.startswith(" ") else body
 
 
-def module_header(lasp, f, src):
+def module_header(lasp, f):
     """The run of `module_doc` tokens (`//!`) on consecutive lines from line 1."""
     lines = {}
-    for t in tk.run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--tokens", "--jsonl", "--node", "module_doc"]):
-        lines[t["line"]] = src[t["start"]:t["end"]].decode("utf-8", "replace").rstrip("\r")
+    for t in tk.run(lasp, ["parse", f, "-g", ZIG_GRAMMAR, "--tokens", "--jsonl", "--token-text", "--node", "module_doc"]):
+        lines[t["line"]] = t["text"].rstrip("\r")
     out = []
     i = 1
     while i in lines:
@@ -110,7 +111,7 @@ def main():
             if e["callee"] not in edges[caller]:
                 edges[caller].append(e["callee"])
         if file_pubs:
-            publics.append((f, module_header(lasp, f, src), file_pubs))
+            publics.append((f, module_header(lasp, f), file_pubs))
 
     def site(name):
         sites = sorted(defs[name])
