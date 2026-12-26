@@ -23,7 +23,7 @@ Closed by the token-vocabulary work (see `CHANGELOG.md`): the sigil-prefix and n
 
 ## Open Issues (not yet specced)
 
-- **Mutant audit leftovers (verification-budget task 4.4).** These laws have no evident Mutant (no dedicated falsifying check by name or obvious pairing): cli_flags `ForbidsAndConflictsAreReachable`, `RejectedFlagsAreParseOnlyAnnotations`, `HelpNamesEveryAcceptedFlag`, `HelpNamesNoRejectedOrForbiddenFlag`; intervals `RegionEndCheckImpliedByBoundaries`; architecture `PolicyForbidsEvidenceToCli` (only the generic `MutantLayerViolation` stands near it). Deferred: writing Mutants is model-first work with its own Alloy runs.
+- **Mutant audit leftovers.** These laws have no evident Mutant (no dedicated falsifying check by name or obvious pairing): cli_flags `ForbidsAndConflictsAreReachable`, `RejectedFlagsAreParseOnlyAnnotations`, `HelpNamesEveryAcceptedFlag`, `HelpNamesNoRejectedOrForbiddenFlag`; intervals `RegionEndCheckImpliedByBoundaries`; architecture `PolicyForbidsEvidenceToCli` (only the generic `MutantLayerViolation` stands near it). Deferred: writing Mutants is model-first work with its own Alloy runs.
 - **Default gate tier runs about twice its time budget.** The stated budget is 4 minutes (`DEFAULT_TIER_BUDGET_SECONDS` in `tools/caps.inc`, rule in `docs/testing.md` "Verification budget"). A recent `./tools/gates.sh --reports` record lists the default tier at about 450 s, with the test step about 150 s and `alloy_instances` about 260 s across all models. Earlier runs on the same tree took longer: the test step about 380 s and `alloy_instances` about 670 s, the second over the 10-minute single-gate limit. The record reports this under "Over budget" as a finding, never a failure, so it has gone unaddressed. Why it matters: a slow default tier discourages running the gates before every change. Open choices:
   - give `alloy_instances` a per-model form in the default tier (re-check only the models whose `.als` or instances changed, with the full re-check as a report). `tools/alloy_instances.sh --check --changed` is the opt-in form of this choice (a per-model fingerprint under `.gates/models/`, `docs/testing.md` "Model ownership"); it is not the default, and `tools/gates.sh` still runs the full `--check`;
   - move the Alloy instance re-check to the report tier, since the replay in `zig build test` already reads every pinned instance;
@@ -101,9 +101,8 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
 - **Feature-contract vocabulary limits** (found while migrating tests in feature-contract; the
   vocabulary is closed, so each needs a spec change to the Gherkin grammar, the runner and
   `AGENT_USAGE.md`). A double quote in argv, an empty argv, exact stderr, `does not contain`, a
-  working directory and a version-aware stdout are done (spec: feature-vocabulary-v2). Inline
-  files with a per-scenario scratch directory and the `[ROOT]` path marker are done (spec:
-  feature-inline-fixtures); they supersede the planned `[REPO]` placeholder. `parse-dir: walks
+  working directory and a version-aware stdout are done. Inline
+  files with a per-scenario scratch directory and the `[ROOT]` path marker are done; they supersede the planned `[REPO]` placeholder. `parse-dir: walks
   tree, parses matching files, skips unmatched (P1)` could now become a scenario with inline
   files; it stays Zig until a change touches it (lazy migration). What remains, each with the
   Zig tests in `src/main_test.zig` it would let migrate:
@@ -145,8 +144,8 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
   tokenization swallowed part of a region is unobservable there, not losing. Context splits into
   boundary hints and classification hints, evaluated separately; a hint never explains a region
   without evidence. Prototype 1 findings (raw coverage fails; anchored coverage + diversity
-  reaches 51% per line; grammar-count bias; cross-grammar string swallowing; prose) are in the
-  2026-12-05 investigation; prototype 2 (same day) settled the evidence model: union-of-bytes
+  reaches 51% per line; grammar-count bias; cross-grammar string swallowing; prose) are in
+  `architecture-engine.md` "Region discovery: design record"; prototype 2 settled the evidence model: union-of-bytes
   coverage, diversity over pattern-equivalence classes, measured specificity with shape-category
   fallback, unobservable as a state, separate boundary/class hints, prose outside the competition.
   **Specced as a series (implementation order):** language-association, grammar-set-selection,
@@ -310,18 +309,18 @@ language knowledge into the binary. Partially soft-addressed by `[comments]`, op
 matching, the example Erlang grammar, and the token-vocabulary Preset/`extends`
 mechanism (the reusable-profile half); a per-language authoring guide remains open.
 
-## Follow-ups from dead-code-removal (unspecced)
+## Follow-ups from the dead-code report (unspecced)
 
 - **Zig example grammar lacks `[tokens]`**: `examples/grammars/zig.toml` declares no `[tokens]` section, so Zig multiline string lines (`\\...`) tokenize as identifiers and operators. LASP-based analysis (such as the dead-code report) then sees false mentions, for example words inside help text, that hide dead code. Not fixed by that spec.
 - **Move round-trip test support out of production modules** (optional): `query/filter.format` exists for round-trip tests, and the dead-code report lists it as a test-only function. The grammar half is done: the grammar printer lives in `src/grammar/grammar_print_test_helpers.zig`.
 
-## Follow-ups from grammar-load-cleanup (unspecced)
+## Follow-ups from the grammar load cleanup (unspecced)
 
 - **Unknown grammar keys (R7)**: misspelled keys (`postition`, `priorr`, a `[bogus_section]`) load silently and have no effect; `tests/features/parse.feature` pins that today. The seven `[[patterns]]` tables are now in the Schema_Table and the enter seam is called for every pattern table node (unknown keys still accepted). Remaining work: add one `GrammarError` variant and one message row, flip `grammar_schema.unknown_keys` to `.reject`, and define the `[tokens]` key model (separate). The corpus test in `src/grammar/grammar_keys_test.zig` already shows every shipped and fixture grammar uses only known keys in the covered tables.
 - **Grammar error messages without a path**: 48 `GrammarError` variants print a fixed message with no key path. Two empty-path rules coexist (12 detail rows fall back to the fixed message, 6 print the template anyway), `KindClassConflict` prints the path twice, and display paths come in two styles (`[language] name` versus `patterns[].type`). Unify them with one Scenario per case first.
 - **`grammar_schema.als` has no key list**: the Alloy model checks cross-field rules (reserved names, extent modes, embed rules) and now also models/replays Schema_Table row defaults, merge rules and required/absent validity (pinned instances replayed in `zig build test`), but it has no key-set tie to the actual row list, so nothing proves the schema rows cover the loader's reads. Options: a model-held key set replayed against the table (new instances, decoder and law), or a key list generated into the model (needs an exception to the `// Source:` rule).
 
-## Follow-ups from schema-defaults (unspecced)
+## Follow-ups from the schema defaults (unspecced)
 
 - **`range` row field**: numeric row ranges (e.g. `prior` in `(0, 2]`) are still hand-checked in the loader; a `Range` field on `KeyRow` would make them schema data.
 - **`inherits` link for pattern-over-grammar keys**: the loader-side duplicate-field / capture-name checks are now one place (`FieldClaims`/`claimField`/`findCapture` in `src/grammar/loader.zig`), but the check is still loader code; a schema `inherits`/reference link could model it.
@@ -330,7 +329,7 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 - **Schema rows for `[tokens]` internals**: the kind and part grammar of `[tokens]` stays hand-written (deferred; `extends`, `remove` and `fragments` are rows); its kinds/parts need their own row treatment.
 - **`unknown_keys` flip**: the enter seam is in place; flipping to `.reject` still needs the error variant/message row and a decision for `[tokens]` keys (R7).
 
-## Follow-ups from agents-subcommand (unspecced)
+## Follow-ups from the `lasp agents` subcommand (unspecced)
 
 - **Guard for the consumer guide's prose.** The generated blocks keep the guide's tables current; the hand-written prose has no guard. Eight statements had gone stale before `lasp agents` shipped: `--node`/`--names-only`/`--field`/`--format` described as silently ignored or with an error message that exists nowhere in `src/`, `parse-dir` described as always `[]` without `--grammar-dir`, `parse <file>` described as printing tokens although a matching default grammar emits events, a path (`examples/grammars/`) and a document (`AGENT_USAGE.md`) a consumer project does not have, an incomplete help-topic list, and a "this file is a template" note. Options: (G1) a test that runs every fenced `lasp ...` line of the guide through `parseArgs` (needs a small shell-word splitter and rules for `|`, `>` and placeholders; catches removed or renamed flags and commands, not message text or behavior); (G2) a test that every `error: ...` string quoted in the guide occurs in a scenario or in `src/` (catches message drift; false positives on example output). Neither is built.
 - **Error-message list and event-field list as generated blocks.** Neither is table-backed: `formatCliError` is a `switch`, grammar messages are `diagnostics.zig` rows in a module that imports `types.zig` (not std-only), and event fields come from `json.zig` code. Each needs its table first.
@@ -338,15 +337,15 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 - **Embed the shipped example grammars** so a consumer can print one (the guide can only say they exist in the LASP repository).
 - **Name the offending token in `error: unrecognized flag`** for every command.
 
-## Follow-ups from main-test-split (unspecced)
+## Follow-ups from the `parse-dir --names-only` rejection (unspecced)
 
 - **`parse-dir --names-only` with a real format**: the combination is now rejected (`NamesOnlyOnParseDir`). A per-file names listing needs a defined output format (for example `file:name` lines); not specced.
 
-## Follow-ups from public-api-tool (unspecced)
-- **One shared call-attribution helper**: `tools/public_api.py`, `tools/reachable.py`, `tools/callers.sh` and `tools/dep_graph.sh --functions` each re-implement "a call belongs to the nearest preceding function or top-level declaration start in the same file" and the test-block filter. A small shared Python module could serve all four. Separately, `callers.sh --exclude-tests` on a whole tree such as `src` takes minutes (its jq test-region filter is quadratic); a smaller directory finishes in seconds.
+## Follow-ups from the public-API tool (unspecced)
+- **One shared call-attribution helper (partly done)**: `tools/lasp_toolkit.py` has `make_attributor` ("a call belongs to the nearest preceding function or top-level declaration start in the same file") and `make_in_test` (the test-block filter). `public_api.py`, `reachable.py` and `callers.sh` use both. `dep_graph.sh --functions`, `complexity_report.sh`, `near_dups.sh` and `hot_paths.sh` still keep their own attribution code.
 - **Container-qualified names** (`Box.get`) in the public-API listing need a cheap enclosing-container fact from the Zig grammar; today names are plain.
 
-## Follow-ups from doc-comments (unspecced)
+## Follow-ups from doc comments (unspecced)
 Closed by this change: "Comments are invisible to patterns" (named comment kinds in `[comments.kinds]`, visible to a pattern that names them, and `[[patterns.leading_comment]]` attaching a run as a field; `tools/public_api.py` reads the field).
 - **Comments as `[tokens]` kinds (B2).** Comments would become ordinary vocabulary kinds and `[comments]` sugar over them, which also covers block doc comments and per-grammar comment kinds. Prerequisites: a newline-preserving line-comment form in the `[tokens]` DSL (`until` consumes its close today, so a line comment cannot end before its `\n`; a part that keeps its close or a negated char set), and a Preset that carries comments (the `c_family` Preset has none, and a declared `[tokens]` replaces the whole vocabulary by default). It also needs a Class `comment` and a model-first update of `tests/alloy/token_vocab.als` and its pinned instances. Named kinds already ride on `kind == .comment` plus a kind id, which B2 would produce too.
 - **Block doc comments** (`/** */` in C, Java, JavaScript, TypeScript): a second block opener in `[comments]`, a leading-`*` stripping rule and a run end line computed from the token's bytes.
@@ -357,7 +356,7 @@ Closed by this change: "Comments are invisible to patterns" (named comment kinds
 ## Follow-ups from the 2026-12-17 and 2026-12-18 dogfooding reports (unspecced)
 Found against `lasp 0.11.0-dev+7ea8f99` and rechecked there. Partial-event noise from the same reports is in "Partial events: selection and noise follow-ups". Count and extent items share one scan (`src/parser/scan_index.zig`, `docs/architecture-engine.md`); nothing here is specced, and none of the open choices is decided.
 
-### Balanced-region follow-ups (after balanced-region spec)
+### Balanced-region follow-ups
 - Default `nest = "all"` for count tables (after the model passes): defaulting `nest` to all declared pairs would make nested literals safe by default; keep default `"none"` until the model/evidence confirms the broader default is wanted, then flip.
 - Erlang binary pair in `erlang.toml`: declare `<<`/`>>` as a bracket pair (and tokens as needed) so Erlang binary literals can be nested/counted with the balanced-region model.
 - Two bracket trackers: the engine's block stack (`BlockStack` in `src/parser/engine.zig`, one `[blocks]` open text and one close text; a close text pops the top, and a stray closer on an empty stack is ignored) and the index pairing in `src/parser/scan_index.zig` (the `[brackets]` pair set, `buildPairSet`, a closer with no open of its pair is ignored, a closer pops down to the nearest open of its pair; same-text pairs go through `buildSameText`) agree on a stray closer for a single pair. They diverge for same-text pairs (the block stack pushes and pops on the same token, so no `block_start`) and for a closer shared by several opener texts such as Erlang `end`: the block stack only counts its one `open` text, so the `end` of an inner `case` pops the outer `begin` scope. Decide whether `[blocks]` should become a `[brackets]` pair read through the same pairing, so one tracker answers both block scope and balanced regions, or whether the two stay apart and the docs say so.
@@ -478,6 +477,8 @@ Candidates raised while specifying the new grammar syntax from the semantic mode
 - a built-in file event (one per input, start 0, end = source length) that `leading_comment` and patterns can attach to, against keeping events strictly pattern-made;
 - a pattern anchor for "start of input" (a `position` value), so a grammar can declare the file event itself;
 - keep the token `text` field reading these tools now use (no attachment, only text) and close this item if no other reader needs a file-level event.
+
+Specced; not implemented.
 ### A leading comment run is one kind, so two kinds above one declaration cannot both attach
 **Type**: DSL gap (dogfooding).
 **Problem**: a `[[patterns.leading_comment]]` table takes one `kind`, and the run must end on the line directly above the match. If a grammar gives special doc lines their own comment kind (for example `/// @alloy_model ...` markers among ordinary `///` doc lines), the two kinds split the run. Then only the kind directly above the declaration attaches, and the other run is lost: either the marker field or the `doc` field disappears. `tools/models.sh` therefore reads the whole `doc` field and picks the marker lines out in Python.
@@ -486,10 +487,16 @@ Candidates raised while specifying the new grammar syntax from the semantic mode
 - `kind` takes a list, and the run is any mix of the listed kinds, with each table keeping only its own kind's lines;
 - a run filter by prefix instead of a separate kind;
 - whether the marker text should be captured without its trailing part (today a prefix is stripped, a suffix is not), or the marker syntax should end at the line end.
-## Follow-ups from the 2026-12-13 backlog recheck (unspecced)
 
-
-## Follow-ups from quint-oracle (unspecced; each needs its own spec)
+Specced; not implemented.
+## Follow-ups from the architecture review (unspecced)
+Each item is a behavior-preserving change; none needs a model.
+- **Tokenizer cost.** Parsing is 1.6x to 2.2x slower than before the token-vocabulary redesign (measured in ReleaseSafe on generated Zig files of up to 80k lines with `tools/scale_check.sh`; still linear). The split of the extra time between the automaton, the output and the safety-fill `memset` is not established. The multi-kind path in `src/grammar/token_vocab.zig` keeps `[255]` stack arrays (`rec.Candidate` and `usize`, around lines 405-406). Plan: add a per-stage counter or timer first, then a first-byte dispatch for the multi-kind path, and drop the stack arrays only if the counters point there. Gates: the `bytes_examined <= 16 * len` counter gate in `src/grammar/token_vocab_test.zig`, `src/parser/tokenizer_equivalence_test.zig`, the `token_vocab` Alloy replay, and `tools/scale_check.sh` as a timing report.
+- **Fragment cycle and reference checks.** `validateFragments` in `src/grammar/token_parts.zig` runs three independent checks (name clash, unknown reference, cycle) in one function with two nested helpers, and `Resolver.expand` builds the cycle chain (`a -> b -> a`) a second time. Plan: one function that builds the chain, and `checkNameClashes`, `checkReferences` and `checkCycles` as top-level functions. The `FragmentCycle` and `UnknownFragment` message text stays byte-identical. Do not merge the cycle search with `expand`, which runs at another stage.
+- **`runEvents` and `runDir` phases.** In `src/main.zig`, `runEvents` holds raw-token output, `--tokens` per grammar and events per grammar in one function, and the `json.DirResult` fields `file`, `grammar` and `language` are filled by hand at three places. `selectParse` discards three parameters only to fit the `select` function-pointer type. Plan: one function per phase, one `DirResult` constructor, the `select` signature untouched. The order of `rejectNamesOnlyMulti` and `rejectFlagsWithoutGrammar` must not change.
+- **Duplicate string-array loop.** `optStringArray` and `optStringOrStrings` in `src/grammar/toml_access.zig` repeat the same loop; one helper serves both.
+- **Runner-up: `comment_run_index.text` has 8 parameters** (`src/parser/comment_run_index.zig`). Grouping `tokens`, `source`, `key` and `prefixes` in a struct touches the leading-comment work above, so it waits for that.
+## Follow-ups from the Quint oracle (unspecced; each needs its own spec)
 Rule: model complex logic first (`AGENTS.md`); each item starts with the Quint model.
 - **Model-first design of the deferred D8 HTML scoring change (first candidate).** The HTML patterns' Effective_Weights fall below `tau_d`, so diversity `k = 0` and `score = coverage × 0` (see "HTML `type` labels" above). Write the scoring change (for example counting sub-`tau_d` classes with a reduced weight, or keeping the host grammar out of embedded interiors) as a Quint Reference_Function with Properties, plus a Witness showing which lines change from `unknown` to `explained`; implement in Zig only after the model passes and the replay accepts the code.
 - **Region layer and hints-off equality.** Per-line evidence, windows, per-line Outcomes, blank-line filling, segmented smoothing and Region building as Reference_Functions; properties: partition, adjacent regions differ or meet at a boundary, no window across a boundary, the label rule, label independence, and "boundary hints off and class hint off equals discovery with no hints". Open question: how the model reaches the real code (build `evidence.Aggregated`, pass `Hints` from the trace, or extract `discoverFromAggregated` first).
@@ -499,7 +506,6 @@ Rule: model complex logic first (`AGENTS.md`); each item starts with the Quint m
 - **Abstract grammar in the model.** Per grammar, the token kinds covered per line with the weight and class rules, so a Witness can answer "which grammar change makes this line unknown". Needs a model of weights and classes and a way to export a real grammar into the model.
 - **An agent writes a Zig function from the model.** For pure functions (`classify`, `smoothSegmented`), accepted by replay on the generated traces plus the Properties. Checking is bounded, so passing is evidence, not proof.
 
-## Follow-ups from loader-typed-accessors (unspecced)
 
 
 ## Ergonomics Backlog (unspecced)
@@ -529,8 +535,8 @@ Access-pattern and output ergonomics — the parsing engine is solid, these make
   deferred: Zig's std has no regex engine, so it needs a vendored/hand-rolled matcher or a
   limited glob subset — weigh against LASP's cheap, dependency-free, deterministic ethos before
   speccing. (dogfooding report 2026-10-27)
-- **`lasp enclosing` follow-ups**: (D4-B) declare `[[patterns.extent]]` in `examples/grammars/zig.toml`
-  and `erlang.toml`, which changes every scenario and doc that checks their output; and rename
+- **`lasp enclosing` follow-ups**: declare `[[patterns.extent]]` in `examples/grammars/erlang.toml`
+  (`zig.toml` already has them), which changes every scenario and doc that checks their output; and rename
   `AlternativesOnQuery`/`ResembleOnQuery` to command-neutral names, since `enclosing` reuses them.
   (dogfooding report 2026-10-27)
 

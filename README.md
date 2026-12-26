@@ -78,7 +78,7 @@ $L query 'pub_function' src/cli/args.zig -g $G --format '{name}: {doc}'
 $L parse tests/fixtures/sample.zig -g $G --jsonl
 
 # Token stream under the grammar's tokenizer
-$L parse tests/fixtures/sample.zig -g $G --tokens --jsonl
+$L parse tests/fixtures/sample.zig -g $G --tokens --token-text --jsonl
 
 # Walk a directory; each grammar applies to the files its `extensions` match
 $L parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --jsonl
@@ -210,7 +210,7 @@ tests/quint/           Quint models of the region rules (*.qnt)
 tests/quint/traces/    checked-in ITF traces, one directory per model (traces/<model>/)
 tests/alloy/           Alloy models of structural rules (*.als)
 tests/alloy/instances/ checked-in Alloy solutions, one directory per model (instances/<model>/)
-tools/                 gate runner (gates.sh), caps.inc, reports that run LASP on its own code
+tools/                 gate runner (gates.sh), caps.inc, reports that run LASP on its own code; tool grammars in tools/grammars/
 docs/                  architecture, grammar DSL, testing and Zig conventions, backlog
 ```
 

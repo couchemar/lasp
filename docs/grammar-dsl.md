@@ -226,6 +226,13 @@ sq_span     = [ "'",  { until = { close = "'",  escape = "\\" } } ]
 
 The Preset is found by name in one registry (`src/grammar/presets.zig`): `extends` accepts exactly the names it holds, and `c_family` is the only one today.
 
+### Why the token vocabulary is data (design record)
+The vocabulary is a tree of parts in TOML so that a new token shape (`0x`, `16#`, `1_000`, `$x`) is a grammar edit, not a Zig change. Alternatives that were considered and rejected:
+- **Four fixed tables plus `base`, `separator`, `sigil` and `prefix` fields.** Each new shape would add another field, and each interaction (a sign with a base, a separator with an exponent) another special case.
+- **An expression string in a kind.** It is a second language inside TOML.
+- **A regex engine.** Zig `std` has none, and a hand-written backtracking engine has pathological inputs. The backlog defers a regex selector for the same reason.
+- **Keywords as an overlay only, or an overlay on any kind.** Instead, a `[keywords]` word that no identifier-class kind can match completely becomes a literal alternative of an implicit `keyword` kind, so a word such as `-module` is written once and needs no kind of its own.
+- **A load-time bounded-lookahead check, or memoized failures.** Matching is set simulation with a documented quadratic worst case for a kind that scans a run and then requires a further byte. The shipped grammars are held to a linear counter test, and an adversarial test pins the worst case. The backlog keeps the load-time check (`UnboundedLookahead`) for the day a real grammar needs it.
 ## Resemblance (`--resemble`)
 Behavior and output are in `AGENT_USAGE.md`. Scoring runs over the resolved parts of **declared** kinds with a run shape - a start-set part followed by a `zero_or_more`/`one_or_more` continue-set part - whether the shape was written directly or reached through fragment references: membership = 0.5 x first-char start-set membership + 0.5 x fraction of remaining bytes in the continue set; the floor is 0.5; ties go to the earlier kind in vocabulary order. Inherited Preset kinds take no part, even when a fragment they use was overridden, so a grammar without `[tokens]` (or one that only extends) resembles nothing through inherited kinds.
 

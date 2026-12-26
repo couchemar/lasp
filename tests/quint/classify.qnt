@@ -57,7 +57,7 @@ module classify {
     else if (i.labeled >= 0 and not (i.cands[i.labeled].observable)) Unknown
     else outcomeOf(winners(i))
 
-  // ---- Mutants (each must be killed; see implementation-notes task 3.3) ----
+  // ---- Mutants (each must be killed; see tests/quint/README.md) ----
 
   // Mutant eligibleScoreNonNeg: eligibility with score >= 0 instead of > 0.
   pure def eligibleSetScoreNonNeg(i: Input): Set[int] =

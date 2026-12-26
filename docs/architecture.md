@@ -94,4 +94,9 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - The `error: ` prefix: `errorLineFormat`.
 - CLI parsing: the `command_specs` table.
 - Help and flag lists: `command_specs` rows, rendered once (`help_render`); the flag tables of `AGENT_USAGE.md` are generated from the same rows.
+- Named collection merge: `mergeCollection` in `src/grammar/collection.zig`; the Preset reader is `loader.loadPreset` (registry in `presets.zig`).
+- Attempt end: `endAttempt` computes the resume index and restores the side state of a failed or finished attempt.
+- Token record output: `TokenStream` (`src/output/json.zig`) carries tokens, resolved names and the optional text source for every framing.
+- Flag preconditions: `ForbidSpec` / `RequireSpec` rows in `command_specs`, checked after the scan (precedence in `architecture-cli.md`).
+- Report tools: `tools/lasp_toolkit.py` attributes calls and test regions in one place (`make_attributor`, `make_in_test`); four report scripts still keep their own attribution code (`backlog.md`).
 - Executable CLI contract: `.feature` scenarios in `tests/features/` pin argv, stdin, exit code, stdout and stderr; vocabulary in `AGENT_USAGE.md`.
