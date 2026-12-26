@@ -2,7 +2,6 @@ const cli = @import("args.zig");
 const events = @import("../parser/events.zig");
 const json = @import("../output/json.zig");
 const std = @import("std");
-const tokenizer = @import("../parser/tokenizer.zig");
 
 /// How JSON output is written: one document plus a final newline (`wrapped`),
 /// or one JSON value per line (`jsonl`). Line output (`--names-only`,
@@ -19,7 +18,7 @@ pub fn framingOf(parsed: cli.ParsedArgs) Framing {
 /// What a command produced.
 pub const Payload = union(enum) {
     events: struct { list: []const events.StructuralEvent, opts: json.SerializeOpts },
-    tokens: struct { list: []const tokenizer.Token, names: ?[]const []const u8 },
+    tokens: json.TokenStream,
     dir_results: struct { entries: []const json.DirResult, opts: json.SerializeOpts },
 };
 /// The serializer switches of a command, derived from its parsed flags in this
@@ -44,7 +43,7 @@ pub fn forGrammars(entries: []const json.DirResult, opts: json.SerializeOpts) Pa
 /// Asserts `entries.len >= 1`.
 pub fn forTokens(entries: []const json.DirResult, opts: json.SerializeOpts) Payload {
     std.debug.assert(entries.len >= 1);
-    if (entries.len == 1) return .{ .tokens = .{ .list = entries[0].tokens, .names = entries[0].token_names } };
+    if (entries.len == 1) return .{ .tokens = entries[0].tokens.? };
     return .{ .dir_results = .{ .entries = entries, .opts = opts } };
 }
 
@@ -61,9 +60,9 @@ pub fn write(stdout: *std.Io.Writer, payload: Payload, framing: Framing) !void {
             },
         },
         .tokens => |p| switch (framing) {
-            .jsonl => try json.serializeTokensNdjson(p.list, p.names, stdout),
+            .jsonl => try json.serializeTokensNdjson(p, stdout),
             .wrapped => {
-                try json.serializeTokens(p.list, p.names, stdout);
+                try json.serializeTokens(p, stdout);
                 try finishWrapped(stdout);
             },
         },

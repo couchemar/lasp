@@ -1825,3 +1825,136 @@ Feature: parse output framing
       { "type": "fence", "start": 27, "end": 36, "line": 5, "confidence": 1.00, "col": 0, "lang": "python", "fence_end": 95 }
       """
     And stderr is empty
+
+  Scenario: --token-text adds text to tokens on stdin (jsonl)
+    When I run "parse - --tokens --jsonl --token-text" with stdin:
+      """
+      hi
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0, "text": "hi" }
+      { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2, "text": "\n" }
+      """
+    And stderr is empty
+
+  Scenario: --token-text adds the whole text of a multi-line comment token
+    When I run "parse - --tokens --jsonl --node comment --token-text" with stdin:
+      """
+      x /* a
+       b */ y
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 2, "end": 12, "line": 1, "col": 2, "text": "/* a\n b */" }
+      """
+    And stderr is empty
+
+  Scenario: --token-text escapes quote and backslash in a string token
+    Given a file "s.zig" with:
+      """
+      x = "a\"b\\c"
+      """
+    When I run "parse s.zig --tokens --jsonl --node string --token-text"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "string", "start": 4, "end": 13, "line": 1, "col": 4, "text": "\"a\\\"b\\\\c\"" }
+      """
+    And stderr is empty
+
+  Scenario: --token-text works on a file (wrapped framing)
+    Given a file "s.zig" with:
+      """
+      hi
+      """
+    When I run "parse s.zig --tokens --token-text"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0, "text": "hi" }, { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2, "text": "\n" } ] }
+      """
+    And stderr is empty
+
+  Scenario: --token-text with --node filter keeps text only on kept tokens
+    When I run "parse - --tokens --jsonl --node identifier --token-text" with stdin:
+      """
+      hi
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0, "text": "hi" }
+      """
+    And stderr is empty
+
+  Scenario: --token-text with an inline grammar
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "id"
+      sequence = ["$name:identifier"]
+      """
+    Given a file "s.zig" with:
+      """
+      hi
+      """
+    When I run "parse s.zig -g g.toml --tokens --jsonl --token-text"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0, "text": "hi" }
+      { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2, "text": "\n" }
+      """
+    And stderr is empty
+
+  Scenario: --token-text works with several grammars through --grammar-dir (jsonl)
+    Given a file "s.zig" with:
+      """
+      hi
+      """
+    Given a file "g1.toml" with:
+      """
+      [language]
+      name = "one"
+      extensions = [".zig"]
+
+      [[patterns]]
+      type = "id"
+      sequence = ["$name:identifier"]
+      """
+    Given a file "g2.toml" with:
+      """
+      [language]
+      name = "two"
+      extensions = [".zig"]
+
+      [[patterns]]
+      type = "id"
+      sequence = ["$name:identifier"]
+      """
+    When I run "parse s.zig --grammar-dir . --tokens --jsonl --token-text"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "file": "s.zig", "grammar": "g1.toml", "language": "one", "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0, "text": "hi" }
+      { "file": "s.zig", "grammar": "g1.toml", "language": "one", "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2, "text": "\n" }
+      { "file": "s.zig", "grammar": "g2.toml", "language": "two", "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0, "text": "hi" }
+      { "file": "s.zig", "grammar": "g2.toml", "language": "two", "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2, "text": "\n" }
+      """
+    And stderr is empty
+
+  Scenario: token text is absent without --token-text
+    When I run "parse - --tokens --jsonl" with stdin:
+      """
+      hi
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0 }
+      { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2 }
+      """
+    And stderr is empty

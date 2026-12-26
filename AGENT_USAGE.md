@@ -56,10 +56,17 @@ visible:
   case-insensitively, as it filters events. With `--tokens` it filters with or without a
   grammar (without one, on the default-profile names such as `comment` or `identifier`);
   plain `parse` without `--tokens` and without a grammar still ignores `--node`.
+- **Text**: `--token-text` (with `--tokens`) adds `"text"` to each token record, after
+  `"col"`: the token's source bytes `source[start..end]` (the whole token, including a
+  multi-line comment's line breaks). The value is escaped with the same JSON string escape
+  as other strings: `"` and `\` are escaped, control bytes below 0x20 are escaped (`\b`,
+  `\t`, `\n`, `\f`, `\r`, others as `\u00xx`), and DEL and bytes of 0x80 and above are
+  passed through unchanged. Output for a non-UTF-8 source may therefore itself not be
+  valid UTF-8; decode with replacement when reading it as text.
 - **Conflicts**: `--tokens` with `--names-only`, `--field`, `--format`, `--alternatives`,
   `--resemble` or `--provenance` is a usage error naming both flags; on `parse-dir` it is
   `error: --tokens is only supported on parse`; `query` and `enclosing` reject it as an
-  unrecognized flag.
+  unrecognized flag. `--token-text` requires `--tokens` (a usage error when `--tokens` is absent).
 
 ### Stdin pipe support
 
@@ -98,6 +105,7 @@ Arguments and flags of `parse` (generated from the command table; `zig build doc
 | `--resemble` | Annotate alternatives with grammar-projected token resemblance (needs a grammar) |
 | `--provenance` | Emit the pattern index as "pattern": N in JSON (needs a grammar) |
 | `--tokens` | Print the grammar's token stream instead of events |
+| `--token-text` | With --tokens, add each token's source bytes as "text" |
 <!-- /generated:flags -->
 
 When `-g` is omitted, grammars load from `.lasp/grammars` in the current

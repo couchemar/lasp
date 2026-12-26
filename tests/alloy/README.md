@@ -13,7 +13,7 @@ Alloy tools inside `nix develop`.
 | `grammar_schema.als` | `reserved_event_keys`, `[tokens]` shadowing, `embed`/`extent` schema rules, and Schema_Table row defaults/merge/required validity + merge semantics (including array-row default fit) |
 | `balanced.als` | balanced-region scan over a token stream: pair-set stack pass with recovery, owner/content attribution, start rule, trivia/items, and one-pair depth-counter preservation |
 | `pairing.als` | the pairing law in nested-word terms: pairs with several openers, anchor instances, the stack step with recovery and pending calls/returns, block scope, and the pairing identity (owner plus nest set, not the separator) |
-| `cli_flags.als` | `command_specs` flags, `ForbidSpec` vs `FlagKind.reject`, the help visibility rule |
+| `cli_flags.als` | `command_specs` flags, `ForbidSpec` vs `FlagKind.reject` vs `RequireSpec`, the help visibility rule, and no ignored flags |
 | `architecture.als` | module layering policy (checked against live `@import` facts via `tools/alloy_arch_check.sh`) |
 | `token_vocab.als` | token vocabulary resolution (Preset extend/replace, overrides, removals), fragment merge and late binding, implicit keyword kind, and the `first`/`longest` winner rule |
 | `automaton.als` | the generic prefix-trie automaton (`src/automaton.zig`): trie shape, passing patterns, first-creator capture ownership, `step` priority, and the greedy `stepSkipOptional` chain |

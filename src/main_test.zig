@@ -2654,3 +2654,19 @@ test "property: explicit and default selection agree when every grammar matches"
         }
     }.prop, .{ .num_runs = 100 });
 }
+
+test "token-text-field: binary bytes in token text (0xFF raw, 0x01 escaped)" {
+    const allocator = std.testing.allocator;
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+    const io = std.testing.io;
+    // comment contains 0x01, string token contains a lone 0xFF
+    const src = "// A\x01B\n\"\xff\"\n";
+    try support.writeFixtureFile(sb.tmp.dir, io, "b.bin", src);
+    const r = try runLasp(allocator, &.{ "parse", "b.bin", "--tokens", "--jsonl", "--token-text" }, sb.active());
+    defer allocator.free(r.stdout);
+    defer allocator.free(r.stderr);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
+    try std.testing.expect(std.mem.indexOf(u8, r.stdout, "\\u0001") != null);
+    try std.testing.expect(std.mem.indexOf(u8, r.stdout, "\xff") != null);
+}

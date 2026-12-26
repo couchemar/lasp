@@ -330,3 +330,51 @@ Feature: CLI usage errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: unrecognized flag\n"
+
+  Scenario: token-text without tokens is a usage error
+    When I run "parse tests/fixtures/sample.zig --token-text"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --token-text requires --tokens\n"
+
+  Scenario: token-text without tokens is a usage error even with a grammar
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --token-text"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --token-text requires --tokens\n"
+
+  Scenario: token-text conflict with names-only still reports the tokens conflict
+    When I run "parse tests/fixtures/sample.zig -g examples/grammars/zig.toml --tokens --token-text --names-only"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens and --names-only are mutually exclusive\n"
+
+  Scenario: token-text on parse-dir is rejected
+    When I run "parse-dir tests/fixtures/dir_sample --grammar-dir examples/grammars --token-text"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --token-text is only supported on parse\n"
+
+  Scenario: token-text on parse-dir reports the forbid before requires
+    When I run "parse-dir tests/fixtures/dir_sample --token-text"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --token-text is only supported on parse\n"
+
+  Scenario: token-text with tokens on parse-dir reports the tokens forbid
+    When I run "parse-dir tests/fixtures/dir_sample --tokens --token-text"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --tokens is only supported on parse\n"
+
+  Scenario: token-text on query is an unrecognized flag
+    When I run "query * tests/fixtures/sample.zig -g examples/grammars/zig.toml --token-text"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: unrecognized flag\n"
+
+  Scenario: token-text on enclosing is an unrecognized flag
+    When I run "enclosing tests/fixtures/sample.zig 1 -g examples/grammars/zig.toml --token-text"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: unrecognized flag\n"

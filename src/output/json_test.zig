@@ -41,8 +41,19 @@ fn serializeToBytes(
     return aw.toOwnedSlice();
 }
 
+/// Token serializer helper: takes a TokenStream.
+fn serializeTokenToBytes(
+    comptime serialize: anytype,
+    stream: json.TokenStream,
+) ![]const u8 {
+    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
+    errdefer aw.deinit();
+    try serialize(stream, &aw.writer);
+    return aw.toOwnedSlice();
+}
+
 test "serializeTokens empty tokens" {
-    const result = try serializeToBytes(serializeTokens, Token, &[_]Token{}, .{null});
+    const result = try serializeTokenToBytes(serializeTokens, .{ .tokens = &[_]Token{} });
     defer testing.allocator.free(result);
     try testing.expectEqualStrings("{ \"tokens\": [] }", result);
 }
@@ -51,7 +62,7 @@ test "serializeTokens single token" {
     const tokens = [_]Token{
         .{ .kind = .identifier, .start = 0, .end = 5, .line = 1, .col = 0 },
     };
-    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
+    const result = try serializeTokenToBytes(serializeTokens, .{ .tokens = &tokens });
     defer testing.allocator.free(result);
     try testing.expectEqualStrings(
         "{ \"tokens\": [ { \"type\": \"identifier\", \"start\": 0, \"end\": 5, \"line\": 1, \"col\": 0 } ] }",
@@ -65,7 +76,7 @@ test "serializeTokens multiple tokens" {
         .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
         .{ .kind = .delimiter, .start = 6, .end = 7, .line = 1, .col = 6 },
     };
-    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
+    const result = try serializeTokenToBytes(serializeTokens, .{ .tokens = &tokens });
     defer testing.allocator.free(result);
 
     const expected =
@@ -81,7 +92,7 @@ test "serializeTokens output is valid JSON" {
         .{ .kind = .operator, .start = 8, .end = 9, .line = 1, .col = 8 },
         .{ .kind = .number, .start = 10, .end = 12, .line = 1, .col = 10 },
     };
-    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
+    const result = try serializeTokenToBytes(serializeTokens, .{ .tokens = &tokens });
     defer testing.allocator.free(result);
 
     // Verify it parses as valid JSON
@@ -105,7 +116,7 @@ test "serializeTokens all token kinds" {
 
     for (kinds, names) |kind, expected_name| {
         const tokens = [_]Token{.{ .kind = kind, .start = 0, .end = 1, .line = 1, .col = 0 }};
-        const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
+        const result = try serializeTokenToBytes(serializeTokens, .{ .tokens = &tokens });
         defer testing.allocator.free(result);
 
         const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -150,7 +161,7 @@ test "property: JSON serialization correctness" {
 
             var aw: std.Io.Writer.Allocating = .init(testing.allocator);
             defer aw.deinit();
-            try serializeTokens(&tokens, null, &aw.writer);
+            try serializeTokens(.{ .tokens = &tokens }, &aw.writer);
 
             // (a) Parses as valid JSON
             const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, aw.written(), .{});
@@ -258,7 +269,7 @@ test "serializeTokens: col field in token JSON" {
     const tokens = [_]Token{
         .{ .kind = .identifier, .start = 5, .end = 8, .line = 2, .col = 3 },
     };
-    const result = try serializeToBytes(serializeTokens, Token, &tokens, .{null});
+    const result = try serializeTokenToBytes(serializeTokens, .{ .tokens = &tokens });
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -835,7 +846,7 @@ test "serializeEventsNdjson: empty → zero bytes" {
 }
 
 test "serializeTokensNdjson: empty → zero bytes" {
-    const out = try serializeToBytes(serializeTokensNdjson, Token, &.{}, .{null});
+    const out = try serializeTokenToBytes(serializeTokensNdjson, .{ .tokens = &.{} });
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 0), out.len);
 }
@@ -892,12 +903,12 @@ test "serializeEventsNdjson: N events → N lines, N newlines, final byte \\n" {
 // Feature: ndjson-output, Unit: token lines parse and match the wrapped token body
 test "serializeTokensNdjson: line matches wrapped token object body" {
     const tok = Token{ .kind = .identifier, .start = 0, .end = 5, .line = 1, .col = 0 };
-    const out = try serializeToBytes(serializeTokensNdjson, Token, &.{tok}, .{null});
+    const out = try serializeTokenToBytes(serializeTokensNdjson, .{ .tokens = &.{tok} });
     defer testing.allocator.free(out);
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, out, "\n"));
     const parsed_line = try std.json.parseFromSlice(std.json.Value, testing.allocator, out[0 .. out.len - 1], .{});
     defer parsed_line.deinit();
-    const wrapped = try serializeToBytes(serializeTokens, Token, &.{tok}, .{null});
+    const wrapped = try serializeTokenToBytes(serializeTokens, .{ .tokens = &.{tok} });
     defer testing.allocator.free(wrapped);
     const parsed_wrapped = try std.json.parseFromSlice(std.json.Value, testing.allocator, wrapped, .{});
     defer parsed_wrapped.deinit();
@@ -1307,7 +1318,7 @@ test "property: byte-identical output when the flag is off (refactor guard)" {
     const token_list_gen = gen.list(Token, ndjson_token_gen, 0, 4);
     try minish.check(testing.allocator, token_list_gen, struct {
         fn prop(tokens: []const Token) !void {
-            const actual = try serializeToBytes(serializeTokens, Token, tokens, .{null});
+            const actual = try serializeTokenToBytes(serializeTokens, .{ .tokens = tokens });
             defer testing.allocator.free(actual);
             const expected = try referenceWrappedTokens(tokens, testing.allocator);
             defer testing.allocator.free(expected);
@@ -1436,13 +1447,13 @@ test "property: Wrapped to NDJSON event-set equivalence" {
     const token_list_gen = gen.list(Token, ndjson_token_gen, 0, 4);
     try minish.check(testing.allocator, token_list_gen, struct {
         fn prop(tokens: []const Token) !void {
-            const wrapped = try serializeToBytes(serializeTokens, Token, tokens, .{null});
+            const wrapped = try serializeTokenToBytes(serializeTokens, .{ .tokens = tokens });
             defer testing.allocator.free(wrapped);
             const parsed_wrapped = try std.json.parseFromSlice(std.json.Value, testing.allocator, wrapped, .{});
             defer parsed_wrapped.deinit();
             const wrapped_tokens = parsed_wrapped.value.object.get("tokens").?.array.items;
 
-            const nd = try serializeToBytes(serializeTokensNdjson, Token, tokens, .{null});
+            const nd = try serializeTokenToBytes(serializeTokensNdjson, .{ .tokens = tokens });
             defer testing.allocator.free(nd);
             var it = std.mem.splitScalar(u8, nd, '\n');
             var idx: usize = 0;
@@ -2215,4 +2226,209 @@ test "serializer-written event keys are all reserved event keys" {
     for (obj.get("alternatives").?.array.items) |alt| {
         for (alt.object.keys()) |k| try testing.expect(grammar_types.isReservedEventKey(k));
     }
+}
+
+// Feature: token-text-field, Property 2: text-off bytes equal a reference writer kept in the test.
+test "token-text-field: text-off bytes match pre-change format (wrapped and jsonl)" {
+    const toks = [_]Token{
+        .{ .kind = .identifier, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .newline, .start = 2, .end = 3, .line = 1, .col = 2 },
+    };
+    const stream: json.TokenStream = .{ .tokens = &toks, .names = null, .text_source = null };
+    const wrapped = try serializeTokenToBytes(serializeTokens, stream);
+    defer testing.allocator.free(wrapped);
+    try testing.expectEqualStrings(
+        "{ \"tokens\": [ { \"type\": \"identifier\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0 }, { \"type\": \"newline\", \"start\": 2, \"end\": 3, \"line\": 1, \"col\": 2 } ] }",
+        wrapped,
+    );
+    const nd = try serializeTokenToBytes(serializeTokensNdjson, .{ .tokens = toks[0..1], .names = null, .text_source = null });
+    defer testing.allocator.free(nd);
+    try testing.expectEqualStrings(
+        "{ \"type\": \"identifier\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0 }\n",
+        nd,
+    );
+}
+
+test "token-text-field: serializeTokens includes text when text_source is set" {
+    const source = "hi\n";
+    const toks = [_]Token{
+        .{ .kind = .identifier, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .newline, .start = 2, .end = 3, .line = 1, .col = 2 },
+    };
+    const out = try serializeTokenToBytes(serializeTokens, .{ .tokens = &toks, .names = null, .text_source = source });
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings(
+        "{ \"tokens\": [ { \"type\": \"identifier\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0, \"text\": \"hi\" }, { \"type\": \"newline\", \"start\": 2, \"end\": 3, \"line\": 1, \"col\": 2, \"text\": \"\\n\" } ] }",
+        out,
+    );
+}
+
+test "token-text-field: serializeTokensNdjson includes text when text_source is set" {
+    const source = "hi\n";
+    const toks = [_]Token{
+        .{ .kind = .identifier, .start = 0, .end = 2, .line = 1, .col = 0 },
+    };
+    const out = try serializeTokenToBytes(serializeTokensNdjson, .{ .tokens = &toks, .names = null, .text_source = source });
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings(
+        "{ \"type\": \"identifier\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0, \"text\": \"hi\" }\n",
+        out,
+    );
+}
+
+test "token-text-field: envelope record includes text (dir results wrapped and ndjson)" {
+    const source = "ab";
+    const toks = [_]Token{.{ .kind = .identifier, .start = 0, .end = 2, .line = 1, .col = 0 }};
+    const names = [_][]const u8{"ident"};
+    const entries = [_]json.DirResult{.{
+        .file = "f.t",
+        .grammar = "g.toml",
+        .language = "L",
+        .tokens = .{ .tokens = &toks, .names = &names, .text_source = source },
+    }};
+    var wrapped: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer wrapped.deinit();
+    try json.serializeDirResults(&entries, .{}, &wrapped.writer);
+    try testing.expectEqualStrings(
+        "[ { \"file\": \"f.t\", \"grammar\": \"g.toml\", \"language\": \"L\", \"tokens\": [ { \"type\": \"ident\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0, \"text\": \"ab\" } ] } ]",
+        wrapped.written(),
+    );
+    var nd: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer nd.deinit();
+    try json.serializeDirResultsNdjson(&entries, .{}, &nd.writer);
+    try testing.expectEqualStrings(
+        "{ \"file\": \"f.t\", \"grammar\": \"g.toml\", \"language\": \"L\", \"type\": \"ident\", \"start\": 0, \"end\": 2, \"line\": 1, \"col\": 0, \"text\": \"ab\" }\n",
+        nd.written(),
+    );
+}
+
+test "token-text-field: empty stream with text_source is unchanged" {
+    const source = "hi";
+    const out = try serializeTokenToBytes(serializeTokens, .{ .tokens = &[_]Token{}, .names = null, .text_source = source });
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings("{ \"tokens\": [] }", out);
+}
+
+test "token-text-field: token at end of source carries text" {
+    const source = "abZ";
+    const toks = [_]Token{.{ .kind = .identifier, .start = 2, .end = 3, .line = 1, .col = 2 }};
+    const out = try serializeTokenToBytes(serializeTokensNdjson, .{ .tokens = &toks, .names = null, .text_source = source });
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings(
+        "{ \"type\": \"identifier\", \"start\": 2, \"end\": 3, \"line\": 1, \"col\": 2, \"text\": \"Z\" }\n",
+        out,
+    );
+}
+
+test "token-text-field: escape cases" {
+    // bytes: " \ backspace tab newline formfeed cr 0x01 0x1f DEL  UTF-8 é  lone 0xff
+    const source = "\"\\\x08\t\n\x0c\r\x01\x1f\x7f\xc3\xa9\xff";
+    const toks = [_]Token{
+        .{ .kind = .string, .start = 0, .end = 1, .line = 1, .col = 0 }, // "
+        .{ .kind = .string, .start = 1, .end = 2, .line = 1, .col = 1 }, // backslash
+        .{ .kind = .string, .start = 2, .end = 3, .line = 1, .col = 2 }, // \b
+        .{ .kind = .string, .start = 3, .end = 4, .line = 1, .col = 3 }, // \t
+        .{ .kind = .string, .start = 4, .end = 5, .line = 1, .col = 4 }, // \n
+        .{ .kind = .string, .start = 5, .end = 6, .line = 1, .col = 5 }, // \f
+        .{ .kind = .string, .start = 6, .end = 7, .line = 1, .col = 6 }, // \r
+        .{ .kind = .string, .start = 7, .end = 8, .line = 1, .col = 7 }, // 0x01
+        .{ .kind = .string, .start = 8, .end = 9, .line = 1, .col = 8 }, // 0x1f
+        .{ .kind = .string, .start = 9, .end = 10, .line = 1, .col = 9 }, // DEL
+        .{ .kind = .string, .start = 10, .end = 12, .line = 1, .col = 10 }, // é (2 bytes)
+        .{ .kind = .string, .start = 12, .end = 13, .line = 1, .col = 12 }, // 0xff
+    };
+    const expected_json_text = [_][]const u8{
+        "\\\"",
+        "\\\\",
+        "\\b",
+        "\\t",
+        "\\n",
+        "\\f",
+        "\\r",
+        "\\u0001",
+        "\\u001f",
+        "\x7f",
+        "\xc3\xa9",
+        "\xff",
+    };
+    for (toks, expected_json_text) |tok, want_text| {
+        const one = [_]Token{tok};
+        const out = try serializeTokenToBytes(serializeTokensNdjson, .{ .tokens = &one, .names = null, .text_source = source });
+        defer testing.allocator.free(out);
+        // Raw check (avoids std.json rejecting non-UTF-8 output like lone 0xFF).
+        const needle = try std.fmt.allocPrint(testing.allocator, "\"text\": \"{s}\"", .{want_text});
+        defer testing.allocator.free(needle);
+        try testing.expect(std.mem.indexOf(u8, out, needle) != null);
+    }
+}
+
+// Feature: token-text-field, Property 3: wrapped, jsonl and DirResult agree on the record body after the envelope.
+test "property: token-text-field wrapped jsonl and dir-result records agree byte for byte" {
+    // Quotes, backslashes, control bytes, DEL, UTF-8 and lone high bytes.
+    const source_gen = comptime gen.list(u8, gen.charFrom("ab \"\\\x00\x01\x08\t\n\x0c\r\x1f\x7f\xc3\xa9\xff"), 0, 24);
+    const source_chunk_gen = comptime gen.tuple2([]const u8, u8, source_gen, gen.intRange(u8, 1, 5));
+
+    try minish.check(testing.allocator, source_chunk_gen, struct {
+        fn prop(vals: struct { []const u8, u8 }) !void {
+            const source = vals[0];
+            const chunk: usize = vals[1];
+            const kinds = [_]TokenKind{ .identifier, .string, .comment, .symbol, .newline };
+
+            var toks: std.ArrayList(Token) = .empty;
+            defer toks.deinit(testing.allocator);
+            var pos: usize = 0;
+            while (pos < source.len) : (pos += chunk) {
+                const end = @min(pos + chunk, source.len);
+                try toks.append(testing.allocator, .{ .kind = kinds[toks.items.len % kinds.len], .start = pos, .end = end, .line = 1, .col = pos });
+            }
+            const n = toks.items.len;
+            const stream: json.TokenStream = .{ .tokens = toks.items, .names = null, .text_source = source };
+
+            const jsonl = try serializeTokenToBytes(serializeTokensNdjson, stream);
+            defer testing.allocator.free(jsonl);
+            const wrapped = try serializeTokenToBytes(serializeTokens, stream);
+            defer testing.allocator.free(wrapped);
+            const entries = [_]json.DirResult{
+                .{ .file = "f.t", .grammar = "g.toml", .language = "L", .tokens = stream },
+                .{ .file = "h.t", .grammar = "g2.toml", .language = "M", .tokens = stream },
+            };
+            var dir_nd: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer dir_nd.deinit();
+            try json.serializeDirResultsNdjson(&entries, .{}, &dir_nd.writer);
+
+            // Wrapped form: the --jsonl records, in order, between the array punctuation.
+            var expected_wrapped: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer expected_wrapped.deinit();
+            try expected_wrapped.writer.writeAll("{ \"tokens\": [");
+            var lines = std.mem.splitScalar(u8, jsonl, '\n');
+            for (0..n) |i| {
+                if (i > 0) try expected_wrapped.writer.writeAll(",");
+                try expected_wrapped.writer.writeAll(" ");
+                try expected_wrapped.writer.writeAll(lines.next().?);
+            }
+            if (n > 0) try expected_wrapped.writer.writeAll(" ");
+            try expected_wrapped.writer.writeAll("] }");
+            try testing.expectEqualSlices(u8, expected_wrapped.written(), wrapped);
+            try testing.expectEqualStrings("", lines.next().?);
+            try testing.expect(lines.next() == null);
+
+            // DirResult ndjson: each record is the envelope fields followed by the --jsonl record body.
+            const prefixes = [_][]const u8{
+                "{ \"file\": \"f.t\", \"grammar\": \"g.toml\", \"language\": \"L\",",
+                "{ \"file\": \"h.t\", \"grammar\": \"g2.toml\", \"language\": \"M\",",
+            };
+            var dir_lines = std.mem.splitScalar(u8, dir_nd.written(), '\n');
+            for (prefixes) |prefix| {
+                var jl = std.mem.splitScalar(u8, jsonl, '\n');
+                for (0..n) |_| {
+                    const dline = dir_lines.next().?;
+                    const jline = jl.next().?;
+                    try testing.expect(std.mem.startsWith(u8, dline, prefix));
+                    try testing.expectEqualSlices(u8, jline[1..], dline[prefix.len..]);
+                }
+            }
+            try testing.expectEqualStrings("", dir_lines.next().?);
+            try testing.expect(dir_lines.next() == null);
+        }
+    }.prop, .{ .num_runs = 100 });
 }

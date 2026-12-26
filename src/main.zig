@@ -180,18 +180,19 @@ fn runEvents(cfg: EventConfig) !void {
     const inputs = try pipeline.loadInputs(io, allocator, parsed, policy);
     const preset = pipeline.loadBuiltinPreset(allocator);
     const framing = output.framingOf(parsed);
+    const text_source: ?[]const u8 = if (parsed.flags.token_text) inputs.source else null;
     // Names-only with several grammars is rejected after the first payload is
     // built, so a bad selector is still reported first (error precedence).
     if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
         pipeline.rejectFlagsWithoutGrammar(parsed, inputs.grammars.len);
         // No grammar applies: default-profile token output.
         const tokens = try tv.tokenize(inputs.source, &preset.vocabulary, null, preset.comments, allocator, null);
-        if (!parsed.flags.tokens) return output.write(stdout, .{ .tokens = .{ .list = tokens, .names = null } }, framing);
+        if (!parsed.flags.tokens) return output.write(stdout, .{ .tokens = .{ .tokens = tokens, .names = null, .text_source = null } }, framing);
         // --tokens: the same --node filter as under a grammar, on built-in names.
         const names = try allocator.alloc([]const u8, tokens.len);
         for (tokens, 0..) |tok, i| names[i] = tokenizer.tokenKindName(tok.kind);
         const chosen = try selectTokens(allocator, tokens, names, parsed.node_filter);
-        return output.write(stdout, .{ .tokens = .{ .list = chosen.tokens, .names = null } }, framing);
+        return output.write(stdout, .{ .tokens = .{ .tokens = chosen.tokens, .names = null, .text_source = text_source } }, framing);
     }
     if (parsed.flags.tokens) {
         // --tokens: one token stream per grammar, names resolved in the grammar
@@ -205,9 +206,7 @@ fn runEvents(cfg: EventConfig) !void {
                 .file = parsed.target_path,
                 .grammar = lg.name,
                 .language = lg.grammar.language,
-                .tokens_mode = true,
-                .tokens = chosen.tokens,
-                .token_names = chosen.names,
+                .tokens = .{ .tokens = chosen.tokens, .names = chosen.names, .text_source = text_source },
             });
         }
         return output.write(stdout, output.forTokens(token_results.items, output.serializeOptsOf(parsed)), framing);

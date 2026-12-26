@@ -106,7 +106,7 @@ test "visibility: the rule is the kind and the forbid list, in one function" {
         try testing.expectEqual(expected, comptime render.visibleFlags(spec).len);
     }
     // Every row of `parse` except the version row is visible; `parse-dir` loses the rejected `-g`, `--names-only` and `--tokens`.
-    try testing.expectEqual(@as(usize, 11), comptime render.visibleFlags(commandNamed("parse")).len);
+    try testing.expectEqual(@as(usize, 12), comptime render.visibleFlags(commandNamed("parse")).len);
     try testing.expectEqual(@as(usize, 8), comptime render.visibleFlags(commandNamed("parse-dir")).len);
 }
 
@@ -287,7 +287,7 @@ test "Markdown table: header, escaping and one line per row" {
     try testing.expect(std.mem.indexOf(u8, md, "| `<file\\|->` | Source file path, or '-' to read from standard input |\n") != null);
     try testing.expect(std.mem.indexOf(u8, md, "| `-g, --grammar <path>` | ") != null);
     try testing.expect(std.mem.indexOf(u8, md, "| `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |\n") != null);
-    try testing.expectEqual(@as(usize, 2 + 1 + 11), std.mem.count(u8, md, "\n"));
+    try testing.expectEqual(@as(usize, 2 + 1 + 12), std.mem.count(u8, md, "\n"));
     const query = comptime render.renderMarkdown(commandNamed("query"));
     try testing.expect(std.mem.indexOf(u8, query, "| `<selector>` | e.g. 'function', 'function[name=\"foo\"]', '*[confidence>0.8]' |\n") != null);
 }

@@ -1,34 +1,57 @@
 const json_escape = @import("json_escape.zig");
 const query_evaluator = @import("../query/evaluator.zig");
+const std = @import("std");
 const tokenizer = @import("../parser/tokenizer.zig");
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 
+/// One token stream: the tokens of one source for one grammar, their resolved
+/// type names, and, when the caller asked for token text, the source the tokens
+/// index into. Every framing reads a stream through `writeTokenObject`.
+pub const TokenStream = struct {
+    tokens: []const Token,
+    /// The already-resolved type name of each token (the grammar layer's
+    /// `tokenTypeName`); null falls back to the built-in kind name.
+    names: ?[]const []const u8 = null,
+    /// The source `tokens` were produced from. Non-null turns the `"text"` field on.
+    text_source: ?[]const u8 = null,
+
+    pub fn nameAt(self: TokenStream, i: usize) ?[]const u8 {
+        return if (self.names) |n| n[i] else null;
+    }
+    /// `source[start..end]` of token `i`, or null when text is off.
+    pub fn textAt(self: TokenStream, i: usize) ?[]const u8 {
+        const source = self.text_source orelse return null;
+        const tok = self.tokens[i];
+        std.debug.assert(tok.start <= tok.end and tok.end <= source.len);
+        return source[tok.start..tok.end];
+    }
+};
+
 /// Serializes a token array to JSON format and writes to the provided writer.
 /// Format: { "tokens": [ { "type": "...", "start": N, "end": N, "line": N }, ... ] }
-/// `names` holds the already-resolved type name of each token (the grammar's
-/// declared kind name); null falls back to the built-in kind name.
-pub fn serializeTokens(tokens: []const Token, names: ?[]const []const u8, writer: anytype) !void {
+pub fn serializeTokens(stream: TokenStream, writer: anytype) !void {
     try writer.writeAll("{ \"tokens\": [");
-    try writeTokenArray(tokens, names, writer);
+    try writeTokenArray(stream, writer);
     try writer.writeAll("] }");
 }
 
 /// The `"tokens": [ ... ]` array body without the wrapper: leading/trailing
 /// spaces and commas, exactly as the wrapped framing writes them.
-fn writeTokenArray(tokens: []const Token, names: ?[]const []const u8, writer: anytype) !void {
-    for (tokens, 0..) |tok, i| {
+fn writeTokenArray(stream: TokenStream, writer: anytype) !void {
+    for (0..stream.tokens.len) |i| {
         if (i > 0) try writer.writeAll(",");
         try writer.writeAll(" ");
-        try writeTokenObject(tok, if (names) |n| n[i] else null, null, writer);
+        try writeTokenObject(stream, i, null, writer);
     }
-    if (tokens.len > 0) try writer.writeAll(" ");
+    if (stream.tokens.len > 0) try writer.writeAll(" ");
 }
 
 /// Writes ONE raw token object: `{ "type": ..., "start": N, "end": N,
 /// "line": N, "col": N }`. No surrounding array spaces, no comma. Single
 /// source of token-object bytes (shared by the wrapped and NDJSON framings).
-fn writeTokenObject(tok: Token, name: ?[]const u8, envelope: ?Envelope, writer: anytype) !void {
+fn writeTokenObject(stream: TokenStream, i: usize, envelope: ?Envelope, writer: anytype) !void {
+    const tok = stream.tokens[i];
     try writer.writeAll("{");
     if (envelope) |env| {
         try writer.writeAll(" ");
@@ -36,7 +59,7 @@ fn writeTokenObject(tok: Token, name: ?[]const u8, envelope: ?Envelope, writer: 
         try writer.writeAll(",");
     }
     try writer.writeAll(" \"type\": ");
-    try writeJsonString(writer, name orelse tokenizer.tokenKindName(tok.kind));
+    try writeJsonString(writer, stream.nameAt(i) orelse tokenizer.tokenKindName(tok.kind));
     try writer.writeAll(", \"start\": ");
     try writer.print("{d}", .{tok.start});
     try writer.writeAll(", \"end\": ");
@@ -45,6 +68,10 @@ fn writeTokenObject(tok: Token, name: ?[]const u8, envelope: ?Envelope, writer: 
     try writer.print("{d}", .{tok.line});
     try writer.writeAll(", \"col\": ");
     try writer.print("{d}", .{tok.col});
+    if (stream.textAt(i)) |text| {
+        try writer.writeAll(", \"text\": ");
+        try writeJsonString(writer, text);
+    }
     try writer.writeAll(" }");
 }
 /// Writes `s` as a complete JSON string: opening quote, escaped body, closing
@@ -258,10 +285,8 @@ pub const DirResult = struct {
     /// The grammar's `[language] name`, when it declares one.
     language: ?[]const u8 = null,
     events: []const StructuralEvent = &.{},
-    /// True when the entry carries `tokens` instead of `events`.
-    tokens_mode: bool = false,
-    tokens: []const Token = &.{},
-    token_names: ?[]const []const u8 = null,
+    /// Non-null when the entry carries a token stream instead of `events`.
+    tokens: ?TokenStream = null,
 };
 
 /// Serializes parse-dir results as a JSON array of `{file, grammar, events}`
@@ -272,9 +297,9 @@ pub fn serializeDirResults(entries: []const DirResult, opts: SerializeOpts, writ
         if (i > 0) try writer.writeAll(",");
         try writer.writeAll(" { ");
         try writeEnvelopeFields(writer, entry.file, entry.grammar, entry.language);
-        if (entry.tokens_mode) {
+        if (entry.tokens) |stream| {
             try writer.writeAll(", \"tokens\": [");
-            try writeTokenArray(entry.tokens, entry.token_names, writer);
+            try writeTokenArray(stream, writer);
             try writer.writeAll("] }");
         } else {
             try writer.writeAll(", \"events\": [");
@@ -303,9 +328,9 @@ pub fn serializeEventsNdjson(events_list: []const StructuralEvent, opts: Seriali
 
 /// Raw-token NDJSON: one line per token, `writeTokenObject` + "\n". Zero
 /// tokens → zero bytes.
-pub fn serializeTokensNdjson(tokens: []const Token, names: ?[]const []const u8, writer: anytype) !void {
-    for (tokens, 0..) |tok, i| {
-        try writeTokenObject(tok, if (names) |n| n[i] else null, null, writer);
+pub fn serializeTokensNdjson(stream: TokenStream, writer: anytype) !void {
+    for (0..stream.tokens.len) |i| {
+        try writeTokenObject(stream, i, null, writer);
         try writer.writeAll("\n");
     }
 }
@@ -318,9 +343,9 @@ pub fn serializeTokensNdjson(tokens: []const Token, names: ?[]const []const u8, 
 /// Wrapped_Form DirResult array order (R2.4, R2.5).
 pub fn serializeDirResultsNdjson(entries: []const DirResult, opts: SerializeOpts, writer: anytype) !void {
     for (entries) |entry| {
-        if (entry.tokens_mode) {
-            for (entry.tokens, 0..) |tok, i| {
-                try writeTokenObject(tok, if (entry.token_names) |n| n[i] else null, .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language }, writer);
+        if (entry.tokens) |stream| {
+            for (0..stream.tokens.len) |i| {
+                try writeTokenObject(stream, i, .{ .file = entry.file, .grammar = entry.grammar, .language = entry.language }, writer);
                 try writer.writeAll("\n");
             }
         } else {

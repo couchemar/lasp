@@ -29,6 +29,7 @@ pub const Flags = struct {
     names_only: bool = false,
     provenance: bool = false,
     tokens: bool = false,
+    token_text: bool = false,
     jsonl: bool = false,
     alternatives: bool = false,
     resemble: bool = false,
@@ -123,6 +124,8 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.TokensWithResemble => "--tokens and --resemble are mutually exclusive",
         error.TokensWithProvenance => "--tokens and --provenance are mutually exclusive",
         error.TokensOnParseDir => "--tokens is only supported on parse",
+        error.TokenTextWithoutTokens => "--token-text requires --tokens",
+        error.TokenTextOnParseDir => "--token-text is only supported on parse",
         error.FieldOrFormatOnNonOutputCommand => "--field/--format is only supported on parse, parse-dir, query, and enclosing commands",
         error.InvalidTemplate => "invalid --format template",
         error.OutOfMemory => "out of memory",
@@ -243,6 +246,7 @@ fn setBoolSlot(out: *ParsedArgs, slot: BoolSlot, value: bool) void {
         .resemble => out.flags.resemble = value,
         .provenance => out.flags.provenance = value,
         .tokens => out.flags.tokens = value,
+        .token_text => out.flags.token_text = value,
         .evidence => out.flags.evidence = value,
         .list_all => out.flags.list_all = value,
         // Derived from the string slots; never stored (see `slotEnabled`).
@@ -258,6 +262,7 @@ fn slotEnabled(out: *const ParsedArgs, slot: BoolSlot) bool {
         .resemble => out.flags.resemble,
         .provenance => out.flags.provenance,
         .tokens => out.flags.tokens,
+        .token_text => out.flags.token_text,
         .evidence => out.flags.evidence,
         .list_all => out.flags.list_all,
         .has_field => out.field_name != null,
@@ -413,6 +418,9 @@ pub fn parseArgsAlloc(
     }
     for (spec.forbids) |f| {
         if (slotEnabled(&parsed, f.slot)) return f.err;
+    }
+    for (spec.requires) |r| {
+        if (slotEnabled(&parsed, r.slot) and !slotEnabled(&parsed, r.needs)) return r.err;
     }
     return parsed;
 }

@@ -408,7 +408,7 @@ Input: `a() -> 2.` / `b() -> ok.` / `c() -> 1.5.` / `d() -> ok.`
 **Why it matters**: any grammar using `terminator = "."` or a range operator on the Preset mis-sizes extents without an error. Severity: high for Erlang-style terminators.
 **Open choices**: (a) change the Preset so `.` needs digits after it (a Preset-file change, regenerated into the printed block of `docs/grammar-dsl.md`; `2.` and `2.f` C-style literals then tokenize as `2` plus `.`); (b) leave the Preset and document the trap in the extent terminator section and the Erlang recipe; (c) keep one Preset and add a second shipped profile. Any change to the Preset changes tokenization of every grammar without `[tokens]`; the linear-scan counter test must still pass.
 
-### `--tokens` has no directory form, no text field, and two rejection messages
+### `--tokens` has no directory form and two rejection messages
 **Type**: missing feature (documented rejection) plus ergonomics.
 **Problem**: a token stream exists only for a single file.
 ```
@@ -417,10 +417,9 @@ lasp parse src --grammar-dir grammars --tokens --jsonl       # error: failed to 
 lasp query function src --grammar-dir grammars --tokens      # error: unrecognized flag                    (exit 1)
 ```
 - **Directory tokens.** A caller who wants tokens for a tree runs one process per file and joins the output itself. Directory event output already frames each record with `file`, `grammar` and `language`, and a single-file `--tokens` run with several grammars already prints token records in that framing.
-- **Token text (opt-in).** Token records carry `type`, `start`, `end`, `line`, `col` and no text, so a consumer re-reads the file by byte offsets.
 - **Two messages.** `parse-dir --tokens` says `--tokens is only supported on parse`; `query` and `enclosing` say `unrecognized flag` (both documented in `AGENT_USAGE.md`).
-**Why it matters**: tokens are the input of any external grammar-authoring or analysis script. Severity: medium for directory tokens, low for the other two.
-**Open choices**: directory `--tokens` alone, or also events and tokens in one run (a new output mode); one record per grammar when several grammars match a file; the flag name for token text, and whether stdin needs it; whether `query` and `enclosing` adopt the `parse-dir` message (changes documented wording and scenarios) or stay as documented.
+**Why it matters**: tokens are the input of any external grammar-authoring or analysis script. Severity: medium for directory tokens, low for the message mismatch.
+**Open choices**: directory `--tokens` alone, or also events and tokens in one run (a new output mode); one record per grammar when several grammars match a file; whether `query` and `enclosing` adopt the `parse-dir` message (changes documented wording and scenarios) or stay as documented.
 
 
 ## Follow-ups from the grammar syntax redesign (unspecced)
@@ -467,18 +466,18 @@ Candidates raised while specifying the new grammar syntax from the semantic mode
 **Why it matters**: `reachable.sh` roots would silently differ from what `lasp parse` reports as declarations.
 **Open choices**: leave as is; add a test that parses a shared corpus with both grammars and compares the set of declaration start offsets; derive the tool's starts from the shipped events (needs a `comptime` event in `zig.toml`, which the fixture emits as `toplevel_comptime`).
 ### Field reads are invisible, so the absence of a reader cannot be shown
-**Type**: missing feature (query coverage); related to the `--tokens` text item above.
-**Problem**: a field access such as `row.merge` is not a `call`, and no shipped pattern emits an event for it. `lasp query 'call[callee="merge"]' src --grammar-dir examples/grammars` therefore cannot prove that nothing reads a field. The token stream cannot answer it either, because `--tokens` records carry no text. Checking a claim like "no production code reads the schema `merge` column" falls back to text search.
+**Type**: missing feature (query coverage).
+**Problem**: a field access such as `row.merge` is not a `call`, and no shipped pattern emits an event for it. `lasp query 'call[callee="merge"]' src --grammar-dir examples/grammars` therefore cannot prove that nothing reads a field. `parse --tokens --token-text` can expose token text, so a consumer can try a token-text search for the name, but there is still no field-access event. Checking a claim like "no production code reads the schema `merge` column" still falls back to text search or an ad hoc token-text filter.
 **Why it matters**: "who reads this field" is the blast-radius question before changing a struct, and the dead-code and reachability reports share the same blind spot for fields. Severity: medium.
-**Open choices**: a field-access event in `zig.toml` (`$base:identifier`, `.`, `$field:identifier` not followed by `(`) versus a general token-text query; how to tell a field read from a method call or an enum literal (`.name`) with token patterns alone; whether the opt-in token `text` field from the `--tokens` item is enough (a token search for the name), which would make a grammar pattern unnecessary for this use.
+**Open choices**: a field-access event in `zig.toml` (`$base:identifier`, `.`, `$field:identifier` not followed by `(`) versus a token-text query; how to tell a field read from a method call or an enum literal (`.name`) with token patterns alone; try the shipped opt-in token `text` field (`--token-text`) on real cases to see whether it is enough, or whether a grammar pattern is still needed.
 ### No file-level event to attach a `//!` comment run to
-**Type**: DSL gap (dogfooding); related to the `--tokens` text item above.
-**Problem**: `[[patterns.leading_comment]]` attaches a comment run to the event of the pattern that matches below it. A run of `//!` lines at the top of a Zig file belongs to the file, and no pattern matches "the file". So no grammar can report a file's module doc as a field of an event. `tools/models.sh` finds the `@alloy_model` and `@quint_model` markers on `//!` lines through `parse --tokens --node module_doc`, then slices the source at the token offsets, because token records carry no text. `tools/public_api.sh` does the same for module headers.
+**Type**: DSL gap (dogfooding).
+**Problem**: `[[patterns.leading_comment]]` attaches a comment run to the event of the pattern that matches below it. A run of `//!` lines at the top of a Zig file belongs to the file, and no pattern matches "the file". So no grammar can report a file's module doc as a field of an event. `tools/models.sh` finds the `@alloy_model` and `@quint_model` markers on `//!` lines through `parse --tokens --node module_doc`, then slices the source at the token offsets. `tools/public_api.sh` does the same for module headers. `parse --tokens --token-text` now carries the token text, so those readers can be tried without source slicing, but there is still no file-level event to attach a comment run to.
 **Why it matters**: file-level facts written as comments (ownership markers, module summaries, license headers) need a second reader outside LASP, against the "use LASP" rule in `AGENTS.md`. Severity: low.
 **Open choices**:
 - a built-in file event (one per input, start 0, end = source length) that `leading_comment` and patterns can attach to, against keeping events strictly pattern-made;
 - a pattern anchor for "start of input" (a `position` value), so a grammar can declare the file event itself;
-- whether the opt-in token `text` field alone is enough for these readers (no attachment, only text).
+- try the shipped opt-in token `text` field (`--token-text`) for these readers (no attachment, only text) and see whether a file-level event is still needed.
 ### A leading comment run is one kind, so two kinds above one declaration cannot both attach
 **Type**: DSL gap (dogfooding).
 **Problem**: a `[[patterns.leading_comment]]` table takes one `kind`, and the run must end on the line directly above the match. If a grammar gives special doc lines their own comment kind (for example `/// @alloy_model ...` markers among ordinary `///` doc lines), the two kinds split the run. Then only the kind directly above the declaration attaches, and the other run is lost: either the marker field or the `doc` field disappears. `tools/models.sh` therefore reads the whole `doc` field and picks the marker lines out in Python.

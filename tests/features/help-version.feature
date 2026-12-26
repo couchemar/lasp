@@ -92,6 +92,7 @@ Feature: help and usage output
             --resemble           Annotate alternatives with grammar-projected token resemblance (needs a grammar)
             --provenance         Emit the pattern index as "pattern": N in JSON (needs a grammar)
             --tokens             Print the grammar's token stream instead of events
+            --token-text         With --tokens, add each token's source bytes as "text"
 
       Global flags:
         -V, --version  Print the version and exit
@@ -186,6 +187,7 @@ Feature: help and usage output
             --resemble           Annotate alternatives with grammar-projected token resemblance (needs a grammar)
             --provenance         Emit the pattern index as "pattern": N in JSON (needs a grammar)
             --tokens             Print the grammar's token stream instead of events
+            --token-text         With --tokens, add each token's source bytes as "text"
 
       Global flags:
         -V, --version  Print the version and exit

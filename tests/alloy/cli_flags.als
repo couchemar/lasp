@@ -1,17 +1,18 @@
 // Alloy 6 model of LASP's CLI flag tables: which flags each command accepts,
-// the conflicts, forbidden slots and rejected flags that turn a flag set into
-// a usage error, the order in which those checks run, and which flags a
-// command's help renders.
+// the conflicts, forbidden slots, required slots and rejected flags that turn a
+// flag set into a usage error, the order in which those checks run, and which
+// flags a command's help renders.
 //
-// The tables (FlagSpecs, Conflict, ForbidSpec, RejectFlag)
+// The tables (FlagSpecs, Conflict, ForbidSpec, Require, RejectFlag)
 // are constant relations written out row by row, so the solver gets them as
 // fixed values and only searches over invocations (`Inv`).
 //
-// Two ideas are modeled:
+// Three ideas are modeled:
 //  - Error precedence. Each usage error comes from one kind of check (Chk*).
 //    Every check kind runs in one phase (P*), and the phases are totally ordered.
 //    The documented order (an unknown first token before help, help before every
-//    other check, the flag scan before conflicts, conflicts before forbids) is
+//    other check, the flag scan before conflicts, conflicts before forbids,
+//    forbids before requires, requires before context checks) is
 //    stated once as `docBefore`. The
 //    implemented mapping from check kind to phase is `implPhase`; a Mutant
 //    replaces it with a wrong mapping and the same property must fail.
@@ -23,8 +24,8 @@
 //    output, line output, token output, each with or without a grammar). A flag
 //    a command accepts in a context must change the output there (`EffectCtx`);
 //    otherwise some check refuses it in that context: a reject row, a forbid, a
-//    conflict, or a context check (`ContextReject`, which runs after the target
-//    is read and the grammars are loaded).
+//    conflict, a missing required slot, or a context check (`ContextReject`,
+//    which runs after the target is read and the grammars are loaded).
 //
 // Limits: the flag scan reports the first offending argument, so an
 // unrecognized flag and a rejected flag tie inside the scan phase; argument
@@ -43,16 +44,17 @@
 module lasp/cli_flags
 open util/ordering[Phase] as phases
 enum Command { CParse, CParseDir, CQuery, CEnclosing, CCalibrate, CRegions }
-enum Flag { FGrammar, FGrammarDir, FNode, FNamesOnly, FJsonl, FField, FFormat, FAlternatives, FResemble, FProvenance, FTokens, FAll, FOutput, FWeights, FParam, FEvidence }
+enum Flag { FGrammar, FGrammarDir, FNode, FNamesOnly, FJsonl, FField, FFormat, FAlternatives, FResemble, FProvenance, FTokens, FTokenText, FAll, FOutput, FWeights, FParam, FEvidence }
 // The boolean slot a flag sets while arguments are scanned.
-enum Slot { SNamesOnly, SJsonl, SAlternatives, SResemble, SListAll, SHasField, SHasFormat, SHasGrammarFile, SHasGrammarDir, SProvenance, STokens, SEvidence }
+enum Slot { SNamesOnly, SJsonl, SAlternatives, SResemble, SListAll, SHasField, SHasFormat, SHasGrammarFile, SHasGrammarDir, SProvenance, STokens, STokenText, SEvidence }
 // KReject: the flag is a known spelling that the command refuses outright.
 enum Kind { KValue, KBool, KReject }
 enum Err {
   JsonlWithNamesOnly, FieldAndFormatConflict, FieldOrFormatWithNamesOnly, FieldOrFormatWithJsonl,
   GrammarAndGrammarDir, ProvenanceWithLineOutput, TokensWithNamesOnly, TokensWithField,
   TokensWithFormat, TokensWithAlternatives, TokensWithResemble, TokensWithProvenance,
-  NamesOnlyOnParseDir, TokensOnParseDir, AlternativesOnQuery, ResembleOnQuery,
+  NamesOnlyOnParseDir, TokensOnParseDir, TokenTextWithoutTokens, TokenTextOnParseDir,
+  AlternativesOnQuery, ResembleOnQuery,
   GrammarOnParseDir, AlternativesWithLineOutput, ResembleWithLineOutput
 }
 // The context an invocation runs in. Line output is split by the flag that asks for it.
@@ -61,8 +63,8 @@ enum Ctx { CxJson, CxNames, CxField, CxFormat, CxTokens, CxRaw, CxRawTokens }
 // PContext: checks that need the loaded target and grammars, so they run after every argument check.
 // PCommand: the first token must be a command, a help flag or a version flag (an unknown
 // token or a leading non-command flag is the error); it runs before help.
-enum Phase { PCommand, PHelp, PPositional, PScan, PConflict, PForbid, PContext }
-enum CheckKind { ChkCommand, ChkHelp, ChkPositional, ChkUnrecognized, ChkReject, ChkConflict, ChkForbid, ChkContext }
+enum Phase { PCommand, PHelp, PPositional, PScan, PConflict, PForbid, PRequire, PContext }
+enum CheckKind { ChkCommand, ChkHelp, ChkPositional, ChkUnrecognized, ChkReject, ChkConflict, ChkForbid, ChkRequire, ChkContext }
 abstract sig Bool {}
 one sig True, False extends Bool {}
 // One command-line invocation, reduced to the facts the checks read: the
@@ -102,15 +104,15 @@ fun lineCtx: set Ctx { CxNames + CxField + CxFormat }
 fun setsSlot: Flag -> Slot {
   FGrammar->SHasGrammarFile + FGrammarDir->SHasGrammarDir + FNamesOnly->SNamesOnly +
   FJsonl->SJsonl + FField->SHasField + FFormat->SHasFormat + FAlternatives->SAlternatives +
-  FResemble->SResemble + FProvenance->SProvenance + FTokens->STokens + FAll->SListAll +
-  FEvidence->SEvidence
+  FResemble->SResemble + FProvenance->SProvenance + FTokens->STokens + FTokenText->STokenText +
+  FAll->SListAll + FEvidence->SEvidence
 }
 // ---- the flag-spec tables ----
 // `parse_flag_specs`: `parse` and `parse-dir` share one table.
 fun parseFlagSpecs: Flag -> Kind {
   FGrammar->KValue + FGrammarDir->KValue + FNode->KValue + FNamesOnly->KBool + FJsonl->KBool +
   FField->KValue + FFormat->KValue + FAlternatives->KBool + FResemble->KBool +
-  FProvenance->KBool + FTokens->KBool
+  FProvenance->KBool + FTokens->KBool + FTokenText->KBool
 }
 // `parse-dir` reads its grammars from `--grammar-dir` only, so `-g` is a reject row there.
 fun parseDirFlagSpecs: Flag -> Kind {
@@ -165,7 +167,11 @@ fun Conflict: Command -> Slot -> Slot -> Err {
 }
 // Command -> Slot -> Err: a slot the command does not accept; checked after the conflicts.
 fun ForbidSpec: Command -> Slot -> Err {
-  CParseDir->(SNamesOnly->NamesOnlyOnParseDir + STokens->TokensOnParseDir)
+  CParseDir->(SNamesOnly->NamesOnlyOnParseDir + STokens->TokensOnParseDir + STokenText->TokenTextOnParseDir)
+}
+// Command -> Slot -> Slot -> Err: a slot that is accepted only together with another; checked after forbids.
+fun Require: Command -> Slot -> Slot -> Err {
+  CParse->(STokenText->STokens->TokenTextWithoutTokens)
 }
 // Command -> Flag -> Err: a flag spelling the command rejects during the scan.
 fun RejectFlag: Command -> Flag -> Err {
@@ -198,7 +204,8 @@ fun EffectCtx: Command -> Flag -> Ctx {
     FNamesOnly->CxNames + FField->CxField + FFormat->CxFormat +
     FJsonl->(CxJson + CxTokens + CxRaw + CxRawTokens) +
     (FAlternatives + FResemble + FProvenance)->CxJson +
-    FTokens->(CxTokens + CxRawTokens)) +
+    FTokens->(CxTokens + CxRawTokens) +
+    FTokenText->(CxTokens + CxRawTokens)) +
   CParseDir->((FGrammarDir + FNode)->(CxJson + lineCtx) +
     FField->CxField + FFormat->CxFormat + FNamesOnly->CxNames +
     FJsonl->(CxJson + CxRaw) + (FAlternatives + FResemble + FProvenance)->CxJson) +
@@ -218,7 +225,8 @@ fun acceptedIn[specs: Command -> Flag -> Kind, cr: Command -> Flag -> Ctx,
       x in c.ReachableCtx and x not in f.impossibleCtx and
       some (c.specs[f] - KReject) and no (f.setsSlot & c.ForbidSpec.Err) and
       x not in c.cr[f] and
-      no s: x.ctxSlot | some c.conf[f.setsSlot][s] or some c.conf[s][f.setsSlot]
+      (no s: x.ctxSlot | some c.conf[f.setsSlot][s] or some c.conf[s][f.setsSlot]) and
+      (all b: Slot | some c.Require[f.setsSlot][b] implies b in x.ctxSlot)
   }
 }
 pred noIgnoredFlags[specs: Command -> Flag -> Kind, cr: Command -> Flag -> Ctx,
@@ -240,6 +248,7 @@ fun firing[i: Inv]: set CheckKind {
       (k = ChkReject and some (i.given & i.cmd.RejectFlag.Err)) or
       (k = ChkConflict and (some a, b: enabled[i] | some i.cmd.Conflict[a][b])) or
       (k = ChkForbid and some (enabled[i] & i.cmd.ForbidSpec.Err)) or
+      (k = ChkRequire and (some a: enabled[i] | some b: Slot | b not in enabled[i] and some i.cmd.Require[a][b])) or
       (k = ChkContext and (some f: i.given | ctxOf[i] in i.cmd.ContextReject[f]))
   }
 }
@@ -250,14 +259,15 @@ fun reportedChecks[i: Inv, ph: CheckKind -> Phase]: set CheckKind {
 // The phase in which each check kind runs.
 fun implPhase: CheckKind -> Phase {
   ChkCommand->PCommand + ChkHelp->PHelp + ChkPositional->PPositional + ChkUnrecognized->PScan + ChkReject->PScan +
-  ChkConflict->PConflict + ChkForbid->PForbid + ChkContext->PContext
+  ChkConflict->PConflict + ChkForbid->PForbid + ChkRequire->PRequire + ChkContext->PContext
 }
 // The documented order: the command-token check first; help before every other check;
 // the flag scan (unrecognized and rejected flags, which tie) before conflicts; conflicts
-// before forbids.
+// before forbids; forbids before requires; requires before context checks.
 fun docBefore: CheckKind -> CheckKind {
   ChkCommand->(CheckKind - ChkCommand) + ChkHelp->(CheckKind - ChkCommand - ChkHelp) + (ChkUnrecognized + ChkReject)->(ChkConflict + ChkForbid) +
-  ChkConflict->ChkForbid + (ChkUnrecognized + ChkReject + ChkConflict + ChkForbid)->ChkContext
+  ChkConflict->ChkForbid + ChkForbid->ChkRequire + (ChkUnrecognized + ChkReject + ChkConflict)->ChkRequire +
+  (ChkUnrecognized + ChkReject + ChkConflict + ChkForbid + ChkRequire)->ChkContext
 }
 // When two checks fire and one is documented to run first, the later one is never reported.
 pred precedenceFollowsDocs[ph: CheckKind -> Phase] {
@@ -302,6 +312,16 @@ assert MutantHelpBeforeCommandCheck {
 assert MutantConflictsAndForbidsMerged {
   errorIsDeterministic[implPhase ++ (ChkForbid->PConflict)]
 }
+// Mutant: requires are checked in the context phase (merged with context checks).
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (requires run after forbids and before context checks)
+assert MutantRequireMergedWithContext {
+  precedenceFollowsDocs[implPhase ++ (ChkRequire->PContext)]
+}
+// Mutant: requires are checked before conflicts.
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (requires run after conflicts and forbids)
+assert MutantRequireBeforeConflict {
+  precedenceFollowsDocs[implPhase ++ (ChkRequire->PConflict)]
+}
 // Mutant: forbids become reject rows, checked during the scan (the merge the rule warns
 // about): `parse-dir d --names-only --bogus` then reports two errors at once.
 // Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (`--names-only --bogus` must give UnrecognizedFlag)
@@ -317,17 +337,22 @@ assert MutantRejectAndForbidMerged {
 }
 // ---- the tables ----
 // Each error belongs to exactly one kind of check, so the phase of an error is never ambiguous.
-// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (two kinds of "not allowed here" stay separate)
+// Source: docs/architecture-cli.md ForbidSpec and FlagKind.reject rule (reject, forbids and requires are separate check kinds)
 assert ErrorsBelongToOneCheckKind {
   no (Command.Conflict[Slot][Slot] & Command.ForbidSpec[Slot])
   no (Command.Conflict[Slot][Slot] & Command.RejectFlag[Flag])
   no (Command.ForbidSpec[Slot] & Command.RejectFlag[Flag])
+  no (Command.Require[Slot][Slot] & Command.Conflict[Slot][Slot])
+  no (Command.Require[Slot][Slot] & Command.ForbidSpec[Slot])
+  no (Command.Require[Slot][Slot] & Command.RejectFlag[Flag])
 }
-// A forbid or conflict is reachable only when the command accepts flags that set its
-// slots; a flag the command does not accept is an unrecognized flag instead.
+// A forbid, conflict or require row is reachable only when the command accepts
+// flags that set its slots; a flag the command does not accept is an unrecognized flag instead.
 pred forbidsAndConflictsLive[specs: Command -> Flag -> Kind] {
   all c: Command, s: c.ForbidSpec.Err | some f: Flag | some (c.specs[f] - KReject) and f.setsSlot = s
   all c: Command, a, b: Slot | some c.Conflict[a][b] implies
+    (all s: a + b | some f: Flag | some (c.specs[f] - KReject) and f.setsSlot = s)
+  all c: Command, a, b: Slot | some c.Require[a][b] implies
     (all s: a + b | some f: Flag | some (c.specs[f] - KReject) and f.setsSlot = s)
 }
 // Source: tests/features/cli-errors.feature "tokens on parse-dir is rejected" and "tokens on query is an unrecognized flag" (a forbidden flag is accepted by the command, an absent flag is unrecognized)
@@ -490,6 +515,18 @@ pred witnessParseDirGrammarFileReportsRejectBeforeForbid {
     reportedChecks[i, implPhase] = ChkReject
   }
 }
+// Source: AGENT_USAGE.md "Token output under a grammar" (Conflicts bullet: --token-text requires --tokens)
+pred witnessParseTokenTextWithoutTokensReportsRequire {
+  some i: Inv | {
+    i.cmd = CParse
+    i.given = FTokenText
+    i.help = False
+    i.badCommand = False
+    i.missingPos = False
+    i.bogus = False
+    reportedChecks[i, implPhase] = ChkRequire
+  }
+}
 check NoFlagAcceptedWithoutEffect for 1 Inv
 check MutantParseDirGrammarFileAcceptedAgain for 1 Inv
 check MutantNamesOnlyWithoutGrammarAllowed for 1 Inv
@@ -497,6 +534,7 @@ check MutantAlternativesWithLineOutputAllowed for 1 Inv
 check MutantContextCheckedDuringScan for 3 Inv
 run witnessParseNamesOnlyWithoutGrammarReportsContext for 1 Inv
 run witnessParseDirGrammarFileReportsRejectBeforeForbid for 1 Inv
+run witnessParseTokenTextWithoutTokensReportsRequire for 1 Inv
 check DocumentedErrorPrecedence for 3 Inv
 check ErrorPhasesAreDisjoint for 3 Inv
 check MutantForbidsBeforeConflicts for 3 Inv
@@ -505,6 +543,8 @@ check MutantHelpAfterPositionals for 3 Inv
 check MutantHelpBeforeCommandCheck for 3 Inv
 run witnessUnknownCommandWithHelpReportsCommand for 1 Inv
 check MutantConflictsAndForbidsMerged for 3 Inv
+check MutantRequireMergedWithContext for 3 Inv
+check MutantRequireBeforeConflict for 3 Inv
 check MutantForbidsCheckedDuringScan for 3 Inv
 check MutantRejectAndForbidMerged for 3 Inv
 check ErrorsBelongToOneCheckKind for 1 Inv

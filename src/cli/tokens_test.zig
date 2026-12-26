@@ -117,7 +117,7 @@ test "property: every printed type is the declared kind name of the token's kind
             const names = try pipeline.tokenNames(alloc, lg, toks);
 
             var out: std.Io.Writer.Allocating = .init(alloc);
-            try json.serializeTokensNdjson(toks, names, &out.writer);
+            try json.serializeTokensNdjson(.{ .tokens = toks, .names = names }, &out.writer);
             var lines = std.mem.splitScalar(u8, out.written(), '\n');
             const kinds = g.tokens.kinds;
             for (toks) |tok| {
@@ -253,9 +253,7 @@ test "serializeDirResults and NDJSON in tokens mode carry the envelope and resol
         .file = "f.t",
         .grammar = "g.toml",
         .language = "L",
-        .tokens_mode = true,
-        .tokens = &toks,
-        .token_names = &names,
+        .tokens = .{ .tokens = &toks, .names = &names },
     }};
     var wrapped: std.Io.Writer.Allocating = .init(testing.allocator);
     defer wrapped.deinit();
@@ -271,4 +269,62 @@ test "serializeDirResults and NDJSON in tokens mode carry the envelope and resol
         "{ \"file\": \"f.t\", \"grammar\": \"g.toml\", \"language\": \"L\", \"type\": \"ident\", \"start\": 0, \"end\": 1, \"line\": 1, \"col\": 0 }\n",
         nd.written(),
     );
+}
+
+// Feature: token-text-field, Property 1: decoded text equals source[start..end] over shaped sources.
+test "property: --tokens --jsonl --token-text yields text equal to source[start..end]" {
+    const cfg_gen = comptime gen.tuple3(
+        u8,
+        []const u8,
+        u8,
+        gen.intRange(u8, 0, 3),
+        gen.string(.{ .min_len = 0, .max_len = 40, .charset = .alphanumeric }),
+        gen.intRange(u8, 0, 255),
+    );
+    try minish.check(testing.allocator, cfg_gen, struct {
+        fn prop(vals: struct { u8, []const u8, u8 }) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const alloc = arena.allocator();
+            const io = testing.io;
+            var sb = try support.Sandbox.init(testing.allocator);
+            defer sb.deinit();
+            const src = try shapeSource(alloc, vals[1]);
+            try support.writeFixtureFile(sb.tmp.dir, io, "g.toml", try grammarToml(alloc, "p", vals[0] & 1 != 0, vals[0] & 2 != 0));
+            try support.writeFixtureFile(sb.tmp.dir, io, "s.t", src);
+            const gpath = try sb.join("g.toml");
+            defer testing.allocator.free(gpath);
+            const lg = try grammar_set.loadGrammarFile(io, alloc, gpath, "g.toml");
+            const toks = try pipeline.grammarTokens(alloc, lg, src);
+            const names = try pipeline.tokenNames(alloc, lg, toks);
+            const filters = [_]?[]const u8{ null, "comment", "IDENT", "identifier", "Keyword", "newline" };
+            const filter = filters[vals[2] % filters.len];
+
+            var want: std.ArrayList(usize) = .empty;
+            for (toks, names, 0..) |_, name, i| {
+                if (filter == null or std.ascii.eqlIgnoreCase(name, filter.?)) try want.append(alloc, i);
+            }
+
+            var args: std.ArrayList([]const u8) = .empty;
+            try args.appendSlice(alloc, &.{ "parse", "s.t", "-g", "g.toml", "--tokens", "--jsonl", "--token-text" });
+            if (filter) |f| try args.appendSlice(alloc, &.{ "--node", f });
+            const r = try support.runLasp(alloc, args.items, sb.active());
+            try testing.expectEqual(@as(usize, want.items.len), countLines(r.stdout));
+
+            var lines = std.mem.splitScalar(u8, r.stdout, '\n');
+            var text_sum: usize = 0;
+            for (want.items) |i| {
+                const line = lines.next() orelse return error.TooFewLines;
+                const parsed = try std.json.parseFromSliceLeaky(std.json.Value, alloc, line, .{});
+                const obj = parsed.object;
+                try expectInt(obj, "start", toks[i].start);
+                try expectInt(obj, "end", toks[i].end);
+                const text = obj.get("text").?.string;
+                try testing.expectEqualStrings(src[toks[i].start..toks[i].end], text);
+                text_sum += text.len;
+            }
+            // Feature: token-text-field, Property 5: text bytes sum to at most source length.
+            try testing.expect(text_sum <= src.len);
+        }
+    }.prop, .{ .num_runs = 100 });
 }

@@ -1,6 +1,6 @@
 //! The one description of every command: name, positionals, flags, conflicts,
-//! forbids, `needs_grammar` and the texts help and the reference render. Imports
-//! only `std`, so `args.zig` (parsing) and the help renderer both read it
+//! forbids, requires, `needs_grammar` and the texts help and the reference render.
+//! Imports only `std`, so `args.zig` (parsing) and the help renderer both read it
 //! without a cycle.
 //! @alloy_model tests/alloy/cli_flags.als
 const std = @import("std");
@@ -49,6 +49,8 @@ pub const CliError = error{
     TokensWithResemble,
     TokensWithProvenance,
     TokensOnParseDir,
+    TokenTextWithoutTokens,
+    TokenTextOnParseDir,
     FieldOrFormatOnNonOutputCommand,
     InvalidTemplate,
     OutOfMemory,
@@ -71,7 +73,7 @@ pub const FlagKind = union(enum) {
 pub const Slot = enum { grammar_path, grammar_dir, node_filter, target_path, query_selector, line_text, field_name, format_template_text, output_path, weights_path };
 /// Appendable value slots, one list per slot in `ParsedArgs`.
 pub const ListSlot = enum { params };
-pub const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance, tokens, evidence };
+pub const BoolSlot = enum { names_only, jsonl, alternatives, resemble, list_all, has_field, has_format, has_grammar_file, has_grammar_dir, provenance, tokens, token_text, evidence };
 
 pub const FlagSpec = struct {
     spellings: []const []const u8,
@@ -148,6 +150,11 @@ const row_tokens: FlagSpec = .{
     .kind = .{ .flag = .tokens },
     .summary = "Print the grammar's token stream instead of events",
 };
+const row_token_text: FlagSpec = .{
+    .spellings = &.{"--token-text"},
+    .kind = .{ .flag = .token_text },
+    .summary = "With --tokens, add each token's source bytes as \"text\"",
+};
 const row_all: FlagSpec = .{
     .spellings = &.{"--all"},
     .kind = .{ .flag = .list_all },
@@ -191,6 +198,7 @@ pub const shared_rows = [_]FlagSpec{
     row_resemble,
     row_provenance,
     row_tokens,
+    row_token_text,
     row_all,
     row_output,
     row_weights,
@@ -233,6 +241,7 @@ const parse_flag_specs = [_]FlagSpec{
     row_resemble,
     row_provenance,
     row_tokens,
+    row_token_text,
     row_version,
 };
 
@@ -320,6 +329,14 @@ pub const ForbidSpec = struct {
     err: CliError,
 };
 
+/// A boolean slot that is accepted only together with another. Checked after the
+/// forbids, so a command that does not accept the flag says so first.
+pub const RequireSpec = struct {
+    slot: BoolSlot,
+    needs: BoolSlot,
+    err: CliError,
+};
+
 /// A flag that has an effect only when a grammar applies: the command rejects
 /// it, naming `fix`, when the target resolves to no grammar.
 pub const NeedsGrammarSpec = struct {
@@ -348,6 +365,7 @@ pub const CommandSpec = struct {
     flags: []const FlagSpec = &.{},
     conflicts: []const ConflictSpec = &.{},
     forbids: []const ForbidSpec = &.{},
+    requires: []const RequireSpec = &.{},
     /// Flags accepted only when a grammar applies; checked once the grammars are resolved.
     needs_grammar: []const NeedsGrammarSpec = &.{},
     /// One-line description of the command (the title line of its help).
@@ -392,6 +410,9 @@ pub const command_specs = [_]CommandSpec{
             .{ .a = .resemble, .b = .has_field, .err = error.ResembleWithLineOutput },
             .{ .a = .resemble, .b = .has_format, .err = error.ResembleWithLineOutput },
         },
+        .requires = &.{
+            .{ .slot = .token_text, .needs = .tokens, .err = error.TokenTextWithoutTokens },
+        },
         .needs_grammar = &.{
             .{ .flag = "--field", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
             .{ .flag = "--format", .fix = fix_parse, .fix_stdin = fix_parse_stdin },
@@ -424,7 +445,7 @@ pub const command_specs = [_]CommandSpec{
             .{ .a = .resemble, .b = .has_field, .err = error.ResembleWithLineOutput },
             .{ .a = .resemble, .b = .has_format, .err = error.ResembleWithLineOutput },
         },
-        .forbids = &.{ .{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }, .{ .slot = .tokens, .err = error.TokensOnParseDir } },
+        .forbids = &.{ .{ .slot = .names_only, .err = error.NamesOnlyOnParseDir }, .{ .slot = .tokens, .err = error.TokensOnParseDir }, .{ .slot = .token_text, .err = error.TokenTextOnParseDir } },
         .needs_grammar = &.{
             .{ .flag = "--field", .fix = fix_dir },
             .{ .flag = "--format", .fix = fix_dir },
@@ -588,6 +609,7 @@ pub const ProblemKind = enum {
     missing_usage,
     missing_positional_name,
     stale_needs_grammar,
+    require_slot_unset,
 };
 
 /// A table row that breaks an authoring rule: which rule, in which command, at what.
@@ -618,6 +640,14 @@ fn hasAcceptedFlag(spec: CommandSpec, long: []const u8) bool {
         if (std.mem.eql(u8, longSpelling(f), long) and (f.kind == .flag or f.kind == .value)) {
             return true;
         }
+    }
+    return false;
+}
+
+/// True when some accepted flag row of `spec.flags` sets `slot`.
+fn hasSlotFlag(spec: CommandSpec, slot: BoolSlot) bool {
+    for (spec.flags) |f| {
+        if (f.kind == .flag and f.kind.flag == slot) return true;
     }
     return false;
 }
@@ -655,6 +685,11 @@ pub fn firstProblem(spec: CommandSpec) ?Problem {
     for (spec.needs_grammar) |r| {
         if (!hasAcceptedFlag(spec, r.flag)) {
             return .{ .kind = .stale_needs_grammar, .command = spec.name, .what = r.flag };
+        }
+    }
+    for (spec.requires) |r| {
+        if (!hasSlotFlag(spec, r.slot) or !hasSlotFlag(spec, r.needs)) {
+            return .{ .kind = .require_slot_unset, .command = spec.name, .what = @tagName(r.slot) };
         }
     }
     return null;

@@ -89,3 +89,9 @@ Feature: Error order
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: file not found: missing.zig\nerror: failed to read file: missing.zig\n"
+
+  Scenario: token-text without tokens is reported before a missing source
+    When I run "parse missing.zig --token-text"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: --token-text requires --tokens\n"

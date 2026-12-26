@@ -1220,3 +1220,27 @@ test "grammar-dir help lines are present" {
         try testing.expect(std.mem.indexOf(u8, text, "--grammar-dir") != null);
     }
 }
+
+test "token-text requires --tokens on parse" {
+    try testing.expectError(error.TokenTextWithoutTokens, parseArgs(&.{ "parse", "f.zig", "--token-text" }));
+    try testing.expectError(error.TokenTextWithoutTokens, parseArgs(&.{ "parse", "f.zig", "-g", "g.toml", "--token-text" }));
+    const ok = try parseArgs(&.{ "parse", "f.zig", "--tokens", "--token-text" });
+    try testing.expect(ok.flags.tokens);
+    try testing.expect(ok.flags.token_text);
+}
+
+test "token-text is forbidden on parse-dir" {
+    try testing.expectError(error.TokenTextOnParseDir, parseArgs(&.{ "parse-dir", "d", "--token-text" }));
+    try testing.expectError(error.TokenTextOnParseDir, parseArgs(&.{ "parse-dir", "d", "--grammar-dir", "g", "--token-text" }));
+    // tokens forbid comes before token_text forbid
+    try testing.expectError(error.TokensOnParseDir, parseArgs(&.{ "parse-dir", "d", "--tokens", "--token-text" }));
+}
+
+test "token-text precedence: conflict over requires" {
+    try testing.expectError(error.TokensWithNamesOnly, parseArgs(&.{ "parse", "f.zig", "-g", "g.toml", "--tokens", "--token-text", "--names-only" }));
+}
+
+test "token-text flag is unrecognized on query and enclosing" {
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "query", "*", "f.zig", "-g", "g.toml", "--token-text" }));
+    try testing.expectError(error.UnrecognizedFlag, parseArgs(&.{ "enclosing", "f.zig", "1", "-g", "g.toml", "--token-text" }));
+}

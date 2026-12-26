@@ -1782,3 +1782,12 @@ Feature: grammar features end to end
       { "type": "fn", "start": 0, "end": 6, "line": 1, "confidence": 0.56, "col": 0, "block_start": 5, "name": "f" }
       """
     And stderr is empty
+
+  Scenario: token text includes a module_doc token
+    When I run "parse tests/fixtures/doc_comments_zig.zig -g examples/grammars/zig.toml --tokens --jsonl --node module_doc --token-text"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "module_doc", "start": 17, "end": 24, "line": 3, "col": 0, "text": "//! mod" }
+      """
+    And stderr is empty

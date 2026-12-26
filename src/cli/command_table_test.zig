@@ -126,3 +126,35 @@ test "every shared row is described once and the shared list names each flag onc
         }
     }
 }
+
+test "a require row must name slots set by accepted flag rows" {
+    const token_text_flag = table.FlagSpec{ .spellings = &.{"--token-text"}, .kind = .{ .flag = .token_text }, .summary = "t" };
+    const tokens_flag = table.FlagSpec{ .spellings = &.{"--tokens"}, .kind = .{ .flag = .tokens }, .summary = "s" };
+    var s = spec(&.{ token_text_flag, tokens_flag });
+    s.requires = &.{.{ .slot = .token_text, .needs = .tokens, .err = error.TokenTextWithoutTokens }};
+    try testing.expect(table.firstProblem(s) == null);
+
+    var bad = spec(&.{token_text_flag});
+    bad.requires = &.{.{ .slot = .token_text, .needs = .tokens, .err = error.TokenTextWithoutTokens }};
+    const p = table.firstProblem(bad).?;
+    try testing.expectEqual(table.ProblemKind.require_slot_unset, p.kind);
+}
+
+test "parse help lists --token-text and parse-dir does not" {
+    const parse_spec = for (table.command_specs) |s| {
+        if (s.command == .parse) break s;
+    } else unreachable;
+    const parse_dir_spec = for (table.command_specs) |s| {
+        if (s.command == .parse_dir) break s;
+    } else unreachable;
+    var parse_has = false;
+    for (parse_spec.flags) |f| {
+        if (table.isVisibleFlag(parse_spec, f) and std.mem.eql(u8, table.longSpelling(f), "--token-text")) parse_has = true;
+    }
+    try testing.expect(parse_has);
+    var dir_has = false;
+    for (parse_dir_spec.flags) |f| {
+        if (table.isVisibleFlag(parse_dir_spec, f) and std.mem.eql(u8, table.longSpelling(f), "--token-text")) dir_has = true;
+    }
+    try testing.expect(!dir_has);
+}
