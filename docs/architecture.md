@@ -50,7 +50,8 @@ tools/       gate runner (gates.sh, gates.catalog), caps.inc (the one cap source
                      dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,
                      import_cycles, dep_graph, callers, union_reads, scale_check, complexity_report, repomap.sh/repomap.py/repomap_embed.py/repomap_provenance.py/repomap_cache.py, ...),
                      models.sh/models.py (model ownership: markers, list, audit, run) and
-                     gen_usage_docs.zig (the generator behind `zig build docs` / `docs-check`)
+                     gen_usage_docs.zig (the generator behind `zig build docs` / `docs-check`);
+                     per-tool reference: `tools.md`
 ```
 - Tests for a module live in sibling `<module>_test.zig` files; shared builders in `<module>_test_helpers.zig`. A `_test_helpers` module is never imported by the production module it serves. Modules that still hold inline tests are listed in `backlog.md`. Registration in `src/main.zig`'s test block is enforced by `src/test_registration_test.zig`.
 

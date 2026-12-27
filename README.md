@@ -190,7 +190,7 @@ Function call graph (the most connected functions and their direct callers and c
 
 <img src="deps-functions.svg" alt="Function call graph of LASP's production source" width="100%">
 
-Regenerate both graphs after changing imports or calls: `nix develop --command make all`. Use `make deps` or `make deps-functions` for one of them. The code-quality tools that LASP runs on its own source are described in [AGENTS.md](AGENTS.md).
+Regenerate both graphs after changing imports or calls: `nix develop --command make all`. Use `make deps` or `make deps-functions` for one of them. The code-quality tools that LASP runs on its own source are described in [docs/tools.md](docs/tools.md).
 
 ## Project layout
 

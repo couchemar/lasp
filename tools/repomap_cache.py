@@ -32,7 +32,7 @@ def build_argv(spec, file):
 
 
 def cache_key(identity, spec, file_sha, grammar_sha):
-    """sha256 over the seven inputs of a call (design: one key text)."""
+    """sha256 over the seven inputs of a call, joined as one key text."""
     lines = [
         "format=%s" % FORMAT,
         "version=%s" % identity.version,

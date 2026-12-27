@@ -43,6 +43,6 @@ automatically:
 ## Consequences
 
 - Cluster names change as the code changes; consumers read them from `labels`
-  instead of hard-coding them (the `AGENTS.md` guide says so).
+  instead of hard-coding them (the `docs/tools.md` guide says so).
 - Embedding clusters (stage 4 vectors) are a possible later label source; see
   `docs/backlog.md`.
