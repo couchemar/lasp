@@ -17,3 +17,5 @@ decisions for LASP. See [0001-adopt-adrs.md](0001-adopt-adrs.md) for the rules.
 | ID | Title | Status | Decided by | Enforced by |
 |---|---|---|---|---|
 | [ADR-0001](0001-adopt-adrs.md) | Adopt lightweight Architecture Decision Records (ADRs) | accepted | user | none |
+| [ADR-0002](0002-repomap-repository-and-language-agnostic.md) | Repomap is repository- and language-agnostic | accepted | user | `tools/repomap_test.py` |
+| [ADR-0003](0003-repomap-no-source-annotations.md) | Repomap labels need no annotation of source files | accepted | user | `tools/repomap_test.py` |
