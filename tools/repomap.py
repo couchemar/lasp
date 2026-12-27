@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Repository map from LASP output."""
 import concurrent.futures
+import contextlib
 import fnmatch
+import hashlib
+import io
 import math
 import os
 import re
@@ -10,9 +13,12 @@ import sys
 import tempfile
 import textwrap
 import time
+import types
 from bisect import bisect_left
 
 import lasp_toolkit as tk
+import repomap_cache as cache
+import repomap_provenance as provmod
 
 CHUNK_FORMAT = 1
 # Fused search ranks by graph only the lexical top max(--top, this); 20 is the
@@ -51,6 +57,8 @@ class Config:
         self.label_depth = 2
         self.labels_file = None
         self.model_dir = None
+        self.cache_dir = None
+        self.cache_max_bytes = cache.DEFAULT_MAX_BYTES
         self.tests = type("Tests", (), {"files": [], "regions_grammar": None})()
         self.path = None
 
@@ -58,6 +66,7 @@ class Config:
 _KNOWN_KEYS = {
     "lasp", "grammars", "exclude", "max_file_bytes", "definition_field",
     "reference_field", "label_depth", "labels_file", "model_dir", "tests", "edges",
+    "cache_dir", "cache_max_bytes",
 }
 _KNOWN_TEST_KEYS = {"files", "regions_grammar"}
 _KNOWN_EDGE_KEYS = {"grammar", "field", "resolve"}
@@ -152,6 +161,16 @@ def load_config(path):
         if not isinstance(v, str):
             _err_cfg("model_dir: expected string")
         cfg.model_dir = v
+    if "cache_dir" in data:
+        v = data["cache_dir"]
+        if not isinstance(v, str) or not v:
+            _err_cfg("cache_dir: expected string")
+        cfg.cache_dir = v
+    if "cache_max_bytes" in data:
+        v = data["cache_max_bytes"]
+        if not isinstance(v, int) or isinstance(v, bool) or v < 1048576 or v > 1099511627776:
+            _err_cfg("cache_max_bytes: expected integer 1048576-1099511627776")
+        cfg.cache_max_bytes = v
     if "tests" in data:
         t = data["tests"]
         if not isinstance(t, dict):
@@ -907,19 +926,47 @@ def render(items, rank, budget, header):
     # update budget line? header already contains it; caller is responsible
     return out
 
-def _lasp_records(scan, lasp, args, cwd=None):
-    """Run lasp and return its records; on failure record the error on scan and return None."""
-    cmd = [lasp] + list(args)
-    rc, recs, err = tk.run_capture(lasp, args, cwd)
+class ScanEnv:
+    def __init__(self, lasp, root, gset, cfg, include_tests, cache=None, digests=None, identity=None):
+        self.lasp = lasp
+        self.root = root
+        self.gset = gset
+        self.cfg = cfg
+        self.include_tests = include_tests
+        self.cache = cache if cache is not None else _null_cache()
+        self.digests = digests if digests is not None else {}
+        self.identity = identity
+
+
+def _null_cache():
+    return cache.NullCache()
+
+
+def run_call(env, spec, file, file_sha=None):
+    """Run one LASP call, through the cache when the call is eligible.
+    Returns (records_or_None, error_or_None, rc, cmd)."""
+    argv = cache.build_argv(spec, file)
+    cmd = [env.lasp] + argv
+    key = cache.call_key(env.identity, env.digests, spec, file_sha)
+    payload = env.cache.get(key) if key else None
+    if payload is not None:
+        try:
+            return (tk.parse_jsonl(payload), None, 0, cmd)
+        except ValueError:
+            pass
+    # the isolated call runs in an empty directory, created only on a miss
+    workdir = tempfile.TemporaryDirectory() if spec.isolated else contextlib.nullcontext(None)
+    with workdir as cwd:
+        rc, stdout, err = tk.run_raw(env.lasp, argv, cwd)
     if rc is None:
-        scan.error = "error: failed to run: %s (%s)" % (" ".join(cmd), err)
-        return None
+        return (None, "error: failed to run: %s (%s)" % (" ".join(cmd), err), None, cmd)
     if rc != 0:
-        scan.error = err.strip().split("\n")[0] if err.strip() else "error: command failed (exit %d): %s" % (rc, " ".join(cmd))
-        scan._rc = rc
-        scan._cmd = cmd
-        return None
-    return recs
+        msg = err.strip().split("\n")[0] if err.strip() else "error: command failed (exit %d): %s" % (rc, " ".join(cmd))
+        return (None, msg, rc, cmd)
+    records = tk.parse_jsonl(stdout)
+    if key and cache.inputs_unchanged(env, file, spec, file_sha):
+        env.cache.put(key, stdout)
+    return (records, None, 0, cmd)
 
 
 class Scan:
@@ -936,24 +983,29 @@ class Scan:
         self.error = None
 
 
-def _scan_one(lasp, root, rel, gset, cfg, include_tests):
+def _scan_one(env, rel):
     scan = Scan(rel)
-    full = os.path.join(root, rel)
+    full = os.path.join(env.root, rel)
     try:
-        with open(full, "r", encoding="utf-8", errors="replace") as f:
-            scan.source = f.read()
+        with open(full, "rb") as f:
+            raw = f.read()
     except OSError as e:
         scan.error = "error: cannot read %s: %s" % (rel, e)
         return scan
-    matched = grammars_for(rel, gset)
+    scan.source = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="replace").read()
+    fsha = hashlib.sha256(raw).hexdigest()
+    matched = grammars_for(rel, env.gset)
     scan.gset = matched
     scan.has_grammar = bool(matched)
     # collect events per grammar
     seen = set()
     merged = []
     for g in matched:
-        recs = _lasp_records(scan, lasp, ["parse", full, "-g", g.path, "--jsonl"])
-        if recs is None:
+        recs, err, rc, cmd = run_call(env, cache.Call_Spec(options=("--jsonl",), grammar=g.path, isolated=False), full, fsha)
+        if err is not None:
+            scan.error = err
+            scan._rc = rc
+            scan._cmd = cmd
             return scan
         for ev in recs:
             key = (ev.get("start"), ev.get("type"), ev.get("name"))
@@ -965,22 +1017,22 @@ def _scan_one(lasp, root, rel, gset, cfg, include_tests):
     scan.events = merged
 
     # tokens
-    tok_args = ["parse", os.path.abspath(full), "--tokens", "--jsonl", "--token-text"]
     if matched:
-        recs = _lasp_records(scan, lasp, tok_args + ["-g", matched[0].path])
+        spec = cache.Call_Spec(options=("--tokens", "--jsonl", "--token-text"), grammar=matched[0].path, isolated=False)
     else:
-        # without a grammar the call runs in an empty temporary directory, so no
-        # default grammar directory is picked up
-        with tempfile.TemporaryDirectory() as td:
-            recs = _lasp_records(scan, lasp, tok_args, cwd=td)
-    if recs is None:
+        spec = cache.Call_Spec(options=("--tokens", "--jsonl", "--token-text"), grammar=None, isolated=True)
+    recs, err, rc, cmd = run_call(env, spec, os.path.abspath(full), fsha)
+    if err is not None:
+        scan.error = err
+        scan._rc = rc
+        scan._cmd = cmd
         return scan
     scan.tokens = recs
 
     # test regions
-    rg = getattr(cfg.tests, "regions_grammar", None)
-    if rg and not include_tests:
-        rg_path = rg if os.path.isabs(rg) else os.path.join(root, rg)
+    rg = getattr(env.cfg.tests, "regions_grammar", None)
+    if rg and not env.include_tests:
+        rg_path = rg if os.path.isabs(rg) else os.path.join(env.root, rg)
         # run only when the regions grammar's extensions match the file
         try:
             import tomllib
@@ -991,16 +1043,19 @@ def _scan_one(lasp, root, rel, gset, cfg, include_tests):
             rg_exts = []
         base = os.path.basename(rel)
         if any(base.endswith(ext) for ext in rg_exts):
-            recs = _lasp_records(scan, lasp, ["parse", full, "-g", rg_path, "--jsonl"])
-            if recs is None:
+            recs, err, rc, cmd = run_call(env, cache.Call_Spec(options=("--jsonl",), grammar=rg_path, isolated=False), full, fsha)
+            if err is not None:
+                scan.error = err
+                scan._rc = rc
+                scan._cmd = cmd
                 return scan
             # regions span [start, largest extent field value of the event)
             scan.test_regions = _regions_from_events(recs, rg_path)
 
     # configured edge events
-    for row in (getattr(cfg, "edges", None) or []):
+    for row in (getattr(env.cfg, "edges", None) or []):
         grammar = row["grammar"] if isinstance(row, dict) else row.grammar
-        gpath = grammar if os.path.isabs(grammar) else os.path.join(root, grammar)
+        gpath = grammar if os.path.isabs(grammar) else os.path.join(env.root, grammar)
         try:
             import tomllib
             with open(gpath, "rb") as f:
@@ -1011,8 +1066,11 @@ def _scan_one(lasp, root, rel, gset, cfg, include_tests):
         base = os.path.basename(rel)
         if not any(base.endswith(ext) for ext in eg_exts):
             continue
-        recs = _lasp_records(scan, lasp, ["parse", full, "-g", gpath, "--jsonl"])
-        if recs is None:
+        recs, err, rc, cmd = run_call(env, cache.Call_Spec(options=("--jsonl",), grammar=gpath, isolated=False), full, fsha)
+        if err is not None:
+            scan.error = err
+            scan._rc = rc
+            scan._cmd = cmd
             return scan
         scan.edge_events.append((grammar, recs))
 
@@ -1052,11 +1110,11 @@ def _regions_from_events(events, grammar_path):
     return regions
 
 
-def scan_fileset(lasp, root, files, gset, cfg, include_tests, jobs, keep_going):
+def scan_fileset(env, files, jobs, keep_going):
     results = [None] * len(files)
 
     def work(i, rel):
-        return i, _scan_one(lasp, root, rel, gset, cfg, include_tests)
+        return i, _scan_one(env, rel)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         futs = [ex.submit(work, i, rel) for i, rel in enumerate(files)]
@@ -1095,6 +1153,8 @@ _COMMON_OPTIONS = [
     ("--jobs", "<n>", "1-64, default: min(8, CPUs)", "parallel lasp processes"),
     ("--keep-going", "", "default: off, the first failing lasp run exits 2",
      "skip a file whose lasp run fails, warn on stderr and count it in the map header"),
+    ("--no-cache", "", "default: off",
+     "disable the LASP-output cache for this run"),
     ("-h, --help", "", "", "print this help and exit 0 (works outside a git repository)"),
 ]
 _SUBCOMMANDS = [
@@ -1115,6 +1175,8 @@ _SUBCOMMANDS = [
             " (or `tests included`, `no [tests] configured`; `, failed <n>` with --keep-going)",
             "# budget: <used>/<budget> tokens (estimated: ceil(bytes/4)); pagerank <n> iterations",
             "# names are matched by name; same-named definitions are conflated",
+            "# built from: commit <sha> clean|dirty <n>; binary <version> <hash>;"
+            " config <path> <hash>|none; grammars <n> <hash>   what the map was built from",
             "<path>                      one line per file, best file first",
             "  <line>: <source line>     its definitions in line order",
         ],
@@ -1152,6 +1214,8 @@ _SUBCOMMANDS = [
             " --rank embed exits 2. --embed with --rank lexical or embed exits 2.",
         ],
         "output": [
+            "# built from: ...                       first line, as in map; adds `model <id> <hash>` or"
+            " `model unavailable` when --embed consulted the model",
             "<path>:<line> <name> (<kind>) <score>   kind: the LASP event type, or `file`",
             "(no matches)                            nothing matched (exit 0)",
         ],
@@ -1179,6 +1243,7 @@ _SUBCOMMANDS = [
             " changes); <name> = a row of labels_file.",
         ],
         "output": [
+            "# built from: ...          first line, as in map",
             "<label>\\t<count>          every label, sorted",
             "<path>:<line> <name>      the members of each label, label by label",
             "(no cluster or side label)\\t<count>",
@@ -1201,6 +1266,7 @@ _SUBCOMMANDS = [
             " (default ~/.cache/repomap/models), each with a fixed revision subdirectory.",
         ],
         "output": [
+            "# built from: ...                                      first line, as in map, with the model field",
             "model, revision, items, dimension, load_s, encode_s   one `key: value` line each",
             "fetched model to <dir>                                 with --fetch-model",
         ],
@@ -1212,6 +1278,27 @@ _SUBCOMMANDS = [
         "examples": [
             "repomap.sh lasp embed --fetch-model",
             "repomap.sh lasp embed",
+        ],
+    },
+    {
+        "name": "cache", "args": "stats|clear [options]",
+        "purpose": "show or delete the cache of LASP output",
+        "when": "check the cache size, or start from an empty cache",
+        "about": [
+            "The cache holds the output of every lasp call, keyed by the file bytes, the"
+            " grammar file, the call arguments and the lasp binary. Directory:"
+            " $REPOMAP_CACHE_DIR, else cache_dir (relative to the top level), else"
+            " $XDG_CACHE_HOME/repomap/lasp (default ~/.cache/repomap/lasp). clear deletes"
+            " only the entries directories of the cache and nothing else.",
+        ],
+        "output": [
+            "stats: cache, format, entries, bytes, limit, other formats   one `key: value` line each",
+            "clear: cleared <n> entries, <bytes> bytes from <dir>",
+        ],
+        "options": [],
+        "examples": [
+            "repomap.sh lasp cache stats",
+            "repomap.sh lasp cache clear",
         ],
     },
 ]
@@ -1233,6 +1320,8 @@ _CONFIG_KEYS = [
     ("label_depth", "directory segments in a dir: label, 1-8 (default: 2)"),
     ("labels_file", "TOML file of [[label]] rows: name, paths and/or names globs"),
     ("model_dir", "embedding model directory (default: user cache)"),
+    ("cache_dir", "LASP-output cache directory, relative to the top level (default: user cache)"),
+    ("cache_max_bytes", "cache size bound, 1048576-1099511627776 (default: 268435456)"),
     ("tests", "[tests] files = path globs, regions_grammar = grammar of test regions"),
     ("edges", "[[edges]] grammar, field, resolve = file_dir|root: extra file edges"),
 ]
@@ -1287,7 +1376,8 @@ def _help(sub=None):
         lines.append("Configuration (.repomap.toml at the top level, or --config; all keys optional):")
         for key, text in _CONFIG_KEYS:
             lines.append("  %-17s %s" % (key, text))
-        lines.append("Environment: LASP (binary), REPOMAP_MODEL_DIR, XDG_CACHE_HOME (model directory).")
+        lines.append("Environment: LASP (binary), REPOMAP_MODEL_DIR, REPOMAP_CACHE_DIR, XDG_CACHE_HOME"
+                     " (model and cache directories).")
         lines.append("Exit codes:")
         lines.extend(_exit_lines())
         lines.append("Examples:")
@@ -1324,14 +1414,14 @@ def _usage():
 # every option except --seed and --ident may be given once
 _SINGLE_OPTIONS = {
     "--config", "--jobs", "--budget", "--label", "--top", "--rank",
-    "--include-tests", "--keep-going", "--embed", "--fetch-model",
+    "--include-tests", "--keep-going", "--embed", "--fetch-model", "--no-cache",
 }
 
 
 def _parse_args(argv):
     args = list(argv)
     # first arg may be binary, subcommand, or option
-    subcommands = {"map", "search", "labels", "embed"}
+    subcommands = {"map", "search", "labels", "embed", "cache"}
     lasp_pos = None
     sub = "map"
     i = 0
@@ -1346,7 +1436,7 @@ def _parse_args(argv):
         sys.stdout.write(_help(sub if i > 0 and args[i - 1] == sub else None))
         sys.exit(0)
     opts = {
-        "config": None, "include_tests": False, "jobs": None, "keep_going": False,
+        "config": None, "include_tests": False, "jobs": None, "keep_going": False, "no_cache": False,
         "budget": 1024, "seed": [], "ident": [], "label": None,
         "top": 20, "rank": "fused", "embed": False, "fetch_model": False,
         "query": None,
@@ -1377,6 +1467,8 @@ def _parse_args(argv):
             opts["jobs"] = n
         elif a == "--keep-going":
             opts["keep_going"] = True
+        elif a == "--no-cache":
+            opts["no_cache"] = True
         elif a == "--budget":
             i += 1
             if i >= len(args): die("error: --budget expects an integer 0-1000000")
@@ -1429,6 +1521,12 @@ def _parse_args(argv):
         if len(rest) != 1:
             die("error: search expects exactly one query\n%s" % _usage())
         opts["query"] = rest[0]
+    elif sub == "cache":
+        if opts["no_cache"]:
+            die("error: --no-cache has no effect with cache")
+        if len(rest) != 1 or rest[0] not in ("stats", "clear"):
+            die("error: cache expects stats or clear\n%s" % _usage())
+        opts["cache_action"] = rest[0]
     elif rest:
         # could be extra positional
         die("error: unexpected argument: %s\n%s" % (rest[0], _usage()))
@@ -1857,6 +1955,20 @@ def _search_results_embed_fused(scans, items, cfg, query, top, gset, model, allo
     return out
 
 
+def _print_results(results, prov_line=None):
+    """Print search results (one result per line) or (no matches)."""
+    if prov_line:
+        print(prov_line)
+    if not results:
+        print("(no matches)")
+        return
+    for it, score in results:
+        kind = getattr(it, "kind", "")
+        line = getattr(it, "line", 0) or 0
+        name = getattr(it, "name", "")
+        print("%s:%d %s (%s) %.4f" % (it.path, line, name, kind, score))
+
+
 def _resolve_seeds(opts, files, root, items, item_labels):
     """Seed files for a personalized rank: --seed paths (relative to the current
     directory, must be in the file set), files whose path has an --ident segment,
@@ -1899,6 +2011,25 @@ def _resolve_model_dir(cfg, root):
     return os.path.join(base, "blink-code-16M-7cdb3535")
 
 
+def _run_cache(action, cfg, root, env):
+    directory = cache.cache_directory(cfg, root, env)
+    if action == "stats":
+        st = cache.stats(directory)
+        print("cache: %s" % directory)
+        print("format: %d" % cache.FORMAT)
+        print("entries: %d" % st["entries"])
+        print("bytes: %d" % st["bytes"])
+        print("limit: %d" % cfg.cache_max_bytes)
+        print("other formats: %d" % st["other_formats"])
+        return 0
+    removed, freed, left = cache.clear(directory)
+    print("cleared %d entries, %d bytes from %s" % (removed, freed, directory))
+    if left:
+        eprint("error: cache clear: could not remove %d paths" % left)
+        return 2
+    return 0
+
+
 def main(argv):
     tk.sigpipe_guard()
     lasp_pos, sub, opts = _parse_args(argv)
@@ -1918,8 +2049,10 @@ def main(argv):
     else:
         cfg = Config()
 
-    # resolve lasp
     env = os.environ
+    if sub == "cache":
+        return _run_cache(opts["cache_action"], cfg, root, env)
+    # resolve lasp
     lasp = resolve_lasp(lasp_pos, env, cfg, root)
 
     include_tests = opts["include_tests"]
@@ -1931,7 +2064,55 @@ def main(argv):
     files, drops = list_files(root, cfg, include_tests)
     gset = load_grammar_set(root, cfg)
 
-    scans, failed = scan_fileset(lasp, root, files, gset, cfg, include_tests, jobs, opts["keep_going"])
+    identity_run = not (sub == "cache" or (sub == "embed" and opts.get("fetch_model")))
+    prov_line = None
+    prov_base = None
+    if identity_run:
+        ident = provmod.lasp_identity(lasp)
+        gs = provmod.git_state(root)
+        gpaths = []
+        for g in gset:
+            gp = getattr(g, "path", None)
+            if gp:
+                gpaths.append(gp)
+        rg = getattr(cfg.tests, "regions_grammar", None)
+        if rg:
+            gpaths.append(rg if os.path.isabs(rg) else os.path.join(root, rg))
+        for row in (getattr(cfg, "edges", None) or []):
+            grammar = row["grammar"] if isinstance(row, dict) else row.grammar
+            gpaths.append(grammar if os.path.isabs(grammar) else os.path.join(root, grammar))
+        digests = {}
+        for pth in gpaths:
+            if pth in digests:
+                continue
+            if os.path.exists(pth):
+                try:
+                    digests[pth] = provmod.file_sha256(pth)
+                except OSError:
+                    eprint("note: provenance: unreadable grammar: %s" % pth)
+            else:
+                eprint("note: provenance: unreadable grammar: %s" % pth)
+        ghash = provmod._grammar_digest_value(digests, root) if digests else "00000000"
+        prov_base = {}
+        prov_base.update(ident)
+        prov_base["binary_version"] = ident.get("version", "unknown")
+        prov_base.update(gs)
+        prov_base = provmod.collect(prov_base, cfg_path if os.path.exists(cfg_path) else None, root)
+        prov_base["grammar_count"] = len(digests)
+        prov_base["grammar_hash8"] = ghash
+        if ident.get("incomplete"):
+            eprint("note: provenance: incomplete identity")
+        prov_line = provmod.render(prov_base, None)
+        ident_obj = types.SimpleNamespace(**ident)
+        cache_obj = cache.open_cache(cfg, root, env, not opts.get("no_cache"), ident_obj)
+    else:
+        ident_obj = None
+        digests = {}
+        cache_obj = cache.NullCache()
+
+    scan_env = ScanEnv(lasp, root, gset, cfg, include_tests, cache_obj, digests, ident_obj)
+    scans, failed = scan_fileset(scan_env, files, jobs, opts["keep_going"])
+    cache_obj.finish()
 
     # compute items
     # per-scan gset for collect_items? use matched grammars
@@ -1959,6 +2140,8 @@ def main(argv):
         item_labels, clusters = _compute_all_labels(items, graph_for_labels, cfg, side_rows)
 
     if sub == "labels":
+        if prov_line:
+            print(prov_line)
         members = _label_members(items, item_labels)
         # all labels present (dir + cluster + side)
         label_names = sorted(members.keys())
@@ -1987,7 +2170,7 @@ def main(argv):
             # unknown label => (no matches)
             members = _label_members(items, item_labels)
             if opts["label"] not in members:
-                print("(no matches)")
+                _print_results([], prov_line)
                 return 0
             allowed_keys = set(_item_key(it) for it in members[opts["label"]])
 
@@ -1996,45 +2179,40 @@ def main(argv):
         model = None
         model_dir = None
         embed_err = None
+        model_field = None
         if use_embed or want_rank_embed:
             model_dir = _resolve_model_dir(cfg, root)
             try:
                 import repomap_embed as _embed
                 model = _embed.load(model_dir)
+                model_field = "%s %s" % (_embed.MODEL_ID, _embed.MODEL_REV[:8])
             except SystemExit as e:
-                # corrupt file => exit 2 (propagate message)
                 msg = str(e)
                 if msg.startswith("error: "):
                     msg = msg[len("error: "):]
                 if want_rank_embed:
                     eprint("error: embedding unavailable (%s)" % msg)
                     return 2
-                # a corrupt model is an error, not a reason to fall back
                 eprint("error: %s" % msg)
                 return 2
             except ImportError as e:
                 mod = getattr(e, "name", None) or "repomap_embed"
                 embed_err = "cannot import %s" % mod
+                model_field = "unavailable"
             except Exception as e:
-                # ModelAbsent
                 if e.__class__.__name__ == "ModelAbsent":
                     embed_err = "model not found in %s: run repomap.sh embed --fetch-model" % model_dir
                 else:
                     embed_err = str(e)
+                model_field = "unavailable"
 
+        search_prov = provmod.render(prov_base, model_field) if prov_base is not None else prov_line
         if want_rank_embed:
             if model is None:
                 eprint("error: embedding unavailable (%s)" % (embed_err or "model unavailable"))
                 return 2
             results = _search_results_embed_only(scans, items, cfg, opts["query"], opts["top"], gset, model, allowed_keys=allowed_keys)
-            if not results:
-                print("(no matches)")
-                return 0
-            for it, score in results:
-                kind = getattr(it, "kind", "")
-                line = getattr(it, "line", 0) or 0
-                name = getattr(it, "name", "")
-                print("%s:%d %s (%s) %.4f" % (it.path, line, name, kind, score))
+            _print_results(results, search_prov)
             return 0
 
         if use_embed and model is None:
@@ -2043,25 +2221,11 @@ def main(argv):
 
         if use_embed and model is not None:
             results = _search_results_embed_fused(scans, items, cfg, opts["query"], opts["top"], gset, model, allowed_keys=allowed_keys)
-            if not results:
-                print("(no matches)")
-                return 0
-            for it, score in results:
-                kind = getattr(it, "kind", "")
-                line = getattr(it, "line", 0) or 0
-                name = getattr(it, "name", "")
-                print("%s:%d %s (%s) %.4f" % (it.path, line, name, kind, score))
+            _print_results(results, search_prov)
             return 0
 
         results = _search_results(scans, items, cfg, opts["query"], opts["top"], opts["rank"], gset, allowed_keys=allowed_keys)
-        if not results:
-            print("(no matches)")
-            return 0
-        for it, score in results:
-            kind = getattr(it, "kind", "")
-            line = getattr(it, "line", 0) or 0
-            name = getattr(it, "name", "")
-            print("%s:%d %s (%s) %.4f" % (it.path, line, name, kind, score))
+        _print_results(results, search_prov)
         return 0
 
     if sub == "map":
@@ -2086,6 +2250,8 @@ def main(argv):
         header += "\n"
         header += "# budget: %d/%d tokens (estimated: ceil(bytes/4)); pagerank %d iterations\n" % (0, opts["budget"], iterations)
         header += "# names are matched by name; same-named definitions are conflated\n"
+        if prov_line:
+            header += prov_line + "\n"
         body = render(items, rank, opts["budget"], header)
         # the header's used-budget figure is the estimate of the rendered body
         header_lines = header.count("\n")
@@ -2132,6 +2298,8 @@ def main(argv):
         vecs = model.encode(texts)
         encode_s = time.time() - t0
         dim = int(vecs.shape[1]) if len(vecs.shape) == 2 else 0
+        if prov_base is not None:
+            print(provmod.render(prov_base, "%s %s" % (_embed.MODEL_ID, _embed.MODEL_REV[:8])))
         print("model: %s" % _embed.MODEL_ID)
         print("revision: %s" % _embed.MODEL_REV)
         print("items: %d" % len(items))

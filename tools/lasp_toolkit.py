@@ -19,29 +19,45 @@ def sigpipe_guard():
     signal.signal(signal.SIGPIPE, lambda *_: os._exit(0))
 
 
-def run_capture(lasp, args, cwd=None):
-    """Invoke lasp with args (in cwd when given), return (returncode, records, stderr).
+def run_raw(lasp, args, cwd=None):
+    """Invoke lasp with args (in cwd when given), return (returncode, stdout_bytes, stderr).
 
     returncode is None when the command could not be started (stderr holds
-    the OS error). Records are parsed from JSONL stdout only on success."""
+    the OS error). stdout is bytes (empty on failure or start error)."""
     cmd = [lasp] + list(args)
     try:
         p = subprocess.run(cmd, capture_output=True, cwd=cwd)
     except OSError as e:
-        return (None, [], str(e))
+        return (None, b"", str(e))
     stderr = p.stderr.decode("utf-8", "replace")
     if p.returncode != 0:
-        return (p.returncode, [], stderr)
+        return (p.returncode, b"", stderr)
+    return (p.returncode, p.stdout, stderr)
+
+
+def parse_jsonl(stdout):
+    """Parse JSONL bytes into records (same rules as run_capture)."""
     records = []
     # split("\n"), not splitlines(): splitlines also cuts at U+0085, U+2028
     # and U+2029, which a token's `text` or an event's `doc` may hold.
-    lines = p.stdout.decode("utf-8", "replace").split("\n")
+    lines = stdout.decode("utf-8", "replace").split("\n")
     if lines and lines[-1] == "":
         lines.pop()
     for line in lines:
         if line.strip():
             records.append(json.loads(line))
-    return (p.returncode, records, stderr)
+    return records
+
+
+def run_capture(lasp, args, cwd=None):
+    """Invoke lasp with args (in cwd when given), return (returncode, records, stderr).
+
+    returncode is None when the command could not be started (stderr holds
+    the OS error). Records are parsed from JSONL stdout only on success."""
+    rc, stdout, stderr = run_raw(lasp, args, cwd)
+    if rc is None or rc != 0:
+        return (rc, [], stderr)
+    return (rc, parse_jsonl(stdout), stderr)
 
 
 def run(lasp, args):

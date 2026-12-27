@@ -2,13 +2,12 @@ lasp = ".bin/lasp"
 grammars = ["examples/grammars", "tests/features/gherkin.toml", "tools/grammars/alloy_commands.toml"]
 exclude = ["*.svg", "*.dot", "*.lock", "tests/alloy/instances/*", "tests/quint/traces/*"]
 model_dir = ".gates/repomap/models"
-
+cache_dir = ".gates/repomap/cache"
 [tests]
 # Mirrors tools/test_files.inc; repomap_test.py fails when they drift.
 files = ["*_test.zig", "*_test_helpers.zig", "test_support.zig", "feature.zig",
          "*_test.py", "tests/fixtures/*"]
 regions_grammar = "tools/grammars/zig_test_blocks.toml"
-
 [[edges]]
 grammar = "tools/grammars/zig_imports.toml"
 field = "path"

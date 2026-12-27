@@ -48,7 +48,7 @@ tests/alloy/instances/ checked-in Alloy JSON solutions (instances/<model>/), rep
 tools/       gate runner (gates.sh, gates.catalog), caps.inc (the one cap source), lasp_toolkit.py (shared report helpers),
                      grammars/ (tool grammars used by reports and model tools),
                      dogfooding reports (dead_code, reachable, dead_patterns, hot_paths, function_sizes, arity_report,
-                     import_cycles, dep_graph, callers, union_reads, scale_check, complexity_report, repomap.sh/repomap.py/repomap_embed.py, ...),
+                     import_cycles, dep_graph, callers, union_reads, scale_check, complexity_report, repomap.sh/repomap.py/repomap_embed.py/repomap_provenance.py/repomap_cache.py, ...),
                      models.sh/models.py (model ownership: markers, list, audit, run) and
                      gen_usage_docs.zig (the generator behind `zig build docs` / `docs-check`)
 ```

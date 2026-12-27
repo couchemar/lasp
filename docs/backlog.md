@@ -622,6 +622,9 @@ in an agent/sidecar layer that consumes LASP's `--alternatives` output, not in t
 - **Distribute repomap to consumers.** `tools/` is not part of the package (`nix build` installs only the `zig build` output) or of the consumer guide that `lasp agents` prints, so `tools/repomap.sh` reaches only users of this repository. Decide between a packaged script, a `lasp repomap` subcommand, or leaving it a repository tool; the consumer guide gains a repomap section only once it ships.
 - **Honor `.gitignore` in directory walk.** `parse-dir` and directory `query` walk the filesystem and have no ignore mechanism. Honoring `.gitignore` (or an explicit ignore file) would avoid scanning untracked build/output directories.
 
+- **A build id in `lasp --version`.** The repomap provenance line and cache key identify the binary by the first `--version` line plus the sha256 of the binary file, because `lasp --version` carries no build id (a `-dev+<sha>` suffix exists only for local builds). A build id or a grammar-content hash in the version output would let a tool identify a binary without hashing the file. Needs a `src/` change.
+- **A second-level cache for repomap.** The LASP-output cache removes every `lasp` call on an unchanged tree, but a warm `map` still takes about half of a cold one (measured 52 % of the cold wall time): the cached records are decoded from JSON again and the file graph and rank are rebuilt each run. A cache of the scan result (items and edges per file) keyed like the output cache would remove the decode; it needs a stable serialization of the scan result.
+- **Later repomap ideas.** Co-change edges from `git log` (files edited together) as an extra graph edge kind, and an MCP server that wraps the tool. Neither is planned; agents run the CLI today.
 ## Delayed (intentionally)
 
 - **Parallel repo parsing** — premature before the query layer matures.

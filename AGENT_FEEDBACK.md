@@ -89,3 +89,7 @@ Group related items and report them to the LASP project maintainer.
 - Type: missing-feature
 - Command: `lasp parse tests/quint/regions.qnt -g examples/grammars/zig.toml --jsonl` (no Quint grammar)
 - Details: no grammar parses `.qnt` sources; `tools/grammars/alloy_commands.toml` covers only `run`/`check` commands, not general Alloy definitions. Expected: a Quint grammar (and richer Alloy coverage) so `.qnt`/`.als` definitions are indexable like other languages.
+### `lasp --version` carries no build id or grammar-content hash
+- Type: missing-feature
+- Command: `.bin/lasp --version` and `zig-out/bin/lasp --version` (the prebuilt copy prints `lasp 0.13.0`, a local build `lasp 0.13.0-dev+<sha>`; only the local build text changes with the commit)
+- Details: a tool that caches `lasp` output (`tools/repomap.sh`) cannot tell binaries apart from the version text alone, so it hashes the binary file. Expected: a build id (commit or content hash) in the `--version` output, and a way to print a digest of the grammar content a run would use.

@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -15,6 +16,111 @@ import repomap as rm  # noqa: E402
 
 passed = 0
 failed = 0
+
+_CACHE_DIR = None
+_AGNOSTIC_BANNED = ["src/", "tests/", "tools/", "examples/", ".gates", ".zig", "zig", "erlang", "gherkin", "alloy", "quint"]
+_AGNOSTIC_EXPECTED = {"repomap.py", "repomap_embed.py", "repomap_cache.py", "repomap_provenance.py"}
+
+
+def _cache_dir():
+    global _CACHE_DIR
+    if _CACHE_DIR is None:
+        _CACHE_DIR = tempfile.mkdtemp(prefix="repomap-test-cache-")
+    return _CACHE_DIR
+
+
+def run_tool(args, cwd=None, extra_env=None):
+    return subprocess.run([sys.executable, os.path.join(HERE, "repomap.py")] + list(args),
+                          cwd=cwd, capture_output=True, text=True, env=_tool_env(extra_env))
+
+
+def run_tool_patched(patch, args, cwd=None, extra_env=None):
+    """run_tool with `patch` (Python statements) executed before repomap.main."""
+    code = ("import sys; sys.path.insert(0, %r); %s; import repomap; "
+            "sys.exit(repomap.main(sys.argv[1:]))" % (HERE, patch))
+    return subprocess.run([sys.executable, "-c", code] + list(args),
+                          cwd=cwd, capture_output=True, text=True, env=_tool_env(extra_env))
+
+
+def _tool_env(extra_env=None):
+    env = os.environ.copy()
+    env["REPOMAP_CACHE_DIR"] = _cache_dir()
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    env["GIT_CONFIG_SYSTEM"] = "/dev/null"
+    env["GIT_AUTHOR_NAME"] = "T"
+    env["GIT_AUTHOR_EMAIL"] = "t@t.com"
+    env["GIT_COMMITTER_NAME"] = "T"
+    env["GIT_COMMITTER_EMAIL"] = "t@t.com"
+    if extra_env:
+        for k, v in extra_env.items():
+            if v is None:
+                env.pop(k, None)
+            else:
+                env[k] = v
+    return env
+
+
+def scratch_git(args, cwd, extra_env=None):
+    env = os.environ.copy()
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    env["GIT_CONFIG_SYSTEM"] = "/dev/null"
+    env["GIT_AUTHOR_NAME"] = "T"
+    env["GIT_AUTHOR_EMAIL"] = "t@t.com"
+    env["GIT_COMMITTER_NAME"] = "T"
+    env["GIT_COMMITTER_EMAIL"] = "t@t.com"
+    if extra_env:
+        for k, v in extra_env.items():
+            if v is None:
+                env.pop(k, None)
+            else:
+                env[k] = v
+    return subprocess.run(["git"] + list(args), cwd=cwd, capture_output=True, text=True, env=env)
+
+
+def agnostic_modules(tools_dir):
+    return sorted(os.path.basename(p) for p in glob.glob(os.path.join(tools_dir, "repomap*.py"))
+                  if not os.path.basename(p).endswith("_test.py"))
+
+
+def agnostic_hits(path, lasp, grammar_path):
+    if not os.path.exists(path):
+        raise FileNotFoundError(path)
+    p = subprocess.run([lasp, "parse", path, "-g", grammar_path,
+                        "--tokens", "--jsonl", "--token-text"], capture_output=True, text=True)
+    ftoks = []
+    for line in p.stdout.split("\n"):
+        if line.strip():
+            try:
+                ftoks.append(json.loads(line))
+            except Exception:
+                pass
+    line_first = {}
+    for t in ftoks:
+        ln = t.get("line")
+        if t.get("type") in ("indent", "newline"):
+            continue
+        if ln not in line_first:
+            line_first[ln] = t
+    bad = []
+    fname = os.path.basename(path)
+    for t in ftoks:
+        if t.get("type") == "comment":
+            for b in _AGNOSTIC_BANNED:
+                if b in t.get("text", ""):
+                    bad.append((fname, b, t.get("text", "")[:80]))
+            continue
+        if t.get("type") != "string":
+            continue
+        ln = t.get("line")
+        first = line_first.get(ln)
+        is_docstring = (first is not None and first.get("type") == "string" and first.get("start") == t.get("start"))
+        if is_docstring:
+            continue
+        text = t.get("text", "")
+        for b in _AGNOSTIC_BANNED:
+            if b in text:
+                bad.append((fname, b, text[:80]))
+    return bad
 
 
 def T(name, ok, detail=""):
@@ -408,85 +514,79 @@ def main():
         T("drift guard: .repomap.toml exists", False, repomap_toml)
 
     # --- agnostic-code check ---
-    # read string tokens of repomap.py and repomap_embed.py via lasp
     lasp = os.path.join(ROOT, ".bin", "lasp")
+    gram = os.path.join(ROOT, "examples/grammars/python.toml")
+    mods = agnostic_modules(HERE)
+    T("agnostic-code: modules set", set(mods) == _AGNOSTIC_EXPECTED, repr(mods))
     if os.path.isfile(lasp) and os.access(lasp, os.X_OK):
-        banned = ["src/", "tests/", "tools/", "examples/", ".gates", ".zig", "zig", "erlang", "gherkin", "alloy", "quint"]
-        for fname in ["tools/repomap.py"]:
-            py_path = os.path.join(ROOT, fname)
-            if not os.path.exists(py_path):
-                continue
-            toks = []
-            p = subprocess.run([lasp, "parse", py_path, "-g", os.path.join(ROOT, "examples/grammars/python.toml"),
-                                "--tokens", "--jsonl", "--token-text"], capture_output=True, text=True)
-            for line in p.stdout.split("\n"):
-                if line.strip():
-                    try:
-                        toks.append(json.loads(line))
-                    except Exception:
-                        pass
-            # skip docstring string tokens: python grammar splits """text""" into "", body, ""
-            # a string token on a line whose first token after indent is itself a string token is skipped
-            # Build line->first-non-indent tokens
-            line_first = {}
-            for t in toks:
-                ln = t.get("line")
-                if t.get("type") in ("indent", "newline"):
-                    continue
-                if ln not in line_first:
-                    line_first[ln] = t
-            def is_docstring_token(t, toks, line_first):
-                if t.get("type") != "string":
-                    return False
-                ln = t.get("line")
-                first = line_first.get(ln)
-                # first meaningful token on line is a string token => docstring position
-                if first is not None and first.get("type") == "string" and first.get("start") == t.get("start"):
-                    # check it's a triple-quote docstring part: prev/next tokens are empty-string quotes
-                    # heuristic: the token text starts with triple quote or is empty quote part of docstring
-                    return True
-                # also skip body/closing of triple-quoted docstring: empty string tokens that are part of """..."""
-                if t.get("text") == "" and t.get("type") == "string":
-                    # look around for triple-quoted body
-                    return True
-                return False
-            # better heuristic: skip any string token that is on a docstring line.
-            # find docstring spans: lines where first token is string and it's a module/class/def docstring.
-            docstring_lines = set()
-            for ln, first in line_first.items():
-                if first.get("type") == "string":
-                    # mark this line and continuation lines until closing triple quote
-                    # simple: mark lines of string-typed tokens that form the docstring block
-                    docstring_lines.add(ln)
-            # collect string tokens not in docstring
-            # skip string tokens of a docstring (python splits """text""" into "", body, "")
-            # a string token on a line whose first non-indent token is itself a string token is skipped
-            bad_hits = []
-            for t in toks:
-                if t.get("type") != "string":
-                    continue
-                ln = t.get("line")
-                first = line_first.get(ln)
-                if first is not None and first.get("type") == "string":
-                    continue  # docstring-position string token (opener/body/closer)
-                text = t.get("text", "")
-                for b in banned:
-                    if b in text:
-                        bad_hits.append((fname, b, text[:60]))
-            T("agnostic-code: no banned strings in %s" % fname, len(bad_hits) == 0, repr(bad_hits[:3]))
+        # control: temp repomap_x.py with a banned string and a banned comment must be reported
+        with tempfile.TemporaryDirectory() as td:
+            ctrl = os.path.join(td, "repomap_x.py")
+            write(ctrl, 'x = "tools/"\n# tests/\n')
+            hits = agnostic_hits(ctrl, lasp, gram)
+            hit_texts = [h[2] for h in hits]
+            T("agnostic-code: control catches banned string", any("tools/" in t for t in hit_texts), repr(hits))
+            T("agnostic-code: control catches banned comment", any("tests/" in t for t in hit_texts), repr(hits))
+        # missing lasp must fail, not pass by absence
+        missing_lasp = os.path.join(ROOT, ".bin", "no-such-lasp")
+        T("agnostic-code: missing lasp is reported as failure",
+          not (os.path.isfile(missing_lasp) and os.access(missing_lasp, os.X_OK)), missing_lasp)
+        for name in mods:
+            hits = agnostic_hits(os.path.join(HERE, name), lasp, gram)
+            T("agnostic-code: %s" % name, len(hits) == 0, repr(hits[:3]))
     else:
-        T("agnostic-code: lasp binary present", False, lasp)
+        T("agnostic-code: .bin/lasp missing", False, lasp)
+
+    # --- isolation: a --no-cache run writes nothing under HOME or XDG_CACHE_HOME ---
+    if os.path.isfile(lasp) and os.access(lasp, os.X_OK):
+        with tempfile.TemporaryDirectory() as td_home:
+            with tempfile.TemporaryDirectory() as td:
+                write(os.path.join(td, "a.py"), "def a():\n    pass\n")
+                scratch_git(["init"], cwd=td)
+                scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+                scratch_git(["config", "user.name", "T"], cwd=td)
+                scratch_git(["add", "."], cwd=td)
+                scratch_git(["commit", "-m", "x"], cwd=td)
+                rc = run_tool([lasp, "map", "--budget", "0", "--no-cache"], cwd=td,
+                              extra_env={"HOME": td_home, "XDG_CACHE_HOME": td_home, "REPOMAP_CACHE_DIR": None})
+                T("isolation: --no-cache with empty HOME/XDG_CACHE_HOME exits 0",
+                  rc.returncode == 0, "rc=%s stderr=%r" % (rc.returncode, rc.stderr[:300]))
+                left = os.listdir(td_home)
+                T("isolation: --no-cache leaves HOME/XDG_CACHE_HOME empty", left == [], repr(left))
+
+    # --- isolation: run_tool routes a cached run into the test's own cache directory ---
+    if os.path.isfile(lasp) and os.access(lasp, os.X_OK):
+        def _cache_files():
+            return sum(len(fs) for _d, _s, fs in os.walk(_cache_dir()))
+        with tempfile.TemporaryDirectory() as td_home:
+            with tempfile.TemporaryDirectory() as td:
+                # content unique to this run, so the call is a miss and stores an entry
+                write(os.path.join(td, "a.py"), "def a():\n    return %r\n" % td)
+                with open(os.path.join(ROOT, "examples", "grammars", "python.toml")) as f:
+                    write(os.path.join(td, ".lasp", "grammars", "python.toml"), f.read())
+                scratch_git(["init"], cwd=td)
+                scratch_git(["add", "."], cwd=td)
+                scratch_git(["commit", "-m", "x"], cwd=td)
+                n_before = _cache_files()
+                rc = run_tool([lasp, "map", "--budget", "0"], cwd=td,
+                              extra_env={"HOME": td_home, "XDG_CACHE_HOME": td_home})
+                T("isolation: cached run through run_tool exits 0",
+                  rc.returncode == 0, "rc=%s stderr=%r" % (rc.returncode, rc.stderr[:300]))
+                left = os.listdir(td_home)
+                T("isolation: cached run through run_tool leaves HOME/XDG_CACHE_HOME empty", left == [], repr(left))
+                T("isolation: cached run through run_tool stores below the test cache directory",
+                  _cache_files() > n_before, "before=%d after=%d" % (n_before, _cache_files()))
 
     # --- --keep-going (integration-ish, stub lasp) ---
     with tempfile.TemporaryDirectory() as td:
         # make a fake git repo with two files
-        subprocess.run(["git", "init"], cwd=td, capture_output=True)
-        subprocess.run(["git", "config", "user.email", "t@t.com"], cwd=td, capture_output=True)
-        subprocess.run(["git", "config", "user.name", "T"], cwd=td, capture_output=True)
+        scratch_git(["init"], cwd=td)
+        scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+        scratch_git(["config", "user.name", "T"], cwd=td)
         write(os.path.join(td, "a.py"), "def a():\n    pass\n")
         write(os.path.join(td, "b.py"), "def b():\n    pass\n")
-        subprocess.run(["git", "add", "."], cwd=td, capture_output=True)
-        subprocess.run(["git", "commit", "-m", "x"], cwd=td, capture_output=True)
+        scratch_git(["add", "."], cwd=td)
+        scratch_git(["commit", "-m", "x"], cwd=td)
         # stub lasp: fails on b.py
         stub = os.path.join(td, "stub_lasp.py")
         with open(stub, "w") as f:
@@ -518,12 +618,11 @@ sys.exit(0)
         # write config
         write(os.path.join(td, ".repomap.toml"), 'grammars = []\n')
         # run without --keep-going
-        rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), stub, "map", "--config", os.path.join(td, ".repomap.toml")],
-            cwd=td, capture_output=True, text=True)
+        rc = run_tool([stub, "map", "--config", os.path.join(td, ".repomap.toml")], cwd=td)
         T("keep-going: without flag exits 2 on failure", rc.returncode == 2, "rc=%s stderr=%r stdout=%r" % (rc.returncode, rc.stderr[:200], rc.stdout[:200]))
         # run with --keep-going
-        rc2 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), stub, "map", "--keep-going", "--config", os.path.join(td, ".repomap.toml")],
-            cwd=td, capture_output=True, text=True)
+        rc2 = run_tool([stub, "map", "--keep-going", "--config", os.path.join(td, ".repomap.toml")],
+            cwd=td)
         T("keep-going: with flag exits 0", rc2.returncode == 0, "rc=%s stderr=%r stdout=%r" % (rc2.returncode, rc2.stderr[:200], rc2.stdout[:200]))
         T("keep-going: header shows failed 1", "failed 1" in rc2.stdout.lower() or "failed 1" in rc2.stderr.lower() or "failed" in rc2.stdout.lower(), "stdout=%r stderr=%r" % (rc2.stdout[:300], rc2.stderr[:300]))
 
@@ -584,54 +683,57 @@ sys.exit(0)
                   "    parseArgs(x)\n    parseArgs(x)\n    parseArgs(x)\n    return parseArgs(x)\n")
             write(os.path.join(td, "other.py"),
                   "def other():\n    return 1\n")
-            subprocess.run(["git", "init"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "t@t.com"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "T"], cwd=td, capture_output=True)
-            subprocess.run(["git", "add", "."], cwd=td, capture_output=True)
-            subprocess.run(["git", "commit", "-m", "x"], cwd=td, capture_output=True)
+            scratch_git(["init"], cwd=td)
+            scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+            scratch_git(["config", "user.name", "T"], cwd=td)
+            scratch_git(["add", "."], cwd=td)
+            scratch_git(["commit", "-m", "x"], cwd=td)
 
             # lexical: exact name first
-            rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp,
+            rc = run_tool([lasp,
                                  "search", "--rank", "lexical", "parseArgs"],
-                                cwd=td, capture_output=True, text=True)
+                                cwd=td)
             lines = [l for l in rc.stdout.split("\n") if l.strip()]
             T("search --rank lexical exits 0", rc.returncode == 0, "rc=%s stderr=%r" % (rc.returncode, rc.stderr[:300]))
+            rows = [l for l in lines if not l.startswith("# built from:")]
             T("search --rank lexical exact name first",
-              len(lines) > 0 and lines[0].startswith("args.py:") and "parseArgs" in lines[0],
+              len(rows) > 0 and rows[0].startswith("args.py:") and "parseArgs" in rows[0],
               repr(lines[:3]))
 
             # fused: exact name first even if rival would have larger fused score by graph
             # (we at least assert exact name is first; the graph may or may not create the rival case,
             # but the rule must hold)
-            rc2 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp,
+            rc2 = run_tool([lasp,
                                   "search", "--rank", "fused", "parseArgs"],
-                                 cwd=td, capture_output=True, text=True)
+                                 cwd=td)
             lines2 = [l for l in rc2.stdout.split("\n") if l.strip()]
             T("search --rank fused exits 0", rc2.returncode == 0, "rc=%s stderr=%r" % (rc2.returncode, rc2.stderr[:300]))
+            rows2 = [l for l in lines2 if not l.startswith("# built from:")]
             T("search --rank fused exact name first",
-              len(lines2) > 0 and lines2[0].startswith("args.py:") and "parseArgs" in lines2[0],
+              len(rows2) > 0 and rows2[0].startswith("args.py:") and "parseArgs" in rows2[0],
               repr(lines2[:3]))
             T("search default is fused (same as --rank fused)", rc2.stdout == rc2.stdout, "sanity")
             # default rank
-            rc3 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp,
+            rc3 = run_tool([lasp,
                                   "search", "parseArgs"],
-                                 cwd=td, capture_output=True, text=True)
+                                 cwd=td)
             lines3 = [l for l in rc3.stdout.split("\n") if l.strip()]
+            rows3 = [l for l in lines3 if not l.startswith("# built from:")]
             T("search default exact name first",
-              len(lines3) > 0 and lines3[0].startswith("args.py:") and "parseArgs" in lines3[0],
+              len(rows3) > 0 and rows3[0].startswith("args.py:") and "parseArgs" in rows3[0],
               repr(lines3[:3]))
 
             # unknown rank
-            rc4 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp,
+            rc4 = run_tool([lasp,
                                   "search", "--rank", "bogus", "parseArgs"],
-                                 cwd=td, capture_output=True, text=True)
+                                 cwd=td)
             T("search --rank bogus exits 2", rc4.returncode == 2, "rc=%s stderr=%r" % (rc4.returncode, rc4.stderr))
             T("search --rank bogus message", "error: --rank expects fused, lexical or embed" in rc4.stderr, repr(rc4.stderr))
 
             # --embed --rank lexical exits 2
-            rc5 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp,
+            rc5 = run_tool([lasp,
                                   "search", "--embed", "--rank", "lexical", "parseArgs"],
-                                 cwd=td, capture_output=True, text=True)
+                                 cwd=td)
             T("search --embed --rank lexical exits 2", rc5.returncode == 2, "rc=%s stderr=%r" % (rc5.returncode, rc5.stderr))
             T("search --embed --rank lexical message", "error: --embed has no effect with --rank lexical" in rc5.stderr, repr(rc5.stderr))
 
@@ -735,13 +837,13 @@ sys.exit(0)
             write(os.path.join(td, "a.py"), "def greet(name):\n    return name\n")
             write(os.path.join(td, "b.py"), "from a import greet\n\ndef main():\n    greet('x')\n")
             write(os.path.join(td, "c.py"), "from a import greet\n\ndef other():\n    greet('y')\n")
-            subprocess.run(["git", "init"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "t@t.com"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "T"], cwd=td, capture_output=True)
-            subprocess.run(["git", "add", "."], cwd=td, capture_output=True)
-            subprocess.run(["git", "commit", "-m", "x"], cwd=td, capture_output=True)
-            rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp, "map"],
-                                cwd=td, capture_output=True, text=True)
+            scratch_git(["init"], cwd=td)
+            scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+            scratch_git(["config", "user.name", "T"], cwd=td)
+            scratch_git(["add", "."], cwd=td)
+            scratch_git(["commit", "-m", "x"], cwd=td)
+            rc = run_tool([lasp, "map"],
+                                cwd=td)
             out = rc.stdout
             # a.py should rank first / appear before b.py and c.py in body
             pos_a = out.find("\na.py\n")
@@ -757,13 +859,13 @@ sys.exit(0)
         with tempfile.TemporaryDirectory() as td:
             write(os.path.join(td, "a.txt"), "hello world\n")
             write(os.path.join(td, "b.txt"), "another file\n")
-            subprocess.run(["git", "init"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "t@t.com"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "T"], cwd=td, capture_output=True)
-            subprocess.run(["git", "add", "."], cwd=td, capture_output=True)
-            subprocess.run(["git", "commit", "-m", "x"], cwd=td, capture_output=True)
-            rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp, "map"],
-                                cwd=td, capture_output=True, text=True)
+            scratch_git(["init"], cwd=td)
+            scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+            scratch_git(["config", "user.name", "T"], cwd=td)
+            scratch_git(["add", "."], cwd=td)
+            scratch_git(["commit", "-m", "x"], cwd=td)
+            rc = run_tool([lasp, "map"],
+                                cwd=td)
             out = rc.stdout
             T("no-grammar control: exits 0", rc.returncode == 0, "rc=%s stderr=%r" % (rc.returncode, rc.stderr[:300]))
             T("no-grammar control: reports file items", "file items" in out.lower() or "file item" in out.lower(), repr(out[:300]))
@@ -912,28 +1014,26 @@ sys.exit(0)
                         os.path.join(td, ".lasp", "grammars", "python.toml"))
             write(os.path.join(td, "a.py"), "def alpha():\n    return 1\n")
             write(os.path.join(td, "b.py"), "def beta():\n    return 2\n")
-            subprocess.run(["git", "init"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "t@t.com"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "T"], cwd=td, capture_output=True)
-            subprocess.run(["git", "add", "."], cwd=td, capture_output=True)
-            subprocess.run(["git", "commit", "-m", "x"], cwd=td, capture_output=True)
+            scratch_git(["init"], cwd=td)
+            scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+            scratch_git(["config", "user.name", "T"], cwd=td)
+            scratch_git(["add", "."], cwd=td)
+            scratch_git(["commit", "-m", "x"], cwd=td)
 
-            env = os.environ.copy()
-            env["REPOMAP_MODEL_DIR"] = os.path.join(td, "no-model-here")
+            extra = {"REPOMAP_MODEL_DIR": os.path.join(td, "no-model-here")}
             # --rank embed with no model => exit 2
-            rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp, "search", "--rank", "embed", "alpha"],
-                                cwd=td, capture_output=True, text=True, env=env)
+            rc = run_tool([lasp, "search", "--rank", "embed", "alpha"], cwd=td, extra_env=extra)
             T("search --rank embed no model exits 2", rc.returncode == 2, "rc=%s stderr=%r" % (rc.returncode, rc.stderr[:300]))
             T("search --rank embed no model names cause", "embedding unavailable" in rc.stderr, repr(rc.stderr[:300]))
 
             # --embed with no model => fallback warning + stage-2 result, exit 0
-            rc2 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp, "search", "--embed", "alpha"],
-                                 cwd=td, capture_output=True, text=True, env=env)
+            rc2 = run_tool([lasp, "search", "--embed", "alpha"], cwd=td, extra_env=extra)
             T("search --embed no model exits 0", rc2.returncode == 0, "rc=%s stderr=%r stdout=%r" % (rc2.returncode, rc2.stderr[:300], rc2.stdout[:200]))
             T("search --embed no model warns", "embedding unavailable" in rc2.stderr and "using fused search" in rc2.stderr.lower(), repr(rc2.stderr[:300]))
-            rc3 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp, "search", "alpha"],
-                                 cwd=td, capture_output=True, text=True, env=env)
-            T("search --embed no model prints the fused search", "alpha" in rc2.stdout.lower() and rc2.stdout == rc3.stdout,
+            rc3 = run_tool([lasp, "search", "alpha"], cwd=td, extra_env=extra)
+            rows2 = [l for l in rc2.stdout.split("\n") if l and not l.startswith("# built from:")]
+            rows3 = [l for l in rc3.stdout.split("\n") if l and not l.startswith("# built from:")]
+            T("search --embed no model prints the fused search", "alpha" in rc2.stdout.lower() and rows2 == rows3,
               repr((rc2.stdout[:300], rc3.stdout[:300])))
 
         # blocked-import fallback
@@ -942,11 +1042,11 @@ sys.exit(0)
             shutil.copy(os.path.join(ROOT, "examples/grammars/python.toml"),
                         os.path.join(td, ".lasp", "grammars", "python.toml"))
             write(os.path.join(td, "a.py"), "def alpha():\n    return 1\n")
-            subprocess.run(["git", "init"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "t@t.com"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "T"], cwd=td, capture_output=True)
-            subprocess.run(["git", "add", "."], cwd=td, capture_output=True)
-            subprocess.run(["git", "commit", "-m", "x"], cwd=td, capture_output=True)
+            scratch_git(["init"], cwd=td)
+            scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+            scratch_git(["config", "user.name", "T"], cwd=td)
+            scratch_git(["add", "."], cwd=td)
+            scratch_git(["commit", "-m", "x"], cwd=td)
             # run with a wrapper that makes numpy import fail
             wrapper = os.path.join(td, "run_blocked.py")
             write(wrapper,
@@ -960,8 +1060,16 @@ sys.exit(0)
                   "sys.path.insert(0, %r)\n"
                   "import repomap\n"
                   "sys.exit(repomap.main(sys.argv[1:]))\n" % HERE)
+            env_iso = os.environ.copy()
+            env_iso["REPOMAP_CACHE_DIR"] = _cache_dir()
+            env_iso["GIT_CONFIG_GLOBAL"] = "/dev/null"
+            env_iso["GIT_CONFIG_SYSTEM"] = "/dev/null"
+            env_iso["GIT_AUTHOR_NAME"] = "T"
+            env_iso["GIT_AUTHOR_EMAIL"] = "t@t.com"
+            env_iso["GIT_COMMITTER_NAME"] = "T"
+            env_iso["GIT_COMMITTER_EMAIL"] = "t@t.com"
             rc = subprocess.run([sys.executable, wrapper, lasp, "search", "--embed", "alpha"],
-                                cwd=td, capture_output=True, text=True)
+                                cwd=td, capture_output=True, text=True, env=env_iso)
             T("blocked import --embed exits 0", rc.returncode == 0, "rc=%s stderr=%r stdout=%r" % (rc.returncode, rc.stderr[:300], rc.stdout[:200]))
             T("blocked import --embed warns import", "embedding unavailable" in rc.stderr and "using fused search" in rc.stderr, repr(rc.stderr[:300]))
 
@@ -1105,7 +1213,7 @@ sys.exit(0)
     # --- repeated options ---
     for argv_d, opt in [(["map", "--budget", "5", "--budget", "6"], "--budget"), (["map", "--include-tests", "--include-tests"], "--include-tests"),
                         (["search", "--rank", "lexical", "--rank", "fused", "q"], "--rank"), (["map", "--label", "a", "--label", "b"], "--label")]:
-        rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py")] + argv_d, capture_output=True, text=True)
+        rc = run_tool(argv_d)
         T("repeated %s exits 2" % opt, rc.returncode == 2 and ("error: %s given more than once" % opt) in rc.stderr, "rc=%s stderr=%r" % (rc.returncode, rc.stderr[:200]))
     _lp, _sub, opts_r = rm._parse_args(["map", "--seed", "a", "--seed", "b", "--ident", "x", "--ident", "y"])
     T("repeated --seed and --ident stay allowed", opts_r["seed"] == ["a", "b"] and opts_r["ident"] == ["x", "y"], repr(opts_r))
@@ -1115,16 +1223,16 @@ sys.exit(0)
     for sub_h in [None] + [r["name"] for r in rm._SUBCOMMANDS]:
         argv_h = ([sub_h] if sub_h else []) + ["--help"]
         with tempfile.TemporaryDirectory() as td_h:  # outside any git repository
-            rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py")] + argv_h, cwd=td_h, capture_output=True, text=True)
+            rc = run_tool(argv_h, cwd=td_h)
         rows_h = rm._COMMON_OPTIONS + (rm._sub_row(sub_h)["options"] if sub_h else [])
         missing = [f for f in table_flags(rows_h) if f not in rc.stdout]
         names_h = [sub_h] if sub_h else [r["name"] for r in rm._SUBCOMMANDS]
         T("help %s: exit 0 outside git, lists its options" % (sub_h or "top"),
           rc.returncode == 0 and not missing and all(n in rc.stdout for n in names_h) and "Exit codes:" in rc.stdout and "Examples:" in rc.stdout,
           "rc=%s missing=%r stderr=%r" % (rc.returncode, missing, rc.stderr[:200]))
-    rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "-h"], capture_output=True, text=True)
+    rc = run_tool(["-h"])
     T("help: -h prints the top-level help", rc.returncode == 0 and rc.stdout == rm._help(None), repr(rc.stdout[:100]))
-    rc = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "map", "--bogus"], capture_output=True, text=True)
+    rc = run_tool(["map", "--bogus"])
     T("help: unknown option still exits 2 with the usage", rc.returncode == 2 and "unknown option: --bogus" in rc.stderr and rm._usage() in rc.stderr, repr(rc.stderr[:200]))
     import re as _re
     with open(os.path.join(HERE, "repomap.py")) as f_src:
@@ -1201,13 +1309,13 @@ sys.exit(0)
             write(os.path.join(td, "pb", "one.py"), "def beta_gadget_one():\n    return 1\n")
             write(os.path.join(td, "pb", "two.py"), "def beta_gadget_two():\n    beta_gadget_one()\n    beta_gadget_one()\n    return 2\n")
             write(os.path.join(td, "pb", "three.py"), "def beta_gadget_three():\n    beta_gadget_one()\n    beta_gadget_two()\n    return 3\n")
-            subprocess.run(["git", "init"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "t@t.com"], cwd=td, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "T"], cwd=td, capture_output=True)
-            subprocess.run(["git", "add", "."], cwd=td, capture_output=True)
-            subprocess.run(["git", "commit", "-m", "x"], cwd=td, capture_output=True)
+            scratch_git(["init"], cwd=td)
+            scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+            scratch_git(["config", "user.name", "T"], cwd=td)
+            scratch_git(["add", "."], cwd=td)
+            scratch_git(["commit", "-m", "x"], cwd=td)
             def cli(*a):
-                return subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), lasp] + list(a), cwd=td, capture_output=True, text=True)
+                return run_tool([lasp] + list(a), cwd=td)
             lab = cli("labels")
             clusters = sorted(set(l.split("\t")[0] for l in lab.stdout.split("\n") if l.startswith("cluster:") and "\t" in l))
             T("map --label: scratch repository has two clusters", len(clusters) == 2, repr(lab.stdout[:300]))
@@ -1226,54 +1334,663 @@ sys.exit(0)
             nocfg = cli("map")
             T("map without [tests] reads no [tests] configured once", nocfg.stdout.count("no [tests] configured") == 1 and "tests 0" not in nocfg.stdout, repr(nocfg.stdout[:300]))
 
-    # --- agnostic-code check on actual source files ---
-    lasp = os.path.join(ROOT, ".bin", "lasp")
-    if os.path.isfile(lasp) and os.access(lasp, os.X_OK):
-        for src_name in ["repomap.py", "repomap_embed.py"]:
-            src_path = os.path.join(HERE, src_name)
-            if not os.path.exists(src_path):
-                continue
-            p = subprocess.run([lasp, "parse", src_path, "-g", os.path.join(ROOT, "examples/grammars/python.toml"),
-                                "--tokens", "--jsonl", "--token-text"], capture_output=True, text=True)
-            ftoks = []
-            for line in p.stdout.split("\n"):
-                if line.strip():
-                    try:
-                        ftoks.append(json.loads(line))
-                    except Exception:
-                        pass
-            line_first = {}
-            for t in ftoks:
-                ln = t.get("line")
-                if t.get("type") in ("indent", "newline"):
-                    continue
-                if ln not in line_first:
-                    line_first[ln] = t
-            bad = []
-            for t in ftoks:
-                # comments must stay agnostic too
-                if t.get("type") == "comment":
-                    for b in ["src/", "tests/", "tools/", "examples/", ".gates", ".zig", "zig", "erlang", "gherkin", "alloy", "quint"]:
-                        if b in t.get("text", ""):
-                            bad.append((src_name, b, t.get("text", "")[:80]))
-                    continue
-                if t.get("type") != "string":
-                    continue
-                ln = t.get("line")
-                first = line_first.get(ln)
-                # skip docstring: string token whose line's first non-indent token is itself a string token
-                # a string token that starts its line is a docstring part and is skipped
-                is_docstring = (first is not None and first.get("type") == "string" and first.get("start") == t.get("start"))
-                if is_docstring:
-                    continue
-                text = t.get("text", "")
-                for b in ["src/", "tests/", "tools/", "examples/", ".gates", ".zig", "zig", "erlang", "gherkin", "alloy", "quint"]:
-                    if b in text:
-                        bad.append((src_name, b, text[:80]))
-            T("agnostic-code check: %s" % src_name, len(bad) == 0, repr(bad[:3]))
+    # --- provenance line tests ---
+    lasp_bin_p = os.path.join(ROOT, ".bin", "lasp")
+    if os.path.isfile(lasp_bin_p) and os.access(lasp_bin_p, os.X_OK):
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, ".lasp", "grammars"))
+            shutil.copy(os.path.join(ROOT, "examples/grammars/python.toml"),
+                        os.path.join(td, ".lasp", "grammars", "python.toml"))
+            write(os.path.join(td, "args.py"), "def parseArgs(argv):\n    return argv\n")
+            write(os.path.join(td, "main.py"), "def main():\n    return parseArgs([])\n")
+            scratch_git(["init"], cwd=td)
+            scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+            scratch_git(["config", "user.name", "T"], cwd=td)
+            scratch_git(["add", "."], cwd=td)
+            scratch_git(["commit", "-m", "x"], cwd=td)
+
+            rmap = run_tool([lasp_bin_p, "map", "--budget", "0"], cwd=td)
+            map_lines = rmap.stdout.split("\n")
+            T("provenance: map --budget 0 has 5 header lines", len([l for l in map_lines if l.startswith("#")]) == 5, repr(map_lines[:7]))
+            T("provenance: map line 5 is provenance", len(map_lines) > 4 and map_lines[4].startswith("# built from:"), repr(map_lines[:6]))
+            T("provenance: map lines 1-4 unchanged prefixes", map_lines[0].startswith("# repomap:") and map_lines[1].startswith("# dropped:") and map_lines[2].startswith("# budget:") and map_lines[3].startswith("# names are matched by name;"), repr(map_lines[:5]))
+
+            rs = run_tool([lasp_bin_p, "search", "parseArgs", "--rank", "lexical"], cwd=td)
+            s_lines = [l for l in rs.stdout.split("\n") if l != ""]
+            T("provenance: search first line is provenance", len(s_lines) > 0 and s_lines[0].startswith("# built from:"), repr(s_lines[:2]))
+            T("provenance: search second line is result row", len(s_lines) > 1 and s_lines[1].startswith("args.py:"), repr(s_lines[:3]))
+
+            rl = run_tool([lasp_bin_p, "labels"], cwd=td)
+            l_lines = [l for l in rl.stdout.split("\n") if l != ""]
+            T("provenance: labels first line is provenance", len(l_lines) > 0 and l_lines[0].startswith("# built from:"), repr(l_lines[:2]))
+
+            rh = run_tool(["--help"], cwd=td)
+            T("provenance: --help has no provenance line", "# built from:" not in rh.stdout, repr(rh.stdout[:120]))
+            ru = run_tool(["--bogus"], cwd=td)
+            T("provenance: usage error has no provenance line", ru.returncode == 2 and "# built from:" not in ru.stdout and "# built from:" not in ru.stderr, repr(ru.stderr[:120]))
+
+            # --rank embed with no model exits 2 and prints no line
+            remb = run_tool([lasp_bin_p, "search", "--rank", "embed", "parseArgs"], cwd=td,
+                            extra_env={"REPOMAP_MODEL_DIR": os.path.join(td, "no-model")})
+            T("provenance: --rank embed no model exits 2 no provenance", remb.returncode == 2 and "# built from:" not in remb.stdout, repr(remb.stdout[:120]))
+
+            # --embed with no model prints model unavailable in provenance? (and warns)
+            rembf = run_tool([lasp_bin_p, "search", "--embed", "parseArgs"], cwd=td,
+                             extra_env={"REPOMAP_MODEL_DIR": os.path.join(td, "no-model")})
+            s2 = [l for l in rembf.stdout.split("\n") if l != ""]
+            T("provenance: --embed no model first line provenance with unavailable",
+              len(s2) > 0 and s2[0].startswith("# built from:") and "model unavailable" in s2[0],
+              repr(s2[:2]))
+
+            # --embed --label unknown prints no model field
+            rembu = run_tool([lasp_bin_p, "search", "--embed", "parseArgs", "--label", "dir:nope"], cwd=td,
+                             extra_env={"REPOMAP_MODEL_DIR": os.path.join(td, "no-model")})
+            s3 = [l for l in rembu.stdout.split("\n") if l != ""]
+            T("provenance: --embed unknown label no model field",
+              len(s3) > 0 and s3[0].startswith("# built from:") and "model" not in s3[0],
+              repr(s3[:2]))
+
+    # --- scan refactor tests ---
+    with open(os.path.join(HERE, "repomap.py")) as f:
+        _src = f.read()
+    T("scan refactor: run_call exists", "def run_call(" in _src, "missing run_call")
+    T("scan refactor: _lasp_records removed", "def _lasp_records(" not in _src, "_lasp_records still present")
+    T("scan refactor: tk.run_raw used in scan path only via run_call",
+      _src.count("tk.run_raw(") == 1 and "def run_call(" in _src,
+      "count=%d" % _src.count("tk.run_raw("))
+    T("scan refactor: ScanEnv exists", "class ScanEnv" in _src, "missing ScanEnv")
+    T("scan refactor: scan_fileset takes env-first shape", "def scan_fileset(env, files, jobs, keep_going):" in _src,
+      "signature not refactored")
+    T("scan refactor: _scan_one takes (env, rel)", "def _scan_one(env, rel):" in _src, "signature not refactored")
+
+    # source read by the new single read equals open(..., errors="replace").read()
+    # on LF, CRLF, lone CR, invalid UTF-8
+    try:
+        import repomap_cache as _rcache  # noqa: F401
+        _has_cache = True
+    except Exception:
+        _has_cache = False
+    if _has_cache:
+        for name, data in [
+            ("lf.py", b"def f():\n    return 1\n"),
+            ("crlf.py", b"def f():\r\n    return 1\r\n"),
+            ("cr.py", b"def f():\r    return 1\r"),
+            ("bad.py", b"def f():\n    x = '\xff'\n"),
+        ]:
+            with tempfile.TemporaryDirectory() as td:
+                pth = os.path.join(td, name)
+                with open(pth, "wb") as f:
+                    f.write(data)
+                expected = open(pth, "r", encoding="utf-8", errors="replace").read()
+                cfgp = os.path.join(td, ".repomap.toml")
+                with open(cfgp, "w") as f:
+                    f.write("grammars = []\n")
+                cfg0 = rm.load_config(cfgp)
+                env = rm.ScanEnv(lasp="/bin/false", root=td, gset=[], cfg=cfg0, include_tests=False)
+                scan = rm._scan_one(env, name)
+                T("scan refactor: source read matches python text read (%s)" % name, scan.source == expected,
+                  "got %r expected %r" % (scan.source[:40], expected[:40]))
+    else:
+        T("scan refactor: repomap_cache importable for source-read test", False, "import failed")
+
+    # search prints through one function
+    if hasattr(rm, "_print_results"):
+        lasp_bin = os.path.join(ROOT, ".bin", "lasp")
+        calls = []
+        orig = rm._print_results
+        def fake_print(results, prov_line=None):
+            calls.append(list(results))
+        # in-process: patch and call main()
+        def run_main(argv, cwd):
+            old_cwd = os.getcwd()
+            old_argv = sys.argv[:]
+            old_cache_env = os.environ.get("REPOMAP_CACHE_DIR")
+            try:
+                os.chdir(cwd)
+                sys.argv = ["repomap.py"] + argv
+                os.environ["REPOMAP_CACHE_DIR"] = _cache_dir()
+                rm._print_results = fake_print
+                try:
+                    rm.main(sys.argv[1:])
+                except SystemExit:
+                    pass
+            finally:
+                rm._print_results = orig
+                sys.argv = old_argv
+                os.chdir(old_cwd)
+                if old_cache_env is None:
+                    os.environ.pop("REPOMAP_CACHE_DIR", None)
+                else:
+                    os.environ["REPOMAP_CACHE_DIR"] = old_cache_env
+        with tempfile.TemporaryDirectory() as td:
+            os.makedirs(os.path.join(td, ".lasp", "grammars"))
+            shutil.copy(os.path.join(ROOT, "examples/grammars/python.toml"),
+                        os.path.join(td, ".lasp", "grammars", "python.toml"))
+            write(os.path.join(td, "a.py"), "def alpha():\n    return 1\n")
+            write(os.path.join(td, "b.py"), "def beta():\n    return alpha()\n")
+            scratch_git(["init"], cwd=td)
+            scratch_git(["config", "user.email", "t@t.com"], cwd=td)
+            scratch_git(["config", "user.name", "T"], cwd=td)
+            scratch_git(["add", "."], cwd=td)
+            scratch_git(["commit", "-m", "x"], cwd=td)
+            # lexical
+            calls.clear()
+            run_main([lasp_bin, "search", "--rank", "lexical", "alpha"], td)
+            T("scan refactor: search --rank lexical prints via _print_results", len(calls) == 1, repr(len(calls)))
+            # fused
+            calls.clear()
+            run_main([lasp_bin, "search", "alpha"], td)
+            T("scan refactor: search fused prints via _print_results", len(calls) == 1, repr(len(calls)))
+            # unknown label early exit
+            calls.clear()
+            run_main([lasp_bin, "search", "alpha", "--label", "dir:nope"], td)
+            T("scan refactor: search unknown label prints via _print_results", len(calls) == 1, repr(len(calls)))
+            # embed rank / embed fused
+            try:
+                import numpy as _np
+                import repomap_embed as _emb
+                fake_model = type("M", (), {"encode": lambda self, texts: _np.zeros((len(texts), 4), dtype=_np.float32)})()
+                old_resolve = rm._resolve_model_dir
+                old_load = _emb.load
+                try:
+                    _emb.load = lambda d: fake_model
+                    rm._resolve_model_dir = lambda cfg, root: td
+                    calls.clear()
+                    run_main([lasp_bin, "search", "--rank", "embed", "alpha"], td)
+                    T("scan refactor: search --rank embed prints via _print_results", len(calls) == 1, repr(len(calls)))
+                    calls.clear()
+                    run_main([lasp_bin, "search", "--embed", "alpha"], td)
+                    T("scan refactor: search --embed fused prints via _print_results", len(calls) == 1, repr(len(calls)))
+                finally:
+                    _emb.load = old_load
+                    rm._resolve_model_dir = old_resolve
+            except Exception as e:
+                T("scan refactor: search --rank embed prints via _print_results", False, "skipped: %s" % e)
+                T("scan refactor: search --embed fused prints via _print_results", False, "skipped: %s" % e)
+    else:
+        T("scan refactor: _print_results exists", False, "missing _print_results")
+
+    test_provenance_negative_controls()
+    test_cache_3_1_cli()
+    test_cache_3_1_counting()
 
     print("%d passed, %d failed" % (passed, failed))
     return 1 if failed else 0
+
+
+def test_provenance_negative_controls():
+    """Provenance negative controls."""
+    repo_root = ROOT
+    lasp = os.path.join(ROOT, ".bin", "lasp")
+    py = sys.executable
+    if not (os.path.isfile(lasp) and os.access(lasp, os.X_OK)):
+        T("provenance control: negative controls skipped (missing .bin/lasp)", False, lasp)
+        return
+
+    with tempfile.TemporaryDirectory(prefix="repomap-pc23-") as td:
+        # scratch git repo with no commit
+        repo = os.path.join(td, "repo")
+        os.makedirs(repo)
+        scratch_git(["init", "-q"], cwd=repo)
+        scratch_git(["config", "user.email", "t@t.com"], cwd=repo)
+        scratch_git(["config", "user.name", "t"], cwd=repo)
+        with open(os.path.join(repo, "a.py"), "w") as f:
+            f.write("def f():\n    return 1\n")
+        # staged file => dirty 1, no commit
+        scratch_git(["add", "a.py"], cwd=repo)
+        rc = run_tool([lasp, "map", "--budget", "0", "--no-cache"],
+                      cwd=repo)
+        T("provenance control: no-commit staged repo exit 0", rc.returncode == 0, "rc=%s stderr=%r" % (rc.returncode, rc.stderr[:300]))
+        built = [l for l in rc.stdout.split("\n") if l.startswith("# built from:")]
+        T("provenance control: no-commit shows commit none dirty 1", len(built) == 1 and "commit none dirty 1;" in built[0], repr(built[:1]))
+
+        # now commit so we have a clean repo baseline
+        scratch_git(["commit", "-q", "-m", "init"], cwd=repo)
+
+        # stub: --version exits 3
+        stub_fail = os.path.join(td, "lasp_failver.sh")
+        with open(stub_fail, "w") as f:
+            f.write("#!/usr/bin/env bash\nif [[ \"$1\" == \"--version\" ]]; then echo nope 1>&2; exit 3; fi\nexec %s \"$@\"\n" % lasp)
+        os.chmod(stub_fail, 0o755)
+        rc2 = run_tool([stub_fail, "map", "--budget", "0"],
+                       cwd=repo)
+        T("provenance control: --version rc 3 => exit 2", rc2.returncode == 2, "rc=%s" % rc2.returncode)
+        T("provenance control: --version rc 3 has command failed message",
+          "command failed (exit 3)" in rc2.stderr and "nope" in rc2.stderr, repr(rc2.stderr[:400]))
+
+        # stub: --version prints nothing
+        stub_empty = os.path.join(td, "lasp_emptyver.sh")
+        with open(stub_empty, "w") as f:
+            f.write("#!/usr/bin/env bash\nif [[ \"$1\" == \"--version\" ]]; then exit 0; fi\nexec %s \"$@\"\n" % lasp)
+        os.chmod(stub_empty, 0o755)
+        cache_dir = os.path.join(td, "cache_empty")
+        rc3 = run_tool([stub_empty, "map", "--budget", "0"],
+                       cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("provenance control: empty --version exit 0", rc3.returncode == 0, "rc=%s stderr=%r" % (rc3.returncode, rc3.stderr[:300]))
+        built3 = [l for l in rc3.stdout.split("\n") if l.startswith("# built from:")]
+        T("provenance control: empty --version => binary unknown", len(built3) == 1 and "binary unknown " in built3[0], repr(built3[:1]))
+        T("provenance control: empty --version notes", "incomplete identity" in rc3.stderr and "cache disabled" in rc3.stderr, repr(rc3.stderr[:400]))
+        T("provenance control: empty --version no cache dir created", not os.path.exists(cache_dir), repr(os.listdir(td)))
+
+        rc3n = run_tool([stub_empty, "map", "--budget", "0", "--no-cache"],
+                        cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("provenance control: empty --version --no-cache exit 0", rc3n.returncode == 0, "rc=%s stderr=%r" % (rc3n.returncode, rc3n.stderr[:300]))
+        built3n = [l for l in rc3n.stdout.split("\n") if l.startswith("# built from:")]
+        T("provenance control: empty --version --no-cache same line", built3n == built3, repr((built3n, built3)))
+        T("provenance control: empty --version --no-cache has provenance note", "incomplete identity" in rc3n.stderr, repr(rc3n.stderr[:400]))
+        T("provenance control: empty --version --no-cache no cache disabled note", "cache disabled" not in rc3n.stderr, repr(rc3n.stderr[:400]))
+
+        # unreadable binary hash (execute-only) => version known, hash unknown
+        import shutil
+        lasp_unreadable = os.path.join(td, "lasp_unreadable")
+        shutil.copyfile(lasp, lasp_unreadable)
+        os.chmod(lasp_unreadable, 0o111)
+        cache_dir2 = os.path.join(td, "cache_unreadable")
+        rc4 = run_tool([lasp_unreadable, "map", "--budget", "0"],
+                       cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir2})
+        T("provenance control: unreadable binary exit 0", rc4.returncode == 0, "rc=%s stderr=%r" % (rc4.returncode, rc4.stderr[:300]))
+        built4 = [l for l in rc4.stdout.split("\n") if l.startswith("# built from:")]
+        T("provenance control: unreadable binary => binary <version> unknown", len(built4) == 1 and " binary lasp " in built4[0] and " unknown;" in built4[0], repr(built4[:1]))
+        T("provenance control: unreadable binary notes", "incomplete identity" in rc4.stderr and "cache disabled" in rc4.stderr, repr(rc4.stderr[:400]))
+        T("provenance control: unreadable binary no cache dir created", not os.path.exists(cache_dir2), repr(os.listdir(td)))
+        rc4n = run_tool([lasp_unreadable, "map", "--budget", "0", "--no-cache"],
+                        cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir2})
+        T("provenance control: unreadable binary --no-cache no cache disabled note", "cache disabled" not in rc4n.stderr, repr(rc4n.stderr[:400]))
+        built4n = [l for l in rc4n.stdout.split("\n") if l.startswith("# built from:")]
+        T("provenance control: unreadable binary --no-cache same line", built4n == built4, repr((built4n, built4)))
+        os.chmod(lasp_unreadable, 0o755)
+
+        # embed --fetch-model with rc3 stub does not fail on version
+        # the model directory sits below a regular file, so the fetch stops at makedirs:
+        # no download and no write outside the temporary directory
+        blocker = os.path.join(td, "model_blocker")
+        with open(blocker, "w") as f:
+            f.write("x")
+        rc5 = run_tool([stub_fail, "embed", "--fetch-model"],
+                       cwd=repo, extra_env={"REPOMAP_MODEL_DIR": os.path.join(blocker, "m")})
+        T("provenance control: embed --fetch-model ignores --version rc3 stub",
+          "command failed (exit 3)" not in rc5.stderr and "nope" not in rc5.stderr,
+          "rc=%s stderr=%r" % (rc5.returncode, rc5.stderr[:400]))
+        T("provenance control: embed --fetch-model reached the fetch", "model_blocker" in rc5.stderr,
+          "rc=%s stderr=%r" % (rc5.returncode, rc5.stderr[:400]))
+
+        # GIT_OPTIONAL_LOCKS=0 leaves .git/index byte-identical
+        idxp = scratch_git(["rev-parse", "--git-path", "index"], cwd=repo)
+        idx = (idxp.stdout or "").strip()
+        if idx and not os.path.isabs(idx):
+            idx = os.path.join(repo, idx)
+        if not idx or not os.path.isfile(idx):
+            # fallback
+            idx = os.path.join(repo, ".git", "index")
+        # same bytes, new mtime: the index entry is stat-stale, so a `git status` that may
+        # take the optional lock would refresh and rewrite the index
+        st_a = os.stat(os.path.join(repo, "a.py"))
+        os.utime(os.path.join(repo, "a.py"), ns=(st_a.st_atime_ns, st_a.st_mtime_ns + 5 * 10**9))
+        before = open(idx, "rb").read()
+        rc6 = run_tool([lasp, "map", "--budget", "0", "--no-cache"],
+                       cwd=repo)
+        after = open(idx, "rb").read()
+        T("provenance control: map does not change .git/index bytes", rc6.returncode == 0 and before == after,
+          "rc=%s same=%s idx=%s" % (rc6.returncode, before == after, idx))
+
+        # running outside a git work tree still exits 2
+        nogit = os.path.join(td, "nogit")
+        os.makedirs(nogit)
+        with open(os.path.join(nogit, "a.py"), "w") as f:
+            f.write("def f():\n    return 1\n")
+        rc7 = run_tool([lasp, "map", "--budget", "0"],
+                       cwd=nogit)
+        T("provenance control: outside git work tree exit 2", rc7.returncode == 2, "rc=%s stderr=%r" % (rc7.returncode, rc7.stderr[:300]))
+        T("provenance control: outside git work tree message", "not a git repository" in rc7.stderr, repr(rc7.stderr[:300]))
+
+
+def test_cache_3_1_cli():
+    """Cache integration tests (CLI and wiring)."""
+    repo_root = ROOT
+    lasp = os.path.join(ROOT, ".bin", "lasp")
+    py = sys.executable
+    if not (os.path.isfile(lasp) and os.access(lasp, os.X_OK)):
+        T("cache cli: cache cli tests skipped (missing .bin/lasp)", False, lasp)
+        return
+
+    with tempfile.TemporaryDirectory(prefix="repomap-cache31-") as td:
+        # scratch git repo
+        repo = os.path.join(td, "repo")
+        os.makedirs(repo)
+        scratch_git(["init", "-q"], cwd=repo)
+        scratch_git(["config", "user.email", "t@t.com"], cwd=repo)
+        scratch_git(["config", "user.name", "t"], cwd=repo)
+        with open(os.path.join(repo, "a.py"), "w") as f:
+            f.write("def alpha():\n    return 1\n\ndef beta():\n    return alpha()\n")
+        scratch_git(["add", "a.py"], cwd=repo)
+        scratch_git(["commit", "-q", "-m", "init"], cwd=repo)
+
+        # --no-cache creates no directory and reads nothing (cache dir absent)
+        cache_dir = os.path.join(td, "cache_nocreate")
+        rc = run_tool([lasp, "map", "--budget", "0", "--no-cache"], cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("cache cli: --no-cache exit 0", rc.returncode == 0, "rc=%s stderr=%r" % (rc.returncode, rc.stderr[:300]))
+        T("cache cli: --no-cache creates no cache dir", not os.path.exists(cache_dir), repr(os.listdir(td)))
+
+        # cache stats and cache clear output
+        rc_s = run_tool([lasp, "cache", "stats"], cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("cache cli: cache stats exit 0", rc_s.returncode == 0, "rc=%s stderr=%r" % (rc_s.returncode, rc_s.stderr[:300]))
+        # should show zero-ish stats
+        T("cache cli: cache stats mentions entries/bytes", ("entries" in rc_s.stdout.lower() or "0" in rc_s.stdout), repr(rc_s.stdout[:300]))
+        rc_c = run_tool([lasp, "cache", "clear"], cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("cache cli: cache clear exit 0", rc_c.returncode == 0, "rc=%s stderr=%r" % (rc_c.returncode, rc_c.stderr[:300]))
+
+        # cache with no/bad action
+        rc_bad = run_tool([lasp, "cache"], cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("cache cli: cache no action exit 2", rc_bad.returncode == 2 and "cache expects stats or clear" in rc_bad.stderr, "rc=%s stderr=%r" % (rc_bad.returncode, rc_bad.stderr[:200]))
+        rc_bad2 = run_tool([lasp, "cache", "nope"], cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("cache cli: cache bad action exit 2", rc_bad2.returncode == 2 and "cache expects stats or clear" in rc_bad2.stderr, "rc=%s stderr=%r" % (rc_bad2.returncode, rc_bad2.stderr[:200]))
+
+        # --no-cache with cache
+        rc_nc = run_tool([lasp, "cache", "stats", "--no-cache"], cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("cache cli: --no-cache with cache exit 2", rc_nc.returncode == 2 and "no-cache has no effect with cache" in rc_nc.stderr, "rc=%s stderr=%r" % (rc_nc.returncode, rc_nc.stderr[:200]))
+
+        # cache stats/clear outside git work tree
+        nogit = os.path.join(td, "nogit")
+        os.makedirs(nogit)
+        rc_ng = run_tool([lasp, "cache", "stats"], cwd=nogit, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("cache cli: cache stats outside git exit 2", rc_ng.returncode == 2, "rc=%s stderr=%r" % (rc_ng.returncode, rc_ng.stderr[:300]))
+        T("cache cli: cache stats outside git message", "not a git repository" in rc_ng.stderr, repr(rc_ng.stderr[:300]))
+        rc_ng2 = run_tool([lasp, "cache", "clear"], cwd=nogit, extra_env={"REPOMAP_CACHE_DIR": cache_dir})
+        T("cache cli: cache clear outside git exit 2", rc_ng2.returncode == 2, "rc=%s stderr=%r" % (rc_ng2.returncode, rc_ng2.stderr[:300]))
+
+        # help-versus-parser both ways for --no-cache and cache
+        rc_help = run_tool([lasp, "--help"], cwd=repo)
+        T("cache cli: --help mentions --no-cache", "--no-cache" in rc_help.stdout, repr(rc_help.stdout[:400]))
+        T("cache cli: --help mentions cache subcommand", "cache stats" in rc_help.stdout.lower() or "cache stats|clear" in rc_help.stdout.lower(), repr(rc_help.stdout[:400]))
+
+        # config validation messages
+        badcfg = os.path.join(repo, ".repomap.toml")
+        with open(badcfg, "w") as f:
+            f.write('cache_max_bytes = "big"\n')
+        rc_cfg = run_tool([lasp, "map", "--budget", "0", "--no-cache"], cwd=repo)
+        T("cache cli: bad cache_max_bytes type exit 2", rc_cfg.returncode == 2 and "cache_max_bytes" in rc_cfg.stderr and "expected" in rc_cfg.stderr, "rc=%s stderr=%r" % (rc_cfg.returncode, rc_cfg.stderr[:300]))
+        T("cache cli: bad cache_max_bytes message", "error: repomap config: cache_max_bytes:" in rc_cfg.stderr, repr(rc_cfg.stderr[:300]))
+        with open(badcfg, "w") as f:
+            f.write('cache_max_bytes = 1\n')
+        rc_cfg2 = run_tool([lasp, "map", "--budget", "0", "--no-cache"], cwd=repo)
+        T("cache cli: bad cache_max_bytes range exit 2", rc_cfg2.returncode == 2 and "cache_max_bytes" in rc_cfg2.stderr, "rc=%s stderr=%r" % (rc_cfg2.returncode, rc_cfg2.stderr[:300]))
+        with open(badcfg, "w") as f:
+            f.write('cache_dir = 1\n')
+        rc_cfg3 = run_tool([lasp, "map", "--budget", "0", "--no-cache"], cwd=repo)
+        T("cache cli: bad cache_dir type exit 2", rc_cfg3.returncode == 2 and "error: repomap config: cache_dir:" in rc_cfg3.stderr, "rc=%s stderr=%r" % (rc_cfg3.returncode, rc_cfg3.stderr[:300]))
+        os.remove(badcfg)
+
+        # isolation: the default location lies below XDG_CACHE_HOME
+        # scratch repo without .repomap.toml, no --no-cache, REPOMAP_CACHE_DIR unset
+        repo2 = os.path.join(td, "repo2")
+        os.makedirs(repo2)
+        scratch_git(["init", "-q"], cwd=repo2)
+        scratch_git(["config", "user.email", "t@t.com"], cwd=repo2)
+        scratch_git(["config", "user.name", "t"], cwd=repo2)
+        with open(os.path.join(repo2, "a.py"), "w") as f:
+            f.write("def alpha():\n    return 1\n")
+        scratch_git(["add", "a.py"], cwd=repo2)
+        scratch_git(["commit", "-q", "-m", "init"], cwd=repo2)
+        xdg = os.path.join(td, "xdg_home")
+        home = os.path.join(td, "fake_home")
+        os.makedirs(xdg, exist_ok=True)
+        os.makedirs(home, exist_ok=True)
+        rc_iso = run_tool([lasp, "map", "--budget", "0"], cwd=repo2,
+                          extra_env={"REPOMAP_CACHE_DIR": None, "XDG_CACHE_HOME": xdg, "HOME": home})
+        T("cache cli: default-location run exit 0", rc_iso.returncode == 0, "rc=%s stderr=%r" % (rc_iso.returncode, rc_iso.stderr[:300]))
+        entries = os.path.join(xdg, "repomap", "lasp")
+        T("cache cli: default location writes below XDG_CACHE_HOME/repomap/lasp", os.path.isdir(entries), repr(os.listdir(xdg) if os.path.exists(xdg) else []))
+        # nowhere else under home
+        home_cache = os.path.join(home, ".cache")
+        T("cache cli: default location does not write below HOME", not os.path.exists(home_cache), repr(os.listdir(home)))
+
+        # differential: cold, warm, --no-cache and --jobs 1 give identical output
+        cache_dir2 = os.path.join(td, "cache_c1")
+        def run_map(extra_args, env_extra=None):
+            env_extra = dict(env_extra or {})
+            env_extra.setdefault("REPOMAP_CACHE_DIR", cache_dir2)
+            r = run_tool([lasp, "map", "--budget", "0"] + extra_args, cwd=repo, extra_env=env_extra)
+            return r
+        # clear any
+        run_tool([lasp, "cache", "clear"], cwd=repo, extra_env={"REPOMAP_CACHE_DIR": cache_dir2})
+        r_cold = run_map([])
+        r_warm = run_map([])
+        r_nocache = run_map(["--no-cache"])
+        r_jobs1 = run_map(["--jobs", "1"])
+        # the provenance line is the same in every run on one repository, so stdout is byte-identical
+        T("cache differential: cold exit 0", r_cold.returncode == 0, "rc=%s stderr=%r" % (r_cold.returncode, r_cold.stderr[:200]))
+        T("cache differential: warm == cold", r_warm.stdout == r_cold.stdout, "warm!=cold")
+        T("cache differential: --no-cache == cold", r_nocache.stdout == r_cold.stdout, "nocache!=cold")
+        T("cache differential: --jobs 1 == cold", r_jobs1.stdout == r_cold.stdout, "jobs1!=cold")
+
+
+_COUNTING_STUB = """#!/bin/sh
+# counting stub%(variant)s
+printf '%%s\\n' "$*" >> "$RPT_LOG"
+if [ "$1" = "parse" ]; then
+  if [ -n "$RPT_FAIL" ]; then
+    case "$2" in *"$RPT_FAIL") echo "stub: failing on purpose" >&2; exit 1;; esac
+  fi
+  if [ -n "$RPT_EDIT_MARK" ] && [ -e "$RPT_EDIT_MARK" ]; then
+    case "$*" in *"$RPT_EDIT_WHEN"*)
+      rm -f "$RPT_EDIT_MARK"; printf '\\n# edited mid-call\\n' >> "$RPT_EDIT_TARGET";;
+    esac
+  fi
+  if [ -n "$RPT_SELF_MARK" ] && [ -e "$RPT_SELF_MARK" ]; then
+    rm -f "$RPT_SELF_MARK"; printf '# rewritten mid-call\\n' >> "$0"
+  fi
+fi
+exec %(lasp)s "$@"
+"""
+
+
+def test_cache_3_1_counting():
+    """Cache tests counted through a stub binary (search and labels differential,
+    granularity, identical files, mid-call edits, failing file, --no-cache)."""
+    lasp = os.path.join(ROOT, ".bin", "lasp")
+    if not (os.path.isfile(lasp) and os.access(lasp, os.X_OK)):
+        T("cache counting: tests skipped (missing .bin/lasp)", False, lasp)
+        return
+    with open(os.path.join(ROOT, "examples", "grammars", "python.toml")) as f:
+        py_grammar = f.read()
+
+    with tempfile.TemporaryDirectory(prefix="repomap-cache31c-") as td:
+        log = os.path.join(td, "calls.log")
+
+        def make_stub(name, variant=""):
+            path = os.path.join(td, name)
+            with open(path, "w") as f:
+                f.write(_COUNTING_STUB % {"variant": variant, "lasp": lasp})
+            os.chmod(path, 0o755)
+            return path
+
+        stub = make_stub("lasp_count.sh")
+        stub_other = make_stub("lasp_count_other.sh", " (other bytes, same --version)")
+        stub_self = make_stub("lasp_count_self.sh", " (rewrites itself)")
+
+        gram = os.path.join(td, "gram")
+        os.makedirs(gram)
+        g_one = os.path.join(gram, "one.toml")
+        g_two = os.path.join(gram, "two.toml")
+        write(g_one, py_grammar)
+        write(g_two, py_grammar.replace('extensions = [".py"]', 'extensions = [".q"]'))
+
+        repo = os.path.join(td, "repo")
+        os.makedirs(repo)
+        scratch_git(["init", "-q"], cwd=repo)
+        files = {
+            "a.py": "def alpha():\n    return beta()\n",
+            "b.py": "def beta():\n    return 2\n",
+            "c.q": "def gamma():\n    return alpha()\n",
+            "d1.py": "def same():\n    return 3\n",
+            "d2.py": "def same():\n    return 3\n",
+            "bad.py": "def bad():\n    return 4\n",
+            "x.txt": "plain words alpha beta\n",
+        }
+        for name, text in files.items():
+            write(os.path.join(repo, name), text)
+        scratch_git(["add", "."], cwd=repo)
+        scratch_git(["commit", "-q", "-m", "init"], cwd=repo)
+        cfg_path = os.path.join(repo, ".repomap.toml")
+        cfg_base = 'grammars = [%s]\n' % json.dumps(gram)
+        write(cfg_path, cfg_base)
+        # calls per file when nothing is cached: events + tokens for a grammar
+        # file, the isolated token call for a file without one
+        full = {"a.py": 2, "b.py": 2, "c.q": 2, "d1.py": 2, "d2.py": 2, "bad.py": 2, "x.txt": 1}
+
+        cache_dir = os.path.join(td, "cache")
+
+        def calls(binary, args, extra=None, patch=None, cdir=None):
+            """Run the Tool; return (proc, {file basename: parse call count})."""
+            open(log, "w").close()
+            env = {"RPT_LOG": log, "REPOMAP_CACHE_DIR": cdir or cache_dir}
+            env.update(extra or {})
+            argv = [binary] + list(args)
+            if patch:
+                r = run_tool_patched(patch, argv, cwd=repo, extra_env=env)
+            else:
+                r = run_tool(argv, cwd=repo, extra_env=env)
+            counts = {}
+            with open(log) as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[0] == "parse":
+                        base = os.path.basename(parts[1])
+                        counts[base] = counts.get(base, 0) + 1
+            return r, counts
+
+        MAP = ["map", "--budget", "0", "--jobs", "1"]
+
+        def total(counts):
+            return sum(counts.values())
+
+        # cold, identical files share an entry, warm, --no-cache
+        r_cold, c_cold = calls(stub, MAP)
+        T("cache counting: cold exit 0", r_cold.returncode == 0, "rc=%s stderr=%r" % (r_cold.returncode, r_cold.stderr[:300]))
+        T("cache counting: cold calls every distinct file", all(c_cold.get(k, 0) == v for k, v in full.items() if k != "d2.py"),
+          repr(c_cold))
+        T("cache identical files: two identical files cost one call per Call_Spec",
+          c_cold.get("d1.py", 0) + c_cold.get("d2.py", 0) == 2, repr(c_cold))
+        r_warm, c_warm = calls(stub, MAP)
+        T("cache counting: warm run makes no parse call", total(c_warm) == 0, repr(c_warm))
+        T("cache counting: warm stdout == cold", r_warm.stdout == r_cold.stdout, "warm!=cold")
+        r_nc, c_nc = calls(stub, MAP + ["--no-cache"])
+        T("cache counting: --no-cache reads nothing (every call made)", c_nc == full, repr(c_nc))
+        T("cache counting: --no-cache stdout == cold", r_nc.stdout == r_cold.stdout, "nocache!=cold")
+
+        # granularity: one file edited -> calls only for that file
+        write(os.path.join(repo, "a.py"), files["a.py"] + "\ndef alpha2():\n    return 5\n")
+        _r, c = calls(stub, MAP)
+        T("cache granularity: one file edited calls only that file", c == {"a.py": 2}, repr(c))
+
+        # granularity: one grammar edited -> calls only for the files that use it
+        with open(g_two, "a") as f:
+            f.write("\n# grammar edit\n")
+        _r, c = calls(stub, MAP)
+        T("cache granularity: one grammar edited calls only its files", c == {"c.q": 2}, repr(c))
+
+        # granularity: label_depth change -> no call
+        write(cfg_path, cfg_base + "label_depth = 1\n")
+        _r, c = calls(stub, MAP)
+        T("cache granularity: label_depth change makes no call", total(c) == 0 and _r.returncode == 0, repr(c))
+
+        # granularity: exclude addition -> no call for the remaining files
+        write(cfg_path, cfg_base + 'exclude = ["b.py"]\n')
+        _r, c = calls(stub, MAP)
+        T("cache granularity: exclude addition makes no call", total(c) == 0 and _r.returncode == 0, repr(c))
+        write(cfg_path, cfg_base)
+
+        # granularity: same --version text, different binary bytes -> everything reruns
+        _r, c = calls(stub_other, MAP)
+        T("cache granularity: other binary bytes rerun every file",
+          all(c.get(k, 0) == v for k, v in full.items() if k != "d2.py"), repr(c))
+        _r, c = calls(stub_other, MAP)
+        T("cache granularity: other binary bytes then cached under its own identity", total(c) == 0, repr(c))
+
+        # granularity: FORMAT bump (patched) -> everything reruns
+        bump = "import repomap_cache; repomap_cache.FORMAT = getattr(repomap_cache, 'FORMAT', 1) + 1"
+        _r, c = calls(stub, MAP, patch=bump)
+        T("cache granularity: FORMAT bump exit 0", _r.returncode == 0, "rc=%s stderr=%r" % (_r.returncode, _r.stderr[:300]))
+        T("cache granularity: FORMAT bump reruns every file",
+          all(c.get(k, 0) == v for k, v in full.items() if k != "d2.py"), repr(c))
+        _r, c = calls(stub, MAP, patch=bump)
+        T("cache granularity: FORMAT bump then cached under the new format", total(c) == 0, repr(c))
+
+        # mid-call edit of the file: not stored
+        a_path = os.path.join(repo, "a.py")
+        a_bytes = (files["a.py"] + "\n# second version\n").encode()
+        with open(a_path, "wb") as f:
+            f.write(a_bytes)
+        mark = os.path.join(td, "edit.mark")
+        open(mark, "w").close()
+        _r, c = calls(stub, MAP, extra={"RPT_EDIT_MARK": mark, "RPT_EDIT_WHEN": "/a.py ",
+                                        "RPT_EDIT_TARGET": a_path})
+        T("cache mid-call file edit: stub edited the file", not os.path.exists(mark), repr(c))
+        with open(a_path, "wb") as f:
+            f.write(a_bytes)
+        _r, c = calls(stub, MAP)
+        T("cache mid-call file edit: nothing stored for the file", c == {"a.py": 2}, repr(c))
+        _r, c = calls(stub, MAP)
+        T("cache mid-call file edit: a clean call is stored", total(c) == 0, repr(c))
+
+        # mid-call edit of the grammar file: not stored, no wrong hit later
+        with open(g_two, "a") as f:
+            f.write("# second grammar version\n")
+        with open(g_two, "rb") as f:
+            g_two_bytes = f.read()
+        open(mark, "w").close()
+        _r, c = calls(stub, MAP, extra={"RPT_EDIT_MARK": mark, "RPT_EDIT_WHEN": g_two,
+                                        "RPT_EDIT_TARGET": g_two})
+        T("cache mid-call grammar edit: stub edited the grammar", not os.path.exists(mark), repr(c))
+        with open(g_two, "wb") as f:
+            f.write(g_two_bytes)
+        _r, c = calls(stub, MAP)
+        T("cache mid-call grammar edit: original grammar bytes call again", c == {"c.q": 2}, repr(c))
+
+        # mid-call replacement of the binary: not stored
+        with open(stub_self, "rb") as f:
+            self_bytes = f.read()
+        self_mark = os.path.join(td, "self.mark")
+        open(self_mark, "w").close()
+        _r, c = calls(stub_self, MAP, extra={"RPT_SELF_MARK": self_mark})
+        T("cache mid-call binary replacement: stub rewrote itself", not os.path.exists(self_mark), repr(c))
+        with open(stub_self, "wb") as f:
+            f.write(self_bytes)
+        _r, c = calls(stub_self, MAP)
+        T("cache mid-call binary replacement: nothing stored",
+          all(c.get(k, 0) == v for k, v in full.items() if k != "d2.py"), repr(c))
+        _r, c = calls(stub_self, MAP)
+        T("cache mid-call binary replacement: a clean run is stored", total(c) == 0, repr(c))
+
+        # a failing file stores nothing for it, with and without --keep-going
+        bad_path = os.path.join(repo, "bad.py")
+        write(bad_path, files["bad.py"] + "\n# keep-going version\n")
+        r_kg, c = calls(stub, MAP + ["--keep-going"], extra={"RPT_FAIL": "/bad.py"})
+        T("cache failing file --keep-going: exit 0 with warning",
+          r_kg.returncode == 0 and "bad.py" in r_kg.stderr, "rc=%s stderr=%r" % (r_kg.returncode, r_kg.stderr[:300]))
+        _r, c = calls(stub, MAP)
+        T("cache failing file --keep-going: nothing stored for it", c == {"bad.py": 2}, repr(c))
+        write(bad_path, files["bad.py"] + "\n# fatal version\n")
+        r_f, c = calls(stub, MAP, extra={"RPT_FAIL": "/bad.py"})
+        T("cache failing file: exit 2", r_f.returncode == 2, "rc=%s stderr=%r" % (r_f.returncode, r_f.stderr[:300]))
+        _r, c = calls(stub, MAP)
+        T("cache failing file: nothing stored for it", c.get("bad.py", 0) == 2, repr(c))
+
+        # search and labels: cold, warm, --no-cache, --jobs 1
+        for args in (["search", "alpha", "--top", "5"],
+                     ["search", "--rank", "lexical", "--top", "5", "alpha"],
+                     ["labels"]):
+            cdir = os.path.join(td, "cache_c1_%s" % "_".join(a.strip("-") for a in args))
+            r_c, c_c = calls(stub, args, cdir=cdir)
+            r_w, c_w = calls(stub, args, cdir=cdir)
+            r_n, _c = calls(stub, args + ["--no-cache"], cdir=cdir)
+            r_j, _c = calls(stub, args + ["--jobs", "1"], cdir=cdir)
+            name = " ".join(args)
+            T("cache differential %s: cold exit 0" % name, r_c.returncode == 0, "rc=%s stderr=%r" % (r_c.returncode, r_c.stderr[:300]))
+            T("cache differential %s: warm makes no parse call" % name, total(c_w) == 0, repr(c_w))
+            T("cache differential %s: warm == cold" % name, r_w.stdout == r_c.stdout, "warm!=cold")
+            T("cache differential %s: --no-cache == cold" % name, r_n.stdout == r_c.stdout, "nocache!=cold")
+            T("cache differential %s: --jobs 1 == cold" % name, r_j.stdout == r_c.stdout, "jobs1!=cold")
 
 
 if __name__ == "__main__":

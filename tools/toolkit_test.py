@@ -197,6 +197,41 @@ def main():
         T("run_capture: failure rc", bad_rc == 7, repr(bad_rc))
         T("run_capture: failure records empty", bad_out == [], repr(bad_out))
         T("run_capture: failure stderr", "boom" in bad_err, repr(bad_err))
+        # --- run_raw(): stdout bytes unchanged, rc and stderr ---
+        raw_stub = os.path.join(td, "raw_stub.py")
+        with open(raw_stub, "w") as f:
+            f.write(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "sys.stdout.buffer.write(b'\\xff\\x00not json\\r\\n\\n')\n"
+                "sys.stderr.write('warn\\n')\n"
+            )
+        os.chmod(raw_stub, os.stat(raw_stub).st_mode | stat.S_IEXEC)
+        raw_rc, raw_out, raw_err = tk.run_raw(raw_stub, ["x"])
+        T("run_raw: rc", raw_rc == 0, repr(raw_rc))
+        T("run_raw: stdout bytes unchanged", raw_out == b"\xff\x00not json\r\n\n", repr(raw_out))
+        T("run_raw: stderr text", raw_err == "warn\n", repr(raw_err))
+        raw_rc, raw_out, raw_err = tk.run_raw(bad, ["x"])
+        T("run_raw: failure rc", raw_rc == 7, repr(raw_rc))
+        T("run_raw: failure stdout empty", raw_out == b"", repr(raw_out))
+        T("run_raw: failure stderr", "boom" in raw_err, repr(raw_err))
+        raw_rc, raw_out, raw_err = tk.run_raw(os.path.join(td, "no_such_binary"), [])
+        T("run_raw: start error rc is None", raw_rc is None, repr(raw_rc))
+        T("run_raw: start error stdout empty", raw_out == b"", repr(raw_out))
+        T("run_raw: start error stderr holds the OS error", raw_err != "", repr(raw_err))
+        # --- parse_jsonl() ---
+        T("parse_jsonl: empty input", tk.parse_jsonl(b"") == [], "")
+        T("parse_jsonl: blank lines skipped",
+          tk.parse_jsonl(b'{"a":1}\n\n  \n{"a":2}\n') == [{"a": 1}, {"a": 2}], "")
+        u2028 = '{"text":"a\u2028b"}\n'.encode("utf-8")
+        T("parse_jsonl: U+2028 inside a string stays one record",
+          tk.parse_jsonl(u2028) == [{"text": "a\u2028b"}], repr(tk.parse_jsonl(u2028)))
+        try:
+            tk.parse_jsonl(b'{"a":1}\nnot json\n')
+            bad_line = None
+        except json.JSONDecodeError as e:
+            bad_line = e
+        T("parse_jsonl: a bad line raises JSONDecodeError", bad_line is not None, repr(bad_line))
 
         rc = subprocess.run([sys.executable, "-c",
             "import sys,os; sys.path.insert(0,%r); import lasp_toolkit as tk; tk.run(%r,['x'])" % (HERE, bad)],
