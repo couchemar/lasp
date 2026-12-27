@@ -133,7 +133,7 @@
               pkgs.alloy6
               # Python for agent scripts that inspect grammar TOML: tomllib
               # (stdlib) reads, tomlkit writes while keeping comments and order.
-              (pkgs.python3.withPackages (ps: [ ps.tomlkit ]))
+              (pkgs.python3.withPackages (ps: [ ps.tomlkit ps.numpy ps.tokenizers ps.safetensors ]))
             ];
           };
 

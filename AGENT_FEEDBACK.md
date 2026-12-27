@@ -57,3 +57,35 @@ mcp_memory_search_nodes({ query: "LASP Feedback" })
 ```
 
 Group related items and report them to the LASP project maintainer.
+
+## Recorded feedback (repomap dogfooding)
+
+### Repeated `--grammar-dir` silently keeps the last
+- Type: missing-feature / CLI behavior
+- Command: `lasp parse-dir src --grammar-dir examples/grammars --grammar-dir tools/grammars --jsonl`
+- Details: the second `--grammar-dir` silently replaces the first (last wins). Expected: a usage error (flag with no effect) or an explicit union of directories.
+
+### Symlinked grammar files skipped with no hint
+- Type: missing-feature
+- Command: `mkdir -p /tmp/g && ln -s $(pwd)/examples/grammars/zig.toml /tmp/g/zig.toml && lasp parse-dir src -g /tmp/g --jsonl`
+- Details: symlinked grammar files are skipped; `parse-dir` then prints neither output nor a hint explaining why nothing matched. Expected: follow symlinks (or emit a hint naming the skipped symlink).
+
+### `parse-dir` has no ignore mechanism and no file-list/--tokens mode
+- Type: missing-feature
+- Command: `lasp parse-dir <repo-root> --grammar-dir examples/grammars --jsonl`
+- Details: walks untracked build directories, has no ignore mechanism (no `.laspignore`; `.gitignore` is not honored), no file-list input, and no `--tokens` mode for directory walks. Expected: honor `.gitignore` (or an ignore file) in directory walks, accept a file list / repeatable grammar dirs, and support `--tokens` for directory mode.
+
+### DSL declares no role for a capture or pattern
+- Type: missing-feature
+- Command: `lasp parse examples/grammars/zig.toml -g examples/grammars/zig.toml --jsonl` (no role metadata available)
+- Details: a capture/pattern cannot declare a semantic role (definition name vs reference/callee vs title); tools must rely on configurable capture-name conventions. Expected: an optional declared role in the DSL (e.g. definition/reference/title) so tools can select definitions without name conventions.
+
+### Gherkin scenario events carry no title capture
+- Type: missing-feature
+- Command: `lasp parse tests/features/parse-dir.feature -g tests/features/gherkin.toml --jsonl --node scenario`
+- Details: `scenario`/`feature` events carry no title/name capture (step events do capture argv/text/path/body/code). Expected: a title/name capture on scenario and feature events so they can be indexed as named definitions.
+
+### No Quint grammar (and Alloy covers only commands)
+- Type: missing-feature
+- Command: `lasp parse tests/quint/regions.qnt -g examples/grammars/zig.toml --jsonl` (no Quint grammar)
+- Details: no grammar parses `.qnt` sources; `tools/grammars/alloy_commands.toml` covers only `run`/`check` commands, not general Alloy definitions. Expected: a Quint grammar (and richer Alloy coverage) so `.qnt`/`.als` definitions are indexable like other languages.

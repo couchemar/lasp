@@ -95,6 +95,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Structs | `./tools/struct_report.sh $L` | new repeated field groups (a shared struct candidate) |
 | Callers | `./tools/callers.sh --exclude-tests <symbol> src --grammar-dir <dir>` | blast radius before changing a function's contract |
 | Region benchmark | `./tools/regions_bench.sh $L` | after a change to `lasp regions` or its fixture grammars: correct / honest-ambiguous / wrong / unknown shares, boundary error, purity |
+| Repomap | `./tools/repomap.sh [LASP_BINARY] [map\|search\|labels\|embed]` | ranked repo map/search/labels; runs on any git repo; guide in "Repository map" below, full usage in `--help` (`.repomap.toml`: `lasp grammars exclude max_file_bytes definition_field reference_field label_depth labels_file model_dir tests edges`) |
 
 Situational:
 - Gates run through the runner: `./tools/gates.sh` (default tier = the gate table plus caps; `--reports` adds the report tier, `--models[=<list|all>]` the model tier, `--full` both; `--only <ids>` selects exactly). It writes a record (JSON + Markdown + logs) under `.gates/`; cite a result as the record path plus its Tree_Id, never retyped - `./tools/gates.sh --verify <record.json>` says `CURRENT` or `STALE`. The budget rule (caps, tiers, gate-vs-report, per-model forms) is "Verification budget" in [docs/testing.md](docs/testing.md).
@@ -141,6 +142,44 @@ Lists pairs of functions whose normalized token shapes are similar, not identica
 ./tools/regions_bench.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
 Runs `lasp regions <file> --grammar-dir examples/grammars --jsonl --evidence` (the shipped grammars; set `POLYGLOT_GRAMMARS=<dir>` to try another grammar directory) on every benchmark source and compares each non-blank line's Outcome with its `<file>.truth` label (`start-end label` per line; a language, `unknown`, `prose`, or `a|b` for honest ambiguity). Prints per-fixture and total shares of correct, honest-ambiguous, wrong and unknown lines, answered precision, the mean boundary error (lines from each truth boundary to the nearest Region start) and Region purity. The definitions are in the script header. It measures the evidence model; it is not a gate. Exit 0 on a report, 2 on a usage or tool failure.
+
+**Repository map (`tools/repomap.sh`, any git repository):**
+
+Reach for it before reading unfamiliar code, or when you do not know which file holds what you need. It tells you where to look; `lasp query`/`parse` then answer exact questions about the files it names, and `callers.sh` gives the blast radius of one function. It is a report, not a gate. `./tools/repomap.sh --help` and `./tools/repomap.sh <map|search|labels|embed> --help` print every option with its default and range, the output format, the exit codes and examples; the help works outside a repository.
+
+Pick the command by the question (`L=.bin/lasp`, run from the top level):
+
+| Question | Command | Read in the output |
+|---|---|---|
+| What is here, what matters most? | `./tools/repomap.sh $L map --budget 2000` | files best first, each with `line: source line` of its most referenced definitions |
+| What is related to the file I am editing? | `./tools/repomap.sh $L map --seed src/query/evaluator.zig --budget 800` | the seed file first, then its neighbours in the reference graph |
+| What surrounds a name or an area? | `./tools/repomap.sh $L map --ident query --budget 800` | files with `query` as a path segment and their neighbours; references to `query` weigh x10 |
+| Where is X defined (I know a name or its words)? | `./tools/repomap.sh $L search "compare a numeric field value" --rank lexical --top 5` | `path:line name (kind) score`; here `src/query/evaluator.zig:145 numericCompare (function)` first |
+| Where is the code that does X (a description)? | `./tools/repomap.sh $L search "innermost event covering a line" --embed --top 5` | here `src/cli/enclosing.zig:69 innermost` second, behind one miss; check the top few |
+| Which areas exist? | `./tools/repomap.sh $L labels` | `label<TAB>count` rows (`dir:src/cli`, `cluster:...`), then the members of each label |
+| Stay inside one area | `./tools/repomap.sh $L search evaluate --label dir:src/query --top 5`, `./tools/repomap.sh $L map --label dir:src/query --budget 600` | results only from that label; `map` ranks toward its files |
+| Exact structure of a file it found | `$L query '*[name="resolveField"]' src/query/evaluator.zig -g examples/grammars/zig.toml --names-only` | `resolveField` |
+| Who calls this function (blast radius)? | `./tools/callers.sh --exclude-tests numericCompare src --grammar-dir examples/grammars` | transitive callers as `file:line name`, then the totals |
+
+Reading the output:
+- `map` starts with four `#` lines: file count (and how many had a grammar), definitions and file items (a file without definitions is one item); files dropped per reason (`excluded`, `oversized`, `binary`, `missing`, `tests <n>`); `budget: used/limit tokens` and the PageRank iteration count; the caveat that same-named definitions are conflated. The body is a path line per file, best first, then its chosen definitions in line order.
+- `search` prints one line per result: `path:line name (kind) score`. `kind` is the LASP event type (`function`, `pub_function`, `const`, ...) or `file`. The score is BM25 for `--rank lexical`, reciprocal-rank fusion for the default `fused` and for `--embed`, cosine similarity for `--rank embed`; compare scores only within one result list. A name equal to the whole query ranks first in every mode. Nothing found prints `(no matches)` with exit 0.
+- Labels: `dir:<first two directory segments>`, `cluster:<three words>` from the reference graph (cluster names change as the code changes, so read them from `labels` instead of hard-coding them), and the rows of an optional `labels_file`.
+
+Knobs:
+- `--budget N` (default 1024) caps the map body in estimated tokens (`ceil(bytes/4)`); raise it to 2000-4000 for a first overview, keep 400-800 with `--seed`/`--ident`. `--budget 0` prints only the header.
+- `search --top N` (default 20). `--rank lexical` is the better choice when the query contains words of the name; the default `fused` reorders the lexical top `max(--top, 20)` by the map rank, so it never adds an item that does not match the query well. `--embed` adds a static embedding and helps with descriptions.
+- Embedding needs a one-time `./tools/repomap.sh $L embed --fetch-model` (about 64 MB, checksums verified, Python standard library only). Encoding needs the Python packages numpy, tokenizers and safetensors, which the `nix develop` shell provides; `map`, `search` without embedding and `labels` need only python3, git and `lasp`. This repository's `.repomap.toml` keeps the model in `.gates/repomap/models`; `./tools/repomap.sh $L embed` reports the model and the encode time. Without the model or those packages, `--embed` prints one stderr line (`embedding unavailable (...), using fused search`) and prints the default `fused` result.
+- `--include-tests` keeps test files and test blocks (dropped by default; the header then reads `tests included`). `--keep-going` skips a file whose `lasp` run fails, warns on stderr and adds `failed <n>` to the header instead of exiting 2. `--jobs N` (1-64, default `min(8, CPUs)`) sets the parallel `lasp` runs.
+
+Configuration: `.repomap.toml` at the top level (or `--config <path>`), all keys optional: `lasp grammars exclude max_file_bytes definition_field reference_field label_depth labels_file model_dir tests edges`. This repository's file sets `lasp`, the grammar list, excludes for generated files, `model_dir`, a `[tests]` table (`files` globs and the test-block `regions_grammar`) and one `[[edges]]` row for `@import` paths. A minimal file for another repository:
+```toml
+grammars = [".lasp/grammars"]
+exclude = ["*.lock", "vendor/*"]
+[tests]
+files = ["*_test.*", "test/*"]
+```
+Without a config the tool uses `.lasp/grammars` when it exists and reports files without a grammar as file items. Exit 0 on success (including `(no matches)`), 2 on a usage error, a bad config, outside a git repository, a missing binary, a failed `lasp` run without `--keep-going`, or an unusable model.
 
 **Function-size report (LASP on its own `src/**/*.zig`):**
 ```bash

@@ -614,6 +614,14 @@ in an agent/sidecar layer that consumes LASP's `--alternatives` output, not in t
   - Multiple captures in one pattern (`$object:IDENTIFIER "." $method:IDENTIFIER "("`) already
     work (see the remote-call pattern in `examples/grammars/erlang.toml`); no work left.
 
+## Repomap follow-ups (unspecced)
+
+- **Embedding clusters as labels.** Label propagation on the file graph produces a catch-all cluster on the real tree; k-means (or similar) over item embedding vectors could yield more topical clusters. Needs a stable embedding pipeline and a naming rule for vector clusters.
+- **Capture role in the grammar DSL.** Definitions/references are selected by capture-name convention (`name` vs `callee` etc.). A declared capture/pattern role (`definition`, `reference`, `title`) in the DSL would let tools select definitions without naming conventions.
+- **File-list or repeatable `--grammar-dir` input for directory parsing.** `parse-dir` accepts one `--grammar-dir` and walks the filesystem (no ignore mechanism, no file list). A repeatable `--grammar-dir` and/or a file-list input would let callers pass an explicit grammar set and file set without per-file orchestration.
+- **Distribute repomap to consumers.** `tools/` is not part of the package (`nix build` installs only the `zig build` output) or of the consumer guide that `lasp agents` prints, so `tools/repomap.sh` reaches only users of this repository. Decide between a packaged script, a `lasp repomap` subcommand, or leaving it a repository tool; the consumer guide gains a repomap section only once it ships.
+- **Honor `.gitignore` in directory walk.** `parse-dir` and directory `query` walk the filesystem and have no ignore mechanism. Honoring `.gitignore` (or an explicit ignore file) would avoid scanning untracked build/output directories.
+
 ## Delayed (intentionally)
 
 - **Parallel repo parsing** — premature before the query layer matures.

@@ -19,18 +19,20 @@ def sigpipe_guard():
     signal.signal(signal.SIGPIPE, lambda *_: os._exit(0))
 
 
-def run(lasp, args):
-    """Invoke lasp with args, parse JSONL stdout, exit 2 on failure."""
+def run_capture(lasp, args, cwd=None):
+    """Invoke lasp with args (in cwd when given), return (returncode, records, stderr).
+
+    returncode is None when the command could not be started (stderr holds
+    the OS error). Records are parsed from JSONL stdout only on success."""
     cmd = [lasp] + list(args)
     try:
-        p = subprocess.run(cmd, capture_output=True)
+        p = subprocess.run(cmd, capture_output=True, cwd=cwd)
     except OSError as e:
-        print("error: failed to run: %s (%s)" % (" ".join(cmd), e), file=sys.stderr)
-        sys.exit(2)
+        return (None, [], str(e))
+    stderr = p.stderr.decode("utf-8", "replace")
     if p.returncode != 0:
-        print("error: command failed (exit %d): %s" % (p.returncode, " ".join(cmd)), file=sys.stderr)
-        sys.exit(2)
-    out = []
+        return (p.returncode, [], stderr)
+    records = []
     # split("\n"), not splitlines(): splitlines also cuts at U+0085, U+2028
     # and U+2029, which a token's `text` or an event's `doc` may hold.
     lines = p.stdout.decode("utf-8", "replace").split("\n")
@@ -38,8 +40,21 @@ def run(lasp, args):
         lines.pop()
     for line in lines:
         if line.strip():
-            out.append(json.loads(line))
-    return out
+            records.append(json.loads(line))
+    return (p.returncode, records, stderr)
+
+
+def run(lasp, args):
+    """Invoke lasp with args, parse JSONL stdout, exit 2 on failure."""
+    cmd = [lasp] + list(args)
+    rc, records, err = run_capture(lasp, args)
+    if rc is None:
+        print("error: failed to run: %s (%s)" % (" ".join(cmd), err), file=sys.stderr)
+        sys.exit(2)
+    if rc != 0:
+        print("error: command failed (exit %d): %s" % (rc, " ".join(cmd)), file=sys.stderr)
+        sys.exit(2)
+    return records
 
 
 def scan_files(glob_pattern):

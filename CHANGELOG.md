@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `tools/repomap.sh` (stage 1, `map`): name-based repository map report. Scans git-tracked files with LASP grammars, builds an identifier/path-mention/import graph, ranks files with PageRank, and renders a budgeted map (deterministic, parallel scan, `--keep-going`, `--include-tests`, `--seed`). Configured by optional `.repomap.toml`. A report tool, not a `lasp` subcommand and not a gate.
+- `tools/repomap.sh` (stage 2, `search`): lexical search over repomap Items (BM25 over path/name/kind/doc/source chunks, exact-name-first, optional graph fusion by RRF with `--rank fused|lexical`, `--top`). No-match returns `(no matches)` (exit 0).
+- `tools/repomap.sh` (stage 3, `labels`): automatic directory/graph-cluster labels (label propagation, deterministic naming) plus optional side-file labels; `labels` subcommand, `search --label`, and `map --label` (unknown label => no matches / note).
+- `tools/repomap.sh` (stage 4, `embed`): optional static embedding search (`search --rank embed`, `search --embed` 3-way RRF) with `tools/repomap_embed.py` (pinned `minishlab/blink-code-16M` model, sha256-verified fetch/load) and `embed` subcommand. `flake.nix` devShell Python adds `numpy`, `tokenizers`, `safetensors` (lazy import; stages 1-3 still run without them).
+- `tools/repomap.sh --help` and `<subcommand> --help`: full usage (every subcommand and option with its default and range, output formats, config keys, environment, exit codes, examples, a which-command-for-which-question block), rendered from the same table as the usage-error text and printed without a git repository. `AGENTS.md` gains a task-oriented repomap guide.
+
+### Fixed
+- `tools/repomap.sh`: a definition now scores by the references to its own name instead of its file's rank; `map --label` seeds the rank again; `embed --fetch-model` leaves no partial or unverified file after a failed download; a repeated non-repeatable option exits 2; the graph keeps an in-edge index, so `--include-tests` runs faster.
+- `tools/repomap.sh search`: the default fused ranking reorders only the lexical top `max(--top, 20)` by the map rank, so a graph-central definition that barely matches the query no longer pushes better matches out; without the model, `search --embed` now says `using fused search`, the ranking it actually runs.
+
 ## [0.13.0] - 2026-12-26
 
 ### Added

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for tools/lasp_toolkit.py (D8). No alloy6/quint/build needed."""
+"""Tests for tools/lasp_toolkit.py. No alloy6/quint/build needed."""
 import json
 import os
 import stat
@@ -150,6 +150,12 @@ def main():
         os.chmod(stub, os.stat(stub).st_mode | stat.S_IEXEC)
         out = tk.run(stub, ["parse", "x.zig"])
         T("run: parses jsonl lines", [o["name"] for o in out] == ["foo", "bar"], repr(out))
+
+        # --- run_capture() with stub binary (success and failing command) ---
+        rc, cap_out, cap_err = tk.run_capture(stub, ["parse", "x.zig"])
+        T("run_capture: success rc", rc == 0, repr(rc))
+        T("run_capture: success records", [o["name"] for o in cap_out] == ["foo", "bar"], repr(cap_out))
+        T("run_capture: success stderr empty", cap_err == "", repr(cap_err))
         # U+2028 inside a token's text (written raw, as lasp passes bytes
         # of 0x80 and above through) must not split the line
         stub3 = os.path.join(td, "lasp_stub_u2028.py")
@@ -166,11 +172,32 @@ def main():
         T("run: U+2028 in token text stays one record",
           [o.get("text") for o in out3] == ["// a\u2028b", "\n"], repr(out3))
 
+        # cwd is passed to the command
+        stub_cwd = os.path.join(td, "lasp_stub_cwd.py")
+        with open(stub_cwd, "w") as f:
+            f.write(
+                "#!/usr/bin/env python3\n"
+                "import os, json\n"
+                "print(json.dumps({'cwd': os.path.realpath(os.getcwd())}))\n"
+            )
+        os.chmod(stub_cwd, os.stat(stub_cwd).st_mode | stat.S_IEXEC)
+        sub_dir = os.path.join(td, "elsewhere")
+        os.makedirs(sub_dir)
+        _rc, cwd_out, _err = tk.run_capture(stub_cwd, [], cwd=sub_dir)
+        T("run_capture: cwd is honored", cwd_out == [{"cwd": os.path.realpath(sub_dir)}], repr(cwd_out))
+        _rc, cwd_default, _err = tk.run_capture(stub_cwd, [])
+        T("run_capture: default cwd is the current directory", cwd_default == [{"cwd": os.path.realpath(os.getcwd())}], repr(cwd_default))
+
         # failing stub
         bad = os.path.join(td, "bad_stub.py")
         with open(bad, "w") as f:
-            f.write("#!/usr/bin/env python3\nimport sys\nsys.exit(1)\n")
+            f.write("#!/usr/bin/env python3\nimport sys\nsys.stderr.write('boom\\n')\nsys.exit(7)\n")
         os.chmod(bad, os.stat(bad).st_mode | stat.S_IEXEC)
+        bad_rc, bad_out, bad_err = tk.run_capture(bad, ["x"])
+        T("run_capture: failure rc", bad_rc == 7, repr(bad_rc))
+        T("run_capture: failure records empty", bad_out == [], repr(bad_out))
+        T("run_capture: failure stderr", "boom" in bad_err, repr(bad_err))
+
         rc = subprocess.run([sys.executable, "-c",
             "import sys,os; sys.path.insert(0,%r); import lasp_toolkit as tk; tk.run(%r,['x'])" % (HERE, bad)],
             capture_output=True, text=True)
@@ -188,7 +215,7 @@ def main():
             capture_output=True, text=True)
         T("scan_files: empty exits 2", rc.returncode == 2, "rc=%s stderr=%r" % (rc.returncode, rc.stderr))
 
-    # --- real binary check (D8): .bin/lasp emits events fixtures assume ---
+    # --- real binary check: .bin/lasp emits events fixtures assume ---
     repo = os.path.abspath(os.path.join(HERE, ".."))
     lasp = os.path.join(repo, ".bin", "lasp")
     if os.path.isfile(lasp) and os.access(lasp, os.X_OK):
