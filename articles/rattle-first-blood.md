@@ -267,7 +267,7 @@ Result: functions found went from 62,115 to 79,066 (+27 %), calls from 354k to 4
 
 The final grammars are 275 (Blood), 193 (Rattle) and 174 (`.antt`) lines, and they now ship with LASP as examples in `examples/grammars/`. Most of those lines are repetition (the same extent, argument-count and doc-comment tables copied for `pub`, `priv` and plain functions); the real content is about 40 lines per language.
 
-* At first glance, Blood and Rattle are Rust-like for me.*
+*At first glance, Blood and Rattle are Rust-like for me.*
 
 ## Step 3. What the code says
 
@@ -287,6 +287,7 @@ types {'call': 2379411, 'priv_function': 93734, 'attribute': 49344, 'test': 4157
 - **Testing culture:** 41,571 `test "..."` blocks, 99.7 % of them in separate `*_tests.blood` files.
 - **Docs:** 55 % of `pub fn` and 30 % of `priv fn` have doc comments.
 - **Attributes** (annotations on declarations, written `@name`): `@inline` 17k, `@derive` 13.7k, `@overflow` 8.6k, `@budget` 2.8k.
+- **A SQLite written in Blood.** Counting calls per directory shows where the code is. The busiest directory is the compiler driver (`compiler/drive`, 167k calls); the second is `pkg/bsqlite` (132k calls), which, judging by its name, is a SQLite database engine written in Blood itself. Then come the UI library and the LLVM backend of the compiler. Nobody told the agent there was a database in the repository; the counts did.
 
 Queries work as in any other language. The first one finds the functions that can fail with an `std.sys.IoError`; the second one asks which constructs contain line 25 (`--all` lists every enclosing event, not only the innermost). Source paths are relative to the languages' checkout, grammar paths to the LASP repository:
 
@@ -310,10 +311,13 @@ types {'call': 497553, 'function': 60060, 'use': 51491, 'ensures': 43866, 'requi
 - **44 % of all 79,066 Rattle functions carry formal contracts**, 70,153 clauses in total. A *contract* states what a function `requires` from its caller (a precondition) and what it `ensures` about its result (a postcondition), so that a verifier can prove the function correct. The record holders, `writer.rt finish` and `instances.rt instantiate`, have 17 clauses each. Contracts are often named: `exists`, `has`, `value`, `keeps`, `known`, `ready`. There are 6,413 `ghost` declarations (`ghost Value = ...`, `ghost decode = ...`). In verification languages, *ghost* code exists only for the proofs and does not run in the compiled program; the agent's reading is that Rattle uses the word the same way.
 - **The control experiment:** the same grammar on 103 Rust files from the same repository finds 1,850 functions and **zero** contracts. Structurally, contracts are what separates Rattle from Rust.
 - Doc comments: 25 % of functions, 33 % of `pub fn`.
+- **Rattle is mostly its own compiler.** Of the 79,066 functions, 57,129 are in `compiler`, 11,862 in `library` (the standard library), 5,962 in `tests` and 2,257 in `third_party`. So the compiler is written in Rattle, and that is where nearly three quarters of the Rattle code is. The imports agree: the most common first word of a `use` path is `crate` (14,906 times, the current package), far ahead of `std` (2,382).
 
 ### `.antt`: a whole proof assistant inside
 
 The 41k `.antt` files are not test snapshots. They are AnTT, a proof assistant: a language in which you write mathematical definitions and proofs that a computer checks. According to its README it is based on cubical type theory. The syntax looks like Agda, another proof assistant: a declaration `name : Type` followed by a definition `name = λ x. ...`, data types `data X : Type 0 where`, imports `from mathlib.Algebra... use a, b`. Most of the files are a port of mathlib, the large library of formalized mathematics of the Lean proof assistant; the rest are specifications of the Rattle compiler. The AnTT grammar found 1.29 M events: 674k imports, 135k signatures (`name : Type` declarations), 77k `abbrev` (short definitions), 12k `data`. Most declarations live in the compiler specs (112k), not in mathlib (35k), whose files are mostly import indexes: lists of what the library has on a topic. The model of the x86 processor alone has 14.5k declarations.
+
+The AnTT grammar is not finished, and LASP says so. Of its 1.29 M events, 15,310 are partial. 10,249 of them stop at the same place: a signature that matched `pub` and a name but then found something the grammar does not expect, a parameter list such as `pub f (x : A) : B`. The partial events already name the next pattern to add. This is the principle from the beginning, "imperfection is OK", with a number attached: the grammar is useful now, and it tells you exactly what to do next.
 
 ### Polyglot repositories
 
@@ -341,6 +345,8 @@ Search by description uses a small *embedding model*: it turns a piece of text i
 - In Rattle: `"allocate a vector buffer"` → `vec/buffer.rt allocate_in`; `"sort a slice in place"` → `slice/sort.rt Sort`, `heap_sort`
 
 The map also attaches *labels*. The *reference graph* connects a file to every file whose definitions it mentions; files that refer to each other a lot form a cluster, and the cluster is named after the words that occur most in its definition names. These cluster labels read like a table of contents of Blood's standard library: `cluster:ed-fe-25519`, `cluster:cc-gcm-aes`, `cluster:fse-huff-zstd`, `cluster:inflate-zlib-deflate`, `cluster:det-sched-trace`, `cluster:json-pull-writer`. Ed25519, AES-GCM, zstd, zlib, a deterministic scheduler, a JSON parser, all written in Blood.
+
+On Rattle, the same labels did not work. One cluster, `cluster:crate-from-fmt`, swallowed 18,995 of the items, so it says nothing about any of them. The agent's guess at the reason is the names: Rattle's library, like Rust's, reuses the same short names everywhere (`new`, `from`, `fmt`, `len`), and the map connects files by names alone, so almost every file looks connected to almost every other. Clusters need distinct names to separate; Blood has them, Rattle does not.
 
 ## Step 4. The two languages side by side
 
@@ -375,6 +381,7 @@ LASP is pre-release, and this is exactly what pre-release is for.
 
 # Results
 
-As a result of the experiment, we find that with the help of LASP, the agent can handle a completely unknown codebase in a new language.
-Now I see what improvements LASP needs and that the main basis is strong enough to handle this kind of task.
+As a result of the experiment, we find that with the help of LASP, the agent can handle a completely unknown codebase in a new language and extract facts about the codebase without a full read of the code.
+Now I see what improvements LASP needs, and that the main basis is strong enough to handle this kind of task.
+What about Rattle and Blood? The languages may have potential, but for now I'll stick with more mature solutions.
 
