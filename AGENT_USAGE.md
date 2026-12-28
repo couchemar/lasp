@@ -689,7 +689,7 @@ Arguments and flags of `regions` (generated from the command table; `zig build d
 
 ### Shipped grammars
 
-`examples/grammars/` ships a polyglot set: `markdown` (it shares the `markdown` association with `markdown_tasks`), `prose` (a prose detector with `role = "prose"` and no extensions), `bash`, `python`, `html`, `css`, `javascript`, `typescript`, `c`, `java` and `json`, next to `zig`, `erlang`, `erlang_tokens` and `forth_tokens`. Pass `--grammar-dir examples/grammars` to use them in place, or copy the ones you want into `.lasp/grammars/` to make them the default for every command. Each file declares `extensions` (except `prose`) and lists its known limits in a header comment. The host grammars mark embedded parts: a Markdown fence is labeled by its info string (```` ```bash ```` gives `bash`), a bash heredoc by the raw command word before `<<` (`python3` in `exec python3 - <<'PY'`; the label names no language unless it equals one), and HTML `<script>`/`<style>` interiors are embeds without a label, because the `type` value stays one quoted token. The prose detector counts six words in a row; apostrophes stay inside words.
+`examples/grammars/` ships a polyglot set: `markdown` (it shares the `markdown` association with `markdown_tasks`), `prose` (a prose detector with `role = "prose"` and no extensions), `bash`, `python`, `html`, `css`, `javascript`, `typescript`, `c`, `java` and `json`, next to `zig`, `erlang`, `erlang_tokens` and `forth_tokens`, and `blood` (`.blood`), `rattle` (`.rt`) and `antt` (`.antt`), grammars for three young languages bootstrapped from LASP's own token statistics and confidence feedback. Pass `--grammar-dir examples/grammars` to use them in place, or copy the ones you want into `.lasp/grammars/` to make them the default for every command. Each file declares `extensions` (except `prose`) and lists its known limits in a header comment. The host grammars mark embedded parts: a Markdown fence is labeled by its info string (```` ```bash ```` gives `bash`), a bash heredoc by the raw command word before `<<` (`python3` in `exec python3 - <<'PY'`; the label names no language unless it equals one), and HTML `<script>`/`<style>` interiors are embeds without a label, because the `type` value stays one quoted token. The prose detector counts six words in a row; apostrophes stay inside words.
 
 ### The three stages
 
@@ -818,8 +818,8 @@ extensions = [".erl", ".escript"]
 
 Absent `[language]`, absent `extensions`, and `extensions = []` all mean the
 grammar matches no files in dir mode (the hint under `parse-dir` says so when
-nothing matches). The shipped `zig`, `erlang`, `erlang_tokens` and
-`forth_tokens` grammars declare their extensions; `prose` declares none by
+nothing matches). The shipped `zig`, `erlang`, `erlang_tokens`,
+`forth_tokens`, `blood`, `rattle` and `antt` grammars declare their extensions; `prose` declares none by
 design. Each entry must be a non-empty string;
 anything else is a grammar error. Extensions are inert outside `parse-dir`
 (single-file `parse` and `query` ignore them entirely).

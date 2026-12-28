@@ -1,0 +1,287 @@
+# Example Blood grammar (.blood): a systems language with fn/pub fn/priv fn,
+# struct, enum, trait, impl, layer, service, namespace, test, const, effect
+# clauses (`fails`, `provide`, `needs`) and `@attribute`s. Raw strings #"..."#,
+# raw identifiers r#name and 'c' chars are declared in [tokens].
+# Bootstrapped from LASP's own token statistics (`parse --tokens`) and its
+# confidence and partial-event feedback on real sources, not from a language
+# specification.
+# Limits: `fails`, `provide` and `needs` yield only the first name of their
+# list; `args` counts commas inside generic brackets (`simd<u64, 4>` counts
+# as two); a `body_end` lands at the end of a `fails { E }` clause when one
+# sits between the signature and the body. Details: docs/backlog.md, section
+# "Findings from bootstrapping grammars for unknown languages".
+[language]
+name = "blood"
+extensions = [".blood"]
+[keywords]
+function = ["fn", "pub", "priv"]
+struct = ["struct", "enum", "trait", "impl", "layer", "service", "namespace", "test", "const", "fails", "provide", "needs"]
+control = ["if", "else", "while", "for", "match", "return", "let", "mut"]
+[comments]
+line = ["//"]
+[comments.kinds]
+doc = ["///"]
+# Blood has raw strings #"..."#, raw identifiers r#name and 'c' chars; no lifetimes.
+[tokens]
+extends = "c_family"
+raw_string = { match = [ "#\"", { until = { close = "\"#" } } ], class = "string" }
+raw_ident = { match = [ "r#", { fragment = "ident" } ], class = "identifier" }
+char = { match = [ "'", { choice = [ [ "\\", { until = { close = "'" } } ], [ { one_of = " -&(-[]-~" }, "'" ] ] } ], class = "string" }
+number = { match = [
+  { one_or_more = "0-9" }, { zero_or_more = "0-9a-zA-Z_" },
+  { optional = [ ".", { one_or_more = "0-9" }, { zero_or_more = "0-9a-zA-Z_" } ] },
+] }
+
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "<"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "<"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "priv_function"
+sequence = ["priv", "fn", "$name:IDENTIFIER", "("]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "priv_function"
+sequence = ["priv", "fn", "$name:IDENTIFIER", "<"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "struct"
+sequence = ["struct", "$name:IDENTIFIER"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "enum"
+sequence = ["enum", "$name:IDENTIFIER"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "trait"
+sequence = ["trait", "$name:IDENTIFIER"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "layer"
+sequence = ["layer", "$name:IDENTIFIER"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "service"
+sequence = ["service", "$name:IDENTIFIER"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "impl"
+sequence = ["impl", "$name:IDENTIFIER"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "const"
+sequence = ["const", "$name:IDENTIFIER"]
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "namespace"
+sequence = ["namespace", "$ns:IDENTIFIER"]
+[[patterns.capture]]
+field = "ns"
+separator = "."
+[[patterns]]
+type = "test"
+sequence = ["test", "$name:STRING"]
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "layer_impl"
+sequence = ["layer", "$name:IDENTIFIER", ":", "$service:IDENTIFIER"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.capture]]
+field = "service"
+separator = "."
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "fails"
+sequence = ["fails", "{", "$error:IDENTIFIER"]
+[[patterns.capture]]
+field = "error"
+separator = "."
+[[patterns]]
+type = "provide"
+sequence = ["provide", "{", "$layer:IDENTIFIER"]
+[[patterns.capture]]
+field = "layer"
+separator = "."
+[[patterns]]
+type = "attribute"
+sequence = ["@", "$attr:IDENTIFIER"]
+[[patterns]]
+type = "needs"
+sequence = ["needs", "{", "$need:IDENTIFIER"]
+[[patterns.capture]]
+field = "need"
+separator = "."
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","

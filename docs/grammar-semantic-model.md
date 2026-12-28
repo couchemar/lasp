@@ -26,7 +26,7 @@ How to read it: section 1 (what exists), section 2 (the model), section 3 (invar
   1. The two block trackers do **not** differ in closer rule when there is a single pair: a stray `}` is ignored by both (run A2). They differ in sampling point, in same-text pairs, in what a pair can be, and in implementation (inconsistency C1).
   2. The omission of `nest` in `samePattern` had an observable effect: two grammars that differ only in `nest` gave different `args` values but counted as one equivalence class in `lasp regions`. `bbaf2e0` fixed it (`CountSpec.sameSpec`/`ExtentSpec.sameSpec` over `types.deepEql`), so they are now two classes (run A9).
   3. `merge` in the schema is read by no loader code (a search finds no reader outside `grammar_schema.zig`).
-  4. No shipped grammar uses `[brackets]`, `nest` or `[[patterns.count]]`; only `zig.toml` uses balanced extents, and only `zig.toml` and `erlang.toml` use `[blocks]` (section 9).
+  4. No shipped grammar uses `[brackets]` or `nest`; only `blood.toml` and `rattle.toml` use `[[patterns.count]]`; only `zig.toml`, `blood.toml`, `rattle.toml` and `antt.toml` use balanced extents, and only `zig.toml` and `erlang.toml` use `[blocks]` (section 9).
 - Terminology: the code and docs call a matched open/close span a "region" (`Region` in `src/parser/scan_index.zig:48`) and `lasp regions` also reports "regions". This document calls the first a **pair instance** and keeps **region** for discovery output (C20).
 
 ## Resolved Decisions
@@ -392,11 +392,13 @@ How it works today:
 
 ### 9.5 The shipped corpus
 
-Which concepts each shipped grammar uses (counts of tables; `E-bal` balanced extents, `E-term` terminator extents). No shipped grammar uses `[brackets]`, `nest` or `count`; any redesign must keep these grammars' events unchanged unless a change is declared (Phase D).
+Which concepts each shipped grammar uses (counts of tables; `E-bal` balanced extents, `E-term` terminator extents). No shipped grammar uses `[brackets]` or `nest`; `blood` and `rattle` use `count` (7 and 5 tables); any redesign must keep these grammars' events unchanged unless a change is declared (Phase D).
 
 | Grammar | `[tokens]` | `[comments]` kinds | `[blocks]` | E-bal | E-term | embed | leading comment | constraints | role |
 |---|---|---|---|---|---|---|---|---|---|
+| `antt` | extends | no | no | 2 | 0 | 0 | 0 | 0 | no |
 | `bash` | yes | no | no | 0 | 34 | 16 | 0 | 0 | no |
+| `blood` | extends | yes | no | 14 | 0 | 0 | 15 | 0 | no |
 | `c` | no | no | no | 0 | 0 | 0 | 0 | 0 | no |
 | `css` | no | no | no | 0 | 0 | 0 | 0 | 0 | no |
 | `erlang` | extends | no | yes | 0 | 0 | 0 | 0 | 2 | no |
@@ -410,6 +412,7 @@ Which concepts each shipped grammar uses (counts of tables; `E-bal` balanced ext
 | `markdown_tasks` | yes | no | no | 0 | 0 | 0 | 0 | 0 | no |
 | `prose` | yes | no | no | 0 | 1 | 0 | 0 | 0 | prose |
 | `python` | no | no | no | 0 | 32 | 0 | 0 | 16 | no |
+| `rattle` | extends | yes | no | 12 | 0 | 0 | 9 | 0 | no |
 | `typescript` | no | no | no | 0 | 0 | 0 | 0 | 0 | no |
 | `zig` | no | yes | yes | 4 | 0 | 0 | 4 | 0 | no |
 

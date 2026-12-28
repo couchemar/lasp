@@ -272,6 +272,7 @@ dogfooding report 2026-11-18, a `.qmd` grammar).
 non-ASCII endpoint (`Ѐ-ӿ`) is rejected at load time, but a grammar still cannot say "any
 Cyrillic letter": non-ASCII bytes are accepted only as single byte-level literals, which
 over-accepts (each UTF-8 byte of a listed character is a member on its own).
+**Reconfirmed** (grammar bootstrapping for a proof language with Greek letters and arrows): listing the characters in `one_of` accepts any mix of their bytes, so a token can end inside a character and then carry invalid UTF-8 into JSON (see "Invalid UTF-8 can reach JSON string fields"), and with no grammar `--tokens` drops non-ASCII bytes without a token (see "Non-ASCII input: bytes dropped silently, columns in bytes").
 **Sketch**: Decode UTF-8 in the spec so ranges are code-point ranges. This needs the tokenizer's
 256-entry `CharClass` bitset to learn multi-byte matching (for example a sorted code-point range
 list consulted when a lead byte >= 0x80 is seen), so it is larger than the escape fix.
@@ -489,6 +490,197 @@ Specced; not implemented.
 - whether the marker text should be captured without its trailing part (today a prefix is stripped, a suffix is not), or the marker syntax should end at the line end.
 
 Specced; not implemented.
+
+## Findings from bootstrapping grammars for unknown languages (unspecced)
+Found with `lasp 0.13.0` by writing grammars for three languages that no shipped grammar covers (two Rust-like systems languages, one with `requires`/`ensures` contract clauses before the body and one with `service`/`layer`/`fails`, plus an Agda-like proof language with Unicode operators), on repositories of 4.5 M and 9.7 M lines. Each reproduction below was re-run on a small inline input with the prebuilt `.bin/lasp`; the observed output is quoted. Nothing here is specced, and none of the open choices is decided. Order of priority: parse-dir streaming, trie shadowing, extents past clauses, invalid UTF-8 in JSON; the rest are ergonomics or docs.
+### `parse-dir` holds all output in memory until the end
+**Type**: scale limit (priority 1: blocks whole-repo use on large trees).
+**Problem**: `parse-dir --jsonl` writes nothing until every file is parsed, and memory grows with the whole result. The output file stays at 0 bytes for the whole run. Measured on real trees: 4.5 M lines (6,233 files with events, 2.7 M events) took 160 s and 5.6 GB max RSS; 41k files (9.7 M lines) were killed at 5.3 GB after 4 minutes with 0 bytes written. Throughput itself is fine (about 30-40k lines per second on one core).
+**Reproduction** (generated tree, self-contained):
+```bash
+mkdir -p /tmp/pd/tree /tmp/pd/gd && cp examples/grammars/zig.toml /tmp/pd/gd/
+python3 -c '
+body = "".join("pub fn f%d(a: u32, b: u32) u32 {\n    return g(a, b) + h(a);\n}\n" % i for i in range(700))
+for n in range(1500): open("/tmp/pd/tree/m%d.zig" % n, "w").write(body)'
+/usr/bin/time -l lasp parse-dir /tmp/pd/tree --grammar-dir /tmp/pd/gd --jsonl > /tmp/pd/out.jsonl &
+sleep 5; ls -l /tmp/pd/out.jsonl     # observed: 0 bytes
+```
+Observed at the end: 3.15 M lines in 1,500 files, 87 s, 610 MB of JSONL, 4.05 GB max RSS (0 bytes in the output file 5 s into the run).
+**Expected**: `--jsonl` (and `--format`/`--field` line output) stream one file's events at a time, so memory is bounded by the largest file. The wrapped JSON framing needs the whole array only for its brackets and can stream elements as well.
+**Workaround**: a shell loop with one `lasp parse` per file (process start dominates: 41k files took 30 minutes).
+**Open choices**: how the per-file result is released (arena reset per file), whether the `parse-dir` pretty framing keeps its current byte-identical output while streaming, and whether directory `query` shares the change. Related: "File-list or repeatable `--grammar-dir` input for directory parsing" and "Honor `.gitignore` in directory walk" under Repomap follow-ups.
+### Exact-text patterns are shadowed by an earlier capture-first pattern
+**Type**: engine behavior, silent wrong result (priority 2).
+**Problem**: patterns that share a first element compile into one prefix trie, and a first element that is a capture (`$name:IDENTIFIER`) takes the transition before a later pattern whose first element is an identifier literal (`symbol:IDENTIFIER`). The second pattern never fires, and nothing is printed to say so. Moving it first makes both work, so the grammar's meaning depends on pattern order in a way the authoring docs mention only for keywords.
+**Reproduction**:
+```bash
+cat > /tmp/l3a.toml <<'E'
+[language]
+name = "l3"
+[[patterns]]
+type = "sig"
+sequence = ["$name:IDENTIFIER", ":"]
+[[patterns]]
+type = "sym"
+sequence = ["symbol:IDENTIFIER", "$name:IDENTIFIER"]
+E
+sed '/^\[\[patterns\]\]/,$d' /tmp/l3a.toml > /tmp/l3b.toml     # same grammar, patterns swapped below
+cat >> /tmp/l3b.toml <<'E'
+[[patterns]]
+type = "sym"
+sequence = ["symbol:IDENTIFIER", "$name:IDENTIFIER"]
+[[patterns]]
+type = "sig"
+sequence = ["$name:IDENTIFIER", ":"]
+E
+printf 'symbol un\n' > /tmp/l3.txt
+lasp parse /tmp/l3.txt -g /tmp/l3a.toml --jsonl    # observed: no output
+lasp parse /tmp/l3.txt -g /tmp/l3b.toml --jsonl    # observed: { "type": "sym", ..., "confidence": 1.00, "name": "un" }
+```
+**Expected**: both patterns coexist whatever their order (the exact-text branch is tried before the capture branch, or both are followed), or a load-time warning names the shadowed pattern. Pairs with the lint items "Lint for a literal that is not a token under the vocabulary" and "`[keywords]` removes the word from `$x:IDENTIFIER` and `identifier` elements", which are the same kind of silent false negative.
+**Open choices**: reorder the trie so literals win, keep declaration order and warn, or follow both branches (this adds a second transition at one state and interacts with the declaration-order step priority in `tests/alloy/automaton.als`, so the automaton model changes first).
+### `[[patterns.count]]` counts commas inside `<...>` generics
+**Type**: DSL gap.
+**Problem**: a count table with `separator = ","` counts every top-level comma between its pair. Generic argument lists such as `simd<u64, 4>` hold commas, and `<`/`>` cannot be declared as a bracket pair because they are also comparison operators.
+**Reproduction**:
+```bash
+cat > /tmp/l4.toml <<'E'
+[language]
+name = "l4"
+[keywords]
+function = ["fn"]
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+E
+printf 'fn g(a: simd<u64, 4>, b: u8) {}\n' > /tmp/l4.txt
+lasp parse /tmp/l4.txt -g /tmp/l4.toml --jsonl    # observed: "args": 3 (two parameters)
+```
+A real case: `priv fn b2b_round(mut r0: simd<u64, 4>, ...)` with 8 parameters reported `args=17`, so `query '*[args>=6]'` selects wrong functions.
+**Expected**: a way to say "an angle pair only directly after an identifier" or a skip list for the count.
+**Open choices**: a pair kind that is only active after an identifier token (the pairing pass in `src/parser/scan_index.zig` stays one pass); a count option `skip_inside` naming pairs that hide separators; or a token-level rule. Related: "Balanced-region follow-ups" (`nest`).
+### An extent cannot skip clauses between the signature and the body
+**Type**: DSL gap (priority 3).
+**Problem**: `[[patterns.extent]]` with `open`/`close` takes the first balanced region after the match. When a signature carries clause blocks before the body (`fn f(x) fails { E } { body }`, `fn at(..) requires { .. } ensures { .. } { body }`), `body_end` is the end of the first clause. Then `enclosing` on a body line finds no function, and function sizes are too small for every function with a clause (33k `fails` functions in one repository, 34k contract functions in the other).
+**Reproduction**:
+```bash
+cat > /tmp/l5.toml <<'E'
+[language]
+name = "l5"
+[keywords]
+function = ["fn"]
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+E
+printf 'fn f(x) fails { E } {\n  body()\n}\n' > /tmp/l5.txt
+lasp parse /tmp/l5.txt -g /tmp/l5.toml --jsonl                                  # observed: "body_end": 19, the end of `{ E }`; the body ends at 33
+lasp enclosing /tmp/l5.txt 2 -g /tmp/l5.toml --format '{line} {type} {name}'    # observed: no output, exit 0
+```
+**Expected**: an extent option that reaches the last balanced pair before the next top-level item, or `skip` naming clause keywords (`skip = ["requires", "ensures", "fails"]`) whose blocks the extent steps over.
+**Workaround**: none in the DSL. A consumer can take the last `{` before the next event's `start`.
+**Open choices**: a `skip` list of literals versus "last pair before the next event at column 0" (the second is language-neutral but needs a column notion); whether the skipped blocks are balanced or terminator-based. It changes the extent index in `src/parser/scan_index.zig`, so it needs a model or laws first (`docs/architecture-engine.md`). Related: "A terminator extent that respects balanced brackets", "`indent` extent mode + body-text predicate".
+### Grammar boilerplate: no optional prefix, no shared tables
+**Type**: DSL ergonomics.
+**Problem**: variants of one construct (`pub`/`priv`/no prefix, followed by `(` or `<`) each need their own `[[patterns]]` entry and repeat the same capture, count, extent and leading-comment tables. One generated grammar is 275 lines for about 40 lines of content.
+**Reproduction**: write `fn`, `pub fn`, `priv fn` with `(` and `<` variants: six entries, each with the same four sub-tables (compare the `function`/`pub_function` entries of `examples/grammars/zig.toml`). An optional first element is not a way out:
+```bash
+printf '[language]\nname="o"\n[keywords]\nfunction=["fn","pub"]\n[[patterns]]\ntype="function"\nsequence=["pub?","fn","$name:IDENTIFIER","("]\n' > /tmp/o.toml
+printf 'pub fn a() {}\nfn b() {}\n' > /tmp/o.txt
+lasp parse /tmp/o.txt -g /tmp/o.toml --jsonl    # observed: only `a` (line 1); `fn b()` gives no event and no diagnostic
+```
+**Expected**: an optional element at the start of a sequence (`"pub?"`) matches with and without the word, or the loader rejects it; and a shared table block (`inherit = "fn_tables"`) so variants do not repeat tables.
+**Open choices**: optional elements (`?` suffix) work after the first element (`AGENT_USAGE.md`), so find out whether the leading case is an engine limit (the root of the trie has no skip edge) or a loader gap; sharing could be at load (expansion) or in the automaton. Related: "A literal-set element".
+### A word named like a token class cannot be used as a literal
+**Type**: DSL gap.
+**Problem**: a sequence literal that spells a token class name (`symbol`, `identifier`, `string`, `number`) means "any token of that class", even when the word is declared in `[keywords]`. `"symbol:KEYWORD"` is rejected at load.
+**Reproduction**:
+```bash
+cat > /tmp/l7a.toml <<'E'
+[language]
+name = "l7"
+[keywords]
+decl = ["symbol"]
+[[patterns]]
+type = "sym"
+sequence = ["symbol", "$name:IDENTIFIER"]
+E
+sed 's/"symbol", /"symbol:KEYWORD", /' /tmp/l7a.toml > /tmp/l7b.toml
+printf 'symbol un\nx : Type\n' > /tmp/l7.txt
+lasp parse /tmp/l7.txt -g /tmp/l7a.toml --jsonl   # observed: one event, line 2, name "Type" (matched `: Type`); `symbol un` gives none
+lasp parse /tmp/l7.txt -g /tmp/l7b.toml --jsonl   # observed: error: invalid kind name, expected IDENTIFIER, NUMBER, or STRING: /tmp/l7b.toml (exit 1)
+```
+**Workaround**: drop the word from `[keywords]` and write `"symbol:IDENTIFIER"`.
+**Expected**: a quoted-literal escape, or a `:KEYWORD` form, or a load-time warning when a literal spells a class name.
+**Open choices**: which form; whether the warning belongs to `lasp check` (see the literal lint above).
+### Non-ASCII input: bytes dropped silently, columns in bytes
+**Type**: tokenizer behavior; extends "UTF-8 code-point ranges in char-set specs".
+**Problem**: with no grammar, non-ASCII bytes produce no token, so `--tokens` hides every `λ`, `→`, `≡` in Unicode-heavy languages. `col` counts bytes. The byte-wise char-set workaround (listing each character in `one_of`) works, but accepts any combination of the listed bytes (see the invalid UTF-8 item below).
+**Reproduction**:
+```bash
+printf 'idb = \xce\xbb x. x\nA \xe2\x86\x92 B\n' > /tmp/l8.txt
+lasp parse /tmp/l8.txt --tokens --token-text --jsonl
+# observed: tokens idb, =, x (col 9), ., x; the `λ` is absent. Line 2: A (col 0), B (col 6); B is the 5th character but sits at col 6 because `→` is 3 bytes.
+```
+**Expected**: an `unknown` token kind for bytes no kind claims (so `--tokens` shows the gap), code-point ranges in char-sets (the existing item), and a documented statement that `col` is a byte column.
+**Open choices**: an `unknown` kind changes the default token stream for every grammar, so it is opt-in (`--tokens --unknown`) or limited to `--tokens`. Merged with the existing UTF-8 ranges item, which now carries a reconfirmation.
+### List captures: only the first item is captured
+**Type**: DSL gap.
+**Problem**: a capture reads one token. A comma-separated list (`provide { A, B, C }`, `from X use a, b, c`) yields only the first item, and a count table needs a balanced pair to count items in.
+**Reproduction**:
+```bash
+printf '[language]\nname = "l9"\n[[patterns]]\ntype = "provide"\nsequence = ["provide", "{", "$layer:IDENTIFIER"]\n' > /tmp/l9.toml
+printf 'provide { A, B, C }\n' > /tmp/l9.txt
+lasp parse /tmp/l9.txt -g /tmp/l9.toml --jsonl    # observed: "layer": "A" only
+```
+**Expected**: a count of items in a region delimited by a terminator, or a repeated capture that joins items (`$layer:IDENTIFIER` with a `separator`, as dotted names already do).
+**Open choices**: a `[[patterns.capture]]` `repeat` key versus a terminator-delimited count; how a list renders in JSON (joined string versus array; the output contract has strings only today).
+### `c_family` reads `#` as a comment and `'` as a string for Rust-like languages
+**Type**: preset gap (docs or a new preset).
+**Problem**: the zero-grammar view of any Rust-like language mislabels attributes `#[derive(..)]` as comments and lifetimes (`'a`) as strings that run to the next `'`, which flips string parity for the rest of the file. In one grammar this hid 27 % of the functions until `string = { fragment = "dq_span" }` was added.
+**Reproduction**:
+```bash
+printf '#[derive(Debug)]\nfn f<'"'"'a>(x: &'"'"'a str, y: &'"'"'a str) {}\n' > /tmp/l11.txt
+lasp parse /tmp/l11.txt --tokens --token-text --jsonl
+# observed: comment "#[derive(Debug)]" and string "'a>(x: &'" and string "'a str) {}\n"
+```
+**Expected**: a shipped `rust_family`-style preset (or a note in the zero-grammar output and in `docs/grammar-dsl.md` that `c_family` is C-shaped).
+**Open choices**: preset versus docs only. Per `AGENTS.md`, a preset is data under `src/grammar/presets/`; the binary stays language-agnostic. The same tokens in a grammar: a `string` kind of `dq_span` only and a `lifetime = ["'", ident]` kind.
+### `--resemble` and `--alternatives` annotate only events that exist
+**Type**: observation (no defect reproduced; priority low).
+**Problem**: on a construct that no pattern matches, `--resemble` has no event to annotate, so it does not help find unknown constructs. Without a grammar `--resemble` is rejected with `error: --resemble has no effect on parse without a grammar`. Found when asking "what is this unknown line" at the start of a grammar.
+**Reproduction**: `printf 'priv fn f(a) {}\n' > /tmp/l12.txt` with a grammar that has only a `fn` pattern: `lasp parse /tmp/l12.txt -g <grammar> --resemble --jsonl` prints only the `fn` event.
+**Expected**: none decided. The unknown-construct workflow that worked was partial events plus token statistics (`--tokens` column-0 leaders).
+**Open choices**: a "coverage" view listing token runs no pattern claimed (see the `lasp regions` evidence), or leave as is and document the workflow in the authoring guide.
+### Invalid UTF-8 can reach JSON string fields
+**Type**: correctness bug (priority 4; one reader error breaks a whole output file).
+**Problem**: `writeJsonString` copies bytes as they are, so a token or capture that ends inside a multi-byte character yields invalid UTF-8 in the JSON. With a byte-wise char-set that lists only some bytes of a character, the token stops mid-character. Python's `json` cannot read the line; 6,008 lines of one real output file were invalid.
+**Reproduction**:
+```bash
+printf '[language]\nname = "l13"\n[tokens]\nextends = "c_family"\n[tokens.fragments]\nident_first = { one_of = "a-zA-Z_\xe2\x84\xa4" }\nident_rest = { zero_or_more = "a-zA-Z0-9_\xe2\x84\xa4" }\n[[patterns]]\ntype = "d"\nsequence = ["data", "$n:IDENTIFIER"]\n' > /tmp/l13.toml
+printf 'data \xe2\x84\x95\n' > /tmp/l13.txt      # U+2115; the grammar lists U+2124, which shares its first two bytes
+lasp parse /tmp/l13.txt -g /tmp/l13.toml --tokens --token-text --jsonl > /tmp/l13.jsonl
+python3 -c 'import json; [json.loads(l.decode()) for l in open("/tmp/l13.jsonl","rb")]'
+# observed: the second token has "text": "\xe2\x84" (two bytes of a three-byte character); UnicodeDecodeError
+```
+**Expected**: `writeJsonString` (the one JSON string primitive, `docs/architecture.md`) escapes or replaces invalid UTF-8 (U+FFFD or `\u00XX`), so every framing is valid JSON whatever the input. Code-point ranges (the existing UTF-8 item) would also stop tokens from splitting a character.
+**Open choices**: replacement character versus `\u00XX` escapes for the bad bytes (the second keeps the bytes recoverable); whether `--names-only` and `--format` lines (raw text, not JSON) change too. A change to the output contract needs a scenario in the `.feature` file for the command.
+### Partials as a worklist for the next grammar iteration
+**Type**: workflow note (no defect).
+**Problem**: after a grammar is clean on a sample, the full run still shows thousands of partial events that name the next missing shape: 10,249 `signature 2/3` partials were `pub name` followed by binders (`pub f (x : A) : B`), and 2,148 `abbrev 3/4` had the same cause. The loop works (confidence and partials point at every bug found), but nothing groups partials by shape.
+**Reproduction**: `lasp parse-dir <tree> --grammar-dir <dir> --jsonl | jq -c 'select(.partial) | [.type, .matched, .total]' | sort | uniq -c | sort -rn`.
+**Expected**: none required. A grouped partial summary (type, matched/total, the first unmatched element) would shorten the loop; see "Partial events: selection and noise follow-ups".
+**Open choices**: a `--summary` mode or a documented `jq` recipe in the authoring guide (cheaper).
+
 ## Follow-ups from the architecture review (unspecced)
 Each item is a behavior-preserving change; none needs a model.
 - **Tokenizer cost.** Parsing is 1.6x to 2.2x slower than before the token-vocabulary redesign (measured in ReleaseSafe on generated Zig files of up to 80k lines with `tools/scale_check.sh`; still linear). The split of the extra time between the automaton, the output and the safety-fill `memset` is not established. The multi-kind path in `src/grammar/token_vocab.zig` keeps `[255]` stack arrays (`rec.Candidate` and `usize`, around lines 405-406). Plan: add a per-stage counter or timer first, then a first-byte dispatch for the multi-kind path, and drop the stack arrays only if the counters point there. Gates: the `bytes_examined <= 16 * len` counter gate in `src/grammar/token_vocab_test.zig`, `src/parser/tokenizer_equivalence_test.zig`, the `token_vocab` Alloy replay, and `tools/scale_check.sh` as a timing report.
@@ -617,6 +809,8 @@ in an agent/sidecar layer that consumes LASP's `--alternatives` output, not in t
 ## Repomap follow-ups (unspecced)
 
 - **Embedding clusters as labels.** Label propagation on the file graph produces a catch-all cluster on the real tree; k-means (or similar) over item embedding vectors could yield more topical clusters. Needs a stable embedding pipeline and a naming rule for vector clusters.
+- **Repomap memory on a large tree.** `tools/repomap.py` on a 15k-file Rust-like repository (excluding one vendored directory) reached 15-20 GB RSS after 7 minutes and was killed; a 1,154-file scope used 1.4 GB, a 451-file scope 2.4 GB. A suspected cause is name-based edges between files that share common names (`new`, `len`, `push`), which grow quadratically; not confirmed with a profile. Not reproduced on a small input (a scale problem; no inline repro). Expected: memory roughly linear in files and events, or a `--max-files` guard with a clear error. Check first: cap or drop edges for names defined in more than N files, and measure the edge count. A second operational point: when the shell call that started it timed out, several copies kept running at once, so a lock file next to the cache would help. Distinct from the parse-dir streaming item above (that one is `lasp`, this one is the Python side).
+- **Import-like events rank as definitions.** `definition_field` defaults to `["name"]`, so any event carrying `name` is a definition: a `use` event named `buffer` ranked first in a search, and a `namespace std;` event made a map of about 100 identical lines. Fixable per grammar by giving such events another field (`module`, `path`), but the failure is silent. Reproduction: a grammar with `type = "use"`, `sequence = ["use", "$name:IDENTIFIER"]`, then `tools/repomap.sh search buffer` on a tree that has `use buffer;` and `fn buffer()`. Expected: the tools doc warns "only definitions should use the definition field", or the grammar says so with the declared capture role (next item), so no naming convention is needed. Not re-run for this entry (needs the embedding model of the gates).
 - **Capture role in the grammar DSL.** Definitions/references are selected by capture-name convention (`name` vs `callee` etc.). A declared capture/pattern role (`definition`, `reference`, `title`) in the DSL would let tools select definitions without naming conventions.
 - **File-list or repeatable `--grammar-dir` input for directory parsing.** `parse-dir` accepts one `--grammar-dir` and walks the filesystem (no ignore mechanism, no file list). A repeatable `--grammar-dir` and/or a file-list input would let callers pass an explicit grammar set and file set without per-file orchestration.
 - **Distribute repomap to consumers.** `tools/` is not part of the package (`nix build` installs only the `zig build` output) or of the consumer guide that `lasp agents` prints, so `tools/repomap.sh` reaches only users of this repository. Decide between a packaged script, a `lasp repomap` subcommand, or leaving it a repository tool; the consumer guide gains a repomap section only once it ships.

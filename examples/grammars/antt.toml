@@ -1,0 +1,188 @@
+# Example AnTT grammar (.antt): a dependently typed proof language with
+# `data`, `record`, `mod`, `sealed`, `abbrev`, `instance`, `unfoldable` and
+# `native` declarations, `from`/`use` imports, `name : type` signatures and
+# `name = ...` definitions. Unicode operators (→, λ, ∀, ...) and Greek
+# identifiers are declared in [tokens].
+# Bootstrapped from LASP's own token statistics (`parse --tokens`) and its
+# confidence and partial-event feedback on real sources, not from a language
+# specification.
+# Limits: every modifier combination (`pub`, `sealed`, `unfoldable`, ...) is a
+# separate pattern because a pattern's first element cannot be optional; a
+# Unicode operator that `uop` does not list yields no token; `signature` and
+# `definition` events match only at the start of a line. Details:
+# docs/backlog.md, section "Findings from bootstrapping grammars for unknown
+# languages".
+[language]
+name = "antt"
+extensions = [".antt"]
+[keywords]
+struct = ["data", "record", "sealed", "native", "instance", "abbrev", "unfoldable", "where", "mod", "pub"]
+import = ["from", "use"]
+[comments]
+line = ["--"]
+[tokens]
+extends = "c_family"
+# Unicode operators of type theory; declared before identifier so ties go to them.
+uop = { choice = ["→", "↦", "×", "≡", "λ", "∀", "Σ", "Π", "≤", "≠", "∘"], class = "operator" }
+[tokens.fragments]
+# names may contain - and ' (comp-aeval-eq, coe-mk'), and Greek letters (υn, α)
+ident_first = { one_of = "a-zA-Z_αβγδεζηθικμνξπρστυφχψωΓΔΘΛΞΦΨΩ" }
+ident_rest  = { zero_or_more = "a-zA-Z0-9_'\\-αβγδεζηθικμνξπρστυφχψωΓΔΘΛΞΦΨΩ₀₁₂" }
+[[patterns]]
+type = "symbol"
+sequence = ["symbol:IDENTIFIER", "$name:IDENTIFIER"]
+[[patterns]]
+type = "import"
+sequence = ["from", "$module:IDENTIFIER"]
+position = "start"
+[[patterns.capture]]
+field = "module"
+separator = "."
+[[patterns]]
+type = "import"
+sequence = ["use", "$module:IDENTIFIER"]
+position = "start"
+[[patterns.capture]]
+field = "module"
+separator = "."
+[[patterns]]
+type = "import"
+sequence = ["pub", "from", "$module:IDENTIFIER"]
+position = "start"
+[[patterns.capture]]
+field = "module"
+separator = "."
+[[patterns]]
+type = "import"
+sequence = ["pub", "use", "$module:IDENTIFIER"]
+position = "start"
+[[patterns.capture]]
+field = "module"
+separator = "."
+[[patterns]]
+type = "import"
+sequence = ["unfoldable", "pub", "from", "$module:IDENTIFIER"]
+position = "start"
+[[patterns.capture]]
+field = "module"
+separator = "."
+[[patterns]]
+type = "import"
+sequence = ["unfoldable", "pub", "use", "$module:IDENTIFIER"]
+position = "start"
+[[patterns.capture]]
+field = "module"
+separator = "."
+[[patterns]]
+type = "mod"
+sequence = ["mod", "$name:IDENTIFIER"]
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns]]
+type = "record"
+sequence = ["record", "$name:IDENTIFIER"]
+[[patterns]]
+type = "data"
+sequence = ["data", "$name:IDENTIFIER"]
+[[patterns]]
+type = "mod"
+sequence = ["pub", "mod", "$name:IDENTIFIER"]
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns]]
+type = "record"
+sequence = ["pub", "record", "$name:IDENTIFIER"]
+[[patterns]]
+type = "data"
+sequence = ["pub", "data", "$name:IDENTIFIER"]
+[[patterns]]
+type = "signature"
+sequence = ["$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "signature"
+sequence = ["$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "signature"
+sequence = ["pub", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "signature"
+sequence = ["pub", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "sealed"
+sequence = ["sealed", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "sealed"
+sequence = ["sealed", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "sealed"
+sequence = ["sealed", "pub", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "sealed"
+sequence = ["sealed", "pub", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "abbrev"
+sequence = ["abbrev", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "abbrev"
+sequence = ["abbrev", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "abbrev"
+sequence = ["abbrev", "pub", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "abbrev"
+sequence = ["abbrev", "pub", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "instance"
+sequence = ["instance", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "instance"
+sequence = ["instance", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "instance"
+sequence = ["instance", "pub", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "instance"
+sequence = ["instance", "pub", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "unfoldable"
+sequence = ["unfoldable", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "unfoldable"
+sequence = ["unfoldable", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "unfoldable"
+sequence = ["unfoldable", "pub", "$name:IDENTIFIER", ":"]
+position = "start"
+[[patterns]]
+type = "unfoldable"
+sequence = ["unfoldable", "pub", "$name:IDENTIFIER", "{"]
+position = "start"
+[[patterns]]
+type = "native"
+sequence = ["native", "$name:IDENTIFIER"]
+[[patterns]]
+type = "definition"
+sequence = ["$name:IDENTIFIER", "="]
+position = "start"

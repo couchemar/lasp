@@ -1,0 +1,206 @@
+# Example Rattle grammar (.rt): a Rust-like language with fn/pub fn, struct,
+# enum, trait, impl, type, mod, use, macro_rules! and verification contracts
+# (`requires`, `ensures`, `ghost`). Single quotes never open a string: `'a` is
+# a lifetime token and `'c'` a char. Doc (`///`) and module doc (`//!`)
+# comments are separate kinds.
+# Bootstrapped from LASP's own token statistics (`parse --tokens`) and its
+# confidence and partial-event feedback on real sources, not from a language
+# specification.
+# Limits: `args` counts commas inside generic brackets; a `body_end` stops at
+# the end of a `requires`/`ensures` clause when one sits between the signature
+# and the body; the `requires`/`ensures` events carry `contract_end` only.
+# Details: docs/backlog.md, section "Findings from bootstrapping grammars for
+# unknown languages".
+[language]
+name = "rattle"
+extensions = [".rt"]
+[keywords]
+function = ["fn", "pub"]
+struct = ["struct", "enum", "trait", "impl", "type", "mod", "use", "macro_rules", "ghost", "requires", "ensures"]
+control = ["if", "else", "while", "for", "match", "return", "let", "mut", "unsafe", "where"]
+[comments]
+line = ["//"]
+[comments.kinds]
+doc = ["///"]
+module_doc = ["//!"]
+# Rust-like: 'a lifetimes are NOT strings; 'c' chars are.
+[tokens]
+extends = "c_family"
+char = { match = [ "'", { choice = [ [ "\\", { until = { close = "'" } } ], [ { one_of = " -&(-[]-~" }, "'" ] ] } ], class = "string" }
+# Single quotes never open a string: 'a is a lifetime, 'c' a char.
+string = { fragment = "dq_span" }
+lifetime = { match = [ "'", { fragment = "ident" } ], class = "symbol" }
+number = { match = [
+  { one_or_more = "0-9" }, { zero_or_more = "0-9a-zA-Z_" },
+  { optional = [ ".", { one_or_more = "0-9" }, { zero_or_more = "0-9a-zA-Z_" } ] },
+] }
+
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "("]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "function"
+sequence = ["fn", "$name:IDENTIFIER", "<"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "("]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "pub_function"
+sequence = ["pub", "fn", "$name:IDENTIFIER", "<"]
+[[patterns.capture]]
+field = "name"
+separator = "."
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "struct"
+sequence = ["struct", "$name:IDENTIFIER"]
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "enum"
+sequence = ["enum", "$name:IDENTIFIER"]
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "trait"
+sequence = ["trait", "$name:IDENTIFIER"]
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "impl"
+sequence = ["impl", "$name:IDENTIFIER"]
+[[patterns.extent]]
+field = "body_end"
+open = "{"
+close = "}"
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "type"
+sequence = ["type", "$name:IDENTIFIER"]
+[[patterns.leading_comment]]
+kind = "doc"
+field = "doc"
+[[patterns]]
+type = "mod"
+sequence = ["mod", "$name:IDENTIFIER"]
+[[patterns]]
+type = "use"
+sequence = ["use", "$name:IDENTIFIER"]
+[[patterns.capture]]
+field = "name"
+separator = "::"
+[[patterns]]
+type = "requires"
+sequence = ["requires", "{"]
+[[patterns.extent]]
+field = "contract_end"
+open = "{"
+close = "}"
+[[patterns]]
+type = "ensures"
+sequence = ["ensures", "{"]
+[[patterns.extent]]
+field = "contract_end"
+open = "{"
+close = "}"
+[[patterns]]
+type = "ghost"
+sequence = ["ghost", "$name:IDENTIFIER"]
+[[patterns]]
+type = "macro"
+sequence = ["macro_rules", "!", "$name:IDENTIFIER"]
+[[patterns]]
+type = "requires"
+sequence = ["requires", "$label:IDENTIFIER", "{"]
+[[patterns.extent]]
+field = "contract_end"
+open = "{"
+close = "}"
+[[patterns]]
+type = "ensures"
+sequence = ["ensures", "$label:IDENTIFIER", "{"]
+[[patterns.extent]]
+field = "contract_end"
+open = "{"
+close = "}"
+[[patterns]]
+type = "call"
+sequence = ["$callee:IDENTIFIER", "("]
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","

@@ -170,7 +170,7 @@ $L regions tests/fixtures/regions/sources/heredoc.sh --grammar-dir tests/fixture
 
 The heredoc lines come out `explained` as `python`; a snippet two languages explain equally comes out `ambiguous` rather than picking a winner. Grammars can declare `[[patterns.embed]]` to mark an embedded part: the span's edges become region boundaries, its raw label is reported on the regions inside it, and a label equal to a language name boosts that language's score (`class_hint`). Thresholds are parameters (`--param name=value`) and `--weights` loads a specificity table; [AGENT_USAGE.md](AGENT_USAGE.md) documents the model, the outcomes and the known limits.
 
-`examples/grammars/` ships a polyglot set: `markdown`, `prose`, `bash`, `python`, `html`, `css`, `javascript`, `typescript`, `c`, `java` and `json`, alongside `zig`, `erlang`, `erlang_tokens`, `forth_tokens` and `markdown_tasks`. Copy the ones you need into `.lasp/grammars/` to make them the default for `parse`, `parse-dir` and `regions`.
+`examples/grammars/` ships a polyglot set: `markdown`, `prose`, `bash`, `python`, `html`, `css`, `javascript`, `typescript`, `c`, `java` and `json`, alongside `zig`, `erlang`, `erlang_tokens`, `forth_tokens` and `markdown_tasks`, plus `blood`, `rattle` and `antt` (grammars for three young languages, bootstrapped from LASP's own token statistics; their headers name their limits). Copy the ones you need into `.lasp/grammars/` to make them the default for `parse`, `parse-dir` and `regions`.
 
 ## Architecture in brief
 
