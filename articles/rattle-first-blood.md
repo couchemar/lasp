@@ -202,11 +202,20 @@ $ lasp parse blood/std/uuid_tests.blood --tokens --token-text --jsonl | head -4
 
 The agent sampled a few dozen files per language and wrote a 20-line script that counts token texts and the first tokens of each line:
 
-| | Blood (40 files) | Rattle `.rt` (50) | `.antt` (30) |
-|---|---|---|---|
-| top identifiers | `let`, `u64`, `mut`, `std`, `assert` | `self`, `let`, `fn`, `new`, `mut`, `old`, `use`, **`ensures`** | `x`, `n`, `a`, `_`, `pub`, `use`, `from`, `mathlib` |
-| line starts | `priv fn`, `test "..."`, `pub fn`, `priv const`, `namespace std` | `use crate`, **`ghost`**, `pub fn`, `pub struct`, `impl` | `from mathlib`, `use mathlib`, `pub mod` |
-| comments | `///` and `//` | `///` and `//` | almost none (spoiler: they start with `--`) |
+**Blood** (40 files)
+- most frequent identifiers: `let`, `u64`, `mut`, `std`, `assert`
+- most frequent line starts: `priv fn`, `test "..."`, `pub fn`, `priv const`, `namespace std`
+- comments: `///` and `//`
+
+**Rattle `.rt`** (50 files)
+- most frequent identifiers: `self`, `let`, `fn`, `new`, `mut`, `old`, `use`, **`ensures`**
+- most frequent line starts: `use crate`, **`ghost`**, `pub fn`, `pub struct`, `impl`
+- comments: `///` and `//`
+
+**`.antt`** (30 files)
+- most frequent identifiers: `x`, `n`, `a`, `_`, `pub`, `use`, `from`, `mathlib`
+- most frequent line starts: `from mathlib`, `use mathlib`, `pub mod`
+- comments: almost none (spoiler: they start with `--`)
 
 Even the wrong answers were useful. The built-in token profile treats `#` as a comment, so Blood's raw strings `#"..."#` (strings in which quotes and backslashes need no escaping) and Rattle's `#[attributes]` (annotations on declarations, as in Rust) showed up as "comments", and that is how the agent found them. In Rattle, 206 "strings" looked like `'s, T> {\n slice: &'`. These are Rust *lifetimes*, annotations such as `'a` or `'s` that start with a single quote and have no closing quote, so the tokenizer read everything up to the next `'` as one quoted string. That one becomes important in step 2.
 
@@ -230,14 +239,12 @@ The agent wrote the first grammar for each language: 18 lines with three pattern
 
 **Blood**, six versions:
 
-| ver | change | what pointed at the problem |
-|---|---|---|
-| v1 | 18 lines: functions, structs, calls | 58 partial events, e.g. `pub fn Blake2b.new() -> Blake2b {` matched only 2 of 3 tokens: names can be qualified |
-| v2 | qualified names (`Blake2b.new`), `pub`/`priv`, struct/enum/trait/layer/service/impl/namespace/test, argument count, body extent, doc comments | 351 events with confidence 0.43, all of them `test "..."`: the pattern used `test` as a keyword, but `test` was not declared in the grammar's keyword list, so LASP matched it as a plain name with low confidence |
-| v3 | `test`, `const` keywords; generics `fn name<T>(` | 0 partials, 0 low-confidence events on the sample |
-| v4 | token rules for raw strings `#"..."#`, raw identifiers `r#quote` (a keyword used as a name), character literals, numbers with type suffixes (`1_000i64`) | partial events in the whole repository showed `pub fn r#quote(` |
-| v5 | `layer $name : $service`, `fails { $error }`, `provide { $layer }`, `@attributes` | new questions to ask |
-| v6 | qualified declaration names (`pub struct std.os.UnixPeer`), `needs { ... }` | the repository map (step 3) was full of `namespace std;` |
+- **v1**: 18 lines: functions, structs, calls. *What pointed at the problem:* 58 partial events, e.g. `pub fn Blake2b.new() -> Blake2b {` matched only 2 of 3 tokens: names can be qualified.
+- **v2**: qualified names (`Blake2b.new`), `pub`/`priv`, struct/enum/trait/layer/service/impl/namespace/test, argument count, body extent, doc comments. *What pointed at the problem:* 351 events with confidence 0.43, all of them `test "..."`: the pattern used `test` as a keyword, but `test` was not declared in the grammar's keyword list, so LASP matched it as a plain name with low confidence.
+- **v3**: `test`, `const` keywords; generics `fn name<T>(`. *Result:* 0 partials, 0 low-confidence events on the sample.
+- **v4**: token rules for raw strings `#"..."#`, raw identifiers `r#quote` (a keyword used as a name), character literals, numbers with type suffixes (`1_000i64`). *What pointed at the problem:* partial events in the whole repository showed `pub fn r#quote(`.
+- **v5**: `layer $name : $service`, `fails { $error }`, `provide { $layer }`, `@attributes`. *Result:* new questions to ask.
+- **v6**: qualified declaration names (`pub struct std.os.UnixPeer`), `needs { ... }`. *What pointed at the problem:* the repository map (step 3) was full of `namespace std;`.
 
 The confidence signal looks like this:
 
@@ -350,15 +357,27 @@ On Rattle, the same labels did not work. One cluster, `cluster:crate-from-fmt`, 
 
 ## Step 4. The two languages side by side
 
-This table is the agent's inference from the numbers above:
+This comparison is the agent's inference from the numbers above.
 
-| | Blood | Rattle |
-|---|---|---|
-| syntax family | C/Rust braces, `fn`, `let mut`, `?`, `@attr`, qualified names in declarations (`fn Blake2b.new`) | almost unchanged Rust surface (`impl`, `use crate::`, `#[...]`, `macro_rules!`, lifetimes) |
-| distinctive constructs | `service`, `layer X: S`, `provide`, `needs` (side effects such as file access go through services that the caller provides), `fails { E }`, `test "..."` | `requires`, `ensures [label]`, `ghost`; contract bodies in another language (AnTT) with Unicode mathematics |
-| visibility | explicit `priv` and `pub` on everything | Rust-style, private by default |
-| where the effort goes | tests: 41.5k tests, swappable services, simulated disk and clock | proofs: 44 % of functions have contracts, 9.7 M lines of AnTT |
-| paradigm hint | imperative systems language with checked effects and errors | imperative systems language plus a proof layer in a dependently typed language (types can depend on values, which is what lets a type express a theorem) |
+**Syntax family**
+- Blood: C/Rust braces, `fn`, `let mut`, `?`, `@attr`, qualified names in declarations (`fn Blake2b.new`).
+- Rattle: almost unchanged Rust surface (`impl`, `use crate::`, `#[...]`, `macro_rules!`, lifetimes).
+
+**Distinctive constructs**
+- Blood: `service`, `layer X: S`, `provide`, `needs` (side effects such as file access go through services that the caller provides), `fails { E }`, `test "..."`.
+- Rattle: `requires`, `ensures [label]`, `ghost`; contract bodies in another language (AnTT) with Unicode mathematics.
+
+**Visibility**
+- Blood: explicit `priv` and `pub` on everything.
+- Rattle: Rust-style, private by default.
+
+**Where the effort goes**
+- Blood: tests: 41.5k tests, swappable services, simulated disk and clock.
+- Rattle: proofs: 44 % of functions have contracts, 9.7 M lines of AnTT.
+
+**Paradigm hint**
+- Blood: an imperative systems language with checked effects and errors.
+- Rattle: an imperative systems language plus a proof layer in a dependently typed language (types can depend on values, which is what lets a type express a theorem).
 
 ## Numbers and limits
 

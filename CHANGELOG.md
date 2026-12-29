@@ -17,10 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tools/repomap.sh` provenance line: every `map`, `search`, `labels` and `embed` report shows what it was built from in a `# built from: commit <sha> clean|dirty <n>; binary <version> <hash>; config <path> <hash>; grammars <n> <hash>` comment, plus a `model` field when embedding is used, so a stale map is recognizable.
 - `tools/repomap.sh` LASP-output cache: the output of every `lasp` call is stored under a content-addressed key (file bytes, grammar file, call arguments, binary identity), so an unchanged file costs no `lasp` call and the report stays byte-identical. New `cache stats|clear` subcommand, `--no-cache` option, `cache_dir` and `cache_max_bytes` config keys and the `REPOMAP_CACHE_DIR` environment variable; least-recently-used eviction bounds the size (default 256 MiB).
+- `tools/repomap.sh impact`: relevance (not coverage) impact report over name-based graph edges. Reads changed names from `git diff` hunks (or whole files / `--ident`), walks reverse edges to dependent production files and test guards, and prints confirmable `lasp query` commands. Prints the provenance line first, like `search`, `labels` and `embed`.
 ### Changed
 - `tools/repomap.sh`: `search`, `labels` and the `embed` report print the provenance line as their first line, and the `map` header has a fifth `#` line, so a reader that took the first line of `search` as a result must skip the `# ` line (`tail -n +2` or `grep -v '^# '`).
 - `AGENTS.md` split: the per-tool report and check detail moved word for word to `docs/tools.md`; `AGENTS.md` keeps the gate and report tables, one-line situational checks and the rules.
 ### Fixed
+- `tools/repomap.sh`: a reference-field event inside a test region no longer adds a graph edge.
 - `tools/repomap.sh`: a definition now scores by the references to its own name instead of its file's rank; `map --label` seeds the rank again; `embed --fetch-model` leaves no partial or unverified file after a failed download; a repeated non-repeatable option exits 2; the graph keeps an in-edge index, so `--include-tests` runs faster.
 - `tools/repomap.sh search`: the default fused ranking reorders only the lexical top `max(--top, 20)` by the map rank, so a graph-central definition that barely matches the query no longer pushes better matches out; without the model, `search --embed` now says `using fused search`, the ranking it actually runs.
 

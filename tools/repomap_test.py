@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import glob
+import shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -17,9 +18,12 @@ import repomap as rm  # noqa: E402
 passed = 0
 failed = 0
 
+# The real git, resolved once from the PATH this process started with, before any test puts a wrapper first.
+_REAL_GIT = os.path.realpath(shutil.which("git") or "git")
+
 _CACHE_DIR = None
 _AGNOSTIC_BANNED = ["src/", "tests/", "tools/", "examples/", ".gates", ".zig", "zig", "erlang", "gherkin", "alloy", "quint"]
-_AGNOSTIC_EXPECTED = {"repomap.py", "repomap_embed.py", "repomap_cache.py", "repomap_provenance.py"}
+_AGNOSTIC_EXPECTED = {"repomap.py", "repomap_embed.py", "repomap_cache.py", "repomap_provenance.py", "repomap_rules.py", "repomap_impact.py"}
 
 
 def _cache_dir():
@@ -1399,9 +1403,9 @@ sys.exit(0)
       _src.count("tk.run_raw(") == 1 and "def run_call(" in _src,
       "count=%d" % _src.count("tk.run_raw("))
     T("scan refactor: ScanEnv exists", "class ScanEnv" in _src, "missing ScanEnv")
-    T("scan refactor: scan_fileset takes env-first shape", "def scan_fileset(env, files, jobs, keep_going):" in _src,
+    T("scan refactor: scan_fileset takes env-first shape", "def scan_fileset(env, files, jobs, keep_going, repo_paths=None):" in _src,
       "signature not refactored")
-    T("scan refactor: _scan_one takes (env, rel)", "def _scan_one(env, rel):" in _src, "signature not refactored")
+    T("scan refactor: _scan_one takes (env, rel)", "def _scan_one(env, rel, repo_paths=None):" in _src, "signature not refactored")
 
     # source read by the new single read equals open(..., errors="replace").read()
     # on LF, CRLF, lone CR, invalid UTF-8
@@ -1426,7 +1430,7 @@ sys.exit(0)
                 with open(cfgp, "w") as f:
                     f.write("grammars = []\n")
                 cfg0 = rm.load_config(cfgp)
-                env = rm.ScanEnv(lasp="/bin/false", root=td, gset=[], cfg=cfg0, include_tests=False)
+                env = rm.ScanEnv(lasp="/bin/false", root=td, gset=[], cfg=cfg0, with_regions=True)
                 scan = rm._scan_one(env, name)
                 T("scan refactor: source read matches python text read (%s)" % name, scan.source == expected,
                   "got %r expected %r" % (scan.source[:40], expected[:40]))
@@ -1512,6 +1516,11 @@ sys.exit(0)
 
     test_provenance_negative_controls()
     test_cache_3_1_cli()
+    test_rules_1_1()
+    test_rules_1_2()
+    test_rules_1_3()
+    test_rules_1_5()
+    test_impact_3_1()
     test_cache_3_1_counting()
 
     print("%d passed, %d failed" % (passed, failed))
@@ -1991,6 +2000,741 @@ def test_cache_3_1_counting():
             T("cache differential %s: warm == cold" % name, r_w.stdout == r_c.stdout, "warm!=cold")
             T("cache differential %s: --no-cache == cold" % name, r_n.stdout == r_c.stdout, "nocache!=cold")
             T("cache differential %s: --jobs 1 == cold" % name, r_j.stdout == r_c.stdout, "jobs1!=cold")
+
+
+
+def test_rules_1_1():
+    """1.1 shared rules module - tests first."""
+    # import / re-export
+    try:
+        import repomap_rules as rr
+        has_rr = True
+    except Exception as e:
+        has_rr = False
+        T("repomap_rules importable", False, repr(e))
+    if not has_rr:
+        # still record the rest as failures so the gap is visible
+        for name in [
+            "repomap exports Item from repomap_rules",
+            "repomap exports glob_match from repomap_rules",
+            "region_line_spans third element",
+            "region_line_spans two-element region",
+            "region_line_spans CRLF fixture",
+            "region_line_spans no tokens",
+            "leading_run_start two comment lines",
+            "leading_run_start blank line breaks run",
+            "leading_run_start code+comment line",
+            "leading_run_start no run",
+            "_event_doc_text unchanged after move",
+            "region_keep outside",
+            "region_keep inside",
+            "region_keep all",
+            "file_mentions token texts",
+            "file_mentions ref value not token text inside event",
+            "file_mentions ref value is token text inside event",
+            "file_mentions partial event ignored",
+            "path_mentions quoted path",
+            "path_mentions ./ prefix",
+            "path_mentions relative to scan dir",
+            "path_mentions repeated token",
+            "configured_targets file_dir",
+            "configured_targets root",
+            "Graph.unnamed_in_edges path edge appears",
+            "Graph.unnamed_in_edges identifier edge absent",
+            "build_graph extra_nodes",
+            "COMMON_NAME_FILES is 5",
+            "build_graph multiplier uses COMMON_NAME_FILES only",
+        ]:
+            T(name, False, "repomap_rules missing")
+        return
+
+    # re-exports
+    T("repomap exports Item from repomap_rules", rm.Item is rr.Item, "rm.Item is %r rr.Item is %r" % (rm.Item, rr.Item))
+    T("repomap exports glob_match from repomap_rules", rm.glob_match is rr.glob_match)
+
+    # region_line_spans
+    # third element present
+    scan3 = type("S", (), {"tokens": [{"start": 0, "line": 1}, {"start": 10, "line": 2}, {"start": 20, "line": 3}],
+                           "test_regions": [(0, 15, 1)]})()
+    spans3 = rr.region_line_spans(scan3)
+    T("region_line_spans third element", spans3 == [(1, 2, 1)], repr(spans3))
+
+    # two-element region (no line in tuple) -> line computed from tokens
+    scan2 = type("S", (), {"tokens": [{"start": 0, "line": 1}, {"start": 10, "line": 5}, {"start": 20, "line": 6}],
+                           "test_regions": [(10, 25)]})()
+    spans2 = rr.region_line_spans(scan2)
+    T("region_line_spans two-element region", spans2 == [(5, 6, 5)], repr(spans2))
+
+    # CRLF fixture: token lines are what matter (source-free)
+    scan_crlf = type("S", (), {"tokens": [{"start": 0, "line": 1}, {"start": 6, "line": 2}, {"start": 12, "line": 3}],
+                               "test_regions": [(6, 20, 2)],
+                               "source": "a\r\nb\r\nc\r\n"})()
+    spans_crlf = rr.region_line_spans(scan_crlf)
+    T("region_line_spans CRLF fixture", spans_crlf == [(2, 3, 2)], repr(spans_crlf))
+
+    # no tokens => no spans
+    scan_nt = type("S", (), {"tokens": [], "test_regions": [(0, 10, 1)]})()
+    spans_nt = rr.region_line_spans(scan_nt)
+    T("region_line_spans no tokens", spans_nt == [], repr(spans_nt))
+
+    # leading_run_start
+    by_line = {1: ["// a"], 2: ["// b"]}
+    T("leading_run_start two comment lines", rr.leading_run_start(by_line, 3) == 1, repr(rr.leading_run_start(by_line, 3)))
+    by_line2 = {1: ["// a"], 3: ["// c"]}
+    T("leading_run_start blank line breaks run", rr.leading_run_start(by_line2, 4) == 3, repr(rr.leading_run_start(by_line2, 4)))
+    # line holding code and comment is represented as a line that has a comment token
+    by_line3 = {2: ["code", "// c"], 3: ["// d"]}
+    T("leading_run_start code+comment line", rr.leading_run_start(by_line3, 4) == 2, repr(rr.leading_run_start(by_line3, 4)))
+    T("leading_run_start no run", rr.leading_run_start({5: ["// x"]}, 3) == 3, repr(rr.leading_run_start({5: ["// x"]}, 3)))
+
+    # _event_doc_text unchanged after move (uses leading_run_start internally)
+    ev = {"type": "function", "name": "f", "line": 3, "start": 20, "end": 30}
+    scan_doc = type("S", (), {
+        "tokens": [
+            {"type": "comment", "text": "/// doc1", "line": 1, "start": 0, "end": 7},
+            {"type": "comment", "text": "/// doc2", "line": 2, "start": 8, "end": 15},
+            {"type": "newline", "text": "\n", "line": 2, "start": 15, "end": 16},
+            {"type": "identifier", "text": "f", "line": 3, "start": 20, "end": 21},
+        ],
+        "source": "/// doc1\n/// doc2\nfn f() {}\n",
+        "gset": [],
+    })()
+    doc = rm._event_doc_text(ev, scan_doc, [])
+    T("_event_doc_text unchanged after move", doc == "/// doc1\n/// doc2", repr(doc))
+
+    # region_keep
+    scan_r = type("S", (), {"test_regions": [(10, 20)]})()
+    keep_out = rr.region_keep(scan_r, "outside")
+    keep_in = rr.region_keep(scan_r, "inside")
+    keep_all = rr.region_keep(scan_r, "all")
+    T("region_keep outside", keep_out(5) is True and keep_out(10) is False and keep_out(15) is False and keep_out(20) is True, repr((keep_out(5), keep_out(10), keep_out(15), keep_out(20))))
+    T("region_keep inside", keep_in(5) is False and keep_in(10) is True and keep_in(15) is True and keep_in(20) is False, repr((keep_in(5), keep_in(10), keep_in(15), keep_in(20))))
+    T("region_keep all", keep_all(5) is True and keep_all(15) is True and keep_all(999) is True)
+
+    # file_mentions
+    scan_m = type("S", (), {
+        "tokens": [
+            {"type": "identifier", "text": "foo", "start": 0, "end": 3, "line": 1},
+            {"type": "identifier", "text": "bar", "start": 4, "end": 7, "line": 1},
+            {"type": "identifier", "text": "foo", "start": 8, "end": 11, "line": 1},
+        ],
+        "events": [
+            {"type": "call", "callee": "baz", "start": 20, "end": 30, "line": 2},  # not token text inside event
+            {"type": "call", "callee": "foo", "start": 0, "end": 3, "line": 1},    # token text inside event
+            {"type": "call", "callee": "qux", "start": 40, "end": 50, "line": 3, "partial": True},
+        ],
+        "test_regions": [],
+    })()
+    mentions = rr.file_mentions(scan_m, "callee", lambda pos: True, event_keep=None)
+    T("file_mentions token texts", mentions.get("foo") == 2 and mentions.get("bar") == 1, repr(mentions))
+    T("file_mentions ref value not token text inside event", mentions.get("baz") == 1, repr(mentions))
+    T("file_mentions ref value is token text inside event", mentions.get("foo") == 2, repr(mentions))
+    T("file_mentions partial event ignored", "qux" not in mentions, repr(mentions))
+
+    # path_mentions
+    scan_p = type("S", (), {
+        "path": "src/cli/main.zig",
+        "tokens": [
+            {"type": "string", "text": '"src/query/evaluator.zig"', "start": 0, "end": 26},
+            {"type": "string", "text": '"./util.zig"', "start": 30, "end": 42},
+            {"type": "string", "text": '"../parser/engine.zig"', "start": 50, "end": 73},
+            {"type": "string", "text": '"src/query/evaluator.zig"', "start": 80, "end": 106},
+        ],
+        "test_regions": [],
+    })()
+    node_set = {"src/query/evaluator.zig", "src/cli/util.zig", "src/parser/engine.zig"}
+    pm = rr.path_mentions(scan_p, node_set, lambda pos: True)
+    T("path_mentions quoted path", "src/query/evaluator.zig" in pm, repr(pm))
+    T("path_mentions ./ prefix", "src/cli/util.zig" in pm, repr(pm))
+    T("path_mentions relative to scan dir", "src/parser/engine.zig" in pm, repr(pm))
+    T("path_mentions repeated token", pm.count("src/query/evaluator.zig") == 2, repr(pm))
+
+    # configured_targets
+    scan_c = type("S", (), {
+        "path": "src/cli/main.zig",
+        "edge_events": [("imports.toml", [{"path": "src/query/evaluator.zig"}, {"path": "parser/engine.zig"}])],
+        "test_regions": [],
+    })()
+    row_root = {"grammar": "imports.toml", "field": "path", "resolve": "root"}
+    row_dir = {"grammar": "imports.toml", "field": "path", "resolve": "file_dir"}
+    node_set2 = {"src/query/evaluator.zig", "parser/engine.zig", "src/cli/parser/engine.zig"}
+    ct_root = rr.configured_targets(scan_c, row_root, node_set2, lambda pos: True)
+    ct_dir = rr.configured_targets(scan_c, row_dir, node_set2, lambda pos: True)
+    T("configured_targets root", "src/query/evaluator.zig" in ct_root and "parser/engine.zig" in ct_root, repr(ct_root))
+    T("configured_targets file_dir", "src/cli/parser/engine.zig" in ct_dir, repr(ct_dir))
+
+    # Graph.unnamed_in_edges
+    g = rm.Graph(["a.py", "b.py", "c.py"])
+    g.add("a.py", "b.py", 1.0, name="foo")  # identifier edge
+    g.add("a.py", "c.py", 1.0)               # path/unnamed edge
+    unnamed_c = g.unnamed_in_edges("c.py")
+    unnamed_b = g.unnamed_in_edges("b.py")
+    T("Graph.unnamed_in_edges path edge appears", ("a.py", 1.0) in unnamed_c, repr(unnamed_c))
+    T("Graph.unnamed_in_edges identifier edge absent", unnamed_b == [], repr(unnamed_b))
+
+    # build_graph with extra_nodes
+    scan_a = type("S", (), {"path": "a.py", "tokens": [{"type":"string","text":'"gone.py"',"start":0,"end":8}], "events": [], "test_regions": [], "edge_events": []})()
+    scan_b = type("S", (), {"path": "b.py", "tokens": [], "events": [], "test_regions": [], "edge_events": []})()
+    cfg = type("C", (), {"reference_field": "callee", "edges": []})()
+    g2 = rm.build_graph([scan_a, scan_b], [], cfg, set(), extra_nodes=["gone.py"])
+    # a.py should mention gone.py and edge should exist
+    unnamed_gone = g2.unnamed_in_edges("gone.py")
+    T("build_graph extra_nodes", any(src == "a.py" for src, w in unnamed_gone), repr(unnamed_gone))
+
+    # COMMON_NAME_FILES constant and build_graph uses it
+    T("COMMON_NAME_FILES is 5", getattr(rr, "COMMON_NAME_FILES", None) == 5, repr(getattr(rr, "COMMON_NAME_FILES", None)))
+    src = open(os.path.join(HERE, "repomap.py")).read()
+    # the multiplier should use COMMON_NAME_FILES, not literal 5
+    has_literal_5 = "def_count.get(name, 0) > 5" in src
+    has_const = "COMMON_NAME_FILES" in src
+    T("build_graph multiplier uses COMMON_NAME_FILES only", has_const and not has_literal_5, "has_const=%s has_literal_5=%s" % (has_const, has_literal_5))
+
+    # comment_kinds_for_gset moved/re-exported
+    g_plain = type("G", (), {"comment_kinds": []})()
+    g_extra = type("G", (), {"comment_kinds": ["line_comment"]})()
+    kinds_plain = rr.comment_kinds_for_gset([g_plain])
+    kinds_extra = rr.comment_kinds_for_gset([g_plain, g_extra])
+    T("comment_kinds_for_gset default", "comment" in kinds_plain and "line_comment" not in kinds_plain, repr(kinds_plain))
+    T("comment_kinds_for_gset union", "comment" in kinds_extra and "line_comment" in kinds_extra, repr(kinds_extra))
+    T("_comment_kinds_for_gset delegates", rm._comment_kinds_for_gset([g_extra]) == rr.comment_kinds_for_gset([g_extra]))
+
+    # attribution_starts
+    it_a = rr.Item("a.py", "f", "function", 3, 20, 30)
+    it_b = rr.Item("a.py", "g", "function", 8, 80, 90)
+    scan_attr = type("S", (), {
+        "tokens": [
+            {"type": "comment", "text": "# c1", "line": 1, "start": 0, "end": 3},
+            {"type": "comment", "text": "# c2", "line": 2, "start": 4, "end": 7},
+            {"type": "identifier", "text": "f", "line": 3, "start": 20, "end": 21},
+            {"type": "comment", "text": "# gdoc", "line": 7, "start": 70, "end": 75},
+            {"type": "identifier", "text": "g", "line": 8, "start": 80, "end": 81},
+        ],
+        "gset": [g_plain],
+    })()
+    starts = rr.attribution_starts(scan_attr, [it_a, it_b])
+    T("attribution_starts returns pairs", len(starts) == 2 and starts[0][1].name == "f" and starts[1][1].name == "g", repr([(s, it.name) for s, it in starts]))
+    T("attribution_starts uses leading comment run", starts[0][0] == 1 and starts[1][0] == 7, repr([s for s, _ in starts]))
+
+    # different comment kinds in one repository (scan carries gset)
+    g_hash = type("G", (), {"comment_kinds": ["hash_comment"]})()
+    scan2 = type("S", (), {
+        "tokens": [
+            {"type": "hash_comment", "text": "# h", "line": 1, "start": 0, "end": 2},
+            {"type": "identifier", "text": "f", "line": 2, "start": 10, "end": 11},
+        ],
+        "gset": [g_hash],
+    })()
+    starts2 = rr.attribution_starts(scan2, [rr.Item("a.py", "f", "function", 2, 10, 11)])
+    T("attribution_starts respects scan gset kinds", starts2[0][0] == 1, repr(starts2))
+
+
+
+
+def test_rules_1_2():
+    """1.2 test classification, drop rules, items."""
+    import repomap_rules as rr
+
+    # is_test_file
+    cfg = type("C", (), {"tests": type("T", (), {"files": ["*_test.py", "test_*.py"]})()})()
+    T("is_test_file matches", rr.is_test_file("foo_test.py", cfg) is True)
+    T("is_test_file no match", rr.is_test_file("foo.py", cfg) is False)
+    T("is_test_file basename glob", rr.is_test_file("sub/dir/foo_test.py", cfg) is True)
+    cfg_none = type("C", (), {"tests": type("T", (), {"files": []})()})()
+    T("is_test_file no [tests]", rr.is_test_file("foo_test.py", cfg_none) is False)
+
+    # drop_reason (order of list_files: excluded, missing, oversized, binary, tests, none)
+    cfg2 = type("C", (), {
+        "exclude": ["vendor/*"],
+        "max_file_bytes": 10,
+        "tests": type("T", (), {"files": ["*_test.py"]})(),
+    })()
+    T("drop_reason excluded", rr.drop_reason("vendor/x.py", 1, cfg2, False) == "excluded")
+    T("drop_reason missing", rr.drop_reason("a.py", 1, cfg2, False, missing=True) == "missing")
+    T("drop_reason oversized", rr.drop_reason("a.py", 99, cfg2, False) == "oversized")
+    T("drop_reason binary", rr.drop_reason("a.py", 1, cfg2, False, is_binary=True) == "binary")
+    T("drop_reason tests", rr.drop_reason("a_test.py", 1, cfg2, False) == "tests")
+    T("drop_reason none", rr.drop_reason("a.py", 1, cfg2, False) == "none" or rr.drop_reason("a.py", 1, cfg2, False) is None)
+    # order: excluded wins over others
+    T("drop_reason order excluded wins", rr.drop_reason("vendor/a_test.py", 99, cfg2, False, is_binary=True, missing=True) == "excluded")
+
+    # build_items equals former inline block (dedupe by (path,start,kind,name))
+    # fixture: two scans produce duplicate item keys and distinct ones
+    scan1 = type("S", (), {"path": "a.py", "source": "def f():\n  pass\n", "tokens": [], "events": [
+        {"type": "function", "name": "f", "start": 0, "end": 10, "line": 1, "col": 0},
+        {"type": "function", "name": "f", "start": 0, "end": 10, "line": 1, "col": 0},  # dup
+    ], "test_regions": []})()
+    scan2 = type("S", (), {"path": "b.py", "source": "def g():\n  pass\n", "tokens": [], "events": [
+        {"type": "function", "name": "g", "start": 0, "end": 10, "line": 1, "col": 0},
+    ], "test_regions": []})()
+    gset = []
+    cfg3 = type("C", (), {"definition_field": ["name"], "reference_field": "callee"})()
+    items = rm.build_items([scan1, scan2], gset, cfg3)
+    keys = [(it.path, it.start, it.kind, it.name) for it in items]
+    T("build_items dedupes", keys.count(("a.py", 0, "function", "f")) == 1, repr(keys))
+    T("build_items keeps distinct", ("b.py", 0, "function", "g") in keys, repr(keys))
+    T("build_items order", keys == sorted(keys), repr(keys))
+
+    # no other glob_match(..., cfg.tests.files) call outside is_test_file
+    for name in ["repomap.py", "repomap_rules.py", "repomap_impact.py"]:
+        p = os.path.join(HERE, name)
+        if not os.path.exists(p):
+            continue
+        src = open(p).read()
+        # look for the pattern: glob_match(... cfg.tests.files ...) used outside is_test_file
+        # allow the definition inside is_test_file in repomap_rules.py
+        bad = []
+        for i, line in enumerate(src.splitlines(), 1):
+            if "cfg.tests.files" in line and "glob_match" in line:
+                # allow if this is inside is_test_file def? simple check: file is rules and line is the impl
+                if name == "repomap_rules.py":
+                    # only allowed inside is_test_file
+                    # check surrounding context
+                    pass
+                bad.append((i, line.strip()))
+        # for repomap_rules.py, exactly the is_test_file implementation line is allowed
+        if name == "repomap_rules.py":
+            # keep only lines not inside is_test_file body (heuristic: the one line in is_test_file is ok)
+            # find is_test_file line range
+            allowed = []
+            lines = src.splitlines()
+            in_fn = False
+            for i, line in enumerate(lines, 1):
+                if line.startswith("def is_test_file("):
+                    in_fn = True
+                if in_fn:
+                    if "cfg.tests.files" in line and "glob_match" in line:
+                        allowed.append(i)
+                    if in_fn and line and not line.startswith(" ") and not line.startswith("def is_test_file("):
+                        in_fn = False
+            bad = [(i, l) for (i, l) in bad if i not in allowed]
+        T("no direct cfg.tests.files glob_match outside is_test_file in %s" % name, bad == [], repr(bad[:3]))
+
+
+
+def test_rules_1_3():
+    """1.3 regions flag and region line."""
+    import repomap_rules as rr
+    import repomap_cache as cache
+    import lasp_toolkit as tk
+
+    # _regions_from_events returns (start,end,line)
+    with tempfile.TemporaryDirectory() as td:
+        gp = os.path.join(td, "rg.toml")
+        with open(gp, "w") as f:
+            f.write('[language]\nname = "t"\nextensions = [".t"]\n\n'
+                    '[[patterns]]\ntype = "blk"\nkind = "block"\n\n'
+                    '[[patterns.extent]]\nfield = "body_end"\nrole = "body_end"\n')
+        events = [{"type": "blk", "start": 10, "end": 20, "line": 3, "body_end": 50}]
+        regions = rm._regions_from_events(events, gp)
+        T("_regions_from_events has 3rd element", regions == [(10, 50, 3)], repr(regions))
+        # tk.make_in_test accepts both forms
+        in2 = tk.make_in_test([(10, 50)], False)
+        in3 = tk.make_in_test([(10, 50, 3)], False)
+        T("make_in_test accepts 2-element", in2(10) is True and in2(9) is False and in2(50) is False)
+        T("make_in_test accepts 3-element", in3(10) is True and in3(9) is False and in3(50) is False)
+
+    # ScanEnv / _scan_one / scan_fileset with with_regions and repo_paths
+    with tempfile.TemporaryDirectory() as td:
+        # stub lasp: records argv; returns empty for --tokens, returns one event for others
+        logp = os.path.join(td, "calls.log")
+        stub = os.path.join(td, "lasp_stub")
+        with open(stub, "w") as f:
+            f.write("#!/usr/bin/env python3\n"
+                    "import sys, os, json\n"
+                    "log=" + repr(os.path.join(td, "calls.log")) + "\n"
+                    "argv=sys.argv[1:]\n"
+                    "with open(log,'a') as fh: fh.write(' '.join(argv)+'\\n')\n"
+                    "if '--tokens' in argv:\n"
+                    "    print('{\"type\":\"identifier\",\"text\":\"x\",\"start\":0,\"end\":1,\"line\":1}')\n"
+                    "else:\n"
+                    "    # one event (works for regions grammar and normal grammar)\n"
+                    "    print('{\"type\":\"blk\",\"name\":\"f\",\"start\":0,\"end\":10,\"line\":1,\"body_end\":10}')\n")
+        os.chmod(stub, 0o755)
+
+        # grammar and regions grammar
+        gp = os.path.join(td, "g.toml")
+        with open(gp, "w") as f:
+            f.write('[language]\nname = "t"\nextensions = [".t"]\n\n[[patterns]]\ntype = "blk"\nkind = "block"\nname_field = "name"\n\n[[patterns.extent]]\nfield = "body_end"\nrole = "body_end"\n')
+        rgp = os.path.join(td, "rg.toml")
+        with open(rgp, "w") as f:
+            f.write('[language]\nname = "t"\nextensions = [".t"]\n\n[[patterns]]\ntype = "blk"\nkind = "block"\n\n[[patterns.extent]]\nfield = "body_end"\nrole = "body_end"\n')
+        src = os.path.join(td, "a.t")
+        with open(src, "w") as f:
+            f.write("x\n")
+
+        cfg = type("C", (), {"tests": type("T", (), {"files": ["*_test.t"], "regions_grammar": rgp})(), "reference_field": "callee", "edges": []})()
+        gset = [type("G", (), {"path": gp, "extensions": [".t"], "owner": gp, "extent_fields": {"blk":["body_end"]}, "leading_comment_fields": {}, "comment_kinds": set()})()]
+
+        # with_regions=True, production file => regions computed
+        open(logp, "w").close()
+        env = rm.ScanEnv(stub, td, gset, cfg, True, cache.NullCache(), {}, None)
+        scan = rm._scan_one(env, "a.t")
+        T("with_regions=True prod file has regions", len(scan.test_regions) > 0 and len(scan.test_regions[0]) == 3, repr(scan.test_regions))
+        calls = open(logp).read().strip().splitlines()
+        region_calls = [c for c in calls if rgp in c]
+        T("with_regions=True prod file makes regions call", len(region_calls) == 1, repr(calls))
+
+        # with_regions=False => no regions
+        open(logp, "w").close()
+        env2 = rm.ScanEnv(stub, td, gset, cfg, False, cache.NullCache(), {}, None)
+        scan2 = rm._scan_one(env2, "a.t")
+        T("with_regions=False has no regions", scan2.test_regions == [], repr(scan2.test_regions))
+        calls2 = open(logp).read().strip().splitlines()
+        region_calls2 = [c for c in calls2 if rgp in c]
+        T("with_regions=False makes no regions call", len(region_calls2) == 0, repr(calls2))
+
+        # Test_File with with_regions=True => no regions and no regions call
+        testp = os.path.join(td, "b_test.t")
+        with open(testp, "w") as f:
+            f.write("x\n")
+        open(logp, "w").close()
+        scan3 = rm._scan_one(env, "b_test.t")
+        calls3 = open(logp).read().strip().splitlines()
+        region_calls3 = [c for c in calls3 if rgp in c]
+        T("test file with with_regions=True has no regions", scan3.test_regions == [], repr(scan3.test_regions))
+        T("test file with with_regions=True makes no regions call", len(region_calls3) == 0, repr(calls3))
+
+        # repo_paths: file under temp dir named tests but repo_path is production
+        tests_dir = os.path.join(td, "tests")
+        os.makedirs(tests_dir, exist_ok=True)
+        tmp_src = os.path.join(tests_dir, "a.t")
+        with open(tmp_src, "w") as f:
+            f.write("x\n")
+        cfg_pat = type("C", (), {"tests": type("T", (), {"files": ["tests/*"], "regions_grammar": rgp})(), "reference_field": "callee", "edges": []})()
+        env4 = rm.ScanEnv(stub, td, gset, cfg_pat, True, cache.NullCache(), {}, None)
+        open(logp, "w").close()
+        scan4 = rm._scan_one(env4, "tests/a.t", repo_paths={"tests/a.t": "src/a.t"})
+        calls4 = open(logp).read().strip().splitlines()
+        region_calls4 = [c for c in calls4 if rgp in c]
+        T("repo_paths keeps regions for production repo_path", len(scan4.test_regions) > 0, repr(scan4.test_regions))
+        T("repo_paths makes regions call", len(region_calls4) == 1, repr(calls4))
+
+        # identity default unchanged: repo_paths=None behaves as before for normal path
+        open(logp, "w").close()
+        scan5 = rm._scan_one(env4, "tests/a.t")
+        calls5 = open(logp).read().strip().splitlines()
+        region_calls5 = [c for c in calls5 if rgp in c]
+        T("without repo_paths tests dir is treated as test file", scan5.test_regions == [] and len(region_calls5) == 0, repr((scan5.test_regions, calls5)))
+
+        # scan_fileset takes repo_paths
+        open(logp, "w").close()
+        scans, failed = rm.scan_fileset(env4, ["tests/a.t"], 1, False, repo_paths={"tests/a.t": "src/a.t"})
+        T("scan_fileset accepts repo_paths", len(scans) == 1 and len(scans[0].test_regions) > 0 and failed == 0, repr((len(scans), failed)))
+
+
+
+def test_rules_1_5():
+    """1.5 reference-field event inside test region does not add edge."""
+    import repomap_rules as rr
+
+    # scan B has a test region [100,200). Inside it there is a reference-field event
+    # whose value "foo" is not token text inside the event. Outside there is another.
+    scan_a = type("S", (), {"path": "a.py", "source": "", "tokens": [], "events": [
+        {"type": "function", "name": "foo", "start": 0, "end": 10, "line": 1, "col": 0},
+    ], "test_regions": [], "edge_events": [], "gset": []})()
+    scan_b = type("S", (), {"path": "b.py", "source": "", "tokens": [], "events": [
+        {"type": "call", "callee": "foo", "start": 150, "end": 160, "line": 5},  # inside test region
+    ], "test_regions": [(100, 200)], "edge_events": [], "gset": []})()
+    cfg = type("C", (), {"reference_field": "callee", "definition_field": ["name"], "edges": []})()
+    items = [rr.Item("a.py", "foo", "function", 1, 0, 10)]
+    g = rm.build_graph([scan_a, scan_b], items, cfg, set())
+    T("ref event inside test region gives no edge", g.weight("b.py", "a.py") == 0.0, repr(g.edges))
+
+    # outside region => edge exists
+    scan_b2 = type("S", (), {"path": "b.py", "source": "", "tokens": [], "events": [
+        {"type": "call", "callee": "foo", "start": 50, "end": 60, "line": 2},  # outside
+    ], "test_regions": [(100, 200)], "edge_events": [], "gset": []})()
+    g2 = rm.build_graph([scan_a, scan_b2], items, cfg, set())
+    T("ref event outside test region gives edge", g2.weight("b.py", "a.py") > 0.0, repr(g2.edges))
+
+    # also when token is inside test region it should not count (already worked) - sanity
+    scan_b3 = type("S", (), {"path": "b.py", "source": "", "tokens": [
+        {"type": "identifier", "text": "foo", "start": 150, "end": 153, "line": 5},
+    ], "events": [], "test_regions": [(100, 200)], "edge_events": [], "gset": []})()
+    g3 = rm.build_graph([scan_a, scan_b3], items, cfg, set())
+    T("token inside test region gives no edge (sanity)", g3.weight("b.py", "a.py") == 0.0, repr(g3.edges))
+
+
+
+def test_impact_3_1():
+    """3.1 impact CLI wiring tests (tests first)."""
+    def _clean_env(tmp):
+        env = os.environ.copy()
+        env.pop("GIT_DIR", None); env.pop("GIT_WORK_TREE", None); env.pop("GIT_INDEX_FILE", None)
+        env["REPOMAP_CACHE_DIR"] = os.path.join(tmp, "cache")
+        env["GIT_CONFIG_GLOBAL"] = "/dev/null"; env["GIT_CONFIG_SYSTEM"] = "/dev/null"
+        env["GIT_AUTHOR_NAME"] = "t"; env["GIT_AUTHOR_EMAIL"] = "t@t"; env["GIT_COMMITTER_NAME"] = "t"; env["GIT_COMMITTER_EMAIL"] = "t@t"
+        return env
+    # _parse_args for impact
+    try:
+        _lp, _sub, opts = rm._parse_args(["impact"])
+        T("parse impact subcommand", _sub == "impact")
+        T("parse impact defaults", opts.get("depth") == 1 and opts.get("whole_file") is False and opts.get("base") is None and opts.get("paths") == [] and opts.get("ident") == [], repr(opts))
+    except SystemExit as e:
+        T("parse impact subcommand", False, "SystemExit %s" % e.code)
+        T("parse impact defaults", False, "parse failed")
+
+    try:
+        _lp, _sub, opts = rm._parse_args(["impact", "a.py", "b.py", "--base", "HEAD~1", "--depth", "2", "--whole-file", "--ident", "foo", "--budget", "800"])
+        T("parse impact args", _sub == "impact" and opts.get("paths") == ["a.py", "b.py"] and opts.get("base") == "HEAD~1" and opts.get("depth") == 2 and opts.get("whole_file") is True and opts.get("ident") == ["foo"] and opts.get("budget") == 800, repr(opts))
+    except SystemExit as e:
+        T("parse impact args", False, "SystemExit %s" % e.code)
+
+    # depth limits/messages
+    for bad in [["impact","--depth","0"], ["impact","--depth","4"], ["impact","--depth","x"]]:
+        try:
+            rm._parse_args(bad)
+            T("parse impact depth bad %s" % bad[-1], False, "expected die")
+        except SystemExit as e:
+            T("parse impact depth bad %s" % bad[-1], e.code == 2)
+        except Exception as e:
+            T("parse impact depth bad %s" % bad[-1], False, repr(e))
+
+    # repeated base
+    try:
+        rm._parse_args(["impact","--base","a","--base","b"])
+        T("parse impact repeated base", False, "expected die")
+    except SystemExit as e:
+        T("parse impact repeated base", e.code == 2)
+
+    # --seed rejected
+    try:
+        rm._parse_args(["impact","--seed","a"])
+        T("parse impact --seed rejected", False, "expected die")
+    except SystemExit as e:
+        T("parse impact --seed rejected", e.code == 2)
+
+    # --include-tests rejected
+    try:
+        rm._parse_args(["impact","--include-tests"])
+        T("parse impact --include-tests rejected", False, "expected die")
+    except SystemExit as e:
+        T("parse impact --include-tests rejected", e.code == 2)
+
+    # help
+    r = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--help"], capture_output=True, text=True)
+    T("impact --help exit 0", r.returncode == 0, repr(r.returncode))
+    T("impact --help mentions impact", "impact" in r.stdout.lower() and "--base" in r.stdout)
+    r2 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "--help"], capture_output=True, text=True)
+    T("top help lists impact", "impact" in r2.stdout)
+
+    # usage error lists impact
+    r3 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "fake-lasp", "nope"], capture_output=True, text=True)
+    T("usage error lists impact", r3.returncode == 2 and "impact" in r3.stderr, repr((r3.returncode, r3.stderr[:120])))
+
+    # seam names exist (fail now until 3.2)
+    T("_impact_graph exists", hasattr(rm, "_impact_graph"))
+    T("_run_impact exists", hasattr(rm, "_run_impact"))
+    import inspect
+    import io
+    T("_impact_graph signature", list(inspect.signature(rm._impact_graph).parameters) == ["prod_scans", "items_now", "surface", "cfg"])
+    T("_run_impact signature", list(inspect.signature(rm._run_impact).parameters) == ["env", "opts", "cwd", "prov_line", "out"])
+    # the cache's finish runs once when a scan fails (try/finally around the scans)
+    class _CountingCache(rm.cache.NullCache):
+        def __init__(self):
+            super().__init__()
+            self.finishes = 0
+
+        def finish(self):
+            self.finishes += 1
+    with tempfile.TemporaryDirectory() as td:
+        repo = os.path.join(td, "r"); os.makedirs(repo)
+        env = _clean_env(td)
+        def g(*args):
+            rr = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, env=env)
+            if rr.returncode != 0:
+                raise RuntimeError(rr.stderr + rr.stdout)
+        g("init")
+        write(os.path.join(repo, "a.py"), "def f():\n    return 1\n")
+        g("add", "."); g("commit", "-m", "init")
+        write(os.path.join(repo, "a.py"), "def f():\n    return 2\n")
+        counting = _CountingCache()
+        cfg_c = rm.Config()
+        senv = rm.ScanEnv("/nonexistent-lasp", repo, [], cfg_c, True, counting)
+        real_scan = rm.scan_fileset
+        def failing_scan(*a, **k):
+            rm.die("error: injected scan failure")
+        rm.scan_fileset = failing_scan
+        code = None
+        try:
+            rm._run_impact(senv, {"jobs": 1, "keep_going": False, "ident": [], "paths": [], "base": None, "depth": 1, "whole_file": False, "budget": 1024}, repo, "prov", io.StringIO())
+        except SystemExit as e:
+            code = e.code
+        finally:
+            rm.scan_fileset = real_scan
+        T("_run_impact finishes the cache once when a scan fails", code == 2 and counting.finishes == 1, repr((code, counting.finishes)))
+
+    # isolation: impact --no-cache does not write default cache
+    with tempfile.TemporaryDirectory() as td:
+        repo = os.path.join(td, "r"); os.makedirs(repo)
+        env = _clean_env(td)
+        def g(*args, check=True):
+            rr = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, env=env)
+            if check and rr.returncode != 0:
+                raise RuntimeError(rr.stderr+rr.stdout)
+            return rr
+        g("init")
+        lasp_bin = os.path.abspath(os.path.join(HERE, "..", ".bin", "lasp"))
+        py_g = os.path.abspath(os.path.join(HERE, "..", "examples", "grammars", "python.toml"))
+        write(os.path.join(repo, ".repomap.toml"), "lasp = %r\ngrammars = [%r]\n" % (lasp_bin, py_g))
+        write(os.path.join(repo, "a.py"), "def f():\n    return 1\n")
+        write(os.path.join(repo, "b.py"), "def g():\n    return f()\n")
+        g("add", "."); g("commit", "-m", "init")
+        write(os.path.join(repo, "a.py"), "def f():\n    return 2\n")
+        home = os.path.join(td, "home"); os.makedirs(home)
+        env2 = env.copy(); env2["HOME"] = home; env2["XDG_CACHE_HOME"] = os.path.join(home, ".cache")
+        before = os.listdir(os.path.join(home, ".cache")) if os.path.exists(os.path.join(home, ".cache")) else []
+        rr2 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--no-cache"], cwd=repo, capture_output=True, text=True, env=env2)
+        after = os.listdir(os.path.join(home, ".cache")) if os.path.exists(os.path.join(home, ".cache")) else []
+        T("impact --no-cache does not write default cache", before == after == [], repr((rr2.returncode, before, after, rr2.stderr[:200], rr2.stdout[:200])))
+
+    # scratch repo integration
+    with tempfile.TemporaryDirectory() as td:
+        repo = os.path.join(td, "r"); os.makedirs(repo)
+        env = _clean_env(td)
+        def g(*args, check=True):
+            rr = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, env=env)
+            if check and rr.returncode != 0:
+                raise RuntimeError(rr.stderr+rr.stdout)
+            return rr
+        g("init")
+        # config points to python grammar in this repo and lasp binary
+        lasp_bin = os.path.abspath(os.path.join(HERE, "..", ".bin", "lasp"))
+        py_g = os.path.abspath(os.path.join(HERE, "..", "examples", "grammars", "python.toml"))
+        write(os.path.join(repo, ".repomap.toml"), "lasp = %r\ngrammars = [%r]\n" % (lasp_bin, py_g))
+        write(os.path.join(repo, "a.py"), "def callee():\n    return 1\n\ndef other():\n    return 2\n")
+        write(os.path.join(repo, "b.py"), "def caller():\n    return callee()\n")
+        g("add", "."); g("commit", "-m", "init")
+        # change callee body
+        write(os.path.join(repo, "a.py"), "def callee():\n    return 99\n\ndef other():\n    return 2\n")
+        cmd = [sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--no-cache", "--budget", "2048"]
+        rr = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, env=env)
+        out = rr.stdout
+        T("impact changed hunk lists callee", rr.returncode == 0 and "callee" in out and "b.py" in out, repr((rr.returncode, out[:300], rr.stderr[:200])))
+        T("impact changed hunk does not list other as only name", "other" not in out or "callee" in out, repr(out[:300]))
+
+        # whole-file
+        rr2 = subprocess.run(cmd + ["--whole-file"], cwd=repo, capture_output=True, text=True, env=env)
+        T("impact --whole-file names other", rr2.returncode == 0 and "other" in rr2.stdout, repr((rr2.returncode, rr2.stdout[:300], rr2.stderr[:200])))
+
+        # --ident b.py resolves to path seed / file-level
+        rr3 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--no-cache", "--ident", "b.py", "--budget", "2048"], cwd=repo, capture_output=True, text=True, env=env)
+        T("impact --ident path resolves", rr3.returncode == 0, repr((rr3.returncode, rr3.stdout[:200], rr3.stderr[:200])))
+
+        # --depth 2 accepted
+        rr4 = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--no-cache", "--depth", "2"], cwd=repo, capture_output=True, text=True, env=env)
+        T("impact --depth 2 accepted", rr4.returncode == 0, repr((rr4.returncode, rr4.stderr[:200])))
+
+        # clean worktree => exit 0 no dependents
+        g("add","."); g("commit","-m","apply")
+        rr5 = subprocess.run(cmd, cwd=repo, capture_output=True, text=True, env=env)
+        T("impact clean worktree exit 0", rr5.returncode == 0, repr((rr5.returncode, rr5.stdout[:200], rr5.stderr[:200])))
+
+    # --base with paths gives exact message (resolve_changes enforces; CLI should surface)
+    with tempfile.TemporaryDirectory() as td:
+        repo = os.path.join(td, "r"); os.makedirs(repo)
+        env = _clean_env(td)
+        def g(*args, check=True):
+            rr = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, env=env)
+            if check and rr.returncode != 0:
+                raise RuntimeError(rr.stderr+rr.stdout)
+            return rr
+        g("init"); write(os.path.join(repo, "a.py"), "def f():\n    return 1\n")
+        lasp_bin = os.path.abspath(os.path.join(HERE, "..", ".bin", "lasp"))
+        py_g = os.path.abspath(os.path.join(HERE, "..", "examples", "grammars", "python.toml"))
+        write(os.path.join(repo, ".repomap.toml"), "lasp = %r\ngrammars = [%r]\n" % (lasp_bin, py_g))
+        g("add", "."); g("commit", "-m", "init")
+        rr = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--no-cache", "--base", "HEAD", "a.py"], cwd=repo, capture_output=True, text=True, env=env)
+        T("impact --base with paths rejected", rr.returncode == 2 and "error: --base cannot be combined with paths" in rr.stderr, repr((rr.returncode, rr.stderr[:200])))
+
+    # base-scan remap: deleted file under tests/ must be classified by repo path, not temp path (mutation 16)
+    with tempfile.TemporaryDirectory() as td:
+        repo = os.path.join(td, "r"); os.makedirs(repo)
+        env = _clean_env(td)
+        def g(*args, check=True):
+            rr = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, env=env)
+            if check and rr.returncode != 0:
+                raise RuntimeError(rr.stderr+rr.stdout)
+            return rr
+        g("init")
+        lasp_bin = os.path.abspath(os.path.join(HERE, "..", ".bin", "lasp"))
+        py_g = os.path.abspath(os.path.join(HERE, "..", "examples", "grammars", "python.toml"))
+        os.makedirs(os.path.join(repo, "tests"))
+        write(os.path.join(repo, ".repomap.toml"), "lasp = %r\ngrammars = [%r]\n\n[tests]\nfiles = [\"tests/*\"]\n" % (lasp_bin, py_g))
+        write(os.path.join(repo, "a.py"), "def f():\n    return 1\n")
+        write(os.path.join(repo, "tests", "t.py"), "def test_f():\n    return f()\n")
+        g("add", "."); g("commit", "-m", "init")
+        os.remove(os.path.join(repo, "tests", "t.py"))
+        rr = subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--no-cache", "--budget", "2048"], cwd=repo, capture_output=True, text=True, env=env)
+        out = rr.stdout
+        # deleted test file should be reported as [test] change, not as prod dependent/definer source
+        T("impact deleted test file classified as test (base remap)", rr.returncode == 0 and "tests/t.py" in out and "[test]" in out, repr((rr.returncode, out[:300], rr.stderr[:200])))
+
+
+    # .git/index and git status --porcelain unchanged after impact
+    with tempfile.TemporaryDirectory() as td:
+        repo = os.path.join(td, "r"); os.makedirs(repo)
+        env = _clean_env(td)
+        def g(*args, check=True):
+            rr = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, env=env)
+            if check and rr.returncode != 0:
+                raise RuntimeError(rr.stderr+rr.stdout)
+            return rr
+        g("init")
+        lasp_bin = os.path.abspath(os.path.join(HERE, "..", ".bin", "lasp"))
+        py_g = os.path.abspath(os.path.join(HERE, "..", "examples", "grammars", "python.toml"))
+        write(os.path.join(repo, ".repomap.toml"), "lasp = %r\ngrammars = [%r]\n" % (lasp_bin, py_g))
+        write(os.path.join(repo, "a.py"), "def f():\n    return 1\n")
+        g("add", "."); g("commit", "-m", "init")
+        write(os.path.join(repo, "a.py"), "def f():\n    return 2\n")
+        idx = os.path.join(repo, ".git", "index")
+        before_idx = os.path.getmtime(idx) if os.path.exists(idx) else None
+        before_stat = g("status", "--porcelain").stdout
+        subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--no-cache"], cwd=repo, capture_output=True, text=True, env=env)
+        after_idx = os.path.getmtime(idx) if os.path.exists(idx) else None
+        after_stat = g("status", "--porcelain").stdout
+        T("impact leaves index/status unchanged", before_stat == after_stat, repr((before_stat, after_stat)))
+
+    # whole-process PATH git wrapper logs GIT_OPTIONAL_LOCKS/GIT_LITERAL_PATHSPECS for every call
+    with tempfile.TemporaryDirectory() as td:
+        repo = os.path.join(td, "r"); os.makedirs(repo)
+        bindir = os.path.join(td, "bin"); os.makedirs(bindir)
+        log = os.path.join(td, "git.log")
+        real_git = _REAL_GIT
+        wrapper = os.path.join(bindir, "git")
+        with open(wrapper, "w") as f:
+            f.write("#!/bin/sh\n")
+            f.write("if [ -n \"$REPOMAP_TEST_GIT_WRAPPER\" ]; then echo 'git wrapper re-entered' >&2; exit 97; fi\n")
+            f.write("REPOMAP_TEST_GIT_WRAPPER=1; export REPOMAP_TEST_GIT_WRAPPER\n")
+            f.write("PATH=$(printf '%%s' \"$PATH\" | tr ':' '\\n' | grep -vxF %s | paste -sd: -); export PATH\n" % bindir)
+            f.write("echo OPT=${GIT_OPTIONAL_LOCKS:-unset} LIT=${GIT_LITERAL_PATHSPECS:-unset} ARGS=$@ >> %s\n" % log)
+            f.write("exec %s \"$@\"\n" % real_git)
+        os.chmod(wrapper, 0o755)
+        env = _clean_env(td)
+        env["PATH"] = bindir + os.pathsep + env.get("PATH","")
+        def g(*args, check=True):
+            rr = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, env=env)
+            if check and rr.returncode != 0:
+                raise RuntimeError(rr.stderr+rr.stdout)
+            return rr
+        g("init")
+        lasp_bin = os.path.abspath(os.path.join(HERE, "..", ".bin", "lasp"))
+        py_g = os.path.abspath(os.path.join(HERE, "..", "examples", "grammars", "python.toml"))
+        write(os.path.join(repo, ".repomap.toml"), "lasp = %r\ngrammars = [%r]\n" % (lasp_bin, py_g))
+        write(os.path.join(repo, "a.py"), "def f():\n    return 1\n")
+        g("add", "."); g("commit", "-m", "init")
+        write(os.path.join(repo, "a.py"), "def f():\n    return 2\n")
+        # clear log after setup
+        open(log, "w").close()
+        subprocess.run([sys.executable, os.path.join(HERE, "repomap.py"), "impact", "--no-cache"], cwd=repo, capture_output=True, text=True, env=env)
+        lines = [l for l in open(log).read().splitlines() if l.strip()]
+        # every recorded call, whatever the subcommand, has GIT_OPTIONAL_LOCKS=0
+        not_locked = [l for l in lines if "OPT=0" not in l]
+        T("impact git wrapper: GIT_OPTIONAL_LOCKS=0 on every logged call", len(lines) > 0 and not_locked == [], repr((len(lines), not_locked[:3])))
+        # the calls of repomap_impact.git also take paths literally
+        impact_lines = [l for l in lines if any(x in l for x in ["--no-renames", "cat-file", "hash-object", "ls-files --others", "diff --name-status"])]
+        not_literal = [l for l in impact_lines if "LIT=1" not in l]
+        T("impact git wrapper: GIT_LITERAL_PATHSPECS=1 on every impact call", len(impact_lines) > 0 and not_literal == [], repr((len(impact_lines), not_literal[:2])))
 
 
 if __name__ == "__main__":

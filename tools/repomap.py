@@ -18,7 +18,9 @@ from bisect import bisect_left
 
 import lasp_toolkit as tk
 import repomap_cache as cache
+import repomap_impact as impact
 import repomap_provenance as provmod
+import repomap_rules as rr
 
 CHUNK_FORMAT = 1
 # Fused search ranks by graph only the lexical top max(--top, this); 20 is the
@@ -39,11 +41,7 @@ def die(msg, code=2):
     sys.exit(code)
 
 
-def glob_match(pattern, path):
-    """Glob rule: no '/' matches basename, else whole path; * crosses /."""
-    if "/" not in pattern:
-        return fnmatch.fnmatchcase(os.path.basename(path), pattern)
-    return fnmatch.fnmatchcase(path, pattern)
+glob_match = rr.glob_match
 
 
 class Config:
@@ -268,7 +266,7 @@ def list_files(root, cfg, include_tests):
     drops = {"excluded": 0, "oversized": 0, "binary": 0, "missing": 0, "tests": 0}
     out = []
     for rel in paths:
-        if any(glob_match(pat, rel) for pat in cfg.exclude):
+        if rr.drop_reason(rel, 0, cfg, include_tests) == "excluded":
             drops["excluded"] += 1
             continue
         full = os.path.join(root, rel)
@@ -279,7 +277,8 @@ def list_files(root, cfg, include_tests):
             size = os.path.getsize(full)
         except OSError as e:
             die("error: cannot read %s: %s" % (rel, e))
-        if size > cfg.max_file_bytes:
+        reason = rr.drop_reason(rel, size, cfg, include_tests)
+        if reason == "oversized":
             drops["oversized"] += 1
             continue
         try:
@@ -287,11 +286,11 @@ def list_files(root, cfg, include_tests):
                 head = f.read(8192)
         except OSError as e:
             die("error: cannot read %s: %s" % (rel, e))
-        if b"\x00" in head:
+        reason = rr.drop_reason(rel, size, cfg, include_tests, is_binary=(b"\x00" in head))
+        if reason == "binary":
             drops["binary"] += 1
             continue
-        is_test = any(glob_match(pat, rel) for pat in (cfg.tests.files or []))
-        if is_test and not include_tests:
+        if reason == "tests":
             drops["tests"] += 1
             continue
         out.append(rel)
@@ -408,16 +407,7 @@ def grammars_for(path, gset):
     matched_owner = min(matching, key=owner_order.index)
     return [g for g in gset if g.owner == matched_owner and any(base.endswith(ext) for ext in g.extensions)]
 
-class Item:
-    def __init__(self, path, name, kind, line, start, end, score=0.0, source_line=""):
-        self.path = path
-        self.name = name
-        self.kind = kind
-        self.line = line
-        self.start = start
-        self.end = end
-        self.score = score
-        self.source_line = source_line
+Item = rr.Item
 
 
 def _extent_field_names_for_type(gset, ptype):
@@ -442,10 +432,7 @@ def _leading_comment_fields_for_type(gset, ptype):
 
 
 def _comment_kinds_for_gset(gset):
-    kinds = {"comment"}
-    for g in gset:
-        kinds.update(getattr(g, "comment_kinds", None) or [])
-    return kinds
+    return rr.comment_kinds_for_gset(gset)
 
 
 def collect_items(scans, gset, cfg):
@@ -512,6 +499,23 @@ def collect_items(scans, gset, cfg):
     items.sort(key=lambda it: (it.path, it.line, it.start, it.name, it.kind))
     return items
 
+def build_items(scans, gset, cfg):
+    """Collect items across scans and dedupe by (path, start, kind, name)."""
+    items = []
+    for scan in scans:
+        matched = grammars_for(scan.path, gset)
+        items.extend(collect_items([scan], matched, cfg))
+    seen = set()
+    deduped = []
+    for it in items:
+        key = (it.path, it.start, it.kind, it.name)
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(it)
+    return deduped
+
+
 def _event_doc_text(ev, scan, gset):
     # leading comment field from event if present
     ptype = ev.get("type") if isinstance(ev, dict) else None
@@ -533,15 +537,12 @@ def _event_doc_text(ev, scan, gset):
             ln = t.get("line")
             if ln is not None:
                 by_line.setdefault(ln, []).append(t.get("text", ""))
-    # walk up from ev_line-1
-    lines = []
-    ln = ev_line - 1
-    while ln in by_line:
-        lines.append(" ".join(by_line[ln]))
-        ln -= 1
+    start = rr.leading_run_start(by_line, ev_line)
+    if start == ev_line:
+        return ""
+    lines = [" ".join(by_line[ln]) for ln in range(start, ev_line) if ln in by_line]
     if not lines:
         return ""
-    lines.reverse()
     return "\n".join(lines)[:400]
 
 
@@ -582,6 +583,7 @@ class Graph:
         self._out = {}
         self._in = {}  # dst -> {src: weight}, insertion-ordered
         self._name_w = {}  # (dst, name) -> {src: identifier-edge weight}
+        self._unnamed_w = {}  # dst -> {src: weight} (edges with no name)
 
     def add(self, src, dst, w, name=None):
         """Add weight w to src->dst. An identifier edge passes the mentioned
@@ -595,6 +597,9 @@ class Graph:
         if name is not None:
             by_name = self._name_w.setdefault((dst, name), {})
             by_name[src] = by_name.get(src, 0.0) + w
+        else:
+            unnamed = self._unnamed_w.setdefault(dst, {})
+            unnamed[src] = unnamed.get(src, 0.0) + w
 
     def weight(self, src, dst):
         return self._w.get((src, dst), 0.0)
@@ -610,14 +615,21 @@ class Graph:
         """(src, weight) pairs of the identifier edges into dst that mention name."""
         return list(self._name_w.get((dst, name), {}).items())
 
+    def unnamed_in_edges(self, dst):
+        """(src, weight) pairs of edges into dst with no identifier name."""
+        return list(self._unnamed_w.get(dst, {}).items())
+
     @property
     def edges(self):
         return [{"src": s, "dst": d, "weight": w} for (s, d), w in self._w.items()]
 
 
-def build_graph(scans, items, cfg, idents=None):
+def build_graph(scans, items, cfg, idents=None, extra_nodes=None):
     """Build the file graph."""
     nodes = [s.path for s in scans]
+    for n in (extra_nodes or []):
+        if n not in nodes:
+            nodes.append(n)
     node_set = set(nodes)
     g = Graph(nodes)
     # defs by name -> files
@@ -636,39 +648,9 @@ def build_graph(scans, items, cfg, idents=None):
     # mentions per file
     for scan in scans:
         A = scan.path
-        mentions = {}
-        in_test = tk.make_in_test(list(getattr(scan, "test_regions", None) or []), False)
-        for t in (getattr(scan, "tokens", None) or []):
-            pos = t.get("start", 0)
-            if in_test(pos):
-                continue
-            txt = t.get("text")
-            if txt is None:
-                continue
-            mentions[txt] = mentions.get(txt, 0) + 1
-        # also reference field values of full events
+        keep = rr.region_keep(scan, "outside")
         ref_field = getattr(cfg, "reference_field", "callee")
-        by_start = sorted(getattr(scan, "tokens", None) or [], key=lambda t: t.get("start", 0))
-        tok_starts = [t.get("start", 0) for t in by_start]
-        for ev in (getattr(scan, "events", None) or []):
-            if ev.get("partial") is True:
-                continue
-            val = ev.get(ref_field)
-            if not isinstance(val, str):
-                continue
-            # a value that is not token text inside the event [start,end) counts as one mention
-            ev_start = ev.get("start", 0)
-            ev_end = ev.get("end", ev_start)
-            found_inside = False
-            j = bisect_left(tok_starts, ev_start)
-            while j < len(by_start) and tok_starts[j] < ev_end:
-                t = by_start[j]
-                if t.get("end", tok_starts[j]) <= ev_end and t.get("text") == val:
-                    found_inside = True
-                    break
-                j += 1
-            if not found_inside:
-                mentions[val] = mentions.get(val, 0) + 1
+        mentions = rr.file_mentions(scan, ref_field, keep, event_keep=keep)
 
         A_has_def = A in file_has_def
         # identifier edges
@@ -677,7 +659,7 @@ def build_graph(scans, items, cfg, idents=None):
             if not definers:
                 continue
             mul = 1.0
-            if def_count.get(name, 0) > 5:
+            if def_count.get(name, 0) > rr.COMMON_NAME_FILES:
                 mul *= 0.1
             if len(name) >= 8 and ("_" in name or _CAMEL.search(name)):
                 mul *= 10.0
@@ -692,53 +674,15 @@ def build_graph(scans, items, cfg, idents=None):
                 g.add(A, B, w, name)
 
         # path-mention edges (not damped)
-        for t in (getattr(scan, "tokens", None) or []):
-            pos = t.get("start", 0)
-            if in_test(pos):
-                continue
-            txt = t.get("text")
-            if not txt:
-                continue
-            stripped = txt.strip("\"'`")
-            candidates = [stripped]
-            if stripped.removeprefix("./") != stripped:
-                candidates.append(stripped.removeprefix("./"))
-            for cand in candidates:
-                if not cand:
-                    continue
-                # root-relative
-                if cand in node_set and cand != A:
-                    g.add(A, cand, 1.0)
-                # relative to A's dir
-                rel = os.path.normpath(os.path.join(os.path.dirname(A), cand))
-                if rel in node_set and rel != A:
-                    g.add(A, rel, 1.0)
+        for target in rr.path_mentions(scan, node_set, keep):
+            g.add(A, target, 1.0)
 
     # configured edges
     for row in (getattr(cfg, "edges", None) or []):
-        # row may be dict
-        grammar = row.get("grammar") if isinstance(row, dict) else getattr(row, "grammar", None)
-        field = row.get("field") if isinstance(row, dict) else getattr(row, "field", None)
-        resolve = row.get("resolve", "file_dir") if isinstance(row, dict) else getattr(row, "resolve", "file_dir")
-        # We need per-scan edge-grammar events; store them on scan.edge_events keyed by grammar?
-        # For now, scan may carry edge_events list of (grammar, events)
         for scan in scans:
             A = scan.path
-            for gname, evs in (getattr(scan, "edge_events", None) or []):
-                # match by basename or path suffix
-                if gname != grammar and os.path.basename(gname) != os.path.basename(grammar):
-                    continue
-                for ev in evs:
-                    val = ev.get(field)
-                    if not isinstance(val, str):
-                        continue
-                    val = val.strip("\"'`")
-                    if resolve == "root":
-                        target = os.path.normpath(val)
-                    else:
-                        target = os.path.normpath(os.path.join(os.path.dirname(A), val))
-                    if target in node_set and target != A:
-                        g.add(A, target, 1.0)
+            for target in rr.configured_targets(scan, row, node_set, lambda pos: True):
+                g.add(A, target, 1.0)
     return g
 
 def pagerank(graph, seeds=None):
@@ -927,12 +871,12 @@ def render(items, rank, budget, header):
     return out
 
 class ScanEnv:
-    def __init__(self, lasp, root, gset, cfg, include_tests, cache=None, digests=None, identity=None):
+    def __init__(self, lasp, root, gset, cfg, with_regions, cache=None, digests=None, identity=None):
         self.lasp = lasp
         self.root = root
         self.gset = gset
         self.cfg = cfg
-        self.include_tests = include_tests
+        self.with_regions = with_regions
         self.cache = cache if cache is not None else _null_cache()
         self.digests = digests if digests is not None else {}
         self.identity = identity
@@ -983,7 +927,7 @@ class Scan:
         self.error = None
 
 
-def _scan_one(env, rel):
+def _scan_one(env, rel, repo_paths=None):
     scan = Scan(rel)
     full = os.path.join(env.root, rel)
     try:
@@ -994,6 +938,7 @@ def _scan_one(env, rel):
         return scan
     scan.source = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="replace").read()
     fsha = hashlib.sha256(raw).hexdigest()
+    repo_path = (repo_paths or {}).get(rel, rel)
     matched = grammars_for(rel, env.gset)
     scan.gset = matched
     scan.has_grammar = bool(matched)
@@ -1031,7 +976,7 @@ def _scan_one(env, rel):
 
     # test regions
     rg = getattr(env.cfg.tests, "regions_grammar", None)
-    if rg and not env.include_tests:
+    if rg and env.with_regions and not rr.is_test_file(repo_path, env.cfg):
         rg_path = rg if os.path.isabs(rg) else os.path.join(env.root, rg)
         # run only when the regions grammar's extensions match the file
         try:
@@ -1105,16 +1050,16 @@ def _regions_from_events(events, grammar_path):
                 if end_val is None or v > end_val:
                     end_val = v
         if end_val is not None and "start" in ev:
-            regions.append((ev["start"], end_val))
+            regions.append((ev["start"], end_val, ev.get("line")))
     regions.sort()
     return regions
 
 
-def scan_fileset(env, files, jobs, keep_going):
+def scan_fileset(env, files, jobs, keep_going, repo_paths=None):
     results = [None] * len(files)
 
     def work(i, rel):
-        return i, _scan_one(env, rel)
+        return i, _scan_one(env, rel, repo_paths)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         futs = [ex.submit(work, i, rel) for i, rel in enumerate(files)]
@@ -1301,6 +1246,42 @@ _SUBCOMMANDS = [
             "repomap.sh lasp cache clear",
         ],
     },
+    {
+        "name": "impact", "args": "[options] [<path> ...]",
+        "purpose": "show which production files may be affected by a change",
+        "when": "after editing, before finishing, to see likely dependents and test guards",
+        "about": [
+            "Builds the name-based graph over production files, takes changed names from"
+            " git diff hunks (or whole files), and walks reverse edges to name dependent"
+            " files and test guards. Relevance, not coverage: names are matched by name"
+            " and same-named definitions are conflated (a name with 2-5 defining files is"
+            " marked * and is walked; a name defined in more than 5 files is not"
+            " walked). Depth default is 1; depth 2"
+            " reaches nearly every file for hub files. Untracked files are named as not"
+            " mapped and are not scanned. Requires git 2.28 or later."
+            " --include-tests has no effect with impact (it exits 2).",
+        ],
+        "output": [
+            "# impact: <changed> changed files (<mapped> mapped), <n> names walked, <n> dependent files (<n> shown), <n> guards (<n> shown)",
+            "# source: ...              hunk or whole-file source and names",
+            "# not mapped: untracked <n>, excluded <n>, not in file set <n>",
+            "# names: <n> walked, <n> not walked (defined in more than 5 files)",
+            "# budget: <used>/<budget> tokens (estimated: ceil(bytes/4))",
+            "changed / dependents / guards / confirm sections",
+        ],
+        "options": [
+            ("--base", "<rev>", "", "diff against this revision (cannot be used with paths)"),
+            ("--depth", "<n>", "1-3, default: 1", "reverse-edge walk depth"),
+            ("--whole-file", "", "default: off", "treat each changed file as whole-file touched"),
+            ("--ident", "<name>", "repeatable, 1-128 bytes", "also walk this name/path seed"),
+            ("--budget", "<n>", "0-1000000, default: 1024", "token budget for the body"),
+        ],
+        "examples": [
+            "repomap.sh lasp impact",
+            "repomap.sh lasp impact --base <rev> --depth 2",
+            "repomap.sh lasp impact <path> --budget 800",
+        ],
+    },
 ]
 _QUESTIONS = [
     ("what is in this repository, what matters most", "map --budget <n>"),
@@ -1309,6 +1290,7 @@ _QUESTIONS = [
     ("where is <name> defined", "search <name> --rank lexical"),
     ("where is the code that does <words>", "search \"<words>\" --embed"),
     ("which areas exist; stay inside one", "labels, then map or search --label <label>"),
+    ("what does my change affect", "impact"),
 ]
 _CONFIG_KEYS = [
     ("lasp", "the lasp binary, relative to the top level"),
@@ -1415,13 +1397,14 @@ def _usage():
 _SINGLE_OPTIONS = {
     "--config", "--jobs", "--budget", "--label", "--top", "--rank",
     "--include-tests", "--keep-going", "--embed", "--fetch-model", "--no-cache",
+    "--base", "--depth", "--whole-file",
 }
 
 
 def _parse_args(argv):
     args = list(argv)
     # first arg may be binary, subcommand, or option
-    subcommands = {"map", "search", "labels", "embed", "cache"}
+    subcommands = {"map", "search", "labels", "embed", "cache", "impact"}
     lasp_pos = None
     sub = "map"
     i = 0
@@ -1440,6 +1423,7 @@ def _parse_args(argv):
         "budget": 1024, "seed": [], "ident": [], "label": None,
         "top": 20, "rank": "fused", "embed": False, "fetch_model": False,
         "query": None,
+        "base": None, "depth": 1, "whole_file": False, "paths": [],
     }
     rest = []
     seen_options = set()
@@ -1512,6 +1496,22 @@ def _parse_args(argv):
             opts["embed"] = True
         elif a == "--fetch-model":
             opts["fetch_model"] = True
+        elif a == "--base":
+            i += 1
+            if i >= len(args): die("error: --base expects a revision")
+            opts["base"] = args[i]
+        elif a == "--depth":
+            i += 1
+            if i >= len(args): die("error: --depth expects an integer 1-3")
+            try:
+                n = int(args[i])
+            except ValueError:
+                die("error: --depth expects an integer 1-3")
+            if n < 1 or n > 3:
+                die("error: --depth expects an integer 1-3")
+            opts["depth"] = n
+        elif a == "--whole-file":
+            opts["whole_file"] = True
         elif a.startswith("-"):
             die("error: unknown option: %s\n%s" % (a, _usage()))
         else:
@@ -1527,6 +1527,12 @@ def _parse_args(argv):
         if len(rest) != 1 or rest[0] not in ("stats", "clear"):
             die("error: cache expects stats or clear\n%s" % _usage())
         opts["cache_action"] = rest[0]
+    elif sub == "impact":
+        opts["paths"] = rest
+        if opts["include_tests"]:
+            die("error: --include-tests has no effect with impact (tests are always scanned as guards)")
+        if opts["seed"]:
+            die("error: --seed has no effect with impact; pass the files as arguments")
     elif rest:
         # could be extra positional
         die("error: unexpected argument: %s\n%s" % (rest[0], _usage()))
@@ -2011,6 +2017,173 @@ def _resolve_model_dir(cfg, root):
     return os.path.join(base, "blink-code-16M-7cdb3535")
 
 
+def _impact_graph(prod_scans, items_now, surface, cfg):
+    """The graph `impact` walks: the map's graph (no idents) plus the pseudo-items and
+    deleted paths of the surface. Seam for tests."""
+    return build_graph(prod_scans, list(items_now) + list(surface.pseudo_items), cfg, set(),
+                       extra_nodes=list(surface.deleted_paths))
+
+
+def _run_impact(env, opts, cwd, prov_line, out):
+    """Run `impact`. `env` is the ScanEnv `main` built; stdout lines go to `out`."""
+    import repomap_impact as imp
+    root, cfg, lasp = env.root, env.cfg, env.lasp
+    jobs = opts["jobs"] or min(8, os.cpu_count() or 1)
+    files, drops = list_files(root, cfg, True)
+    file_set = sorted(set(files))
+    try:
+        cs = imp.resolve_changes(root, cfg, opts.get("base"), opts.get("paths"), opts.get("ident") or [], file_set, cwd)
+    except imp.ImpactError as e:
+        die(str(e))
+    base_scans = {}
+    base_items = []
+    repo_paths = {}
+    changed_prod = [c for c in cs.changes if getattr(c, "kind", None) == "prod"]
+    need_base = [c for c in changed_prod if c.status in ("M", "D", "A") or c.whole or opts.get("whole_file")]
+    if opts.get("whole_file"):
+        need_base = list(changed_prod)
+    try:
+        scans_all, failed = scan_fileset(env, file_set, jobs, opts["keep_going"], repo_paths=None)
+        scans_prod = [s for s in scans_all if not rr.is_test_file(s.path, cfg)]
+        test_scans = [s for s in scans_all if rr.is_test_file(s.path, cfg)]
+        scans_now = {s.path: s for s in scans_prod}
+        items_prod = build_items(scans_prod, env.gset, cfg)
+        if need_base:
+            tmpdir = tempfile.mkdtemp(prefix="repomap-impact-")
+            try:
+                pairs = imp.write_base_blobs(root, cs.base_rev, need_base, tmpdir)
+                for orig, blob in pairs:
+                    repo_paths[blob] = orig
+                blob_paths = [blob for (_orig, blob) in pairs]
+                if blob_paths:
+                    base_scan_list, base_failed = scan_fileset(env, blob_paths, jobs, opts["keep_going"], repo_paths=repo_paths)
+                    failed += base_failed
+                    remapped = []
+                    for s in base_scan_list:
+                        s.path = repo_paths.get(s.path, s.path)
+                        remapped.append(s)
+                    base_scans = {s.path: s for s in remapped}
+                    base_items = build_items(remapped, env.gset, cfg)
+            finally:
+                import shutil
+                shutil.rmtree(tmpdir, ignore_errors=True)
+    finally:
+        env.cache.finish()
+    changes = list(cs.changes)
+    if opts.get("whole_file"):
+        new_changes = []
+        for c in changes:
+            if getattr(c, "kind", None) == "prod":
+                new_changes.append(imp.Change(c.path, c.status, c.kind, c.reason, True, (), ()))
+            else:
+                new_changes.append(c)
+        changes = new_changes
+
+    surface = imp.build_surface(changes, items_prod, base_items, scans_now, base_scans, opts.get("ident") or [])
+    graph = _impact_graph(scans_prod, items_prod, surface, cfg)
+    ref_field = cfg.reference_field
+    walk_res = imp.walk(graph, surface, opts.get("depth", 1), scans_now, ref_field)
+    dependents = walk_res.dependents if hasattr(walk_res, "dependents") else walk_res
+    node_set = set(graph.nodes)
+    guards = imp.find_guards(test_scans, scans_prod, surface, ref_field, node_set, (getattr(cfg, "edges", None) or []))
+    mapped = sum(1 for c in changes if getattr(c, "kind", None) != "unmapped")
+    if cs.base_label == "names given":
+        mode = "names only"
+    elif opts.get("whole_file") or opts.get("paths"):
+        mode = "whole files"
+    else:
+        mode = "hunks"
+    stats = {
+        "changed_files": len(changes),
+        "mapped": mapped,
+        "names_walked": len(surface.walked),
+        "names_not_walked": len(surface.not_walked),
+        "dependents": len(dependents),
+        "guards": len(guards),
+        "source": cs.base_label,
+        "mode": mode,
+        "depth": opts.get("depth", 1),
+        "tests_configured": bool(cfg.tests.files or cfg.tests.regions_grammar),
+        "tests_files": len(test_scans),
+        "regions": sum(len(getattr(s, "test_regions", None) or []) for s in scans_prod),
+        "failed": failed if opts["keep_going"] else 0,
+        "untracked": len(cs.untracked),
+        "excluded": sum(1 for c in changes if getattr(c, "reason", None) == "excluded"),
+        "not_in_set": sum(1 for c in changes if getattr(c, "reason", None) == "not in file set"),
+    }
+
+    changed_rows = []
+    for c in changes:
+        kind = getattr(c, "kind", None)
+        if kind == "unmapped":
+            changed_rows.append("  %s  not mapped: %s" % (c.path, c.reason or "not in file set"))
+            continue
+        if kind == "test":
+            changed_rows.append("  %s  %s  [test]" % (c.path, c.status))
+            continue
+        t = surface.per_change.get(c.path)
+        if t is None:
+            changed_rows.append("  %s  %s" % (c.path, c.status))
+            continue
+        parts = []
+        if t.names:
+            parts.append("names " + ", ".join(t.names))
+        if t.removed:
+            parts.append("removed " + ", ".join(t.removed))
+        if t.file_level:
+            parts.append("file-level")
+        if t.not_walked:
+            parts.append("not walked " + ", ".join(t.not_walked))
+        suffix = "  ".join(parts) if parts else "no definition touched"
+        if t.region_only:
+            suffix = "test region only"
+        changed_rows.append("  %s  %s  %s" % (c.path, c.status, suffix))
+    for u in (cs.untracked or []):
+        changed_rows.append("  %s  not mapped: untracked" % u)
+
+    dep_rows = [imp.dependent_row(d, surface.files_defining) for d in dependents]
+    guard_rows = [imp.guard_row(g) for g in guards]
+
+    def inside_root(path):
+        abs_p = path if os.path.isabs(path) else os.path.join(root, path)
+        try:
+            return os.path.commonpath([abs_p, root]) == root
+        except ValueError:
+            return False
+
+    def display(path):
+        return os.path.relpath(path, root) if os.path.isabs(path) and inside_root(path) else path
+
+    grammar_display = {}
+    for d in dependents:
+        scan_d = scans_now.get(d.path)
+        if scan_d and getattr(scan_d, "gset", None):
+            gpath = getattr(scan_d.gset[0], "path", "")
+            if gpath:
+                grammar_display[d.path] = display(gpath)
+    lasp_display = display(lasp)
+
+    def confirm_rows(shown_dependents):
+        # only the dependents that were printed count
+        return ["  " + c for c in imp.confirm_commands(dependents[:shown_dependents], ref_field, lasp_display, grammar_display)]
+
+    report = impact.Report(changed_rows, dep_rows, guard_rows, confirm_rows, stats)
+    lines = impact.render(report, opts.get("budget", 1024))
+    if prov_line:
+        print(prov_line)
+    for line in lines:
+        print(line)
+
+    for n in surface.notes:
+        eprint(n)
+    if mapped > impact.MANY_CHANGES:
+        diff_calls = sum(1 for c in cs.changes if c.kind == "prod" and c.status in ("M", "T"))
+        eprint("note: impact: %d changed files: %d diff calls and %d base scans" % (mapped, diff_calls, len(base_scans)))
+    if failed and not opts.get("keep_going"):
+        return 2
+    return 0
+
+
 def _run_cache(action, cfg, root, env):
     directory = cache.cache_directory(cfg, root, env)
     if action == "stats":
@@ -2033,6 +2206,9 @@ def _run_cache(action, cfg, root, env):
 def main(argv):
     tk.sigpipe_guard()
     lasp_pos, sub, opts = _parse_args(argv)
+    if sub == "impact":
+        # every git child of an impact run (this module's, repomap_rules' and repomap_impact's) inherits it
+        os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     root = _git_toplevel(os.getcwd())
 
     # config
@@ -2110,26 +2286,14 @@ def main(argv):
         digests = {}
         cache_obj = cache.NullCache()
 
-    scan_env = ScanEnv(lasp, root, gset, cfg, include_tests, cache_obj, digests, ident_obj)
+    scan_env = ScanEnv(lasp, root, gset, cfg, not include_tests, cache_obj, digests, ident_obj)
+    if sub == "impact":
+        return _run_impact(scan_env, opts, os.getcwd(), prov_line, sys.stdout)
     scans, failed = scan_fileset(scan_env, files, jobs, opts["keep_going"])
     cache_obj.finish()
 
     # compute items
-    # per-scan gset for collect_items? use matched grammars
-    items = []
-    for scan in scans:
-        matched = grammars_for(scan.path, gset)
-        items.extend(collect_items([scan], matched, cfg))
-    # dedupe items globally
-    seen = set()
-    deduped = []
-    for it in items:
-        key = (it.path, it.start, it.kind, it.name)
-        if key in seen:
-            continue
-        seen.add(key)
-        deduped.append(it)
-    items = deduped
+    items = build_items(scans, gset, cfg)
 
     side_rows = _load_side_rows(cfg, root)
     need_labels = (sub == "labels") or bool(opts.get("label"))

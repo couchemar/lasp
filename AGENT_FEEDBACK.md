@@ -151,3 +151,8 @@ Each entry has a longer write-up with a self-contained reproduction in `docs/bac
 - Type: missing-feature (ergonomics)
 - Command: `lasp parse-dir <tree> --grammar-dir <dir> --jsonl | jq -c 'select(.partial) | [.type, .matched, .total]' | sort | uniq -c | sort -rn`
 - Details: 10,249 `signature 2/3` partials were one missing shape (`pub name` then binders). Works today through `jq`; a grouped summary would shorten the loop.
+
+## Recorded feedback (repomap impact dogfooding, 2026-12-28)
+- **Token query.** `impact` can attribute a hunk line to a definition but cannot show which token/kind triggered the match without re-running `lasp parse --tokens`. A token-level query/filter would make confirmation cheaper.
+- **Definition prefix start such as a decorator line.** A definition's attribution start is `line - leading_comment_run`; decorator/attribute lines above a Python definition are not treated as a leading prefix, so a changed decorator line may be attributed to the preceding definition or as file-level depending on layout. A definition prefix/span that includes decorators would make hunk attribution precise.
+- **Multi-line block comments as leading runs.** `_event_doc_text` and `attribution_starts` key on comment token start line only; a comment token's end line is not available to the Tool, so a multi-line block comment directly above a definition is not recognized as a leading run (pinned as file-level in impact).

@@ -95,7 +95,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Structs | `./tools/struct_report.sh $L` | new repeated field groups (a shared struct candidate) |
 | Callers | `./tools/callers.sh --exclude-tests <symbol> src --grammar-dir <dir>` | blast radius before changing a function's contract |
 | Region benchmark | `./tools/regions_bench.sh $L` | after a change to `lasp regions` or its fixture grammars: correct / honest-ambiguous / wrong / unknown shares, boundary error, purity |
-| Repomap | `./tools/repomap.sh [LASP_BINARY] [map\|search\|labels\|embed\|cache]` | ranked repo map/search/labels; runs on any git repo; guide in [docs/tools.md](docs/tools.md#repository-map), full usage in `--help` |
+| Repomap | `./tools/repomap.sh [LASP_BINARY] [map\|search\|labels\|embed\|cache\|impact]` | ranked repo map/search/labels/impact; runs on any git repo; guide in [docs/tools.md](docs/tools.md#repository-map), full usage in `--help` |
 
 Situational (full text of each: [docs/tools.md](docs/tools.md#situational-checks)):
 - Gate runner: `./tools/gates.sh` runs the gate table plus caps and writes a record under `.gates/`; `--reports`, `--models`, `--full` and `--only <ids>` widen or narrow it, `--verify <record.json>` says `CURRENT` or `STALE`. The budget rule is "Verification budget" in [docs/testing.md](docs/testing.md).
