@@ -338,15 +338,17 @@ fn fragByName(frags: []const NamedPart, name: []const u8) ?NamedPart {
     return null;
 }
 
-/// Merge-ready fragment checks: name collisions against kind and
-/// class names, unknown references, and cycles over the given (merged)
-/// table. `path_prefix` is the TOML path of the fragments table itself
-/// (`"fragments"`); diagnostics point at `"<prefix>.<name>"`.
-pub fn validateFragments(a: std.mem.Allocator, frags: []const NamedPart, kind_names: []const []const u8, class_names: []const []const u8, diag: *ta.Diagnostic, path_prefix: []const u8) GrammarError!void {
-    if (frags.len > FRAGMENT_CAP) {
-        diag.set(path_prefix, .table, 0, 0);
-        return error.TokenExpressionTooLarge;
-    }
+/// Text of a fragment cycle (`a -> b -> a`): the names on the walk stack
+/// `names` joined by `" -> "`, with the repeated `name` appended.
+fn cycleChain(a: std.mem.Allocator, names: []const []const u8, name: []const u8) ![]const u8 {
+    const chain_parts = try a.alloc([]const u8, names.len + 1);
+    @memcpy(chain_parts[0..names.len], names);
+    chain_parts[chain_parts.len - 1] = name;
+    return try std.mem.join(a, " -> ", chain_parts);
+}
+
+/// No fragment is named like a kind or a class.
+fn checkNameClashes(a: std.mem.Allocator, frags: []const NamedPart, kind_names: []const []const u8, class_names: []const []const u8, diag: *ta.Diagnostic, path_prefix: []const u8) GrammarError!void {
     for (frags) |f| {
         const clash: ?[]const u8 = if (isOneOf(kind_names, f.name)) "kind" else if (isOneOf(class_names, f.name)) "class" else null;
         if (clash) |what| {
@@ -355,7 +357,11 @@ pub fn validateFragments(a: std.mem.Allocator, frags: []const NamedPart, kind_na
             return error.FragmentNameConflict;
         }
     }
-    // Unknown references first (a cycle walk needs every name present).
+}
+
+/// Every fragment reference names a fragment in the table (a cycle walk
+/// needs every name present).
+fn checkReferences(a: std.mem.Allocator, frags: []const NamedPart, diag: *ta.Diagnostic, path_prefix: []const u8) GrammarError!void {
     for (frags) |f| {
         var refs: std.ArrayList([]const u8) = .empty;
         try collectRefs(a, f.part, &refs);
@@ -367,52 +373,73 @@ pub fn validateFragments(a: std.mem.Allocator, frags: []const NamedPart, kind_na
             }
         }
     }
-    // Cycle check by DFS over fragment-to-fragment references.
-    const State = enum { white, grey, black };
-    const states = try a.alloc(State, frags.len);
-    for (states) |*s| s.* = .white;
-    const indexOf = struct {
-        fn f(frags_: []const NamedPart, name: []const u8) usize {
-            for (frags_, 0..) |fr, i| {
-                if (std.mem.eql(u8, fr.name, name)) return i;
-            }
-            unreachable;
-        }
-    }.f;
-    const visit = struct {
-        fn go(a_: std.mem.Allocator, frags_: []const NamedPart, states_: []State, stack_: *std.ArrayList([]const u8), i: usize, diag_: *ta.Diagnostic) GrammarError!void {
-            states_[i] = .grey;
-            try stack_.append(a_, frags_[i].name);
-            defer _ = stack_.pop();
-            var refs: std.ArrayList([]const u8) = .empty;
-            try collectRefs(a_, frags_[i].part, &refs);
-            for (refs.items) |r| {
-                const j = indexOf(frags_, r);
-                if (states_[j] == .grey) {
-                    // The grey stack slice from the repeated fragment
-                    // back to it is the cycle chain (`a -> b -> a`).
-                    var at: usize = 0;
-                    for (stack_.items, 0..) |on, idx| {
-                        if (std.mem.eql(u8, on, frags_[j].name)) {
-                            at = idx;
-                            break;
-                        }
-                    }
-                    const chain_parts = try a_.alloc([]const u8, stack_.items.len - at + 1);
-                    @memcpy(chain_parts[0 .. stack_.items.len - at], stack_.items[at..]);
-                    chain_parts[chain_parts.len - 1] = frags_[j].name;
-                    diag_.set(try std.mem.join(a_, " -> ", chain_parts), .table, 0, 0);
-                    return error.FragmentCycle;
-                }
-                if (states_[j] == .white) try go(a_, frags_, states_, stack_, j, diag_);
-            }
-            states_[i] = .black;
-        }
-    }.go;
-    var dfs_stack: std.ArrayList([]const u8) = .empty;
-    for (frags, 0..) |_, i| {
-        if (states[i] == .white) try visit(a, frags, states, &dfs_stack, i, diag);
+}
+
+const CycleState = enum { white, grey, black };
+
+fn fragIndex(frags: []const NamedPart, name: []const u8) usize {
+    for (frags, 0..) |fr, i| {
+        if (std.mem.eql(u8, fr.name, name)) return i;
     }
+    unreachable;
+}
+
+/// Cycle check by DFS over fragment-to-fragment references.
+const CycleWalk = struct {
+    a: std.mem.Allocator,
+    frags: []const NamedPart,
+    states: []CycleState,
+    stack: std.ArrayList([]const u8) = .empty,
+    diag: *ta.Diagnostic,
+
+    fn visit(self: *CycleWalk, i: usize) GrammarError!void {
+        self.states[i] = .grey;
+        try self.stack.append(self.a, self.frags[i].name);
+        defer _ = self.stack.pop();
+        var refs: std.ArrayList([]const u8) = .empty;
+        try collectRefs(self.a, self.frags[i].part, &refs);
+        for (refs.items) |r| {
+            const j = fragIndex(self.frags, r);
+            if (self.states[j] == .grey) {
+                // The grey stack slice from the repeated fragment
+                // back to it is the cycle chain (`a -> b -> a`).
+                var at: usize = 0;
+                for (self.stack.items, 0..) |on, idx| {
+                    if (std.mem.eql(u8, on, self.frags[j].name)) {
+                        at = idx;
+                        break;
+                    }
+                }
+                self.diag.set(try cycleChain(self.a, self.stack.items[at..], self.frags[j].name), .table, 0, 0);
+                return error.FragmentCycle;
+            }
+            if (self.states[j] == .white) try self.visit(j);
+        }
+        self.states[i] = .black;
+    }
+};
+
+fn checkCycles(a: std.mem.Allocator, frags: []const NamedPart, diag: *ta.Diagnostic) GrammarError!void {
+    const states = try a.alloc(CycleState, frags.len);
+    for (states) |*s| s.* = .white;
+    var dfs = CycleWalk{ .a = a, .frags = frags, .states = states, .diag = diag };
+    for (frags, 0..) |_, i| {
+        if (states[i] == .white) try dfs.visit(i);
+    }
+}
+
+/// Merge-ready fragment checks: name collisions against kind and
+/// class names, unknown references, and cycles over the given (merged)
+/// table. `path_prefix` is the TOML path of the fragments table itself
+/// (`"fragments"`); diagnostics point at `"<prefix>.<name>"`.
+pub fn validateFragments(a: std.mem.Allocator, frags: []const NamedPart, kind_names: []const []const u8, class_names: []const []const u8, diag: *ta.Diagnostic, path_prefix: []const u8) GrammarError!void {
+    if (frags.len > FRAGMENT_CAP) {
+        diag.set(path_prefix, .table, 0, 0);
+        return error.TokenExpressionTooLarge;
+    }
+    try checkNameClashes(a, frags, kind_names, class_names, diag, path_prefix);
+    try checkReferences(a, frags, diag, path_prefix);
+    try checkCycles(a, frags, diag);
 }
 
 const Resolver = struct {
@@ -468,10 +495,7 @@ const Resolver = struct {
                 };
                 for (self.stack.items) |on| {
                     if (std.mem.eql(u8, on, name)) {
-                        const chain_parts = try self.a.alloc([]const u8, self.stack.items.len + 1);
-                        @memcpy(chain_parts[0..self.stack.items.len], self.stack.items);
-                        chain_parts[chain_parts.len - 1] = name;
-                        return self.fail(try std.mem.join(self.a, " -> ", chain_parts), error.FragmentCycle);
+                        return self.fail(try cycleChain(self.a, self.stack.items, name), error.FragmentCycle);
                     }
                 }
                 try self.stack.append(self.a, name);

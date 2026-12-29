@@ -174,6 +174,17 @@ pub const Reader = struct {
         };
     }
 
+    /// An array of strings read from `list`; the returned slice is allocated
+    /// from `allocator` and the strings still point into the document.
+    fn stringItems(r: Reader, list: NodeList, k: Key, allocator: std.mem.Allocator) GrammarError![]const []const u8 {
+        const out = try allocator.alloc([]const u8, list.len());
+        errdefer allocator.free(out);
+        for (0..list.len()) |i| {
+            out[i] = try r.stringItemOf(list.at(i), k);
+        }
+        return out;
+    }
+
     // --- Optional keyed reads: null means the key is absent ---
 
     pub fn optString(r: Reader, t: Node, k: Key) GrammarError!?[]const u8 {
@@ -199,15 +210,7 @@ pub const Reader = struct {
     /// from `allocator`; the strings still point into the document.
     pub fn optStringArray(r: Reader, t: Node, k: Key, allocator: std.mem.Allocator) GrammarError!?[]const []const u8 {
         const list = (try r.optArrayExpecting(t, k, .string_array)) orelse return null;
-        const out = try allocator.alloc([]const u8, list.len());
-        errdefer allocator.free(out);
-        for (0..list.len()) |i| {
-            out[i] = r.stringOf(list.at(i), k) catch |e| switch (e) {
-                error.WrongValueType => return r.fail(k, .string_array, 0, 0),
-                else => return e,
-            };
-        }
-        return out;
+        return try r.stringItems(list, k, allocator);
     }
 
     pub const StringOrStrings = union(enum) { one: []const u8, many: []const []const u8 };
@@ -217,18 +220,7 @@ pub const Reader = struct {
         const v = lookup(t, k) orelse return null;
         return switch (v.*) {
             .string => .{ .one = v.string },
-            .array => |a| {
-                const list = NodeList{ ._items = a.items.items };
-                const out = try allocator.alloc([]const u8, list.len());
-                errdefer allocator.free(out);
-                for (0..list.len()) |i| {
-                    out[i] = r.stringOf(list.at(i), k) catch |e| switch (e) {
-                        error.WrongValueType => return r.fail(k, .string_array, 0, 0),
-                        else => return e,
-                    };
-                }
-                return .{ .many = out };
-            },
+            .array => |a| .{ .many = try r.stringItems(NodeList{ ._items = a.items.items }, k, allocator) },
             else => r.fail(k, .string_array, 0, 0),
         };
     }
