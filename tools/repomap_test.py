@@ -434,16 +434,32 @@ def main():
     T("build_graph: def file has edge", w_ba > 0, repr(w_ba))
     T("build_graph: no-def file damped to 0.1", abs(w_ca - w_ba * 0.1) < 1e-9, "w_ba=%r w_ca=%r" % (w_ba, w_ca))
 
-    # path-mention edge not damped
+    # path-mention edge: damped by 0.1 when the mentioning file has no Definition
     scan_d = mk_scan("docs/readme.md", "see a.py\n", [], tokens=[
         {"type": "word", "start": 4, "end": 8, "text": "a.py"},
     ])
     scan_d.has_grammar = False
-    scans3 = [scan_a2, scan_d]
+    scan_e = mk_scan("sub/e.py", "x = 'a.py'\n", [
+        {"type": "function", "name": "run", "start": 0, "end": 5, "line": 1, "col": 0},
+    ], tokens=[{"type": "string", "start": 4, "end": 10, "text": "'a.py'"}])
+    scans3 = [scan_a2, scan_d, scan_e]
     items3g = rm.collect_items(scans3, [mk_gi("python.toml")], mk_cfg())
     graph3 = rm.build_graph(scans3, items3g, mk_cfg(), None)
     w_da = edge_w(graph3, "docs/readme.md", "a.py")
-    T("build_graph: path-mention edge exists", w_da >= 1.0, repr(w_da))
+    w_ea = edge_w(graph3, "sub/e.py", "a.py")
+    T("build_graph: path-mention edge from a file with a Definition is 1.0", abs(w_ea - 1.0) < 1e-9, repr(w_ea))
+    T("build_graph: path-mention edge from a file with no Definition is damped to 0.1",
+      abs(w_da - 0.1) < 1e-9, repr(w_da))
+    cfg_edges = mk_cfg()
+    cfg_edges.edges = [{"grammar": "g.toml", "field": "path", "resolve": "root"}]
+    scan_f = mk_scan("data.toml", "p = \"a.py\"\n", [], tokens=[])
+    scan_f.has_grammar = False
+    scan_f.edge_events = [("g.toml", [{"path": "a.py"}])]
+    scans4 = [scan_a2, scan_f]
+    items4g = rm.collect_items(scans4, [mk_gi("python.toml")], cfg_edges)
+    graph4 = rm.build_graph(scans4, items4g, cfg_edges, None)
+    T("build_graph: configured edge from a file with no Definition is not damped",
+      abs(edge_w(graph4, "data.toml", "a.py") - 1.0) < 1e-9, repr(edge_w(graph4, "data.toml", "a.py")))
 
     # --- pagerank ---
     # graph where everyone references a

@@ -96,6 +96,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Callers | `./tools/callers.sh --exclude-tests <symbol> src --grammar-dir <dir>` | blast radius before changing a function's contract |
 | Region benchmark | `./tools/regions_bench.sh $L` | after a change to `lasp regions` or its fixture grammars: correct / honest-ambiguous / wrong / unknown shares, boundary error, purity |
 | Repomap | `./tools/repomap.sh [LASP_BINARY] [map\|search\|labels\|embed\|cache\|impact]` | ranked repo map/search/labels/impact; runs on any git repo; guide in [docs/tools.md](docs/tools.md#repository-map), full usage in `--help` |
+| Impact | `./tools/repomap.sh $L impact` (PR view: `--base "$(git merge-base main HEAD)"`) | after editing, before finishing: open the `dependents` rows that `refs` a changed name and run their `confirm` lines; run the listed `guards` tests; treat `mentions`-only, `path`-only and `*` rows as leads, not callers; a hunk in a method is attributed to its owner, so add `--ident <method>` for the method's callers; for exhaustive callers use `./tools/callers.sh` |
 
 Situational (full text of each: [docs/tools.md](docs/tools.md#situational-checks)):
 - Gate runner: `./tools/gates.sh` runs the gate table plus caps and writes a record under `.gates/`; `--reports`, `--models`, `--full` and `--only <ids>` widen or narrow it, `--verify <record.json>` says `CURRENT` or `STALE`. The budget rule is "Verification budget" in [docs/testing.md](docs/testing.md).

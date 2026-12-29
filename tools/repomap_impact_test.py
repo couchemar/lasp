@@ -1096,6 +1096,73 @@ def rr_item(path, name):
     return rr.Item(path, name, "function", 1, 0, 1)
 
 
+def test_noise_reduction(imp):
+    import repomap as rm
+    import repomap_rules as rr
+    D = imp.Dependent
+    fd = {"add": frozenset({"a.py", "b.py"})}
+    # mixed row: names and a path edge show the path share; a names-only row does not
+    T("mixed row shows the path share",
+      imp.dependent_row(D("x.py", 1, 15.0, (), (("add", 1.0),), False, 14.0), fd) == "  x.py  d1 15.000  mentions add*; path 14.0",
+      imp.dependent_row(D("x.py", 1, 15.0, (), (("add", 1.0),), False, 14.0), fd))
+    T("mixed row with refs and mentions puts the path share last",
+      imp.dependent_row(D("x.py", 1, 3.0, (("add", 1.0),), (("sub", 1.0),), False, 1.0), fd) == "  x.py  d1 3.000  refs add*; mentions sub; path 1.0")
+    T("names-only row has no path share",
+      imp.dependent_row(D("x.py", 1, 1.0, (), (("sub", 1.0),), False), fd) == "  x.py  d1 1.000  mentions sub")
+    T("path-only row stays `path`", imp.dependent_row(D("x.py", 1, 0.25, (), (), True, 0.25), fd) == "  x.py  d1 0.250  path")
+    g = rm.Graph(["a.py", "m.py", "p.py", "n.py"])
+    g.add("m.py", "a.py", 1.0, name="add")
+    g.add("m.py", "a.py", 0.5)
+    g.add("p.py", "a.py", 0.25)
+    g.add("n.py", "a.py", 2.0, name="add")
+    ch = [imp.Change("a.py", "M", "prod", None, True, (), ())]
+    items = [rr_item("a.py", "add")]
+    res = imp.walk(g, imp.build_surface(ch, items, items, {}, {}, []), 1, {}, "callee")
+    by = {d.path: d for d in res.dependents}
+    T("walk records the path share of a mixed dependent",
+      abs(by["m.py"].path_weight - 0.5) < 1e-9 and not by["m.py"].path_only, repr(by["m.py"]))
+    T("walk records the path weight of a path-only dependent",
+      abs(by["p.py"].path_weight - 0.25) < 1e-9 and by["p.py"].path_only, repr(by["p.py"]))
+    T("walk gives a names-only dependent no path share", by["n.py"].path_weight == 0.0, repr(by["n.py"]))
+    # column-0 attribution: a hunk inside a method touches the owner, not the method
+    scan = mk_scan("a.py")
+    def mk(name, line, col, start, end):
+        return rr.Item("a.py", name, "function", line, start, end, col=col)
+    owner = mk("Owner", 1, 0, 0, 200)
+    method = mk("method", 5, 4, 60, 120)
+    other = mk("other", 20, 0, 300, 400)
+    items_now = [owner, method, other]
+    Change = imp.Change
+    def names_for(ch_list, now, base=None, idents=()):
+        s = imp.build_surface(ch_list, now, base if base is not None else now, {"a.py": scan}, {"a.py": scan}, list(idents))
+        return s, set(s.per_change["a.py"].names)
+    s1, n1 = names_for([Change("a.py", "M", "prod", None, False, ((6, 6),), ((6, 6),))], items_now)
+    T("hunk inside an indented method touches the column-0 owner only", n1 == {"Owner"}, repr(n1))
+    s2, n2 = names_for([Change("a.py", "M", "prod", None, False, ((3, 7),), ())], items_now)
+    T("a range over a method start does not touch the method", n2 == {"Owner"}, repr(n2))
+    s3, n3 = names_for([Change("a.py", "M", "prod", None, False, (), ((6, 6),))], [owner, other], items_now)
+    T("old side uses the column-0 owner of the base items", n3 == {"Owner"}, repr(n3))
+    T("files_defining still counts the indented method", s1.files_defining.get("method") == frozenset({"a.py"}), repr(s1.files_defining))
+    T("the method is not walked by the hunk", "method" not in s1.walked and ("a.py", "method") not in s1.pairs, repr((s1.walked, s1.pairs)))
+    s4, _ = names_for([Change("a.py", "M", "prod", None, False, ((6, 6),), ((6, 6),))], items_now, idents=["method"])
+    T("--ident <method> walks the nested name", ("a.py", "method") in s4.pairs and ("a.py", "Owner") in s4.pairs, repr(s4.pairs))
+    # nested def inside a def (closure): the outer def owns the hunk
+    outer = mk("outer", 1, 0, 0, 100)
+    inner = mk("inner", 3, 4, 20, 60)
+    s5, n5 = names_for([Change("a.py", "M", "prod", None, False, ((4, 4),), ((4, 4),))], [outer, inner])
+    T("hunk in a nested def touches the outer def", n5 == {"outer"}, repr(n5))
+    # the common-name rule counts indented definitions too
+    many = [rr.Item("f%d.py" % i, "run", "function", 3, 0, 1, col=4) for i in range(rr.COMMON_NAME_FILES + 1)]
+    s6, _ = names_for([Change("a.py", "M", "prod", None, False, (), ())], items_now + many, idents=["run"])
+    T("the common-name rule counts indented definitions", "run" in s6.not_walked, repr((s6.walked, s6.not_walked)))
+    # whole-file mode still names every Definition
+    s7, n7 = names_for([Change("a.py", "M", "prod", None, True, (), ())], items_now)
+    T("whole-file mode names indented definitions too", {"Owner", "method", "other"} <= n7, repr(n7))
+    # attribution_starts drops indented Items
+    T("attribution_starts keeps column-0 items only",
+      [it.name for _s, it in rr.attribution_starts(scan, items_now)] == ["Owner", "other"])
+
+
 def test_review_resolve(imp):
     with tempfile.TemporaryDirectory() as td:
         repo, g = _scratch_repo(td, {"a.py": "def f():\n    return 1\n", "b.py": "def h():\n    return 2\n"})
@@ -1481,6 +1548,7 @@ def main():
     test_review_render(imp)
     test_review_rows(imp)
     test_review_walk_order(imp)
+    test_noise_reduction(imp)
     test_review_resolve(imp)
     test_review_cli()
     test_review_graph_p1(imp)

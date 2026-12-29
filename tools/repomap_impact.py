@@ -22,7 +22,7 @@ Touch = namedtuple("Touch", "names removed file_level region_only not_walked")
 Touched_Name = namedtuple("Touched_Name", "path name basis kind line end_line")
 Removed_Def = namedtuple("Removed_Def", "path name")
 Surface = namedtuple("Surface", "pairs file_level_paths deleted_paths pseudo_items files_defining walked not_walked per_change notes")
-Dependent = namedtuple("Dependent", "path distance score refs mentions path_only")
+Dependent = namedtuple("Dependent", "path distance score refs mentions path_only path_weight", defaults=(0.0,))
 WalkResult = namedtuple("WalkResult", "dependents names_walked")
 Guard = namedtuple("Guard", "path line names path_hit")
 
@@ -702,6 +702,7 @@ def walk(graph, changed_paths_or_surface, frontier_pairs=None, frontier_files=No
             has_id = any(kind == "id" for (_n, _w, kind) in nlist)
             has_path = any(kind == "path" for (_n, _w, kind) in nlist)
             path_only = has_path and not has_id
+            path_weight = sum(ww for (_n, ww, kind) in nlist if kind == "path")
             by_name = {}
             for nm, ww, kind in nlist:
                 if kind != "id" or nm is None:
@@ -723,7 +724,7 @@ def walk(graph, changed_paths_or_surface, frontier_pairs=None, frontier_files=No
                     mentions.append((nm, ww))
             refs.sort(key=lambda x: (-x[1], x[0]))
             mentions.sort(key=lambda x: (-x[1], x[0]))
-            dependents.append(Dependent(a, hop, score[a], tuple(refs), tuple(mentions), path_only))
+            dependents.append(Dependent(a, hop, score[a], tuple(refs), tuple(mentions), path_only, path_weight))
 
         visited.update(new)
         ffiles = list(new)
@@ -914,7 +915,7 @@ def _capped(items):
 
 
 def dependent_row(dep, files_defining):
-    """`  <path>  d<distance> <score>  refs a*, b (+k); mentions c`, or `path` for a path-only dependent.
+    """`  <path>  d<distance> <score>  refs a*, b (+k); mentions c; path w`, or `path` for a path-only dependent.
     A name defined in more than one production file carries `*`."""
     def mark(name):
         return name + ("*" if len(files_defining.get(name, ())) > 1 else "")
@@ -924,6 +925,8 @@ def dependent_row(dep, files_defining):
         parts.append("refs " + _capped([mark(n) for n, _w in dep.refs]))
     if dep.mentions:
         parts.append("mentions " + _capped([mark(n) for n, _w in dep.mentions]))
+    if parts and dep.path_weight > 0:
+        parts.append("path %.1f" % dep.path_weight)
     detail = "; ".join(parts) if parts else "path"
     return "  %s  d%d %.3f  %s" % (dep.path, dep.distance, dep.score, detail)
 

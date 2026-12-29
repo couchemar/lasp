@@ -16,7 +16,8 @@ def glob_match(pattern, path):
 
 
 class Item:
-    def __init__(self, path, name, kind, line, start, end, score=0.0, source_line=""):
+    def __init__(self, path, name, kind, line, start, end, score=0.0, source_line="", col=0):
+        self.col = col
         self.path = path
         self.name = name
         self.kind = kind
@@ -100,7 +101,9 @@ def comment_kinds_for_gset(gset):
 
 
 def attribution_starts(scan, items):
-    """Return [(attr_start_line, item), ...] sorted by attribution start."""
+    """Return [(attr_start_line, item), ...] sorted by attribution start.
+    Only column-0 Items start an attribution: a hunk inside an indented
+    Definition belongs to the outermost column-0 owner."""
     comment_kinds = comment_kinds_for_gset(getattr(scan, "gset", None) or [])
     by_line = {}
     for t in (getattr(scan, "tokens", None) or []):
@@ -111,7 +114,7 @@ def attribution_starts(scan, items):
     out = []
     for it in items:
         line = getattr(it, "line", None)
-        if line is None:
+        if line is None or getattr(it, "col", 0) != 0:
             continue
         out.append((leading_run_start(by_line, line), it))
     out.sort(key=lambda x: (x[0], getattr(x[1], "start", 0), getattr(x[1], "name", "")))

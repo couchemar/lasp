@@ -489,7 +489,7 @@ def collect_items(scans, gset, cfg):
                     source_line = " ".join(source_line.split())[:160]
                 except Exception:
                     source_line = ""
-            file_items.append(Item(scan.path, name, ptype or "unknown", line, start, end, 0.0, source_line))
+            file_items.append(Item(scan.path, name, ptype or "unknown", line, start, end, 0.0, source_line, ev.get("col") or 0))
 
         if not file_items:
             items.append(Item(scan.path, "(file)", "file", 1, 0, 0, 0.0, ""))
@@ -673,9 +673,10 @@ def build_graph(scans, items, cfg, idents=None, extra_nodes=None):
                     continue
                 g.add(A, B, w, name)
 
-        # path-mention edges (not damped)
+        # path-mention edges: damped like identifier edges when A has no Definition
+        path_w = 1.0 if A_has_def else 0.1
         for target in rr.path_mentions(scan, node_set, keep):
-            g.add(A, target, 1.0)
+            g.add(A, target, path_w)
 
     # configured edges
     for row in (getattr(cfg, "edges", None) or []):
@@ -1256,7 +1257,10 @@ _SUBCOMMANDS = [
             " files and test guards. Relevance, not coverage: names are matched by name"
             " and same-named definitions are conflated (a name with 2-5 defining files is"
             " marked * and is walked; a name defined in more than 5 files is not"
-            " walked). Depth default is 1; depth 2"
+            " walked). A changed line is attributed to the outermost (column 0)"
+            " definition; pass --ident <name> to walk a nested method or closure. A"
+            " dependent row with names and a path edge ends with `path <weight>`."
+            " Depth default is 1; depth 2"
             " reaches nearly every file for hub files. Untracked files are named as not"
             " mapped and are not scanned. Requires git 2.28 or later."
             " --include-tests has no effect with impact (it exits 2).",
