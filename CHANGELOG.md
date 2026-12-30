@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-26
+
 ### Added
 - Example grammars `examples/grammars/blood.toml` (`.blood`), `rattle.toml` (`.rt`) and `antt.toml` (`.antt`), for three young languages. They were bootstrapped from LASP's own token statistics and confidence and partial-event feedback; each header lists its known limits and points at the backlog section "Findings from bootstrapping grammars for unknown languages".
 - `tools/repomap.sh` (stage 1, `map`): name-based repository map report. Scans git-tracked files with LASP grammars, builds an identifier/path-mention/import graph, ranks files with PageRank, and renders a budgeted map (deterministic, parallel scan, `--keep-going`, `--include-tests`, `--seed`). Configured by optional `.repomap.toml`. A report tool, not a `lasp` subcommand and not a gate.
