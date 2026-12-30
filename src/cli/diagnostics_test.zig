@@ -6,7 +6,9 @@ const loader = @import("../grammar/loader.zig");
 const Diagnostic = loader.Diagnostic;
 const fatalError = diag_mod.fatalError;
 const grammarErrorDetail = diag_mod.grammarErrorDetail;
-const grammarErrorMessage = diag_mod.grammarErrorMessage;
+/// An empty diagnostic: with a zero-length buffer `grammarErrorDetail` returns
+/// the row's fixed message, the same fallback production uses.
+const empty_diag: Diagnostic = .{};
 const selectorErrorMessage = diag_mod.selectorErrorMessage;
 
 test "grammarErrorDetail: one message per expected type" {
@@ -35,7 +37,7 @@ test "grammarErrorDetail: small buffer falls back, other errors unchanged" {
     var d: Diagnostic = .{};
     d.set("patterns[].type", .string, 0, 0);
     try std.testing.expectEqualStrings("invalid value type", grammarErrorDetail(error.WrongValueType, &d, &small));
-    try std.testing.expectEqualStrings(grammarErrorMessage(error.InvalidConstraintDepth), grammarErrorDetail(error.InvalidConstraintDepth, &d, &small));
+    try std.testing.expectEqualStrings(grammarErrorDetail(error.InvalidConstraintDepth, &empty_diag, &[_]u8{}), grammarErrorDetail(error.InvalidConstraintDepth, &d, &small));
 }
 
 test "selectorErrorMessage: nine-operator and generic numeric text" {
@@ -128,7 +130,7 @@ const msg_cases = [_]MsgCase{
 
 test "grammar messages: every variant" {
     try testing.expectEqual(@as(usize, 74 - 1), msg_cases.len);
-    for (msg_cases) |c| try testing.expectEqualStrings(c.message, grammarErrorMessage(c.err));
+    for (msg_cases) |c| try testing.expectEqualStrings(c.message, grammarErrorDetail(c.err, &empty_diag, &[_]u8{}));
 }
 
 const DetailCase = struct { err: types.GrammarError, filled: []const u8, empty: []const u8, small: []const u8 };

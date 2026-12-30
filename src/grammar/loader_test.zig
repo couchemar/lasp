@@ -46,7 +46,7 @@ fn compileCharSet(_: std.mem.Allocator, spec: []const u8) !CompiledSet {
     const set = try token_parts.compileCharSet(std.heap.page_allocator, spec);
     return .{ .set = set, .ascii = set_helpers.asciiView(set), .ranges = set.ranges };
 }
-const parseSequenceElementV = loader.parseSequenceElementV;
+const parseSequenceElementK = loader.parseSequenceElementK;
 const token_parts = @import("token_parts.zig");
 const token_vocab = @import("token_vocab.zig");
 const empty_vocab: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} };
@@ -2634,7 +2634,7 @@ test "parseSequenceElement: operator characters route to symbol_literal" {
     const ops = "+-*/=<>!&|^%~";
     for (ops) |c| {
         const s = [1]u8{c};
-        const res = try parseSequenceElementV(&s, 0, alloc, &vocab);
+        const res = try parseSequenceElementK(&s, 0, alloc, &vocab, &.{});
         try testing.expect(res.element.matcher.kind == .punctuation);
         try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
     }
@@ -2643,7 +2643,7 @@ test "parseSequenceElement: operator characters route to symbol_literal" {
     const sym_delim = "(){}[],;:.@?";
     for (sym_delim) |c| {
         const s = [1]u8{c};
-        const res = try parseSequenceElementV(&s, 0, alloc, &vocab);
+        const res = try parseSequenceElementK(&s, 0, alloc, &vocab, &.{});
         try testing.expect(res.element.matcher.kind == .punctuation);
         try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
     }
@@ -2655,22 +2655,22 @@ test "parseSequenceElement: non-punctuation routes to non-punctuation matchers" 
     const alloc = arena.allocator();
 
     {
-        const res = try parseSequenceElementV("module", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("module", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .keyword);
         try testing.expectEqualStrings("module", res.element.matcher.text.exact);
     }
     {
-        const res = try parseSequenceElementV("$name:IDENTIFIER", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("$name:IDENTIFIER", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.capture != null);
         try testing.expectEqualStrings("name", res.element.matcher.capture.?.field_name);
     }
     {
-        const res = try parseSequenceElementV("Config:IDENTIFIER", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("Config:IDENTIFIER", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier and res.element.matcher.text == .exact);
         try testing.expectEqualStrings("Config", res.element.matcher.text.exact);
     }
     {
-        const res = try parseSequenceElementV("identifier", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("identifier", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier);
     }
 }
@@ -2681,7 +2681,7 @@ test "parseSequenceElement: optional suffix preserved on punctuation routing" {
     const alloc = arena.allocator();
 
     const vocab = try presetVocab(alloc);
-    const res = try parseSequenceElementV("-?", 0, alloc, &vocab);
+    const res = try parseSequenceElementK("-?", 0, alloc, &vocab, &.{});
     try testing.expect(res.element.is_optional);
     try testing.expect(res.element.matcher.kind == .punctuation);
     try testing.expectEqualStrings("-", res.element.matcher.text.exact);
@@ -2703,7 +2703,7 @@ test "property: loader routes punctuation characters to the punctuation matcher"
             const c = punct[idx];
             const s = [1]u8{c};
             const vocab = try presetVocab(alloc);
-            const res = try parseSequenceElementV(&s, 0, alloc, &vocab);
+            const res = try parseSequenceElementK(&s, 0, alloc, &vocab, &.{});
             try testing.expect(res.element.matcher.kind == .punctuation);
             try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
         }
@@ -2716,7 +2716,7 @@ test "property: loader routes punctuation characters to the punctuation matcher"
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            const res = try parseSequenceElementV(word, 0, alloc, &empty_vocab);
+            const res = try parseSequenceElementK(word, 0, alloc, &empty_vocab, &.{});
             if (std.mem.eql(u8, word, "identifier")) {
                 try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier);
             } else {
@@ -2734,13 +2734,13 @@ test "parseSequenceElement: number parses to non-capturing number matcher" {
     const alloc = arena.allocator();
 
     {
-        const res = try parseSequenceElementV("number", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("number", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .number);
         try testing.expect(!res.element.is_optional);
         try testing.expect(res.capture == null);
     }
     {
-        const res = try parseSequenceElementV("number?", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("number?", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .number);
         try testing.expect(res.element.is_optional);
         try testing.expect(res.capture == null);
@@ -2754,7 +2754,7 @@ test "parseSequenceElement: near-miss number strings fall through to keyword lit
 
     const near_misses = [_][]const u8{ "numbers", "number2", "Number" };
     for (near_misses) |nm| {
-        const res = try parseSequenceElementV(nm, 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK(nm, 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .keyword);
         try testing.expectEqualStrings(nm, res.element.matcher.text.exact);
     }
@@ -2827,7 +2827,7 @@ test "property: existing primitives are unaffected by the number branch" {
             if (std.mem.eql(u8, form, "number")) return;
 
             const vocab = try presetVocab(alloc);
-            const res = try parseSequenceElementV(form, 0, alloc, &vocab);
+            const res = try parseSequenceElementK(form, 0, alloc, &vocab, &.{});
             switch (vals[0]) {
                 0 => try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier),
                 1 => {
@@ -2932,14 +2932,14 @@ test "parseSequenceElement: bare captures only; '(' rejected" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const res = try parseSequenceElementV("$name:IDENTIFIER", 0, alloc, &empty_vocab);
+    const res = try parseSequenceElementK("$name:IDENTIFIER", 0, alloc, &empty_vocab, &.{});
     try testing.expect(res.element.matcher.capture != null);
     try testing.expectEqualStrings("name", res.element.matcher.capture.?.field_name);
     try testing.expect(res.element.matcher.capture.?.separator == null);
     try testing.expect(res.element.matcher.capture.?.suffix_set == null);
 
-    try testing.expectError(error.ParenthesizedCaptureParam, parseSequenceElementV("$name:IDENTIFIER(sep=\".\")", 0, alloc, &empty_vocab));
-    try testing.expectError(error.ParenthesizedCaptureParam, parseSequenceElementV("$name:IDENTIFIER(suffix=\"!?\")", 0, alloc, &empty_vocab));
+    try testing.expectError(error.ParenthesizedCaptureParam, parseSequenceElementK("$name:IDENTIFIER(sep=\".\")", 0, alloc, &empty_vocab, &.{}));
+    try testing.expectError(error.ParenthesizedCaptureParam, parseSequenceElementK("$name:IDENTIFIER(suffix=\"!?\")", 0, alloc, &empty_vocab, &.{}));
 }
 
 test "parseGrammar: Phase B capture table attaches separator/suffix" {
@@ -3310,32 +3310,32 @@ test "parseSequenceElement: typed captures and kind wildcards" {
     const alloc = arena.allocator();
 
     {
-        const res = try parseSequenceElementV("$n:NUMBER", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("$n:NUMBER", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .number);
         try testing.expect(res.element.matcher.capture != null);
         try testing.expectEqualStrings("n", res.element.matcher.capture.?.field_name);
     }
     {
-        const res = try parseSequenceElementV("$s:STRING", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("$s:STRING", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .string);
         try testing.expect(res.element.matcher.capture != null);
         try testing.expectEqualStrings("s", res.element.matcher.capture.?.field_name);
     }
     {
-        const res = try parseSequenceElementV("string", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("string", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .string);
         try testing.expect(res.element.matcher.text == .any);
         try testing.expect(res.element.matcher.capture == null);
     }
     {
-        const res = try parseSequenceElementV("limit:NUMBER", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("limit:NUMBER", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .number);
         try testing.expect(res.element.matcher.text == .exact);
         try testing.expectEqualStrings("limit", res.element.matcher.text.exact);
         try testing.expect(res.element.matcher.capture == null);
     }
     {
-        const res = try parseSequenceElementV("tag:STRING", 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementK("tag:STRING", 0, alloc, &empty_vocab, &.{});
         try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .string);
         try testing.expect(res.element.matcher.text == .exact);
         try testing.expectEqualStrings("tag", res.element.matcher.text.exact);
@@ -3343,7 +3343,7 @@ test "parseSequenceElement: typed captures and kind wildcards" {
     {
         const bad = [_][]const u8{ "$f:BOGUS", "Name:BOGUS" };
         for (bad) |elem| {
-            try testing.expectError(error.InvalidKindName, parseSequenceElementV(elem, 0, alloc, &empty_vocab));
+            try testing.expectError(error.InvalidKindName, parseSequenceElementK(elem, 0, alloc, &empty_vocab, &.{}));
         }
     }
 }

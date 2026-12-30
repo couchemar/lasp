@@ -404,7 +404,7 @@ test "property: smoothing equals Requirement 5.1 and leaves no short non-first r
             const seq = try a.alloc(types.Outcome, rnd.intRangeAtMost(usize, 0, 40));
             for (seq) |*o| o.* = alphabet[rnd.uintLessThan(usize, alphabet.len)];
             const hys = rnd.intRangeAtMost(u32, 1, 5);
-            const got = try outcome.smooth(a, seq, hys);
+            const got = try outcome.smoothSegmented(a, seq, hys, &.{});
             const want = try referenceSmooth(a, seq, hys);
             try testing.expectEqual(seq.len, got.len);
             for (want, got) |x, y| try testing.expect(outcome.outcomeEql(x, y));
@@ -432,7 +432,7 @@ test "smoothing: exhaustive short sequences keep every non-first run at least hy
                 c /= alphabet.len;
             }
             hysteresis: for (1..5) |hys| {
-                const smoothed = try outcome.smooth(a, buf[0..len], @intCast(hys));
+                const smoothed = try outcome.smoothSegmented(a, buf[0..len], @intCast(hys), &.{});
                 try testing.expectEqual(len, smoothed.len);
                 const lens = try runsOf(a, smoothed);
                 if (lens.len < 2) continue :hysteresis;

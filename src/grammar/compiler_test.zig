@@ -14,8 +14,13 @@ const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 const compile = compiler.compile;
 const gen = minish.gen;
-const matchesTransition = compiler.matchesTransition;
 const tokenView = compiler.tokenView;
+fn matchQuality(m: ComposableMatcher, kind: TokenKind, text: []const u8, kind_id: usize) MatchQuality {
+    return compiler.LaspSpec.match(
+        .{ .kind = m.kind, .text = m.text, .has_capture = m.capture != null },
+        .{ .kind = kind, .kind_id = kind_id, .text = text },
+    ) orelse .no_match;
+}
 fn stepSrc(automaton: Automaton, state: usize, token: Token, source: []const u8) ?compiler.StepHit {
     return automaton.step(state, tokenView(token, source[token.start..token.end]));
 }
@@ -431,9 +436,9 @@ test "property: identical-sequence patterns retain all events on shared terminal
     }.prop, .{ .num_runs = 100 });
 }
 
-// Feature: probabilistic-confidence-scoring, Property 1: matchesTransition correctness
+// Feature: probabilistic-confidence-scoring, Property 1: LaspSpec.match correctness
 // **Validates: Requirements 1.1, 1.2, 1.3, 1.4**
-test "property: matchesTransition correctness for keyword_literal" {
+test "property: LaspSpec.match correctness for keyword_literal" {
     const text_gen = gen.string(.{ .min_len = 1, .max_len = 12, .charset = .alpha });
 
     try minish.check(testing.allocator, text_gen, struct {
@@ -441,20 +446,20 @@ test "property: matchesTransition correctness for keyword_literal" {
             const matcher: ComposableMatcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = keyword_text } };
 
             // Case 1: kind=.keyword, text matches → full_match
-            try testing.expectEqual(MatchQuality.full_match, matchesTransition(matcher, .keyword, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.full_match, matchQuality(matcher, .keyword, keyword_text, 0));
 
             // Case 2: kind=.identifier, text matches → relaxed_match
-            try testing.expectEqual(MatchQuality.relaxed_match, matchesTransition(matcher, .identifier, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.relaxed_match, matchQuality(matcher, .identifier, keyword_text, 0));
 
             // Case 3: kind=.identifier, text does NOT match → no_match
-            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .identifier, "ZZZZZ_NOMATCH", 0));
+            try testing.expectEqual(MatchQuality.no_match, matchQuality(matcher, .identifier, "ZZZZZ_NOMATCH", 0));
 
             // Case 4: other kinds → no_match
-            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .delimiter, keyword_text, 0));
-            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .symbol, keyword_text, 0));
-            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .string, keyword_text, 0));
-            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .number, keyword_text, 0));
-            try testing.expectEqual(MatchQuality.no_match, matchesTransition(matcher, .operator, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchQuality(matcher, .delimiter, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchQuality(matcher, .symbol, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchQuality(matcher, .string, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchQuality(matcher, .number, keyword_text, 0));
+            try testing.expectEqual(MatchQuality.no_match, matchQuality(matcher, .operator, keyword_text, 0));
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -665,30 +670,30 @@ test "compile: identical-sequence same-type alternatives land on one terminal in
     try testing.expectEqualStrings("b", patterns[term.terminals[1]].captures[0].field_name);
 }
 
-// Feature: operator-token-matching, Unit: matchesTransition punctuation matching
+// Feature: operator-token-matching, Unit: LaspSpec.match punctuation matching
 // **Validates: Requirements 1.1, 1.2, 1.3, 1.4, 2.1, 2.2, 2.3, 7.2, 8.1, 8.2, 8.3**
-test "matchesTransition: operator tokens full-match equal-text punctuation literal" {
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .operator, "-", 0) == .full_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .operator, "+", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "&" } }, .operator, "&", 0) == .full_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "?" } }, .operator, "?", 0) == .full_match);
+test "LaspSpec.match: operator tokens full-match equal-text punctuation literal" {
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .operator, "-", 0) == .full_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .operator, "+", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "&" } }, .operator, "&", 0) == .full_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "?" } }, .operator, "?", 0) == .full_match);
 }
 
-test "matchesTransition: punctuation literals reject non-punctuation tokens" {
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .identifier, "-", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .keyword, "-", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .string, "-", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .number, "-", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .newline, "-", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .indent, "-", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .comment, "-", 0) == .no_match);
+test "LaspSpec.match: punctuation literals reject non-punctuation tokens" {
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .identifier, "-", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .keyword, "-", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .string, "-", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .number, "-", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .newline, "-", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .indent, "-", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "-" } }, .comment, "-", 0) == .no_match);
 }
 
-test "matchesTransition: symbol and delimiter matching preserved" {
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "(" } }, .delimiter, "(", 0) == .full_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = ":" } }, .symbol, ":", 0) == .full_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = "(" } }, .delimiter, ")", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .punctuation, .text = .{ .exact = ":" } }, .symbol, ";", 0) == .no_match);
+test "LaspSpec.match: symbol and delimiter matching preserved" {
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "(" } }, .delimiter, "(", 0) == .full_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = ":" } }, .symbol, ":", 0) == .full_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = "(" } }, .delimiter, ")", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .punctuation, .text = .{ .exact = ":" } }, .symbol, ";", 0) == .no_match);
 }
 
 // Feature: operator-token-matching, Property 1: Operator tokens full-match an equal-text
@@ -702,10 +707,10 @@ test "property: operator tokens full-match an equal-text punctuation literal" {
         fn prop(idx: u8) !void {
             const c = ops[idx];
             const m: ComposableMatcher = .{ .kind = .punctuation, .text = .{ .exact = &[1]u8{c} } };
-            try testing.expect(matchesTransition(m, .operator, &[1]u8{c}, 0) == .full_match);
+            try testing.expect(matchQuality(m, .operator, &[1]u8{c}, 0) == .full_match);
             // Different operator text → no match, never relaxed.
             const other = ops[(idx + 1) % ops.len];
-            try testing.expect(matchesTransition(m, .operator, &[1]u8{other}, 0) == .no_match);
+            try testing.expect(matchQuality(m, .operator, &[1]u8{other}, 0) == .no_match);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -722,7 +727,7 @@ test "property: symbol and delimiter matching is preserved" {
             const c = if (idx < syms.len) syms[idx] else delims[idx - syms.len];
             const kind: TokenKind = if (idx < syms.len) .symbol else .delimiter;
             const m: ComposableMatcher = .{ .kind = .punctuation, .text = .{ .exact = &[1]u8{c} } };
-            try testing.expect(matchesTransition(m, kind, &[1]u8{c}, 0) == .full_match);
+            try testing.expect(matchQuality(m, kind, &[1]u8{c}, 0) == .full_match);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -745,7 +750,7 @@ test "property: punctuation literals reject non-punctuation tokens" {
             const kind = kinds[vals[1]];
             const m: ComposableMatcher = .{ .kind = .punctuation, .text = .{ .exact = &[1]u8{c} } };
             // Even when the token text equals the literal, non-punctuation kinds reject.
-            try testing.expect(matchesTransition(m, kind, &[1]u8{c}, 0) == .no_match);
+            try testing.expect(matchQuality(m, kind, &[1]u8{c}, 0) == .no_match);
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -769,23 +774,23 @@ test "property: punctuation matching is single-token and exact" {
             const m: ComposableMatcher = .{ .kind = .punctuation, .text = .{ .exact = &[1]u8{c} } };
             const is_punct_kind = kind == .operator or kind == .symbol or kind == .delimiter;
             const expected: MatchQuality = if (is_punct_kind) .full_match else .no_match;
-            try testing.expect(matchesTransition(m, kind, &[1]u8{c}, 0) == expected);
-            try testing.expect(matchesTransition(m, kind, "x", 0) == .no_match);
+            try testing.expect(matchQuality(m, kind, &[1]u8{c}, 0) == expected);
+            try testing.expect(matchQuality(m, kind, "x", 0) == .no_match);
         }
     }.prop, .{ .num_runs = 100 });
 }
 
 // Feature: number-token-primitive, Unit: compiler match and equality
 // **Validates: Requirements 4.1, 4.2, 5.1, 5.2**
-test "matchesTransition: number matcher matches numeric tokens only" {
-    try testing.expect(matchesTransition(.{ .kind = .{ .one = .number } }, .number, "42", 0) == .full_match);
-    try testing.expect(matchesTransition(.{ .kind = .{ .one = .number } }, .number, "x", 0) == .full_match); // kind wildcard, text ignored
-    try testing.expect(matchesTransition(.{ .kind = .{ .one = .number } }, .identifier, "42", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .{ .one = .number } }, .keyword, "42", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .{ .one = .number } }, .symbol, "42", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .{ .one = .number } }, .delimiter, "42", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .{ .one = .number } }, .operator, "42", 0) == .no_match);
-    try testing.expect(matchesTransition(.{ .kind = .{ .one = .number } }, .string, "42", 0) == .no_match);
+test "LaspSpec.match: number matcher matches numeric tokens only" {
+    try testing.expect(matchQuality(.{ .kind = .{ .one = .number } }, .number, "42", 0) == .full_match);
+    try testing.expect(matchQuality(.{ .kind = .{ .one = .number } }, .number, "x", 0) == .full_match); // kind wildcard, text ignored
+    try testing.expect(matchQuality(.{ .kind = .{ .one = .number } }, .identifier, "42", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .{ .one = .number } }, .keyword, "42", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .{ .one = .number } }, .symbol, "42", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .{ .one = .number } }, .delimiter, "42", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .{ .one = .number } }, .operator, "42", 0) == .no_match);
+    try testing.expect(matchQuality(.{ .kind = .{ .one = .number } }, .string, "42", 0) == .no_match);
 }
 
 test "matchersEqual: number matchers equal each other, never other variants" {
@@ -839,7 +844,7 @@ test "property: number matcher matches numeric tokens only, by kind, without cap
             const kind = kinds[vals[0]];
             const m: ComposableMatcher = .{ .kind = .{ .one = .number } };
             const expected: MatchQuality = if (kind == .number) .full_match else .no_match;
-            try testing.expect(matchesTransition(m, kind, vals[1], 0) == expected);
+            try testing.expect(matchQuality(m, kind, vals[1], 0) == expected);
         }
     }.prop, .{ .num_runs = 100 });
 }

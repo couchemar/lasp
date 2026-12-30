@@ -220,12 +220,9 @@ pub fn classifyAll(
 }
 /// Replaces every run shorter than `hysteresis` by the Outcome of the previous
 /// kept run (after earlier replacements), except the first run, then coalesces.
-pub fn smooth(allocator: std.mem.Allocator, outcomes: []const types.Outcome, hysteresis: u32) ![]types.Outcome {
-    return smoothSegmented(allocator, outcomes, hysteresis, &.{});
-}
-
-/// `smooth` run independently on each segment between sorted `boundaries`
+/// Runs independently on each segment between sorted `boundaries`
 /// (decision D9): a run never absorbs, or is absorbed by, a run across an edge.
+/// No boundaries (`&.{}`) smooths the whole sequence as one segment.
 /// @quint_model tests/quint/smooth.qnt
 pub fn smoothSegmented(allocator: std.mem.Allocator, outcomes: []const types.Outcome, hysteresis: u32, boundaries: []const usize) ![]types.Outcome {
     if (boundaries.len == 0) return smoothOne(allocator, outcomes, hysteresis);

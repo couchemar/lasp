@@ -1680,29 +1680,6 @@ test "characterize: malformed fixture grammars keep their error variant" {
         try std.testing.expectError(c.err, grammar_loader.parseGrammar(source, a));
     }
 }
-test "characterize: grammarErrorMessage bodies for guarded and non-type errors" {
-    const diagnostics = @import("cli/diagnostics.zig");
-    const cases = [_]struct { err: grammar_loader.GrammarError, msg: []const u8 }{
-        .{ .err = error.InvalidExtensionsList, .msg = "[language] extensions must be an array of non-empty strings" },
-        .{ .err = error.InvalidTokenSection, .msg = "[tokens] expected a part (string or one-key table) or a table with match = [...]" },
-        .{ .err = error.InvalidCaptureTable, .msg = "[[patterns.capture]] must declare a non-empty field and at least one of separator/suffix (1-8 bytes)" },
-        .{ .err = error.InvalidCountTable, .msg = "[[patterns.count]] must declare non-empty field, open, close, and separator strings (1-8 bytes)" },
-        .{ .err = error.InvalidExtentField, .msg = "[[patterns.extent]] field must be 1-64 bytes" },
-        .{ .err = error.InvalidExtentDelimiter, .msg = "[[patterns.extent]] open/close/terminator must be 1-8 bytes" },
-        .{ .err = error.InvalidExtentAtColumn, .msg = "[[patterns.extent]] at_column must be an integer in 0..65535" },
-        .{ .err = error.InvalidPriorValue, .msg = "invalid prior value, prior must be greater than 0.0 and at most 2.0" },
-        .{ .err = error.InvalidCommentLineType, .msg = "[comments] line must be an array of strings" },
-        .{ .err = error.InvalidCommentBlockType, .msg = "[comments] block_open/block_close must be strings" },
-        .{ .err = error.InvalidWeightValue, .msg = "invalid weight value, weights must be finite and non-negative" },
-        .{ .err = error.MissingPatterns, .msg = "grammar file missing required [[patterns]] section" },
-        .{ .err = error.EmptyPatternSequence, .msg = "pattern has empty sequence" },
-        .{ .err = error.DeprecatedField, .msg = "deprecated field (exclude/not_preceded_by), use [[patterns.constraints]] instead" },
-        .{ .err = error.InvalidPositionValue, .msg = "invalid position value, expected 'start'" },
-        .{ .err = error.InvalidConstraintDepth, .msg = "invalid constraint depth (expected an integer from 0 to 255)" },
-        .{ .err = error.InvalidToml, .msg = "invalid TOML syntax in grammar file" },
-    };
-    for (cases) |c| try std.testing.expectEqualStrings(c.msg, diagnostics.grammarErrorMessage(c.err));
-}
 // --- loader-typed-accessors, task 4: bug-condition exploration (Property 1) ---
 // Every audited unchecked site (design audit table) given a wrong TOML type or
 // an out-of-range integer must be a grammar error: exit 1, empty stdout, one

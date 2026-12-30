@@ -1,6 +1,7 @@
 //! Frozen test-only reference model of the pre-refactor `compiler.Automaton`
 //! and `engine.skipOptionals` semantics. Never imported by a production module.
 
+const compiler = @import("grammar/compiler.zig");
 const loader = @import("grammar/loader.zig");
 const std = @import("std");
 const tokenizer = @import("parser/tokenizer.zig");
@@ -65,7 +66,7 @@ pub const Automaton = struct {
         const text = source[token.start..token.end];
 
         for (state.transitions) |tr| {
-            const quality = matchesTransition(tr.matcher, token.kind, text, token.kind_id);
+            const quality = qualityOf(tr.matcher, token.kind, text, token.kind_id);
             if (quality != .no_match) {
                 const cap: ?CaptureValue = if (tr.capture) |c|
                     .{
@@ -110,22 +111,16 @@ pub const Automaton = struct {
     }
 };
 
-pub fn matchesTransition(matcher: ComposableMatcher, kind: TokenKind, text: []const u8, kind_id: usize) MatchResult {
-    const kind_ok = switch (matcher.kind) {
-        .any => true,
-        .one => |k| kind == k,
-        .punctuation => kind == .operator or kind == .symbol or kind == .delimiter,
-        .id => |id| kind != .comment and kind_id == id,
-        .comment_kind => |id| kind == .comment and kind_id == id,
+fn qualityOf(matcher: ComposableMatcher, kind: TokenKind, text: []const u8, kind_id: usize) MatchResult {
+    const matched = compiler.LaspSpec.match(
+        .{ .kind = matcher.kind, .text = matcher.text, .has_capture = matcher.capture != null },
+        .{ .kind = kind, .kind_id = kind_id, .text = text },
+    ) orelse return .no_match;
+    return switch (matched) {
+        .full_match => .full_match,
+        .relaxed_match => .relaxed_match,
+        .no_match => .no_match,
     };
-    const text_ok = switch (matcher.text) {
-        .any => true,
-        .exact => |t| std.mem.eql(u8, text, t),
-    };
-    if (kind_ok and text_ok) return .full_match;
-    if (matcher.kind == .one and matcher.kind.one == .keyword and matcher.text == .exact and
-        kind == .identifier and std.mem.eql(u8, text, matcher.text.exact)) return .relaxed_match;
-    return .no_match;
 }
 
 const MutableState = struct {

@@ -406,13 +406,9 @@ const SequenceElementResult = struct {
 };
 
 /// Parses a single pattern sequence string into a SequenceElement.
-/// Handles trailing `?` suffix for optional elements.
-pub fn parseSequenceElementV(raw: []const u8, position: usize, allocator: std.mem.Allocator, vocab: *const token_vocab.Vocabulary) GrammarError!SequenceElementResult {
-    return parseSequenceElementK(raw, position, allocator, vocab, &.{});
-}
-
-/// `parseSequenceElementV` with the grammar's `[comments.kinds]` names as a
-/// second source of kind references (`comment_kinds[i]` is kind id `i + 1`).
+/// Handles trailing `?` suffix for optional elements. The grammar's
+/// `[comments.kinds]` names are a second source of kind references
+/// (`comment_kinds[i]` is kind id `i + 1`); `&.{}` for none.
 pub fn parseSequenceElementK(raw: []const u8, position: usize, allocator: std.mem.Allocator, vocab: *const token_vocab.Vocabulary, comment_kinds: []const []const u8) GrammarError!SequenceElementResult {
     // Check for trailing `?` suffix (optional element)
     var s = raw;

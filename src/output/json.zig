@@ -131,15 +131,6 @@ pub const Alternative = events_mod.Alternative;
 const IntegerField = events_mod.IntegerField;
 const CandidateSource = events_mod.CandidateSource;
 
-/// Serializes structural events to JSON format.
-/// Format: { "events": [ { "type": "...", "start": N, "end": N, "line": N, "confidence": F, ... } ] }
-/// When `opts.include_alternatives` is true, every event also carries an "alternatives"
-/// array listing the non-winning candidates of its region (type, confidence,
-/// captures only).
-pub fn serializeEvents(events_list: []const StructuralEvent, writer: anytype) !void {
-    try serializeEventsWithAlternatives(events_list, .{}, writer);
-}
-
 /// The opt-in output switches shared by every event serializer. The defaults
 /// are the historical byte stream.
 pub const SerializeOpts = struct {
@@ -148,6 +139,11 @@ pub const SerializeOpts = struct {
     /// Every event and grammar alternative carries `"pattern": N`.
     provenance: bool = false,
 };
+/// Serializes structural events to JSON format.
+/// Format: { "events": [ { "type": "...", "start": N, "end": N, "line": N, "confidence": F, ... } ] }
+/// With `opts.include_alternatives`, every event also carries an "alternatives"
+/// array listing the non-winning candidates of its region (type, confidence,
+/// captures only). `.{}` gives the default byte stream.
 pub fn serializeEventsWithAlternatives(events_list: []const StructuralEvent, opts: SerializeOpts, writer: anytype) !void {
     try writer.writeAll("{ \"events\": [");
     try writeEventArray(events_list, opts, writer);

@@ -41,8 +41,8 @@ pub fn fatalError(comptime fmt: []const u8, args: anytype) noreturn {
 }
 /// Prefix-free message body for a grammar error. For `WrongValueType` it names
 /// the key path and the expected type from `diag`; every other error returns
-/// `grammarErrorMessage(err)`. A buffer that is too small falls back to the
-/// fixed message.
+/// its row's fixed message. A buffer that is too small (or empty) falls back
+/// to the fixed message.
 pub fn grammarErrorDetail(err: GrammarError, diag: *const Diagnostic, buf: []u8) []const u8 {
     const row = rowFor(err);
     return render(row, diag, buf) orelse row.message;
@@ -414,11 +414,6 @@ fn problemText(comptime p: Problem) []const u8 {
 
 comptime {
     if (validateRows(&rows)) |problem| @compileError(problemText(problem));
-}
-
-/// Prefix-free message body for an error from `parseGrammar`.
-pub fn grammarErrorMessage(err: GrammarError) []const u8 {
-    return rowFor(err).message;
 }
 
 /// Prefix-free message body for an error from `query_parser.parse`.

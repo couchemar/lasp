@@ -54,10 +54,6 @@ fn matchesKindText(mkind: loader.KindRef, mtext: loader.TextConstraint, kind: To
     return .no_match;
 }
 
-pub fn matchesTransition(matcher: ComposableMatcher, kind: TokenKind, text: []const u8, kind_id: usize) MatchQuality {
-    return matchesKindText(matcher.kind, matcher.text, kind, text, kind_id);
-}
-
 pub const LaspSpec = struct {
     pub const Matcher = LaspMatcher;
     pub const Token = TokenView;

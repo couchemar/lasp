@@ -14,7 +14,6 @@ const json = @import("json.zig");
 
 const serializeTokens = json.serializeTokens;
 const serializeTokensNdjson = json.serializeTokensNdjson;
-const serializeEvents = json.serializeEvents;
 const serializeEventsWithAlternatives = json.serializeEventsWithAlternatives;
 const serializeEventsNdjson = json.serializeEventsNdjson;
 const serializeDirResults = json.serializeDirResults;
@@ -187,14 +186,14 @@ test "property: JSON serialization correctness" {
 
 // --- Structural Event Tests ---
 
-test "serializeEvents: empty events" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{}, .{});
+test "serializeEventsWithAlternatives: empty events" {
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
     try testing.expectEqualStrings("{ \"events\": [] }", result);
 }
 
-test "serializeEvents: event with name capture" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
+test "serializeEventsWithAlternatives: event with name capture" {
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{.{
         .type_name = "function",
         .captures = &.{.{ .field_name = "name", .value = "add" }},
         .start = 0,
@@ -202,7 +201,7 @@ test "serializeEvents: event with name capture" {
         .line = 1,
         .col = 0,
         .confidence = 0.95,
-    }}, .{});
+    }}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -214,8 +213,8 @@ test "serializeEvents: event with name capture" {
     try testing.expectEqual(@as(i64, 10), event.get("end").?.integer);
 }
 
-test "serializeEvents: event with callee capture" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
+test "serializeEventsWithAlternatives: event with callee capture" {
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{.{
         .type_name = "call",
         .captures = &.{.{ .field_name = "callee", .value = "validate" }},
         .start = 20,
@@ -223,7 +222,7 @@ test "serializeEvents: event with callee capture" {
         .line = 2,
         .col = 0,
         .confidence = 0.88,
-    }}, .{});
+    }}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -233,8 +232,8 @@ test "serializeEvents: event with callee capture" {
     try testing.expectEqualStrings("validate", event.get("callee").?.string);
 }
 
-test "serializeEvents: event without captures" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
+test "serializeEventsWithAlternatives: event without captures" {
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{.{
         .type_name = "import",
         .captures = &.{},
         .start = 5,
@@ -242,7 +241,7 @@ test "serializeEvents: event without captures" {
         .line = 1,
         .col = 0,
         .confidence = 0.70,
-    }}, .{});
+    }}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -253,11 +252,11 @@ test "serializeEvents: event without captures" {
     try testing.expect(event.get("callee") == null);
 }
 
-test "serializeEvents: output is valid JSON" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{
+test "serializeEventsWithAlternatives: output is valid JSON" {
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{
         .{ .type_name = "function", .captures = &.{.{ .field_name = "name", .value = "foo" }}, .start = 0, .end = 10, .line = 1, .col = 0, .confidence = 0.95 },
         .{ .type_name = "call", .captures = &.{.{ .field_name = "callee", .value = "bar" }}, .start = 15, .end = 25, .line = 2, .col = 0, .confidence = 0.80 },
-    }, .{});
+    }, .{SerializeOpts{}});
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -278,8 +277,8 @@ test "serializeTokens: col field in token JSON" {
     try testing.expectEqual(@as(i64, 3), event.get("col").?.integer);
 }
 
-test "serializeEvents: col field in structural event JSON" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
+test "serializeEventsWithAlternatives: col field in structural event JSON" {
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{.{
         .type_name = "function",
         .captures = &.{},
         .start = 0,
@@ -287,7 +286,7 @@ test "serializeEvents: col field in structural event JSON" {
         .line = 1,
         .col = 4,
         .confidence = 0.90,
-    }}, .{});
+    }}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -296,8 +295,8 @@ test "serializeEvents: col field in structural event JSON" {
     try testing.expectEqual(@as(i64, 4), event.get("col").?.integer);
 }
 
-test "serializeEvents: partial fields present only for partial events" {
-    const partial = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
+test "serializeEventsWithAlternatives: partial fields present only for partial events" {
+    const partial = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{.{
         .type_name = "function",
         .captures = &.{},
         .start = 0,
@@ -308,7 +307,7 @@ test "serializeEvents: partial fields present only for partial events" {
         .partial = true,
         .matched = 2,
         .total = 3,
-    }}, .{});
+    }}, .{SerializeOpts{}});
     defer testing.allocator.free(partial);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, partial, .{});
@@ -318,7 +317,7 @@ test "serializeEvents: partial fields present only for partial events" {
     try testing.expectEqual(@as(i64, 2), event.get("matched").?.integer);
     try testing.expectEqual(@as(i64, 3), event.get("total").?.integer);
 
-    const full = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
+    const full = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{.{
         .type_name = "function",
         .captures = &.{},
         .start = 0,
@@ -326,7 +325,7 @@ test "serializeEvents: partial fields present only for partial events" {
         .line = 1,
         .col = 0,
         .confidence = 0.9,
-    }}, .{});
+    }}, .{SerializeOpts{}});
     defer testing.allocator.free(full);
 
     const parsed_full = try std.json.parseFromSlice(std.json.Value, testing.allocator, full, .{});
@@ -337,8 +336,8 @@ test "serializeEvents: partial fields present only for partial events" {
     try testing.expect(full_event.get("total") == null);
 }
 
-test "serializeEvents: block_start present when non-null" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
+test "serializeEventsWithAlternatives: block_start present when non-null" {
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{.{
         .type_name = "call",
         .captures = &.{},
         .start = 5,
@@ -347,7 +346,7 @@ test "serializeEvents: block_start present when non-null" {
         .col = 2,
         .confidence = 0.85,
         .block_start = 0,
-    }}, .{});
+    }}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -356,8 +355,8 @@ test "serializeEvents: block_start present when non-null" {
     try testing.expectEqual(@as(i64, 0), event.get("block_start").?.integer);
 }
 
-test "serializeEvents: block_start omitted when null" {
-    const result = try serializeToBytes(serializeEvents, StructuralEvent, &.{.{
+test "serializeEventsWithAlternatives: block_start omitted when null" {
+    const result = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{.{
         .type_name = "call",
         .captures = &.{},
         .start = 5,
@@ -365,7 +364,7 @@ test "serializeEvents: block_start omitted when null" {
         .line = 1,
         .col = 0,
         .confidence = 0.85,
-    }}, .{});
+    }}, .{SerializeOpts{}});
     defer testing.allocator.free(result);
 
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, result, .{});
@@ -403,7 +402,7 @@ test "property: event JSON serialization correctness" {
 
             var aw: std.Io.Writer.Allocating = .init(testing.allocator);
             defer aw.deinit();
-            try serializeEvents(events_list, &aw.writer);
+            try serializeEventsWithAlternatives(events_list, .{}, &aw.writer);
 
             // (a) Valid JSON
             const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, aw.written(), .{});
@@ -461,7 +460,7 @@ test "property: JSON serialization of extended fields" {
 
             var aw: std.Io.Writer.Allocating = .init(testing.allocator);
             defer aw.deinit();
-            try serializeEvents(events_list, &aw.writer);
+            try serializeEventsWithAlternatives(events_list, .{}, &aw.writer);
 
             // (a) Valid JSON
             const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, aw.written(), .{});
@@ -554,7 +553,7 @@ test "property: flag-off byte-identical output" {
             };
             const with_flag = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
             defer testing.allocator.free(with_flag);
-            const old = try serializeToBytes(serializeEvents, StructuralEvent, &.{ev}, .{});
+            const old = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
             defer testing.allocator.free(old);
             try testing.expectEqualStrings(old, with_flag);
             try testing.expect(std.mem.indexOf(u8, with_flag, "alternatives") == null);
@@ -1617,7 +1616,7 @@ fn explorationFirstEvent(parsed: std.json.Parsed(std.json.Value)) std.json.Objec
 test "exploration: control bytes in capture value are escaped" {
     const value = "a\nb\tc\x00\x1f\r\x08\x0c\x01";
     const ev = explorationEvent("t", &.{.{ .field_name = "s", .value = value }});
-    const out = try serializeToBytes(serializeEvents, StructuralEvent, &.{ev}, .{});
+    const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expect(std.mem.indexOf(u8, out, "\"s\": \"a\\nb\\tc\\u0000\\u001f\\r\\b\\f\\u0001\"") != null);
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, out, .{});
@@ -1636,7 +1635,7 @@ test "exploration: quote and backslash in type, capture field, and integer field
         .col = 0,
         .confidence = 1.0,
     };
-    const out = try serializeToBytes(serializeEvents, StructuralEvent, &.{ev}, .{});
+    const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expect(std.mem.indexOf(u8, out, "\"type\": \"a\\\"b\"") != null);
     const parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, out, .{});
@@ -1972,7 +1971,7 @@ test "preservation: value-class bytes pinned (quote, backslash, slash, DEL, vali
     );
 }
 
-test "serializeEvents: region_end is never serialized" {
+test "serializeEventsWithAlternatives: region_end is never serialized" {
     const base = StructuralEvent{
         .type_name = "function",
         .captures = &.{},
@@ -1984,9 +1983,9 @@ test "serializeEvents: region_end is never serialized" {
     };
     var with_region = base;
     with_region.region_end = 99;
-    const a = try serializeToBytes(serializeEvents, StructuralEvent, &.{base}, .{});
+    const a = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{base}, .{SerializeOpts{}});
     defer testing.allocator.free(a);
-    const b = try serializeToBytes(serializeEvents, StructuralEvent, &.{with_region}, .{});
+    const b = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{with_region}, .{SerializeOpts{}});
     defer testing.allocator.free(b);
     try testing.expectEqualStrings(a, b);
 }
@@ -2006,7 +2005,7 @@ test "property: rendered field values equal the JSON field values" {
         .col = 2,
         .confidence = 0.5,
     };
-    const bytes = try serializeToBytes(serializeEvents, StructuralEvent, &.{ev}, .{});
+    const bytes = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer allocator.free(bytes);
     const text = std.mem.trim(u8, bytes, " \n");
 
