@@ -362,15 +362,9 @@ pub fn scanFlags(
 
 /// Parses command-line arguments into a ParsedArgs struct.
 /// Receives args[1..] (binary name already stripped).
-/// Returns CliError on invalid input. Does not allocate.
-pub fn parseArgs(args: []const []const u8) CliError!ParsedArgs {
-    var detail: ErrorDetail = .{};
-    return parseArgsAlloc(std.heap.page_allocator, args, &detail);
-}
-
-/// `parseArgs`, with an allocator for the compiled `--format` template and
-/// the `ErrorDetail` the template error carries (Req 4.6: the template is
-/// validated before any source file or grammar is read).
+/// Returns CliError on invalid input. The allocator holds the compiled
+/// `--format` template; `detail` receives the template error (Req 4.6: the
+/// template is validated before any source file or grammar is read).
 pub fn parseArgsAlloc(
     allocator: std.mem.Allocator,
     args: []const []const u8,
@@ -443,10 +437,6 @@ fn applyLineRender(allocator: std.mem.Allocator, out: *ParsedArgs, detail: *Erro
         return;
     }
     if (out.flags.names_only) out.line_render = .names_only;
-}
-
-pub fn parseCommand(arg: []const u8) ?Command {
-    return (findSpec(arg) orelse return null).command;
 }
 
 /// Returns true if `arg` is a spelling of the help global flag (exact string

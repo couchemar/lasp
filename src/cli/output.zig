@@ -8,7 +8,7 @@ const std = @import("std");
 /// `--field`, `--format`) is rendered by `line_render` before `write`.
 pub const Framing = enum { wrapped, jsonl };
 
-/// `parseArgs` guarantees `names_only` and `jsonl` are never both set; line
+/// `parseArgsAlloc` guarantees `names_only` and `jsonl` are never both set; line
 /// output never reaches `write`.
 pub fn framingOf(parsed: cli.ParsedArgs) Framing {
     if (parsed.flags.jsonl) return .jsonl;

@@ -1,4 +1,4 @@
-const loader = @import("../grammar/loader.zig");
+const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const preset_comments_helper = @import("../grammar/preset_comments_test_helpers.zig");
 const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const std = @import("std");
@@ -96,13 +96,27 @@ const explore_source =
 ;
 
 pub fn exploreVocab(a: std.mem.Allocator) !token_vocab.Vocabulary {
-    const g = try loader.parseGrammar(explore_source, a);
+    const g = try parseGrammar(explore_source, a);
     return g.tokens;
+}
+
+/// Independent ground truth for a token position: a plain loop over
+/// `source[0..start]`, not the tracker. 1-based line, 0-based column.
+pub fn expectedPos(source: []const u8, start: usize) struct { line: usize, col: usize } {
+    var line: usize = 1;
+    var line_start: usize = 0;
+    for (source[0..start], 0..) |b, k| {
+        if (b == '\n') {
+            line += 1;
+            line_start = k + 1;
+        }
+    }
+    return .{ .line = line, .col = start - line_start };
 }
 
 pub fn checkGroundTruth(source: []const u8, tokens: []const Token) !void {
     for (tokens, 0..) |tok, k| {
-        const want = t.expectedPos(source, tok.start);
+        const want = expectedPos(source, tok.start);
         try std.testing.expectEqual(want.line, tok.line);
         try std.testing.expectEqual(want.col, tok.col);
         try std.testing.expect(tok.end >= tok.start);
@@ -126,6 +140,6 @@ const ground_truth_source =
 ;
 
 pub fn groundTruthVocab(a: std.mem.Allocator) !token_vocab.Vocabulary {
-    const g = try loader.parseGrammar(ground_truth_source, a);
+    const g = try parseGrammar(ground_truth_source, a);
     return g.tokens;
 }

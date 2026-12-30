@@ -11,6 +11,7 @@ const types = @import("types.zig");
 const testing = std.testing;
 const H = @import("toml_access_test_helpers.zig");
 const loader = @import("loader.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const presetHelper = @import("preset_comments_test_helpers.zig");
 const set_helpers = @import("token_parts_test_helpers.zig");
 
@@ -456,7 +457,7 @@ test "counter gate: every shipped grammar is linear through its resolved vocabul
     for (grammars.items) |gpath| {
         if (!std.mem.endsWith(u8, gpath, ".toml")) continue;
         const gsrc = try readFile(a, gpath);
-        const grammar = try loader.parseGrammar(gsrc, a);
+        const grammar = try parseGrammar(gsrc, a);
         var fixture: []const u8 = "src/main.zig";
         outer: for (corpus.items) |candidate| {
             for (grammar.extensions) |ext| {
@@ -554,7 +555,7 @@ test "dispatch: no kind is dispatched on a continuation byte" {
         \\sequence = ["$x:IDENTIFIER"]
         \\
     ;
-    const g = try loader.parseGrammar(src, a);
+    const g = try parseGrammar(src, a);
     var byte: usize = 0x80;
     while (byte <= 0xBF) : (byte += 1) {
         for (g.tokens.kinds, 0..) |_, idx| {

@@ -5,7 +5,7 @@
 //! own scenarios, not here.
 
 const dump = @import("program_dump_test_helpers.zig");
-const loader = @import("loader.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const presetHelper = @import("preset_comments_test_helpers.zig");
 const std = @import("std");
 const ta = @import("toml_access.zig");
@@ -47,7 +47,7 @@ test "program equality: every ASCII shipped grammar compiles to its golden progr
     const a = arena.allocator();
     for (grammars) |name| {
         const path = try std.fmt.allocPrint(a, "examples/grammars/{s}.toml", .{name});
-        const grammar = try loader.parseGrammar(try readFile(a, path), a);
+        const grammar = try parseGrammar(try readFile(a, path), a);
         expectGolden(a, name, try dump.dumpVocabulary(a, grammar.tokens)) catch |err| {
             std.debug.print("program equality failed for grammar {s}\n", .{name});
             return err;
@@ -71,7 +71,7 @@ test "punctuation literals of every shipped grammar keep their class under the v
     var checked: usize = 0;
     for (all) |name| {
         const path = try std.fmt.allocPrint(a, "examples/grammars/{s}.toml", .{name});
-        const grammar = try loader.parseGrammar(try readFile(a, path), a);
+        const grammar = try parseGrammar(try readFile(a, path), a);
         for (grammar.patterns) |pattern| {
             elements: for (pattern.sequence) |element| {
                 const text = switch (element.matcher.text) {

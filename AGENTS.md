@@ -39,7 +39,7 @@ $L parse src/parser/engine.zig -g examples/grammars/zig.toml --node function --n
 
 **Find a definition (wildcard matches any node type):**
 ```bash
-$L query '*[name="parseArgs"]' src/cli/args.zig -g examples/grammars/zig.toml --names-only
+$L query '*[name="parseArgsAlloc"]' src/cli/args.zig -g examples/grammars/zig.toml --names-only
 ```
 
 **Find all call sites of a function:**
@@ -77,7 +77,7 @@ Gates: each must pass before a change is done (`L=zig-out/bin/lasp`, freshly bui
 | Format | `zig fmt --check src build.zig` | exit 0 |
 | Lint | `zig build lint -Dlint=true` | `No issues!` |
 | Docs freshness | `zig build docs-check` | exit 0 |
-| Dead code | `./tools/dead_code.sh $L` | exit 0 (Section 1 empty) |
+| Dead code | `./tools/dead_code.sh $L` | exit 0 (Sections 1 and 2 empty) |
 | Import cycles | `./tools/import_cycles.sh $L` | exit 0 |
 | TOML reads (when `src/grammar/` changed) | `bash ./tools/union_reads.sh $L src/grammar/loader.zig` | exit 0 |
 

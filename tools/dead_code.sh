@@ -8,16 +8,15 @@
 #   mention in tests. Exit 1 when non-empty.
 # Section 2 "Test-only functions": mentioned only in tests (test blocks or
 #   test files; see tools/test_files.inc). Test files contribute no
-#   production definitions and no production mentions.
-# Exit codes: 0 section 1 empty, 1 section 1 non-empty,
+#   production definitions and no production mentions. tools/*.zig
+#   generators count as production mention sources, never as definition
+#   sources. Exit 1 when it lists a name outside TEST_ONLY_ALLOWLIST.
+# Exit codes: 0 sections 1 and 2 empty, 1 either non-empty,
 #             2 usage/tool failure (binary missing/not executable, lasp failed).
 #
 # The analysis is name-based. Limits: it cannot see same-name collisions,
 # write-only locals, test-only fields, transitively dead types, discarded
 # parameters, or duplicate shapes.
-# Section 2 may also list functions used only by tools/*.zig generators
-# (outside the src/** scan), e.g. usage_docs check/formatDrift, which
-# tools/gen_usage_docs.zig (`zig build docs`) calls.
 set -u
 
 # --- All Zig-specific knowledge lives here ---------------------------------
@@ -25,12 +24,18 @@ LASP="${1:-.bin/lasp}"
 ZIG_GRAMMAR="examples/grammars/zig.toml"
 TEST_BLOCK_GRAMMAR="tools/grammars/zig_test_blocks.toml"
 SCAN_GLOB="src/**/*.zig"
+# Mention-only sources: count as production mentions, define nothing.
+MENTION_GLOB="tools/*.zig"
 # Shared test-file list (TEST_FILE_SUFFIXES / TEST_FILE_NAMES).
 . "$(dirname "${BASH_SOURCE[0]}")/test_files.inc"
 DEFINITION_TYPES="function pub_function"
 # Names exempt from failing section 1. One reason per entry.
 #   main: program entry point, referenced by the Zig runtime, not by name.
 ALLOWLIST="main"
+# Names exempt from failing section 2 (production functions used only by tests).
+# Same format, one reason per entry. Starts empty: a test-only function moves
+# to test code or the test uses another function.
+TEST_ONLY_ALLOWLIST=""
 # ---------------------------------------------------------------------------
 
 if [ ! -f "$LASP" ] || [ ! -x "$LASP" ]; then
@@ -39,7 +44,7 @@ if [ ! -f "$LASP" ] || [ ! -x "$LASP" ]; then
 fi
 command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" >&2; exit 2; }
 
-export ZIG_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB DEFINITION_TYPES ALLOWLIST
+export ZIG_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB MENTION_GLOB DEFINITION_TYPES ALLOWLIST TEST_ONLY_ALLOWLIST
 exec python3 - "$LASP" <<'PY'
 import os, sys
 from collections import defaultdict
@@ -52,6 +57,8 @@ test_grammar = os.environ["TEST_BLOCK_GRAMMAR"]
 scan_glob = os.environ["SCAN_GLOB"]
 def_types = set(os.environ["DEFINITION_TYPES"].split())
 allowlist = set(os.environ["ALLOWLIST"].split())
+test_only_allowlist = set(os.environ["TEST_ONLY_ALLOWLIST"].split())
+mention_glob = os.environ["MENTION_GLOB"]
 
 files = tk.scan_files(scan_glob)
 
@@ -59,11 +66,12 @@ prod_defs = defaultdict(list)
 mentions_prod = defaultdict(int)
 mentions_test = defaultdict(int)
 
-for f in files:
+for f in files + tk.scan_files(mention_glob):
+    mention_only = f not in files
     regions = tk.load_test_regions(lasp, f, test_grammar)
     in_test = tk.make_in_test(regions, tk.is_test_file(f))
     for e in tk.run(lasp, ["parse", f, "-g", zig_grammar, "--jsonl"]):
-        if e.get("type") in def_types and "name" in e and not in_test(e["start"]):
+        if not mention_only and e.get("type") in def_types and "name" in e and not in_test(e["start"]):
             prod_defs[e["name"]].append((f, e["line"]))
     prod, test = tk.identifier_mentions(lasp, f, in_test)
     for name, n in prod.items():
@@ -91,5 +99,5 @@ for n, f, l in sorted(sec1):
 print("== Test-only functions ==")
 for n, f, l in sorted(sec2):
     print("%s %s:%d" % (n, f, l))
-sys.exit(1 if sec1 else 0)
+sys.exit(1 if sec1 or any(n not in test_only_allowlist for n, _, _ in sec2) else 0)
 PY

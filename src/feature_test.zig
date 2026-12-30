@@ -4,7 +4,7 @@ const minish = @import("minish");
 const gen = minish.gen;
 
 const events = @import("parser/events.zig");
-const loader = @import("grammar/loader.zig");
+const parseGrammar = @import("grammar/loader_test_helpers.zig").parseGrammar;
 
 const feature = @import("feature.zig");
 const Feature = feature.Feature;
@@ -788,7 +788,7 @@ fn stepFormKnown(name: []const u8) bool {
 /// Asserts that the grammar's `step_*` pattern types (each counted once) equal the
 /// Step_Forms the decoder and Runner handle. Names the missing forms on both sides.
 fn expectVocabularyParity(a: std.mem.Allocator, grammar_source: []const u8) !void {
-    const grammar = try loader.parseGrammar(grammar_source, a);
+    const grammar = try parseGrammar(grammar_source, a);
     var grammar_only: std.ArrayList([]const u8) = .empty;
     var seen: std.ArrayList([]const u8) = .empty;
     for (grammar.patterns) |pat| {

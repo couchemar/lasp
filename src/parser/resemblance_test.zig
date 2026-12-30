@@ -1,8 +1,8 @@
 const std = @import("std");
 const testing = std.testing;
 const H = @import("resemblance_test_helpers.zig");
-const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
+const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const resemblance = @import("resemblance.zig");
 const token_vocab = @import("../grammar/token_vocab.zig");
 
@@ -14,7 +14,7 @@ const resembledKind = resemblance.resembledKind;
 
 fn vocabOf(a: std.mem.Allocator, tokens_toml: []const u8) !token_vocab.Vocabulary {
     const src = try std.fmt.allocPrint(a, "[language]\nname = \"t\"\n[[patterns]]\ntype = \"t\"\nsequence = [\"$x:IDENTIFIER\"]\n[tokens]\n{s}\n", .{tokens_toml});
-    const g = try loader.parseGrammar(src, a);
+    const g = try parseGrammar(src, a);
     return g.tokens;
 }
 

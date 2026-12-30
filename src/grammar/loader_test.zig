@@ -24,7 +24,7 @@ const CommentConfig = loader.CommentConfig;
 
 const presetComments = @import("preset_comments_test_helpers.zig").presetComments;
 const GrammarError = loader.GrammarError;
-const parseGrammar = loader.parseGrammar;
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const parseGrammarDiag = loader.parseGrammarDiag;
 const set_helpers = @import("token_parts_test_helpers.zig");
 

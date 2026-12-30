@@ -18,7 +18,7 @@ test "parseEvents equals the inline query sequence" {
     defer arena.deinit();
     const a = arena.allocator();
     const grammar_compiler = @import("../grammar/compiler.zig");
-    const grammar_loader = @import("../grammar/loader.zig");
+    const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
     const grammar_source =
         \\[[patterns]]
         \\type = "function"
@@ -29,7 +29,7 @@ test "parseEvents equals the inline query sequence" {
         \\sequence = ["$callee:IDENTIFIER", "("]
         \\
     ;
-    const grammar = try grammar_loader.parseGrammar(grammar_source, a);
+    const grammar = try parseGrammar(grammar_source, a);
     const automaton = try grammar_compiler.compile(grammar.patterns, a);
     const lg: LoadedGrammar = .{ .name = "t", .grammar = grammar, .automaton = automaton, .hash = 0 };
     const src = "fn add(a) {}\nfn sub(b) { add(b) }\n";

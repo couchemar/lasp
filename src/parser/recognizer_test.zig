@@ -3,6 +3,7 @@
 //! compiler from `Node` to `Program`, and random-tree properties
 //! comparing the simulation against the oracle.
 
+const classOf = @import("../grammar/token_parts_test_helpers.zig").classOf;
 const rec = @import("recognizer.zig");
 const std = @import("std");
 
@@ -244,7 +245,7 @@ const Rng = struct {
 
 fn leaf(arena: std.mem.Allocator, rng: *Rng) !*Node {
     const node = try arena.create(Node);
-    const sets = [_]CharClass{ CharClass.of("a"), CharClass.of("b"), CharClass.of("ab"), CharClass.of("x"), CharClass.of("12"), CharClass.of(".\\") };
+    const sets = [_]CharClass{ classOf("a"), classOf("b"), classOf("ab"), classOf("x"), classOf("12"), classOf(".\\") };
     const lits = [_][]const u8{ "a", "ab", "x", "b1", "." };
     const closes = [_][]const u8{ "x", "ab", "." };
     switch (rng.below(5)) {

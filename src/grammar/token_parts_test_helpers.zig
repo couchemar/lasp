@@ -18,9 +18,16 @@ pub fn ofClass(a: std.mem.Allocator, cc: tp.CharClass) !tp.CodePointSet {
     return .{ .ranges = try ranges.toOwnedSlice(a) };
 }
 
+/// The byte class whose members are the bytes of `bytes`.
+pub fn classOf(bytes: []const u8) tp.CharClass {
+    var cc: tp.CharClass = .{};
+    for (bytes) |b| cc.set(b);
+    return cc;
+}
+
 /// The set whose members are the ASCII bytes of `bytes`.
 pub fn ofBytes(a: std.mem.Allocator, bytes: []const u8) !tp.CodePointSet {
-    return ofClass(a, tp.CharClass.of(bytes));
+    return ofClass(a, classOf(bytes));
 }
 
 /// The ASCII members of `set` as a byte class (a view for assertions).

@@ -5,7 +5,7 @@ const types = @import("types.zig");
 
 const Diagnostic = loader.Diagnostic;
 const GrammarError = loader.GrammarError;
-const parseGrammar = loader.parseGrammar;
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const parseGrammarDiag = loader.parseGrammarDiag;
 
 fn expectErr(name: []const u8, source: []const u8, expected: GrammarError, diag_path: []const u8) !void {

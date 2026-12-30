@@ -23,12 +23,6 @@ pub const CharClass = struct {
         cc.set(c);
         return cc;
     }
-
-    pub fn of(bytes: []const u8) CharClass {
-        var cc: CharClass = .{};
-        for (bytes) |b| cc.set(b);
-        return cc;
-    }
 };
 
 /// Hard caps: fixed matcher arrays are sized by these,

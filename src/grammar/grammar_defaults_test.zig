@@ -1,4 +1,5 @@
 const loader = @import("loader.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const schema = @import("grammar_schema");
 const std = @import("std");
 const testing = std.testing;
@@ -122,7 +123,7 @@ test "row defaults: every Schema_Table row has a pinned literal default" {
 test "row defaults: struct defaults and the loaded empty grammar equal the pinned literals" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(minimal_pattern, arena.allocator());
+    const g = try parseGrammar(minimal_pattern, arena.allocator());
     const w = loader.EvidenceWeights{};
     try testing.expectEqual(@as(f32, 0.5), w.keyword);
     try testing.expectEqual(@as(f32, 0.2), w.identifier);
@@ -188,7 +189,7 @@ test "preset_rows: the listing and the .preset defaults agree, both directions" 
 test "comments: present section with block pair only has no line comments" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[comments]
         \\block_open = "/*"
         \\block_close = "*/"
@@ -204,7 +205,7 @@ test "comments: present section with block pair only has no line comments" {
 test "comments: present section with kinds only has no line prefixes and no block pair" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[comments.kinds]
         \\doc = ["///"]
         \\
@@ -219,7 +220,7 @@ test "comments: present section with kinds only has no line prefixes and no bloc
 test "comments: empty [comments] section means no comment syntax" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[comments]
         \\
         \\
@@ -233,7 +234,7 @@ test "comments: empty [comments] section means no comment syntax" {
 test "comments: absent section yields Preset comment syntax" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(minimal_pattern, arena.allocator());
+    const g = try parseGrammar(minimal_pattern, arena.allocator());
     const preset = @import("preset_comments_test_helpers.zig").presetComments();
     try testing.expectEqual(preset.line_prefixes.len, g.comments.line_prefixes.len);
     try testing.expectEqualStrings("//", g.comments.line_prefixes[0]);
@@ -330,7 +331,7 @@ test "merge laws: override sections change only the stated key, replace sections
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const base = try loader.parseGrammar(minimal_pattern, a);
+    const base = try parseGrammar(minimal_pattern, a);
     inline for (.{ schema.language, schema.blocks, schema.comments, schema.weights }) |table| {
         const merge = comptime sectionMerge(table.id);
         for (table.keys) |row| {
@@ -339,7 +340,7 @@ test "merge laws: override sections change only the stated key, replace sections
                 return error.UnmappedRow;
             };
             const text = try std.mem.concat(a, u8, &.{ sample.toml, "\n", minimal_pattern });
-            const g = try loader.parseGrammar(text, a);
+            const g = try parseGrammar(text, a);
             for (table.keys) |other| {
                 const got = try effective(a, g, table.id, other.name);
                 if (isStated(sample.stated, other.name)) |want| {
@@ -361,9 +362,9 @@ test "merge laws: [tokens] extends adds to the Preset, a declared section withou
     defer arena.deinit();
     const a = arena.allocator();
     try testing.expect(schema.get(schema.root, "tokens").merge == .extend);
-    const absent = try loader.parseGrammar(minimal_pattern, a);
-    const extended = try loader.parseGrammar("[tokens]\nextends = \"c_family\"\nword = \"foo\"\n\n" ++ minimal_pattern, a);
-    const replaced = try loader.parseGrammar("[tokens]\nword = \"foo\"\n\n" ++ minimal_pattern, a);
+    const absent = try parseGrammar(minimal_pattern, a);
+    const extended = try parseGrammar("[tokens]\nextends = \"c_family\"\nword = \"foo\"\n\n" ++ minimal_pattern, a);
+    const replaced = try parseGrammar("[tokens]\nword = \"foo\"\n\n" ++ minimal_pattern, a);
     try testing.expectEqual(absent.tokens.kinds.len + 1, extended.tokens.kinds.len);
     try testing.expectEqual(@as(usize, 1), replaced.tokens.kinds.len);
 }

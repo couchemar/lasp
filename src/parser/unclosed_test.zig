@@ -7,6 +7,7 @@ const json = @import("../output/json.zig");
 
 const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
+const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const scan_ref = @import("scan_reference_test_helpers.zig");
 const tokenizer = @import("tokenizer.zig");
 
@@ -36,7 +37,7 @@ const Run = struct {
 };
 
 fn run(alloc: std.mem.Allocator, grammar_source: []const u8, src: []const u8, alternatives: bool) !Run {
-    const grammar = try loader.parseGrammar(grammar_source, alloc);
+    const grammar = try parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const tokens = try presetTokens(alloc, src, grammar.keyword_table, grammar.comments);
     var stats: ScanStats = .{};

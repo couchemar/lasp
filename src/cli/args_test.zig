@@ -21,8 +21,7 @@ const isHelpFlag = args_mod.isHelpFlag;
 const parseSubcommand = args_mod.parseSubcommand;
 const helpText = args_mod.helpText;
 const ignoredWithoutGrammar = args_mod.ignoredWithoutGrammar;
-const parseArgs = args_mod.parseArgs;
-const parseCommand = args_mod.parseCommand;
+const parseArgs = @import("args_test_helpers.zig").parseArgs;
 const scanFlags = args_mod.scanFlags;
 
 test "parse command with file path" {
@@ -1014,12 +1013,14 @@ test "enclosing: help topic and message" {
 
 test "command_specs: every command has one spec and names round-trip" {
     for (command_specs) |s| {
-        try testing.expect(parseCommand(s.name) == s.command);
-        for (s.aliases) |a| try testing.expect(parseCommand(a) == s.command);
         if (s.global) {
+            try testing.expect((try parseArgs(&.{s.name})).command == s.command);
+            for (s.aliases) |a| try testing.expect((try parseArgs(&.{a})).command == s.command);
             try testing.expect(parseSubcommand(s.name) == null);
         } else {
             try testing.expect(parseSubcommand(s.name) == s.command);
+            try testing.expect((try parseArgs(&.{ s.name, "--help" })).help_topic == s.command);
+            for (s.aliases) |a| try testing.expect((try parseArgs(&.{ a, "--help" })).help_topic == s.command);
         }
     }
     var seen = [_]bool{false} ** @typeInfo(Command).@"enum".fields.len;

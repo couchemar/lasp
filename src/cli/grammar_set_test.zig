@@ -1,5 +1,5 @@
-const grammar_loader = @import("../grammar/loader.zig");
 const grammar_set = @import("grammar_set.zig");
+const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const std = @import("std");
 const test_support = @import("../test_support.zig");
 const testing = std.testing;
@@ -34,9 +34,9 @@ test "grammarMatches: no extensions never match, otherwise any suffix" {
     defer arena.deinit();
     const a = arena.allocator();
     const pattern = "[[patterns]]\ntype = \"call\"\nsequence = [\"$callee:IDENTIFIER\", \"(\"]\n";
-    const none = try grammar_loader.parseGrammar(pattern, a);
+    const none = try parseGrammar(pattern, a);
     try std.testing.expect(!grammarMatches(none, "foo.erl"));
-    const some = try grammar_loader.parseGrammar("[language]\nextensions = [\".erl\", \"cxx\"]\n" ++ pattern, a);
+    const some = try parseGrammar("[language]\nextensions = [\".erl\", \"cxx\"]\n" ++ pattern, a);
     try std.testing.expect(grammarMatches(some, "foo.erl"));
     try std.testing.expect(grammarMatches(some, "file.cxx"));
     try std.testing.expect(!grammarMatches(some, "foo.py"));
@@ -46,8 +46,8 @@ test "noFileMatches: hint only for a non-empty set and a non-empty target with z
     defer arena.deinit();
     const a = arena.allocator();
     const pattern = "[[patterns]]\ntype = \"call\"\nsequence = [\"$callee:IDENTIFIER\", \"(\"]\n";
-    const bare = try grammar_loader.parseGrammar(pattern, a);
-    const erl = try grammar_loader.parseGrammar("[language]\nextensions = [\".erl\"]\n" ++ pattern, a);
+    const bare = try parseGrammar(pattern, a);
+    const erl = try parseGrammar("[language]\nextensions = [\".erl\"]\n" ++ pattern, a);
     const set_bare = [_]grammar_set.LoadedGrammar{.{ .name = "bare.toml", .grammar = bare, .automaton = undefined, .hash = 0 }};
     const set_mixed = [_]grammar_set.LoadedGrammar{
         .{ .name = "bare.toml", .grammar = bare, .automaton = undefined, .hash = 0 },

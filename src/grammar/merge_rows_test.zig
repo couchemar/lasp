@@ -1,4 +1,5 @@
 const loader = @import("loader.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const schema = @import("grammar_schema");
 const std = @import("std");
 const testing = std.testing;
@@ -258,13 +259,13 @@ test "property: every row's declared merge is the loader's merge" {
                     section(table, row, 1, true);
                 if (comptime row.kind == .removed) {
                     // A removed key is a load error, not a merged value.
-                    try testing.expectError(error.DeprecatedField, loader.parseGrammar(text1, a));
+                    try testing.expectError(error.DeprecatedField, parseGrammar(text1, a));
                 } else {
-                    const g0 = loader.parseGrammar(text0, a) catch |err| {
+                    const g0 = parseGrammar(text0, a) catch |err| {
                         std.debug.print("ROWFAIL {s}.{s} text0 {s}\n---\n{s}\n---\n", .{ table.id, row.name, @errorName(err), text0 });
                         return err;
                     };
-                    const g1 = loader.parseGrammar(text1, a) catch |err| {
+                    const g1 = parseGrammar(text1, a) catch |err| {
                         std.debug.print("ROWFAIL {s}.{s} text1 {s}\n---\n{s}\n---\n", .{ table.id, row.name, @errorName(err), text1 });
                         return err;
                     };

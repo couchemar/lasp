@@ -43,7 +43,7 @@ The report scripts are name-based. Every LASP report tool that excludes test cod
 ```bash
 ./tools/dead_code.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Section 1 `Unreferenced functions` lists production functions nothing mentions; exit 1 means section 1 is non-empty (outside the script's `ALLOWLIST`, initially `main`). Section 2 `Test-only functions` lists production functions mentioned only in tests (test blocks or test files; informational). Exit 2 is a usage or tool failure (missing or failing binary). It uses `tools/grammars/zig_test_blocks.toml` to find test blocks. The report is name-based, so it cannot see same-name collisions, write-only locals, test-only fields, transitively dead types, discarded parameters, or duplicate shapes.
+Section 1 `Unreferenced functions` lists production functions nothing mentions. Section 2 `Test-only functions` lists production functions mentioned only in tests (test blocks or test files). `tools/*.zig` generators (such as `tools/gen_usage_docs.zig`) count as production mentions but contribute no definitions. Exit 1 means section 1 lists a name outside the script's `ALLOWLIST` (initially `main`) or section 2 lists a name outside `TEST_ONLY_ALLOWLIST` (initially empty; same format, one reason per entry). A test-only function belongs in test code, or its test should use another function, so the allowlist needs a strong reason per entry. Exit 2 is a usage or tool failure (missing or failing binary). It uses `tools/grammars/zig_test_blocks.toml` to find test blocks. The report is name-based, so it cannot see same-name collisions, write-only locals, test-only fields, transitively dead types, discarded parameters, or duplicate shapes.
 
 ## Reachability report
 

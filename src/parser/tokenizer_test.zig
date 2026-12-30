@@ -1,4 +1,5 @@
 const loader = @import("../grammar/loader.zig");
+const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const std = @import("std");
 const testing = std.testing;
 const minish = @import("minish");
@@ -12,7 +13,6 @@ const CommentKind = types.CommentKind;
 const TokenKind = tz.TokenKind;
 const Token = tz.Token;
 const isWhitespace = tz.isWhitespace;
-const expectedPos = tz.expectedPos;
 const Scanner = tz.Scanner;
 const PositionTracker = tz.PositionTracker;
 const H = @import("tokenizer_test_helpers.zig");
@@ -22,6 +22,7 @@ const expectTokensWithConfig = H.expectTokensWithConfig;
 const findTokenByText = H.findTokenByText;
 const exploreVocab = H.exploreVocab;
 const checkGroundTruth = H.checkGroundTruth;
+const expectedPos = H.expectedPos;
 const groundTruthVocab = H.groundTruthVocab;
 
 /// The Preset path tokenize: same tokens as the deleted built-in profile
@@ -39,7 +40,7 @@ fn tokenize(source: []const u8, keyword_table: ?[]const []const u8, comments: Co
 /// Tokenize with a grammar declaring the given [tokens] kinds (one pattern).
 fn vocabTokens(a: std.mem.Allocator, tokens_toml: []const u8, source: []const u8, kt: ?[]const []const u8, comments: CommentConfig) ![]Token {
     const src = try std.fmt.allocPrint(a, "[[patterns]]\ntype = \"t\"\nsequence = [\"identifier\"]\n[tokens]\n{s}\n", .{tokens_toml});
-    const g = try loader.parseGrammar(src, a);
+    const g = try parseGrammar(src, a);
     return tv.tokenize(source, &g.tokens, kt, comments, a, null);
 }
 
@@ -1118,7 +1119,7 @@ test "vocab tokenize: hard cases (bases, sigils, operators)" {
     defer arena.deinit();
     const a = arena.allocator();
     const src = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/grammars/hard_cases.toml", a, .limited(1 << 20));
-    const g = try loader.parseGrammar(src, a);
+    const g = try parseGrammar(src, a);
     const Case = struct { input: []const u8, name: []const u8, end: usize };
     const cases = [_]Case{
         .{ .input = "0x1F", .name = "hex_number", .end = 4 },

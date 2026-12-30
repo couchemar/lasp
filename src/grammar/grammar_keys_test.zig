@@ -12,6 +12,7 @@ const testing = std.testing;
 const GrammarError = @import("types.zig").GrammarError;
 const LoadCtx = @import("load_ctx.zig").LoadCtx;
 const loader = @import("loader.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const toml_access = @import("toml_access.zig");
 
 const Diagnostic = loader.Diagnostic;
@@ -398,7 +399,7 @@ test "grammar schema: every key of every loadable corpus grammar is a row key" {
             if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".toml")) continue :files;
             const path = try std.fmt.allocPrint(a, "{s}/{s}", .{ dir_path, entry.name });
             const source = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, a, .limited(1 << 20));
-            _ = loader.parseGrammar(source, a) catch continue :files;
+            _ = parseGrammar(source, a) catch continue :files;
             loaded += 1;
             const unknown = try unknownKeysOf(a, source);
             if (std.mem.eql(u8, path, "tests/fixtures/grammars/unknown_keys.toml")) {

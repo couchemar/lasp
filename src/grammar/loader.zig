@@ -527,12 +527,7 @@ comptime {
 /// All allocations use the provided arena allocator.
 /// The TOML Document's internal arena is freed before returning;
 /// all strings are duped into the caller's allocator.
-pub fn parseGrammar(source: []const u8, allocator: std.mem.Allocator) GrammarError!Grammar {
-    var diag: Diagnostic = .{};
-    return parseGrammarDiag(source, allocator, &diag);
-}
-
-/// Same as `parseGrammar`, and fills `diag` when the error is `WrongValueType`.
+/// Fills `diag` when the error is `WrongValueType`.
 pub fn parseGrammarDiag(source: []const u8, allocator: std.mem.Allocator, diag: *Diagnostic) GrammarError!Grammar {
     var preset_parses: usize = 0;
     return parseGrammarCounting(source, allocator, diag, &preset_parses);

@@ -2,6 +2,7 @@ const grammar_loader = @import("../grammar/loader.zig");
 const grammar_set = @import("grammar_set.zig");
 const json = @import("../output/json.zig");
 const minish = @import("minish");
+const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const pipeline = @import("pipeline.zig");
 const std = @import("std");
 const support = @import("../test_support.zig");
@@ -111,7 +112,7 @@ test "property: every printed type is the declared kind name of the token's kind
             const alloc = arena.allocator();
             const src = try shapeSource(alloc, vals[1]);
             const toml = try grammarToml(alloc, "p", true, vals[0]);
-            const g = try grammar_loader.parseGrammar(toml, alloc);
+            const g = try parseGrammar(toml, alloc);
             const lg: grammar_set.LoadedGrammar = .{ .name = "g.toml", .grammar = g, .automaton = undefined, .hash = 0 };
             const toks = try pipeline.grammarTokens(alloc, lg, src);
             const names = try pipeline.tokenNames(alloc, lg, toks);
@@ -204,8 +205,8 @@ test "tokenTypeName: built-in names, keyword overlay, vocabulary id 0" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const vocab = try grammar_loader.parseGrammar(try grammarToml(alloc, "p", true, true), alloc);
-    const plain = try grammar_loader.parseGrammar(try grammarToml(alloc, "p", false, true), alloc);
+    const vocab = try parseGrammar(try grammarToml(alloc, "p", true, true), alloc);
+    const plain = try parseGrammar(try grammarToml(alloc, "p", false, true), alloc);
     const base: Token = .{ .kind = .identifier, .start = 0, .end = 1, .line = 1, .col = 0 };
     inline for (.{ .comment, .newline, .indent, .keyword }) |kind| {
         var tok = base;

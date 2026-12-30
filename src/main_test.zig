@@ -4,12 +4,14 @@ const grammar_loader = @import("grammar/loader.zig");
 const grammar_set = @import("cli/grammar_set.zig");
 const json = @import("output/json.zig");
 const line_render = @import("cli/line_render.zig");
+const parseGrammar = @import("grammar/loader_test_helpers.zig").parseGrammar;
 const pipeline = @import("cli/pipeline.zig");
 const print_helpers = @import("grammar/grammar_print_test_helpers.zig");
 const source_reader = @import("cli/source.zig");
 const std = @import("std");
 const support = @import("test_support.zig");
 const tokenizer = @import("parser/tokenizer.zig");
+const tokenizer_helpers = @import("parser/tokenizer_test_helpers.zig");
 
 fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: grammar_loader.CommentConfig) ![]tokenizer.Token {
     var arena = std.heap.ArenaAllocator.init(a);
@@ -706,7 +708,7 @@ fn tokenizeWithGrammarFile(
     source: []const u8,
 ) ![]tokenizer.Token {
     const grammar_source = try source_reader.readSourceFile(std.testing.io, arena, grammar_path);
-    const grammar = try grammar_loader.parseGrammar(grammar_source, arena);
+    const grammar = try parseGrammar(grammar_source, arena);
     return try presetTokens(arena, source, grammar.keyword_table, grammar.comments);
 }
 
@@ -1677,7 +1679,7 @@ test "characterize: malformed fixture grammars keep their error variant" {
     };
     for (cases) |c| {
         const source = try source_reader.readSourceFile(std.testing.io, a, c.path);
-        try std.testing.expectError(c.err, grammar_loader.parseGrammar(source, a));
+        try std.testing.expectError(c.err, parseGrammar(source, a));
     }
 }
 // --- loader-typed-accessors, task 4: bug-condition exploration (Property 1) ---
@@ -1863,9 +1865,9 @@ fn reportLine(a: std.mem.Allocator, report: *std.ArrayList(u8), comptime fmt: []
 }
 
 /// 1-based line and column of byte `offset` in `buf` (offset may equal `buf.len`).
-/// Column base differs from `tokenizer.expectedPos`, which is 0-based.
+/// Column base differs from `tokenizer_helpers.expectedPos`, which is 0-based.
 fn lineCol(buf: []const u8, offset: usize) struct { line: usize, col: usize } {
-    const p = tokenizer.expectedPos(buf, @min(offset, buf.len));
+    const p = tokenizer_helpers.expectedPos(buf, @min(offset, buf.len));
     return .{ .line = p.line, .col = p.col + 1 };
 }
 

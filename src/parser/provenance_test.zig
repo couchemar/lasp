@@ -3,14 +3,14 @@ const testing = std.testing;
 const compiler = @import("../grammar/compiler.zig");
 const engine = @import("engine.zig");
 const events_mod = @import("events.zig");
-const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
+const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const tv = @import("../grammar/token_vocab.zig");
 const gen = minish.gen;
 const StructuralEvent = events_mod.StructuralEvent;
 /// Parses `source` with the grammar text, the way `pipeline.parseEvents` does.
 fn runGrammar(alloc: std.mem.Allocator, grammar_source: []const u8, source: []const u8, alternatives: bool, resemble: bool) ![]const StructuralEvent {
-    const grammar = try loader.parseGrammar(grammar_source, alloc);
+    const grammar = try parseGrammar(grammar_source, alloc);
     const automaton = try compiler.compile(grammar.patterns, alloc);
     const tokens = try tv.tokenize(source, &grammar.tokens, grammar.keyword_table, grammar.comments, alloc, null);
     return engine.parse(.{
@@ -76,7 +76,7 @@ test "compiler: terminal events index the patterns in file order" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const grammar = try loader.parseGrammar(
+    const grammar = try parseGrammar(
         \\[keywords]
         \\kw = ["x", "y", "z"]
         \\

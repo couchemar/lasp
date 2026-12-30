@@ -98,6 +98,7 @@ test "eqlSharedName: a name in both lists" {
 const comment_run_index = @import("../parser/comment_run_index.zig");
 const compiler = @import("compiler.zig");
 const loader = @import("loader.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const scan_index = @import("../parser/scan_index.zig");
 const token_vocab = @import("token_vocab.zig");
 
@@ -277,7 +278,7 @@ fn isMutable(comptime F: type) bool {
 
 fn loadCoverageGrammar(a: std.mem.Allocator) !loader.Grammar {
     const source = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/grammars/model_coverage.toml", a, .limited(1 << 20));
-    return loader.parseGrammar(source, a);
+    return parseGrammar(source, a);
 }
 
 /// The first value of type `T` in `value` (slices, optionals, structs and

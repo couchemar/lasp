@@ -9,6 +9,7 @@ const engine = @import("parser/engine.zig");
 const events = @import("parser/events.zig");
 const grammar_print = @import("grammar/grammar_print_test_helpers.zig");
 const loader = @import("grammar/loader.zig");
+const parseGrammar = @import("grammar/loader_test_helpers.zig").parseGrammar;
 const std = @import("std");
 const tv = @import("grammar/token_vocab.zig");
 
@@ -108,7 +109,7 @@ pub const Parser = struct {
 };
 
 pub fn loadParser(allocator: std.mem.Allocator, grammar_source: []const u8) !Parser {
-    const grammar = try loader.parseGrammar(grammar_source, allocator);
+    const grammar = try parseGrammar(grammar_source, allocator);
     if (!try grammar_print.declaresTokens(grammar_source, allocator)) return error.MissingVocabulary;
     const automaton = try compiler.compile(grammar.patterns, allocator);
     return .{ .grammar = grammar, .automaton = automaton };

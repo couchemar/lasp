@@ -91,8 +91,8 @@ digraph lasp_deps {
     style="rounded";
     color="#cccccc";
     "automaton" [label="automaton"];
-    "feature" [label="feature"];
     "main" [label="main"];
+    "utf8" [label="utf8"];
   }
   "cli/args" -> "cli/line_render";
   "cli/calibrate" -> "cli/args";
@@ -116,10 +116,10 @@ digraph lasp_deps {
   "cli/line_render" -> "output/json";
   "cli/line_render" -> "parser/events";
   "cli/line_render" -> "query/evaluator";
+  "cli/line_render" -> "utf8";
   "cli/output" -> "cli/args";
   "cli/output" -> "output/json";
   "cli/output" -> "parser/events";
-  "cli/output" -> "parser/tokenizer";
   "cli/pipeline" -> "cli/args";
   "cli/pipeline" -> "cli/diagnostics";
   "cli/pipeline" -> "cli/grammar_set";
@@ -160,11 +160,6 @@ digraph lasp_deps {
   "evidence/weights_table" -> "grammar/token_vocab";
   "evidence/weights_table" -> "grammar/toml_access";
   "evidence/weights_table" -> "grammar/types";
-  "feature" -> "grammar/compiler";
-  "feature" -> "grammar/loader";
-  "feature" -> "grammar/token_vocab";
-  "feature" -> "parser/engine";
-  "feature" -> "parser/events";
   "grammar/brackets" -> "grammar/collection";
   "grammar/brackets" -> "grammar/load_ctx";
   "grammar/brackets" -> "grammar/presets";
@@ -183,10 +178,12 @@ digraph lasp_deps {
   "grammar/loader" -> "grammar/toml_access";
   "grammar/loader" -> "grammar/types";
   "grammar/loader" -> "parser/tokenizer";
+  "grammar/loader" -> "utf8";
   "grammar/token_parts" -> "grammar/load_ctx";
   "grammar/token_parts" -> "grammar/toml_access";
   "grammar/token_parts" -> "grammar/types";
   "grammar/token_parts" -> "parser/recognizer";
+  "grammar/token_parts" -> "utf8";
   "grammar/token_vocab" -> "grammar/collection";
   "grammar/token_vocab" -> "grammar/load_ctx";
   "grammar/token_vocab" -> "grammar/token_parts";
@@ -194,7 +191,9 @@ digraph lasp_deps {
   "grammar/token_vocab" -> "grammar/types";
   "grammar/token_vocab" -> "parser/recognizer";
   "grammar/token_vocab" -> "parser/tokenizer";
+  "grammar/token_vocab" -> "utf8";
   "grammar/toml_access" -> "grammar/types";
+  "grammar/toml_access" -> "utf8";
   "main" -> "cli/agents_cmd";
   "main" -> "cli/args";
   "main" -> "cli/calibrate";
@@ -206,7 +205,6 @@ digraph lasp_deps {
   "main" -> "cli/pipeline";
   "main" -> "cli/regions_cmd";
   "main" -> "cli/source";
-  "main" -> "feature";
   "main" -> "grammar/compiler";
   "main" -> "grammar/loader";
   "main" -> "grammar/token_vocab";
@@ -223,6 +221,7 @@ digraph lasp_deps {
   "output/json" -> "parser/events";
   "output/json" -> "parser/tokenizer";
   "output/json" -> "query/evaluator";
+  "output/json_escape" -> "utf8";
   "parser/comment_run_index" -> "parser/tokenizer";
   "parser/engine" -> "grammar/compiler";
   "parser/engine" -> "grammar/loader";
@@ -232,17 +231,22 @@ digraph lasp_deps {
   "parser/engine" -> "parser/resemblance";
   "parser/engine" -> "parser/scan_index";
   "parser/engine" -> "parser/tokenizer";
+  "parser/engine" -> "utf8";
   "parser/events" -> "parser/tokenizer";
+  "parser/recognizer" -> "utf8";
   "parser/resemblance" -> "grammar/token_parts";
   "parser/resemblance" -> "grammar/token_vocab";
+  "parser/resemblance" -> "utf8";
   "parser/scan_index" -> "grammar/types";
   "parser/scan_index" -> "parser/comment_run_index";
   "parser/scan_index" -> "parser/tokenizer";
   "parser/tokenizer" -> "grammar/types";
+  "parser/tokenizer" -> "utf8";
   "query/evaluator" -> "parser/events";
   "query/evaluator" -> "query/filter";
   "query/filter" -> "query/types";
   "query/parser" -> "query/types";
+  "query/parser" -> "utf8";
   "regions/evidence" -> "regions/types";
   "regions/hints" -> "regions/evidence";
   "regions/hints" -> "regions/types";

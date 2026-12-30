@@ -4,6 +4,7 @@ const testing = std.testing;
 const brackets = @import("brackets.zig");
 const LoadCtx = @import("load_ctx.zig").LoadCtx;
 const loader = @import("loader.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const ta = @import("toml_access.zig");
 const types = @import("types.zig");
 
@@ -31,7 +32,7 @@ test "the Preset returns c_family pairs" {
 test "grammar without brackets section gets preset pairs" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[[patterns]]
         \\type = "x"
         \\sequence = ["IDENTIFIER"]
@@ -43,7 +44,7 @@ test "grammar without brackets section gets preset pairs" {
 test "brackets extends c_family keeps preset pairs" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[brackets]
         \\extends = "c_family"
         \\
@@ -57,7 +58,7 @@ test "brackets extends c_family keeps preset pairs" {
 test "brackets extends remove drops a pair" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[brackets]
         \\extends = "c_family"
         \\remove = ["square"]
@@ -74,7 +75,7 @@ test "brackets extends remove drops a pair" {
 test "brackets override by name replaces in place" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[brackets]
         \\extends = "c_family"
         \\brace = { open = "begin", close = "end" }
@@ -92,7 +93,7 @@ test "brackets override by name replaces in place" {
 test "brackets without extends replaces preset" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[brackets.paren]
         \\open = "("
         \\close = ")"
@@ -108,7 +109,7 @@ test "brackets without extends replaces preset" {
 test "brackets reject equal open and close (InvalidBracketPair)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.InvalidBracketPair, loader.parseGrammar(
+    try testing.expectError(error.InvalidBracketPair, parseGrammar(
         \\[brackets.bad]
         \\open = "("
         \\close = "("
@@ -122,7 +123,7 @@ test "brackets reject equal open and close (InvalidBracketPair)" {
 test "brackets reject unknown preset (UnknownPreset)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.UnknownPreset, loader.parseGrammar(
+    try testing.expectError(error.UnknownPreset, parseGrammar(
         \\[brackets]
         \\extends = "bogus"
         \\
@@ -135,7 +136,7 @@ test "brackets reject unknown preset (UnknownPreset)" {
 test "brackets reject unknown remove (UnknownRemovedName)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.UnknownRemovedName, loader.parseGrammar(
+    try testing.expectError(error.UnknownRemovedName, parseGrammar(
         \\[brackets]
         \\extends = "c_family"
         \\remove = ["nope"]
@@ -149,7 +150,7 @@ test "brackets reject unknown remove (UnknownRemovedName)" {
 test "nest bad value is InvalidNestKey" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.InvalidNestKey, loader.parseGrammar(
+    try testing.expectError(error.InvalidNestKey, parseGrammar(
         \\[[patterns]]
         \\type = "x"
         \\sequence = ["IDENTIFIER"]
@@ -165,7 +166,7 @@ test "nest bad value is InvalidNestKey" {
 test "nest on terminator extent is ExtentNestWithoutBalanced" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.ExtentNestWithoutBalanced, loader.parseGrammar(
+    try testing.expectError(error.ExtentNestWithoutBalanced, parseGrammar(
         \\[[patterns]]
         \\type = "x"
         \\sequence = ["IDENTIFIER"]
@@ -178,7 +179,7 @@ test "nest on terminator extent is ExtentNestWithoutBalanced" {
 test "nest = none on a terminator extent stays accepted (it is the default)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const g = try loader.parseGrammar(
+    const g = try parseGrammar(
         \\[[patterns]]
         \\type = "x"
         \\sequence = ["IDENTIFIER"]
@@ -192,7 +193,7 @@ test "nest = none on a terminator extent stays accepted (it is the default)" {
 test "a pair re-declared and listed in remove is DeclaredAndRemoved" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    try testing.expectError(error.DeclaredAndRemoved, loader.parseGrammar(
+    try testing.expectError(error.DeclaredAndRemoved, parseGrammar(
         \\[brackets]
         \\extends = "c_family"
         \\remove = ["paren"]

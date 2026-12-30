@@ -61,7 +61,7 @@ $L parse tests/fixtures/sample.zig -g $G
 $L parse src/cli/args.zig -g $G --node pub_function --names-only
 
 # Structural query: a definition by name, or all calls to a function
-$L query '*[name="parseArgs"]' src/cli/args.zig -g $G --names-only
+$L query '*[name="parseArgsAlloc"]' src/cli/args.zig -g $G --names-only
 $L query 'call[callee="formatCliErrorDetail"]' src/main.zig -g $G --names-only
 
 # Which construct covers line 200?

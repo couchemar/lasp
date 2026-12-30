@@ -2,6 +2,7 @@ const loader = @import("loader.zig");
 const merge_ref = @import("merge_reference_test_helpers.zig");
 const minish = @import("minish");
 const model = @import("grammar_model_test_helpers.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const std = @import("std");
 const testing = std.testing;
 const token_vocab = @import("token_vocab.zig");
@@ -256,9 +257,9 @@ test "property: grammars that load today load the same" {
             const text = try caseText(a, c);
             const reference = referenceLoad(a, text) catch {
                 // A text the frozen path rejects is rejected by the new one too.
-                if (loader.parseGrammar(text, a)) |_| return error.NewPathLoadsRejectedText else |_| return;
+                if (parseGrammar(text, a)) |_| return error.NewPathLoadsRejectedText else |_| return;
             };
-            const loaded = try loader.parseGrammar(text, a);
+            const loaded = try parseGrammar(text, a);
             if (!types.deepEql([]const token_vocab.Kind, loaded.tokens.kinds, reference.vocab.kinds)) {
                 std.debug.print("DIFF vocab ({d} vs {d}) overlay:\n{s}\nnew:", .{ loaded.tokens.kinds.len, reference.vocab.kinds.len, try renderOverlay(a, c.overlay) });
                 for (loaded.tokens.kinds) |k| std.debug.print(" {s}", .{k.name});

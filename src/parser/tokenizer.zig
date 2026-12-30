@@ -259,17 +259,3 @@ pub const Scanner = struct {
         return self.tokens.toOwnedSlice(self.allocator);
     }
 };
-
-/// Independent ground truth for a token position: a plain loop over
-/// `source[0..start]`, not the tracker. 1-based line, 0-based column.
-pub fn expectedPos(source: []const u8, start: usize) struct { line: usize, col: usize } {
-    var line: usize = 1;
-    var line_start: usize = 0;
-    for (source[0..start], 0..) |b, k| {
-        if (b == '\n') {
-            line += 1;
-            line_start = k + 1;
-        }
-    }
-    return .{ .line = line, .col = start - line_start };
-}

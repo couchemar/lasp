@@ -1,6 +1,7 @@
 const grammar_set = @import("grammar_set.zig");
 const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
+const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const regions_cmd = @import("regions_cmd.zig");
 const shape = @import("../evidence/shape.zig");
 const std = @import("std");
@@ -57,10 +58,10 @@ test "buildCandidates: alias classes, duplicate patterns and the prose role" {
     defer arena.deinit();
     const a = arena.allocator();
     const grammars = [_]loader.Grammar{
-        try loader.parseGrammar(base_toml, a),
-        try loader.parseGrammar(alias_toml, a),
-        try loader.parseGrammar(prose_toml, a),
-        try loader.parseGrammar(solo_toml, a),
+        try parseGrammar(base_toml, a),
+        try parseGrammar(alias_toml, a),
+        try parseGrammar(prose_toml, a),
+        try parseGrammar(solo_toml, a),
     };
     const set = try regions_cmd.buildCandidates(a, &grammars);
     try testing.expectEqual(@as(usize, 2), set.candidates.len);
@@ -326,8 +327,8 @@ test "property: the equivalence view equals the old samePattern" {
             };
             const ta = try grammar_model.renderGrammar(a, c.a);
             const tb = try grammar_model.renderGrammar(a, b_model);
-            const pa = (try loader.parseGrammar(ta, a)).patterns[0];
-            const pb = (try loader.parseGrammar(tb, a)).patterns[0];
+            const pa = (try parseGrammar(ta, a)).patterns[0];
+            const pb = (try parseGrammar(tb, a)).patterns[0];
             const got = regions_cmd.samePattern(pa, pb);
             const want = reference.samePattern(pa, pb);
             try testing.expectEqual(want, got);
@@ -434,8 +435,8 @@ test "property: labels never split a class, structure always does" {
             const before = try grammar_model.renderGrammar(a, c.grammar);
             const after = try grammar_model.renderGrammar(a, changed);
             try testing.expect(!std.mem.eql(u8, before, after));
-            const g1 = try loader.parseGrammar(before, a);
-            const g2 = try loader.parseGrammar(after, a);
+            const g1 = try parseGrammar(before, a);
+            const g2 = try parseGrammar(after, a);
             // The model view is unequal in every case.
             try testing.expect(!grammar_types.deepEql(loader.Grammar, g1, g2));
             const equivalent = grammar_types.deepEqlIn(.equivalence, loader.Pattern, g1.patterns[0], g2.patterns[0]);

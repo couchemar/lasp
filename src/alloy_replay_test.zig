@@ -24,6 +24,7 @@ const engine = @import("parser/engine.zig");
 const events = @import("parser/events.zig");
 const hints = @import("regions/hints.zig");
 const loader = @import("grammar/loader.zig");
+const parseGrammar = @import("grammar/loader_test_helpers.zig").parseGrammar;
 const regions_cmd = @import("cli/regions_cmd.zig");
 const scan_index = @import("parser/scan_index.zig");
 const schema = @import("grammar_schema");
@@ -465,7 +466,7 @@ fn replayCandidates(arena: std.mem.Allocator, inst: alloy.Instance) !void {
         // with a shape no other pattern has opens its own class and changes no
         // Candidate, and the class law below reads only the instance's Pattern atoms.
         if (count == 0) try toml.print(arena, "[[patterns]]\ntype = \"filler\"\nsequence = [\"only_{s}\", \"(\"]\n", .{try sanitized(arena, g)});
-        grammars[gi] = loader.parseGrammar(toml.items, arena) catch |err| {
+        grammars[gi] = parseGrammar(toml.items, arena) catch |err| {
             std.debug.print("{s}: grammar {s} as TOML:\n{s}\n", .{ @errorName(err), g, toml.items });
             return err;
         };
@@ -2171,7 +2172,7 @@ fn replayPairingScope(a: std.mem.Allocator, inst: alloy.Instance, name: []const 
         \\type = "tok"
         \\sequence = ["$t:IDENTIFIER"]
     , .{ open_text, close_text });
-    const grammar = try loader.parseGrammar(grammar_text, a);
+    const grammar = try parseGrammar(grammar_text, a);
     const automaton = try compiler.compile(grammar.patterns, a);
     const toks = try tv.tokenize(source, &grammar.tokens, grammar.keyword_table, grammar.comments, a, null);
     const parsed = try engine.parse(.{ .automaton = automaton, .tokens = toks, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);

@@ -8,6 +8,7 @@
 const json_escape = @import("../output/json_escape.zig");
 const load_ctx = @import("load_ctx.zig");
 const loader = @import("loader.zig");
+const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const std = @import("std");
 const token_parts = @import("token_parts.zig");
 const token_vocab = @import("token_vocab.zig");
@@ -37,7 +38,7 @@ pub const PrintInput = struct {
 /// the `[keywords]` categories (file order) and declared `[tokens]` section
 /// re-read from the same bytes (test code only).
 pub fn inputFromSource(source: []const u8, allocator: std.mem.Allocator) !PrintInput {
-    const grammar = try loader.parseGrammar(source, allocator);
+    const grammar = try parseGrammar(source, allocator);
     var doc = try toml_access.parseDocument(allocator, source);
     defer doc.deinit();
     const root = toml_access.Node.wrap(doc.root);
