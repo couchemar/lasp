@@ -1,6 +1,7 @@
 const token_parts = @import("../grammar/token_parts.zig");
 const token_vocab = @import("../grammar/token_vocab.zig");
-const CharClass = token_parts.CharClass;
+const utf8 = @import("../utf8.zig");
+const CodePointSet = token_parts.CodePointSet;
 
 // --- Grammar-Projected Resemblance ---
 //
@@ -28,17 +29,32 @@ pub const ResemblanceHit = struct {
 ///   W_CONT × (fraction of the remaining characters in the continue set).
 /// - Full satisfaction (first in start, all rest in cont) → 1.0; no
 ///   membership → 0.0; monotonic in both components; always in [0, 1].
-pub fn membership(bytes: []const u8, start: CharClass, cont: CharClass) f32 {
-    if (bytes.len == 0) return 0.0;
-    const first_ok: f32 = if (start.contains(bytes[0])) 1.0 else 0.0;
-    if (bytes.len == 1) return first_ok;
+pub fn membership(text: []const u8, start: CodePointSet, cont: CodePointSet) f32 {
+    if (text.len == 0) return 0.0;
+    const first = step(start, text, 0);
+    const first_ok: f32 = if (first.member) 1.0 else 0.0;
+    if (first.len == text.len) return first_ok;
 
     var in_cont: usize = 0;
-    for (bytes[1..]) |c| {
-        if (cont.contains(c)) in_cont += 1;
+    var total: usize = 0;
+    var i: usize = first.len;
+    while (i < text.len) {
+        const s = step(cont, text, i);
+        if (s.member) in_cont += 1;
+        total += 1;
+        i += s.len;
     }
-    const cont_frac = @as(f32, @floatFromInt(in_cont)) / @as(f32, @floatFromInt(bytes.len - 1));
+    const cont_frac = @as(f32, @floatFromInt(in_cont)) / @as(f32, @floatFromInt(total));
     return W_START * first_ok + W_CONT * cont_frac;
+}
+
+/// One character of `text` at `i` (a code point, or one maximal ill-formed
+/// subsequence) and whether the set holds it; an ill-formed sequence is never a member.
+fn step(set: CodePointSet, text: []const u8, i: usize) struct { len: usize, member: bool } {
+    const seq = utf8.next(text, i);
+    if (!seq.well_formed) return .{ .len = seq.len, .member = false };
+    const d = utf8.decode(text, i) orelse return .{ .len = seq.len, .member = false };
+    return .{ .len = seq.len, .member = set.contains(d.cp) };
 }
 
 /// Computes the Resemblance_Vector over the vocabulary's declared

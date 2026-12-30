@@ -38,7 +38,7 @@ fn pattern(sequence: []const Element) loader.Pattern {
 
 const test_kinds = [_]token_vocab.Kind{
     .{ .name = "span", .class = .string, .class_declared = false, .origin = .declared, .part = .{ .text = "'" }, .node = .{ .lit = "'" }, .program = .{ .insts = &.{}, .sets = &.{} } },
-    .{ .name = "run", .class = .identifier, .class_declared = false, .origin = .declared, .part = .{ .one_of = .{} }, .node = .{ .set = .{} }, .program = .{ .insts = &.{}, .sets = &.{} } },
+    .{ .name = "run", .class = .identifier, .class_declared = false, .origin = .declared, .part = .{ .one_of = .{} }, .node = .{ .class = .{} }, .program = .{ .insts = &.{}, .sets = &.{} } },
 };
 
 fn testVocab() token_vocab.Vocabulary {

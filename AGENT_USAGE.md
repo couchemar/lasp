@@ -8,6 +8,12 @@ LASP is a language-agnostic structural parser. Given source code and a TOML gram
 
 The LASP binary is located at `.bin/lasp`. It is a standalone CLI tool with no runtime dependencies.
 
+## Text model
+
+Text is UTF-8: source, grammar strings, selectors, templates and every output framing. A char set is a set of code points, resemblance counts code points, and input no kind claims advances one code point. Offsets and `col` are byte addresses into the source, not text positions. JSON output is always valid UTF-8 (ill-formed bytes become `\ufffd`; `start`/`end` still address the original bytes).
+
+ASCII is an explicit downgrade, used only for these vocabularies: grammar DSL syntax characters, selector operators and template braces, the `c_family` Preset's `ident_first`, `ident_rest` and `digits` sets, inline whitespace (space and tab) and the LF line end, the ASCII case fold of `type` (`--node` and `[type=...]`), numerals, and flag and command names. The enum-valued grammar keys (`role`, `position`, `nest`, the `embed` source, `extends` and class names) must be ASCII; any other value is a `NotAscii` load error naming the first non-ASCII byte. Caps (prefixes, delimiters, names) count bytes. The decision is recorded in `docs/decisions/0006-text-is-utf8.md`.
+
 ## Commands
 
 ### Raw token output (no grammar)
@@ -53,16 +59,16 @@ visible:
   grammar declares one). `--jsonl` writes one token object per line, with `file`,
   `grammar` and `language` leading for several grammars.
 - **Filter**: `--node <kind>` keeps the tokens whose type equals `<kind>`,
-  case-insensitively, as it filters events. With `--tokens` it filters with or without a
+  ASCII case-insensitively, as it filters events. With `--tokens` it filters with or without a
   grammar (without one, on the default-profile names such as `comment` or `identifier`);
   plain `parse` without `--tokens` and without a grammar still ignores `--node`.
 - **Text**: `--token-text` (with `--tokens`) adds `"text"` to each token record, after
   `"col"`: the token's source bytes `source[start..end]` (the whole token, including a
   multi-line comment's line breaks). The value is escaped with the same JSON string escape
   as other strings: `"` and `\` are escaped, control bytes below 0x20 are escaped (`\b`,
-  `\t`, `\n`, `\f`, `\r`, others as `\u00xx`), and DEL and bytes of 0x80 and above are
-  passed through unchanged. Output for a non-UTF-8 source may therefore itself not be
-  valid UTF-8; decode with replacement when reading it as text.
+  `\t`, `\n`, `\f`, `\r`, others as `\u00xx`), and DEL and well-formed UTF-8 bytes of 0x80
+  and above pass through unchanged. Each maximal ill-formed UTF-8 subsequence is replaced by
+  the JSON escape `\ufffd`, so the JSON output is always valid UTF-8.
 - **Conflicts**: `--tokens` with `--names-only`, `--field`, `--format`, `--alternatives`,
   `--resemble` or `--provenance` is a usage error naming both flags; on `parse-dir` it is
   `error: --tokens is only supported on parse`; `query` and `enclosing` reject it as an
@@ -96,7 +102,7 @@ Arguments and flags of `parse` (generated from the command table; `zig build doc
 | `<file\|->` | Source file path, or '-' to read from standard input |
 | `-g, --grammar <path>` | Grammar TOML file; without a grammar, raw tokens are printed |
 | `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
-| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `-n, --node <type>` | Emit only events of this type (ASCII case-insensitive) (needs a grammar) |
 | `--names-only` | Print the first capture of each event, one per line (needs a grammar) |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
 | `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
@@ -125,7 +131,7 @@ Several grammars may share one association (`name = "python"` in both
 independent candidate. The `language` field appears directly after `grammar` in
 multi-grammar records and their `--jsonl` lines, only when the grammar declares
 a name, and `{language}` is the matching line-output placeholder (`language`
-is a reserved field name, so no capture uses it). An empty or whitespace-only `name` is a grammar load
+is a reserved field name, so no capture uses it). An empty or ASCII-whitespace-only `name` is a grammar load
 error. `--field language` and `{language}` also work with a single `-g`
 grammar, although single-grammar JSON carries no `language` field; for a
 grammar without a name, `{language}` renders empty and `--field language`
@@ -208,7 +214,7 @@ Arguments and flags of `parse-dir` (generated from the command table; `zig build
 |---|---|
 | `<dir>` | Directory to parse |
 | `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
-| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `-n, --node <type>` | Emit only events of this type (ASCII case-insensitive) (needs a grammar) |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
 | `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
 | `--format <template>` | Print one line per event from a template (e.g. {line} {name}) (needs a grammar) |
@@ -270,7 +276,7 @@ Emit only structural events matching a specific type name:
 .bin/lasp parse file.zig -g examples/grammars/zig.toml -n call
 ```
 
-The comparison is case-insensitive. When the filter matches zero events, the output is a valid JSON object with an empty events array. When no grammar is specified, `--node` has no effect and is a usage error (`error: --node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars`, exit 1; on stdin, which never reads the default directory, the fix is `-g/--grammar, --grammar-dir, or --tokens`); with `--tokens` it filters the token stream. A matching default grammar from `.lasp/grammars` counts as a grammar.
+The comparison is ASCII case-insensitive. When the filter matches zero events, the output is a valid JSON object with an empty events array. When no grammar is specified, `--node` has no effect and is a usage error (`error: --node has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, --tokens, or add grammars to .lasp/grammars`, exit 1; on stdin, which never reads the default directory, the fix is `-g/--grammar, --grammar-dir, or --tokens`); with `--tokens` it filters the token stream. A matching default grammar from `.lasp/grammars` counts as a grammar.
 
 ### Alternatives output (`--alternatives`)
 
@@ -320,7 +326,7 @@ subtract
 multiply
 ```
 
-Events with no captures are skipped. `--names-only` prints the raw capture bytes, not escaped, so a capture that spans lines prints over several lines; use `--field` for escaped one-line values. When no grammar is specified, `--names-only` is a usage error (`error: --names-only has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars`, exit 1, empty stdout); `--provenance` gives the same shape.
+Events with no captures are skipped. `--names-only` prints the raw capture bytes, not escaped, as text lines (not JSON), so a capture that spans lines prints over several lines; use `--field` for escaped one-line values. `--format` template literal text is likewise raw text, not JSON. When no grammar is specified, `--names-only` is a usage error (`error: --names-only has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars`, exit 1, empty stdout); `--provenance` gives the same shape.
 
 ### Field and template output (`--field`, `--format`)
 
@@ -430,7 +436,7 @@ Arguments and flags of `query` (generated from the command table; `zig build doc
 | `<file\|->` | Source file path, or '-' to read from standard input |
 | `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
 | `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
-| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `-n, --node <type>` | Emit only events of this type (ASCII case-insensitive) (needs a grammar) |
 | `--names-only` | Print the first capture of each event, one per line |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
 | `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
@@ -442,7 +448,7 @@ Arguments and flags of `query` (generated from the command table; `zig build doc
 
 | Selector | Meaning |
 |----------|---------|
-| `function` | Events with type "function" (case-insensitive) |
+| `function` | Events with type "function" (ASCII case-insensitive) |
 | `*` | All events (wildcard) |
 | `function[name="foo"]` | Functions where captured `name` equals "foo" |
 | `function[name!="print"]` | Functions where `name` is NOT "print" (or field absent) |
@@ -540,7 +546,7 @@ Arguments and flags of `enclosing` (generated from the command table; `zig build
 | `<line>` | 1-based line number |
 | `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
 | `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
-| `-n, --node <type>` | Consider only events of this type (case-insensitive) |
+| `-n, --node <type>` | Consider only events of this type (ASCII case-insensitive) |
 | `--all` | Print every containing event, outermost first |
 | `--names-only` | Print the first capture of each event, one per line |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
@@ -599,7 +605,7 @@ A corpus file's language is the `[language] name` shared by every grammar of the
 
 ### Measurement
 
-Every grammar that has a `name` runs on every labeled file, whatever its extensions. A corpus line is a line with at least one non-whitespace byte; only `\n` ends a line, and blank lines are not counted. For the pattern at index `p` of a grammar of language `L`:
+Every grammar that has a `name` runs on every labeled file, whatever its extensions. A corpus line is a line with at least one byte that is not ASCII whitespace; only LF ends a line, and blank lines are not counted. For the pattern at index `p` of a grammar of language `L`:
 
 - `n_fire_own`: distinct corpus lines of language `L` on which an event of `p` starts.
 - `n_fire_other`: the same count over lines of every other language.
@@ -1057,8 +1063,8 @@ block_open = "{-"         # Haskell block comments
 block_close = "-}"
 ```
 
-- `line`: up to 16 prefixes, each 1–8 chars; a line comment runs to end-of-line.
-- `block_open`/`block_close`: 1–8 chars, must be supplied together (one alone is an error); unclosed block comments extend to EOF.
+- `line`: up to 16 prefixes, each 1–8 bytes; a line comment runs to end-of-line.
+- `block_open`/`block_close`: 1–8 bytes, must be supplied together (one alone is an error); unclosed block comments extend to EOF.
 
 **Named comment kinds** (`[comments.kinds]`) map a kind name you choose to its line prefixes:
 
@@ -1072,7 +1078,7 @@ todo = ["// TODO"]
 ```
 
 - The longest matching prefix across `line`, every kind and `block_open` decides a comment's kind. Above, `////` is plain (longer than `///`), `// TODO` is `todo` (longer than `//`).
-- At most 8 kinds; each list follows the `line` rules (16 entries, 1–8 chars, empty entries skipped). A prefix may appear in one list only and must differ from `block_open` (`[comments] a prefix is listed twice, ...`). A kind name is 1–32 bytes and must not be `extends`, `remove`, `fragments`, a Class name or a `[tokens]` kind name.
+- At most 8 kinds; each list follows the `line` rules (16 entries, 1–8 bytes, empty entries skipped). A prefix may appear in one list only and must differ from `block_open` (`[comments] a prefix is listed twice, ...`). A kind name is 1–32 bytes and must not be `extends`, `remove`, `fragments`, a Class name or a `[tokens]` kind name.
 - `--tokens` prints a named-kind comment with its kind name. The engine still skips it while matching, unless a pattern names the kind: a bare `doc` element or a `$text:doc` capture (the comment's text, prefix included). Naming a kind makes its tokens visible to every pattern, so a doc line inside a pattern's span can then break the match (the same rule as `string`). A bare word equal to a kind name means the kind, not a keyword.
 - To attach a multi-line comment run to the construct below it, use a leading comment table instead (next sections).
 
@@ -1101,15 +1107,15 @@ quoted_atom = { match = ["'", { until = { close = "'", escape = "\\" } }] }
 arrow = { choice = ["->", "=>"] }
 ```
 
-Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-key table, with an optional `class = "..."` beside it. Parts: `text` (or a bare string), `one_of`, `zero_or_more`, `one_or_more` (char-set specs: literals and inclusive ASCII ranges `a-zA-Z0-9_`; `-` literal at the ends or as `\-`, `\\` a literal backslash, any other `\` use an error; byte-based, non-ASCII ranges rejected), `optional`, `choice`, `until` (`{ close = "...", escape = "\\" }`, escape optional; unclosed runs to EOF), and `fragment = "name"` resolved against `[tokens.fragments]` after merging. Full rules, limits (255 kinds/fragments/instructions, 64 char sets, depth 32) and class derivation are in `docs/grammar-dsl.md`.
+Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-key table, with an optional `class = "..."` beside it. Parts: `text` (or a bare string), `one_of`, `zero_or_more`, `one_or_more` (char-set specs: code-point literals and inclusive code-point ranges such as `a-zA-Z0-9_` and `α-ω`; `-` literal at the ends or as `\-`, `\\` a literal backslash, any other `\` use an error), `optional`, `choice`, `until` (`{ close = "...", escape = "\\" }`, escape optional and exactly one code point, which skips the code point after it; unclosed runs to EOF), and `fragment = "name"` resolved against `[tokens.fragments]` after merging. Full rules, limits (255 kinds/fragments/instructions, 64 char sets, depth 32) and class derivation are in `docs/grammar-dsl.md`.
 
-- **Matching is longest-match across kinds**; ties go to the earlier kind in vocabulary order (implicit keyword kind first, then new kinds in written order, then inherited Preset kinds in Preset order). A byte no kind claims advances one byte silently.
+- **Matching is longest-match across kinds**; ties go to the earlier kind in vocabulary order (implicit keyword kind first, then new kinds in written order, then inherited Preset kinds in Preset order). Input no kind claims advances one code point (or one maximal ill-formed subsequence) and yields no token.
 - **Classes**: explicit `class`, else a kind named like a class (`string`, `number`, ...) takes it, else a finite-literal kind is a `symbol`, else `identifier`. Bare `"string"` elements and `$x:STRING` captures match string-class tokens (span kinds included).
 - **`extends`**: one rule for `[tokens]` and `[brackets]`. With a Preset name, declared kinds are added in written order, a kind naming a Preset kind overrides it in place, and `remove = ["name", ...]` drops inherited kinds; without `extends` the section replaces the Preset and `remove` is an error. `extends`, `remove`, `fragments` are reserved and cannot be kind names. Three errors: `RemoveWithoutExtends` (`[tokens] remove: "<name>" needs extends: without extends the section has no base`), `UnknownRemovedName` (`[tokens] remove: no kind "<name>" to remove`), `DeclaredAndRemoved` (`[tokens] "<name>" is declared and listed in remove`).
 - **Fragments** (`[tokens.fragments]`): reusable parts, late-bound after the `extends` merge, so overriding a Preset fragment reaches the inherited kinds that use it. A fragment name must not collide with a kind, class or reserved name; cycles are load errors naming the chain (`a -> b -> a`); patterns cannot name fragments.
 - Patterns reference kinds by name: bare `ident`, exact-text `foo:ident`, or typed capture `$field:ident`.
 - The `[keywords]` section stays a keyword overlay over identifier-class kinds; a listed word no identifier-class kind can match (e.g. `-module`) forms the implicit keyword kind and tokenizes as one `keyword`.
-- Invalid declarations are grammar errors naming the TOML path of the offending part: unknown or ambiguous part keys, empty lists/texts/char sets, bad `until` close/escape, nullable matches, oversized or too-deep matches, unknown presets/kinds/fragments, fragment cycles and name conflicts, duplicate kinds. `InvalidCharSet` keeps its message: `[tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \- for a literal '-' and \\ for a literal '\' (other escapes are not allowed)`.
+- Invalid declarations are grammar errors naming the TOML path of the offending part: unknown or ambiguous part keys, empty lists/texts/char sets, bad `until` close/escape, nullable matches, oversized or too-deep matches, unknown presets/kinds/fragments, fragment cycles and name conflicts, duplicate kinds. `InvalidCharSet` keeps its message: `[tokens] invalid char set: ranges must run low-to-high by code point, use \- for a literal '-' and \\ for a literal '\' (other escapes are not allowed)`.
 - See `examples/grammars/erlang.toml` (extends), `examples/grammars/erlang_tokens.toml` and `examples/grammars/forth_tokens.toml` (replace).
 
 ### Sequence elements
@@ -1118,7 +1124,7 @@ Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-k
 |---------|---------|
 
 | `"fn"` | Exact keyword text (also matches identifiers with reduced confidence) |
-| `"("` | Exact punctuation character — operator, symbol, or delimiter (`+ - * / = < > ! & \| ^ % ~ ( ) { } [ ] , ; : . @ ?`) |
+| `"("` | A quoted literal that the grammar's own vocabulary tokenizes as exactly one operator, symbol or delimiter token, matched by exact text, any length (so `"->"` and `"→"`), any script |
 | `"identifier"` | Any identifier token |
 | `"$name:IDENTIFIER"` | Identifier, captured into `name` field |
 | `"$name:IDENTIFIER(sep=...)"` | **Removed** — parenthesized capture parameters are rejected (`ParenthesizedCaptureParam`); use `[[patterns.capture]]` tables |
@@ -1360,7 +1366,7 @@ Use it to disambiguate identical-sequence interpretations (e.g. a column-0 `func
 | `start` | int | Byte offset of match start |
 | `end` | int | Byte offset of match end |
 | `line` | int | 1-based line number |
-| `col` | int | 0-based column of first matched token |
+| `col` | int | 0-based byte column of the first matched token |
 | `confidence` | float | Match confidence 0.0–1.0 |
 | `partial` | bool? | `true` only on a proper-prefix event; omitted on full events |
 | `matched`, `total` | int? | Matched sequence-element count and pattern sequence length, only on partial events |
@@ -1570,7 +1576,7 @@ A `parse`, `query` or `enclosing` with no matches exits 0, unlike `grep`. Script
 | `[comments] line` not an array of strings | stderr message, exit 1 |
 | `[comments]` block delimiter with wrong type | stderr message, exit 1 |
 | `[comments]` only one of `block_open`/`block_close` | stderr message, exit 1 |
-| `[comments]` prefix or delimiter longer than 8 chars | stderr message, exit 1 |
+| `[comments]` prefix or delimiter longer than 8 bytes | stderr message, exit 1 |
 | `[comments]` more than 16 line prefixes | stderr message, exit 1 |
 | Deprecated `exclude`/`not_preceded_by` field | stderr message, exit 1 |
 | `--node` without value | stderr message, exit 1 |

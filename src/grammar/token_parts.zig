@@ -11,6 +11,7 @@ const rec = @import("../parser/recognizer.zig");
 const std = @import("std");
 const ta = @import("toml_access.zig");
 const types = @import("types.zig");
+const utf8 = @import("../utf8.zig");
 const LoadCtx = load_ctx.LoadCtx;
 
 pub const GrammarError = types.GrammarError;
@@ -24,15 +25,16 @@ pub const FRAGMENT_CAP: usize = 255;
 
 pub const Until = struct {
     close: []const u8,
-    escape: ?u8,
+    /// One code point; the scan skips the code point after it.
+    escape: ?u21,
 };
 
 /// What the grammar file says (references kept; the printer's input).
 pub const Part = union(enum) {
     text: []const u8,
-    one_of: CharClass,
-    zero_or_more: CharClass,
-    one_or_more: CharClass,
+    one_of: CodePointSet,
+    zero_or_more: CodePointSet,
+    one_or_more: CodePointSet,
     optional: []const Part,
     choice: []const []const Part,
     until: Until,
@@ -42,9 +44,9 @@ pub const Part = union(enum) {
 
 /// What the compiler and the analyses read (no references).
 pub const Node = union(enum) {
-    set: CharClass,
+    class: CodePointSet,
     lit: []const u8,
-    run: struct { set: CharClass, at_least_one: bool },
+    class_run: struct { set: CodePointSet, at_least_one: bool },
     until: Until,
     seq: []const Node,
     alt: []const Node,
@@ -56,9 +58,24 @@ pub const NamedPart = struct {
     part: Part,
 };
 
+pub const CpRange = struct { lo: u21, hi: u21 };
+
+/// A set of code points: one sorted list of merged scalar-value ranges.
+/// A byte class exists only after `lower`.
+pub const CodePointSet = struct {
+    ranges: []const CpRange = &.{},
+
+    pub fn contains(self: CodePointSet, cp: u21) bool {
+        for (self.ranges) |r| {
+            if (cp >= r.lo and cp <= r.hi) return true;
+        }
+        return false;
+    }
+};
+
 pub const SetItem = union(enum) {
-    literal: u8,
-    range: struct { lo: u8, hi: u8 },
+    literal: u21,
+    range: struct { lo: u21, hi: u21 },
 };
 
 /// Allocation-free iterator over the items of a char-set spec. The single
@@ -67,28 +84,27 @@ pub const SpecItems = struct {
     spec: []const u8,
     pos: usize = 0,
 
-    /// Resolves one atom: a raw byte, or `\-` / `\\`. The only place that reads `\`.
-    fn atom(self: *SpecItems) GrammarError!u8 {
-        const c = self.spec[self.pos];
-        if (c != '\\') {
-            self.pos += 1;
-            return c;
+    /// Resolves one atom: `\-` / `\\`, or one decoded UTF-8 code point.
+    fn atom(self: *SpecItems) GrammarError!u21 {
+        if (self.spec[self.pos] == '\\') {
+            if (self.pos + 1 >= self.spec.len) return error.InvalidCharSet;
+            const e = self.spec[self.pos + 1];
+            if (e != '-' and e != '\\') return error.InvalidCharSet;
+            self.pos += 2;
+            return e;
         }
-        if (self.pos + 1 >= self.spec.len) return error.InvalidCharSet;
-        const e = self.spec[self.pos + 1];
-        if (e != '-' and e != '\\') return error.InvalidCharSet;
-        self.pos += 2;
-        return e;
+        const seq = utf8.decode(self.spec, self.pos) orelse return error.InvalidCharSet;
+        self.pos += seq.len;
+        return seq.cp;
     }
 
     pub fn next(self: *SpecItems) GrammarError!?SetItem {
         if (self.pos >= self.spec.len) return null;
         const lo = try self.atom();
         // Range operator: an unescaped '-' with at least one more byte after it.
-        if (self.pos + 1 < self.spec.len and self.spec[self.pos] == '-') {
+        if (self.pos < self.spec.len and self.spec[self.pos] == '-' and self.pos + 1 < self.spec.len) {
             self.pos += 1;
             const hi = try self.atom();
-            if (lo >= 0x80 or hi >= 0x80) return error.InvalidCharSet;
             if (lo > hi) return error.InvalidCharSet;
             return .{ .range = .{ .lo = lo, .hi = hi } };
         }
@@ -96,20 +112,43 @@ pub const SpecItems = struct {
     }
 };
 
-/// Compiles a char-set spec into a CharClass bitset.
-pub fn compileCharSet(spec: []const u8) GrammarError!CharClass {
-    var cc = CharClass{};
+fn mergeRanges(a: std.mem.Allocator, items: []const CpRange) ![]const CpRange {
+    if (items.len == 0) return &.{};
+    const sorted = try a.dupe(CpRange, items);
+    std.mem.sort(CpRange, sorted, {}, struct {
+        fn lessThan(_: void, x: CpRange, y: CpRange) bool {
+            return x.lo < y.lo or (x.lo == y.lo and x.hi < y.hi);
+        }
+    }.lessThan);
+    var out: std.ArrayList(CpRange) = .empty;
+    errdefer out.deinit(a);
+    for (sorted) |r| {
+        if (out.items.len > 0) {
+            const last = &out.items[out.items.len - 1];
+            const last_end: u32 = @as(u32, last.hi) + 1;
+            if (@as(u32, r.lo) <= last_end) {
+                if (r.hi > last.hi) last.hi = r.hi;
+                continue;
+            }
+        }
+        try out.append(a, r);
+    }
+    return out.toOwnedSlice(a);
+}
+
+/// Compiles a char-set spec into a code-point set: a fold over `SpecItems`
+/// into sorted, merged ranges.
+pub fn compileCharSet(a: std.mem.Allocator, spec: []const u8) GrammarError!CodePointSet {
+    var ranges: std.ArrayList(CpRange) = .empty;
+    defer ranges.deinit(a);
     var it = SpecItems{ .spec = spec };
     while (try it.next()) |item| {
         switch (item) {
-            .literal => |b| cc.set(b),
-            .range => |r| {
-                var ch: u16 = r.lo;
-                while (ch <= r.hi) : (ch += 1) cc.set(@intCast(ch));
-            },
+            .literal => |cp| try ranges.append(a, .{ .lo = cp, .hi = cp }),
+            .range => |r| try ranges.append(a, .{ .lo = r.lo, .hi = r.hi }),
         }
     }
-    return cc;
+    return .{ .ranges = try mergeRanges(a, ranges.items) };
 }
 
 // ---- walker -----------------------------------------------------------------
@@ -217,7 +256,10 @@ fn walkTable(ctx: LoadCtx, node: ta.Node, path: []const u8, skip_class: bool, cl
     if (std.mem.eql(u8, e.key, "one_of") or std.mem.eql(u8, e.key, "zero_or_more") or std.mem.eql(u8, e.key, "one_or_more")) {
         const s = try stringOrFail(ctx.r, e.value, key_path);
         if (s.len == 0) return failAt(ctx.diag(), key_path, .string, error.EmptyCharSet);
-        const cc = compileCharSet(s) catch return failAt(ctx.diag(), key_path, .string, error.InvalidCharSet);
+        const cc = compileCharSet(ctx.allocator, s) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return failAt(ctx.diag(), key_path, .string, error.InvalidCharSet),
+        };
         if (std.mem.eql(u8, e.key, "one_of")) return .{ .one_of = cc };
         if (std.mem.eql(u8, e.key, "zero_or_more")) return .{ .zero_or_more = cc };
         return .{ .one_or_more = cc };
@@ -291,7 +333,7 @@ fn walkUntil(ctx: LoadCtx, node: ta.Node, path: []const u8) GrammarError!Part {
     if (node.tag() != .table) return failAt(ctx.diag(), path, .string, error.WrongValueType);
     var it = try ctx.r.tableEntries(node, .{ .name = "" });
     var close: ?[]const u8 = null;
-    var escape: ?u8 = null;
+    var escape: ?u21 = null;
     while (it.next()) |e| {
         if (std.mem.eql(u8, e.key, "close")) {
             const p = try joinPath(ctx.allocator, path, ".close");
@@ -301,8 +343,9 @@ fn walkUntil(ctx: LoadCtx, node: ta.Node, path: []const u8) GrammarError!Part {
         } else if (std.mem.eql(u8, e.key, "escape")) {
             const p = try joinPath(ctx.allocator, path, ".escape");
             const s = try stringOrFail(ctx.r, e.value, p);
-            if (s.len != 1) return failAt(ctx.diag(), p, .string, error.InvalidUntilEscape);
-            escape = s[0];
+            const one = if (s.len == 0) null else utf8.decode(s, 0);
+            if (one == null or one.?.len != s.len) return failAt(ctx.diag(), p, .string, error.InvalidUntilEscape);
+            escape = one.?.cp;
         } else {
             return failAt(ctx.diag(), try dotPath(ctx.allocator, path, e.key), .table, error.UnknownPartKey);
         }
@@ -467,9 +510,9 @@ const Resolver = struct {
         if (self.count > INST_CAP) return self.fail(path, error.TokenExpressionTooLarge);
         return switch (part) {
             .text => .{ .lit = part.text },
-            .one_of => .{ .set = part.one_of },
-            .zero_or_more => .{ .run = .{ .set = part.zero_or_more, .at_least_one = false } },
-            .one_or_more => .{ .run = .{ .set = part.one_or_more, .at_least_one = true } },
+            .one_of => .{ .class = part.one_of },
+            .zero_or_more => .{ .class_run = .{ .set = part.zero_or_more, .at_least_one = false } },
+            .one_or_more => .{ .class_run = .{ .set = part.one_or_more, .at_least_one = true } },
             .until => .{ .until = part.until },
             .seq => blk: {
                 const kids = try self.a.alloc(Node, part.seq.len);
@@ -514,6 +557,38 @@ pub fn resolvePart(a: std.mem.Allocator, frags: []const NamedPart, part: Part, d
     return r.expand(part, path, 0);
 }
 
+// ---- lowering ----------------------------------------------------------------
+
+/// A code-point set as byte patterns: `one_byte` holds every 1-byte
+/// sequence coalesced into one class (an ASCII-only set is exactly the old
+/// class), `seqs` the multi-byte sequences in range order.
+pub const Lowered = struct {
+    one_byte: CharClass,
+    has_one_byte: bool,
+    seqs: []const utf8.ByteSeq,
+};
+
+/// The one lowering of a code-point set to byte sequences. The caller frees `seqs`.
+pub fn lower(a: std.mem.Allocator, set: CodePointSet) GrammarError!Lowered {
+    var all: std.ArrayList(utf8.ByteSeq) = .empty;
+    defer all.deinit(a);
+    for (set.ranges) |r| try utf8.rangeSequences(r.lo, r.hi, &all, a);
+    var one: CharClass = .{};
+    var has_one = false;
+    var multi: std.ArrayList(utf8.ByteSeq) = .empty;
+    errdefer multi.deinit(a);
+    for (all.items) |bs| {
+        if (bs.len == 1) {
+            var b: u16 = bs.r[0].lo;
+            while (b <= bs.r[0].hi) : (b += 1) one.set(@intCast(b));
+            has_one = true;
+        } else {
+            try multi.append(a, bs);
+        }
+    }
+    return .{ .one_byte = one, .has_one_byte = has_one, .seqs = try multi.toOwnedSlice(a) };
+}
+
 // ---- compiler to Program -----------------------------------------------------
 
 const Compiler = struct {
@@ -547,27 +622,71 @@ const Compiler = struct {
         return @intCast(self.insts.items.len);
     }
 
+    fn byteClass(br: utf8.ByteRange) CharClass {
+        var cc = CharClass{};
+        var b: u16 = br.lo;
+        while (b <= br.hi) : (b += 1) cc.set(@intCast(b));
+        return cc;
+    }
+
+    /// Emits one alternative of a lowered class: the coalesced 1-byte class
+    /// (`seq == null`) or one multi-byte sequence of byte-class instructions.
+    fn emitAlternative(self: *Compiler, one_byte: CharClass, seq: ?utf8.ByteSeq) GrammarError!void {
+        const bs = seq orelse {
+            _ = try self.emit(.{ .set = try self.setIndex(one_byte) });
+            return;
+        };
+        for (bs.r[0..bs.len]) |br| {
+            _ = try self.emit(.{ .set = try self.setIndex(byteClass(br)) });
+        }
+    }
+
+    /// Emits the matcher of one code-point set: a single `set` instruction
+    /// when every member is one byte (the program of a byte-class set), else
+    /// an alternation of the 1-byte class and one sequence per multi-byte
+    /// range.
+    fn emitClass(self: *Compiler, set: CodePointSet) GrammarError!void {
+        const low = try lower(self.a, set);
+        defer self.a.free(low.seqs);
+        const has_one = low.has_one_byte;
+        const total = low.seqs.len + @intFromBool(has_one);
+        if (low.seqs.len == 0) return self.emitAlternative(low.one_byte, null);
+        var jmps: std.ArrayList(usize) = .empty;
+        defer jmps.deinit(self.a);
+        var k: usize = 0;
+        while (k < total) : (k += 1) {
+            const last = k + 1 == total;
+            const sp = if (last) 0 else try self.emit(.{ .split = .{ self.here() + 1, 0 } });
+            if (has_one and k == 0) {
+                try self.emitAlternative(low.one_byte, null);
+            } else {
+                try self.emitAlternative(low.one_byte, low.seqs[k - @intFromBool(has_one)]);
+            }
+            if (last) break;
+            try jmps.append(self.a, try self.emit(.{ .jmp = 0 }));
+            self.insts.items[sp].split[1] = self.here();
+        }
+        for (jmps.items) |j| self.insts.items[j].jmp = self.here();
+    }
+
     fn compileNode(self: *Compiler, node: *const Node, depth: usize) GrammarError!void {
         if (depth > DEPTH_CAP) return self.fail(error.TokenExpressionTooDeep);
         switch (node.*) {
-            .set => |cc| {
-                _ = try self.emit(.{ .set = try self.setIndex(cc) });
-            },
+            .class => |set| try self.emitClass(set),
             .lit => |s| {
                 for (s) |b| {
                     _ = try self.emit(.{ .set = try self.setIndex(CharClass.single(b)) });
                 }
             },
-            .run => |r| {
-                const idx = try self.setIndex(r.set);
+            .class_run => |r| {
                 if (r.at_least_one) {
                     const body = self.here();
-                    _ = try self.emit(.{ .set = idx });
+                    try self.emitClass(r.set);
                     const sp = try self.emit(.{ .split = .{ body, 0 } });
                     self.insts.items[sp].split[1] = self.here();
                 } else {
                     const sp = try self.emit(.{ .split = .{ self.here() + 1, 0 } });
-                    _ = try self.emit(.{ .set = idx });
+                    try self.emitClass(r.set);
                     _ = try self.emit(.{ .jmp = @intCast(sp) });
                     self.insts.items[sp].split[1] = self.here();
                 }
@@ -616,9 +735,9 @@ pub fn compile(a: std.mem.Allocator, node: Node, diag: *ta.Diagnostic, path: []c
 
 pub fn nullable(node: *const Node) bool {
     return switch (node.*) {
-        .set, .until => false,
+        .class, .until => false,
         .lit => |s| s.len == 0,
-        .run => |r| !r.at_least_one,
+        .class_run => |r| !r.at_least_one,
         .seq => |kids| blk: {
             for (kids) |kid| {
                 if (!nullable(&kid)) break :blk false;
@@ -637,8 +756,8 @@ pub fn nullable(node: *const Node) bool {
 
 pub fn finiteLiteral(node: *const Node) bool {
     return switch (node.*) {
-        .set, .lit => true,
-        .run, .until => false,
+        .class, .lit => true,
+        .class_run, .until => false,
         .opt => finiteLiteral(node.opt),
         .seq => |kids| blk: {
             for (kids) |kid| {
@@ -661,13 +780,39 @@ pub fn firstSet(node: *const Node) CharClass {
     return acc;
 }
 
+/// The first byte of the encoding of `cp`. Range ends of a set are scalar
+/// values or the surrogate-block edges, which share their lead byte (ED) with
+/// a scalar value, so a surrogate is encoded as U+D7FF.
+fn leadByte(cp: u21) u8 {
+    var enc: [4]u8 = undefined;
+    const scalar = if (cp >= 0xD800 and cp <= 0xDFFF) 0xD7FF else cp;
+    _ = utf8.encode(scalar, &enc);
+    return enc[0];
+}
+
+/// The exact first bytes of a code-point set: for each encoded-length
+/// segment a range touches, the lead bytes from its low to its high end
+/// (lead bytes are monotone in the code point, so none between is skipped).
+fn firstBytesInto(set: CodePointSet, acc: *CharClass) void {
+    const segments = [_]CpRange{ .{ .lo = 0, .hi = 0x7F }, .{ .lo = 0x80, .hi = 0x7FF }, .{ .lo = 0x800, .hi = 0xFFFF }, .{ .lo = 0x10000, .hi = 0x10FFFF } };
+    for (set.ranges) |r| {
+        segs: for (segments) |seg| {
+            const lo = @max(r.lo, seg.lo);
+            const hi = @min(r.hi, seg.hi);
+            if (lo > hi) continue :segs;
+            var b: u16 = leadByte(lo);
+            while (b <= leadByte(hi)) : (b += 1) acc.set(@intCast(b));
+        }
+    }
+}
+
 fn firstInto(node: *const Node, acc: *CharClass) void {
     switch (node.*) {
-        .set => |cc| unionInto(acc, cc),
         .lit => |s| {
             if (s.len > 0) acc.set(s[0]);
         },
-        .run => |r| unionInto(acc, r.set),
+        .class => |cps| firstBytesInto(cps, acc),
+        .class_run => |r| firstBytesInto(r.set, acc),
         .until => {
             for (0..256) |i| acc.bits[i] = true;
         },
@@ -684,30 +829,24 @@ fn firstInto(node: *const Node, acc: *CharClass) void {
     }
 }
 
-fn unionInto(acc: *CharClass, cc: CharClass) void {
-    for (0..256) |i| {
-        if (cc.bits[i]) acc.bits[i] = true;
-    }
-}
-
 pub const RunShape = struct {
-    start: CharClass,
-    cont: CharClass,
+    start: CodePointSet,
+    cont: CodePointSet,
 };
 
 /// The two resolved run shapes of the resemblance rule, read over
 /// the expanded `Node` so references are transparent.
 pub fn runShape(node: *const Node) ?RunShape {
     switch (node.*) {
-        .run => |r| {
+        .class_run => |r| {
             if (r.at_least_one) return .{ .start = r.set, .cont = r.set };
             return null;
         },
         .seq => |kids| {
             if (kids.len != 2) return null;
-            if (kids[0] != .set) return null;
-            if (kids[1] != .run) return null;
-            return .{ .start = kids[0].set, .cont = kids[1].run.set };
+            if (kids[0] == .class and kids[1] == .class_run)
+                return .{ .start = kids[0].class, .cont = kids[1].class_run.set };
+            return null;
         },
         else => return null,
     }

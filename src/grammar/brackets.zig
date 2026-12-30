@@ -18,10 +18,15 @@ pub const NestSpec = union(enum) {
 const max_pairs = 16;
 
 /// The one reading of a `nest` key: absent or `"none"`, `"all"`, or a non-empty array of names.
-pub fn readNest(ctx: LoadCtx, node: ta.Node, key: ta.Key) GrammarError!NestSpec {
-    const raw = (try ctx.r.optStringOrStrings(node, key, ctx.allocator)) orelse return .none;
+/// The string form is an ASCII vocabulary (`"none"`, `"all"`); pair names in
+/// the array form are names and may be any UTF-8 text.
+pub fn readNest(ctx: LoadCtx, node: ta.Node, comptime table: schema.Table) GrammarError!NestSpec {
+    const raw = (try ctx.r.optStringOrStrings(node, comptime LoadCtx.key(schema.get(table, "nest")), ctx.allocator)) orelse return .none;
     return switch (raw) {
-        .one => |s| if (std.mem.eql(u8, s, "all")) .all else if (std.mem.eql(u8, s, "none")) .none else error.InvalidNestKey,
+        .one => |s| blk: {
+            try ctx.requireAscii(table, "nest", s);
+            break :blk if (std.mem.eql(u8, s, "all")) .all else if (std.mem.eql(u8, s, "none")) .none else error.InvalidNestKey;
+        },
         .many => |names| if (names.len == 0) error.InvalidNestKey else .{ .names = names },
     };
 }
@@ -74,6 +79,7 @@ pub fn resolve(ctx: LoadCtx, root: ta.Node, bases: anytype) GrammarError![]const
     var extends_name: ?[]const u8 = null;
     if (brackets_node.has(extends_key.name)) {
         const name = try ctx.r.reqString(brackets_node, extends_key, error.WrongValueType);
+        try ta.requireAsciiValue(ctx.diag(), "[brackets] extends", name);
         if (presets.find(name) == null) {
             ctx.diag().setNote("[brackets]");
             ctx.diag().set(name, .table, 0, 0);

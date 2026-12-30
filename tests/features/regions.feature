@@ -461,3 +461,33 @@ Feature: regions discovery
     Then the exit code is 0
     And stdout contains "\"classes\":1"
     And stderr is empty
+  Scenario: region evidence weighs bytes, so a Cyrillic line weighs its UTF-8 length
+    Given a file "g/bash.toml" with:
+      """
+      [language]
+      name = "bash"
+      extensions = [".sh"]
+      [keywords]
+      command = ["echo"]
+      [[patterns]]
+      type = "command"
+      sequence = ["echo", "$arg:IDENTIFIER"]
+      """
+    And a file "a.sh" with:
+      """
+      echo hi
+      @@@@@@
+      """
+    And a file "b.sh" with:
+      """
+      echo hi
+      привет
+      """
+    When I run "regions a.sh --grammar-dir g --jsonl --evidence"
+    Then the exit code is 0
+    And stdout contains "\"outcome\":\"explained\",\"language\":\"bash\",\"candidates\":[{\"language\":\"bash\",\"coverage\":0.50,"
+    And stderr is empty
+    When I run "regions b.sh --grammar-dir g --jsonl --evidence"
+    Then the exit code is 0
+    And stdout contains "\"outcome\":\"explained\",\"language\":\"bash\",\"candidates\":[{\"language\":\"bash\",\"coverage\":0.33,"
+    And stderr is empty

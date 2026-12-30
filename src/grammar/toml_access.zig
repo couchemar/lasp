@@ -9,6 +9,7 @@
 const GrammarError = @import("types.zig").GrammarError;
 const std = @import("std");
 const toml = @import("toml");
+const utf8 = @import("../utf8.zig");
 
 pub const Expected = enum { string, string_array, integer, number, boolean, table, table_array, array };
 
@@ -50,6 +51,17 @@ pub const Diagnostic = struct {
         self.hi = hi;
     }
 };
+
+/// The ASCII downgrade at a grammar value: `value`, read at `display_path`,
+/// is from an ASCII vocabulary. A non-ASCII byte is `NotAscii` with the path,
+/// the value and the byte offset in the diagnostic.
+pub fn requireAsciiValue(diag: *Diagnostic, display_path: []const u8, value: []const u8) GrammarError!void {
+    utf8.requireAscii(value) catch {
+        diag.set(display_path, .string, @intCast(utf8.firstNonAscii(value).?), 0);
+        diag.setNote(value);
+        return error.NotAscii;
+    };
+}
 
 /// Describes one key: the TOML key to look up, the path shown in messages,
 /// and the error returned for a wrong tag or an out-of-range integer.

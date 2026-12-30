@@ -12,6 +12,7 @@ const std = @import("std");
 const token_parts = @import("token_parts.zig");
 const token_vocab = @import("token_vocab.zig");
 const toml_access = @import("toml_access.zig");
+const utf8 = @import("../utf8.zig");
 const LoadCtx = load_ctx.LoadCtx;
 
 const CharClass = token_parts.CharClass;
@@ -94,41 +95,29 @@ fn writeTomlEscaped(w: anytype, s: []const u8) !void {
 // ---- part printer -----------------------------------------------------------
 
 /// Worst case of `writeCharSetSpec`: two bytes per member, five per two-member range.
-const max_spec_len = 640;
+const max_spec_len = 4096;
 
 /// The exact inverse of `SpecItems`: writes the spec text of `cc` with the
 /// spec's own escapes, so `compileCharSet` of the text gives `cc` back.
-fn writeCharSetSpec(cc: CharClass, w: anytype) !void {
-    var b: usize = 0;
-    while (b < 256) {
-        if (!cc.contains(@intCast(b))) {
-            b += 1;
-            continue;
-        }
-        var run_end = b + 1;
-        while (run_end < 256 and cc.contains(@intCast(run_end))) run_end += 1;
-        if (b < 0x80 and run_end - b >= 2) {
-            const ascii_end = @min(run_end, 0x80);
-            try writeSpecAtom(@intCast(b), w);
-            if (ascii_end - b >= 2) {
-                try w.writeByte('-');
-                try writeSpecAtom(@intCast(ascii_end - 1), w);
-            }
-            b = ascii_end;
-        } else {
-            try writeSpecAtom(@intCast(b), w);
-            b += 1;
+fn writeCharSetSpec(set: token_parts.CodePointSet, w: anytype) !void {
+    for (set.ranges) |r| {
+        try writeSpecAtom(r.lo, w);
+        if (r.hi > r.lo) {
+            try w.writeByte('-');
+            try writeSpecAtom(r.hi, w);
         }
     }
 }
 
-fn writeSpecAtom(c: u8, w: anytype) !void {
-    if (c == '-' or c == '\\') try w.writeByte('\\');
-    try w.writeByte(c);
+fn writeSpecAtom(cp: u21, w: anytype) !void {
+    if (cp == '-' or cp == '\\') try w.writeByte('\\');
+    var buf: [4]u8 = undefined;
+    const n = utf8.encode(cp, &buf);
+    try w.writeAll(buf[0..n]);
 }
 
-/// Writes the char-set spec of `cc` as the body of a TOML basic string.
-fn writeSpecString(cc: CharClass, w: anytype) !void {
+/// Writes the char-set spec of `set` as the body of a TOML basic string.
+fn writeSpecString(cc: token_parts.CodePointSet, w: anytype) !void {
     var buf: [max_spec_len]u8 = undefined;
     var spec: std.Io.Writer = .fixed(&buf);
     try writeCharSetSpec(cc, &spec);
@@ -190,7 +179,9 @@ pub fn printPart(w: anytype, part: Part) error{ OutOfMemory, WriteFailed }!void 
                 try w.writeAll("{ close = ");
                 try printTomlString(w, u.close);
                 try w.writeAll(", escape = ");
-                try printTomlString(w, &.{esc});
+                var enc: [4]u8 = undefined;
+                const n = utf8.encode(esc, &enc);
+                try printTomlString(w, enc[0..n]);
                 try w.writeAll(" } }");
             } else {
                 try printTomlString(w, u.close);

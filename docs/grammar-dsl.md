@@ -5,7 +5,7 @@ Grammar files define the structural patterns LASP detects. They load at runtime:
 `AGENT_USAGE.md` ("Writing a Grammar") is the tracked authoring reference and covers the basics with examples: `[language]`, same-type unions, `position`, `[[patterns.constraints]]`, optional elements, `[weights]`, `[comments]`, `[tokens]`, the sequence-element table, `[[patterns.capture]]`, `[[patterns.extent]]` and `prior`. This file keeps the details it lacks.
 
 ## Language Section
-`name` is the optional **language association**: an opaque, non-empty string compared byte-for-byte (several grammars of one language share it; absence means an independent candidate; `""` is `EmptyLanguageName`). The grammar's identity is its file basename, emitted as `grammar`. `extensions` selects which files a grammar applies to in directory-driven modes (`parse-dir --grammar-dir` and the default `.lasp/grammars` search): the basename must end with the extension (`".erl"` matches `foo.erl` and `sub/bar.erl`; the dot-less form is the broader suffix). Absent or empty means the grammar matches no files in these modes. Each entry must be a non-empty string; anything else is `InvalidExtensionsList`.
+`name` is the optional **language association**: an opaque, non-empty string compared byte-for-byte, equal to code-point equality on valid UTF-8; emptiness is tested after trimming ASCII whitespace (several grammars of one language share it; absence means an independent candidate; `""` is `EmptyLanguageName`). The grammar's identity is its file basename, emitted as `grammar`. `extensions` selects which files a grammar applies to in directory-driven modes (`parse-dir --grammar-dir` and the default `.lasp/grammars` search): the basename must end with the extension (`".erl"` matches `foo.erl` and `sub/bar.erl`; the dot-less form is the broader suffix). Absent or empty means the grammar matches no files in these modes. Each entry must be a non-empty string; anything else is `InvalidExtensionsList`.
 
 ## Keywords and Patterns
 ```toml
@@ -143,17 +143,17 @@ Parts compose freely:
 | Part | Matches |
 |---|---|
 | `"literal"` or `{ text = "literal" }` | that exact byte string |
-| `{ one_of = "a-zA-Z_" }` | one byte from a char-set spec |
-| `{ zero_or_more = "a-z0-9_" }` | a run (possibly empty) of char-set bytes |
-| `{ one_or_more = "0-9" }` | a run (one or more) of char-set bytes |
+| `{ one_of = "a-zA-Z_" }` | one code point from a char-set spec |
+| `{ zero_or_more = "a-z0-9_" }` | a run (possibly empty) of char-set code points |
+| `{ one_or_more = "0-9" }` | a run (one or more) of char-set code points |
 | `{ optional = [part, ...] }` | the inner parts, or nothing |
 | `{ choice = [[part, ...], [part, ...]] }` | any one alternative (a bare part in the list is a one-part alternative) |
-| `{ until = { close = """, escape = "\\" } }` | bytes up to and including `close`, skipping a byte after `escape` (`escape` optional); an unclosed span runs to end of input |
+| `{ until = { close = """, escape = "\\" } }` | text up to and including `close`, skipping one code point after `escape` (`escape` optional); an unclosed span runs to end of input |
 | `{ fragment = "name" }` | the named fragment's parts, resolved after merging (below) |
 
-A plain string inside a part list is a `text` part. A part table has exactly one key (`AmbiguousPart`); unknown keys are `UnknownPartKey`; empty lists and empty `text`/`one_of` values are load errors. `until` needs a non-empty `close` and a one-byte `escape`.
+A plain string inside a part list is a `text` part. A part table has exactly one key (`AmbiguousPart`); unknown keys are `UnknownPartKey`; empty lists and empty `text`/`one_of` values are load errors. `until` needs a non-empty `close` and a one-code-point `escape`.
 
-**Matching is longest-match across kinds.** At each position every kind whose first byte dispatches there runs; the longest match wins and ties go to the earlier kind in vocabulary order. Vocabulary order is: the implicit keyword kind (below) when present, then newly declared kinds in written order, then inherited Preset kinds in Preset order with overrides substituted in place and removals dropped. A byte no kind claims advances one byte silently. Declaration order between kinds with disjoint first bytes therefore does not matter.
+**Matching is longest-match across kinds.** At each position every kind whose first byte dispatches there runs; the longest match wins and ties go to the earlier kind in vocabulary order. Vocabulary order is: the implicit keyword kind (below) when present, then newly declared kinds in written order, then inherited Preset kinds in Preset order with overrides substituted in place and removals dropped. Input no kind claims advances one code point (or one maximal ill-formed subsequence) and yields no token. Declaration order between kinds with disjoint first bytes therefore does not matter.
 
 ### Classes
 Every kind has a **class**: `identifier`, `keyword`, `symbol`, `string`, `number`, `operator` or `delimiter`. Derivation, when `class` is not written: a kind named like a class takes that class; otherwise a kind whose language is a finite set of literals (`text`, a choice of literals) is a `symbol`; everything else is an `identifier`. Classes drive pattern matching: bare `"string"` elements and `$x:STRING` captures match string-class tokens (span kinds included), `"number"` matches number-class tokens, and quoted punctuation literals match `operator`/`symbol`/`delimiter` tokens by text. Patterns otherwise reference kinds by name (`ident`, `word:ident`, `$name:ident`); matching compares vocabulary ids, so custom kinds stay distinct from built-ins.
@@ -170,11 +170,11 @@ Three errors: `RemoveWithoutExtends` (`<section> remove: "<name>" needs extends:
 
 ### Char-set specs
 The argument of `one_of`, `zero_or_more` and `one_or_more` is a char-set spec (one parser):
-- Ranges (`a-z`) are inclusive, ASCII-only, low-to-high.
-- `-` is literal as the first or last byte or when escaped as `\-`; elsewhere it is the range operator.
+- Ranges (`a-z`, `α-ω`) are inclusive, by code point, low-to-high; an endpoint is any scalar value.
+- `-` is literal as the first or last member or when escaped as `\-`; elsewhere it is the range operator.
 - `\\` is a literal backslash. Any other `\` use (a trailing lone `\`, or `\x`) is a grammar error.
-- Escaped bytes are valid range endpoints (`\--z` is `-..z`, `\\-a` is `\..a`).
-- Specs are byte-based. Non-ASCII bytes are accepted only as single literals (matched byte by byte); a range with a non-ASCII endpoint (`a-é`) is rejected. UTF-8 code-point ranges are tracked in `backlog.md`.
+- Escaped members are valid range endpoints (`\--z` is `-..z`, `\\-a` is `\..a`).
+- A member is one code point decoded from the spec's UTF-8; a token never ends inside a character.
 - In TOML basic strings, double the backslash: `one_of = "a-z\\-"` gives the set `a-z\-`.
 
 ### Limits
@@ -226,6 +226,8 @@ sq_span     = [ "'",  { until = { close = "'",  escape = "\\" } } ]
 
 The Preset is found by name in one registry (`src/grammar/presets.zig`): `extends` accepts exactly the names it holds, and `c_family` is the only one today.
 
+`ident_first`, `ident_rest` and `digits` are an explicit ASCII downgrade (there is no general-category data): a non-ASCII letter is unclaimed under the Preset, and a Unicode identifier needs a grammar fragment (`ident_first = { one_of = "a-zA-Z_α-ω" }`).
+
 ### Why the token vocabulary is data (design record)
 The vocabulary is a tree of parts in TOML so that a new token shape (`0x`, `16#`, `1_000`, `$x`) is a grammar edit, not a Zig change. Alternatives that were considered and rejected:
 - **Four fixed tables plus `base`, `separator`, `sigil` and `prefix` fields.** Each new shape would add another field, and each interaction (a sign with a base, a separator with an exponent) another special case.
@@ -234,7 +236,7 @@ The vocabulary is a tree of parts in TOML so that a new token shape (`0x`, `16#`
 - **Keywords as an overlay only, or an overlay on any kind.** Instead, a `[keywords]` word that no identifier-class kind can match completely becomes a literal alternative of an implicit `keyword` kind, so a word such as `-module` is written once and needs no kind of its own.
 - **A load-time bounded-lookahead check, or memoized failures.** Matching is set simulation with a documented quadratic worst case for a kind that scans a run and then requires a further byte. The shipped grammars are held to a linear counter test, and an adversarial test pins the worst case. The backlog keeps the load-time check (`UnboundedLookahead`) for the day a real grammar needs it.
 ## Resemblance (`--resemble`)
-Behavior and output are in `AGENT_USAGE.md`. Scoring runs over the resolved parts of **declared** kinds with a run shape - a start-set part followed by a `zero_or_more`/`one_or_more` continue-set part - whether the shape was written directly or reached through fragment references: membership = 0.5 x first-char start-set membership + 0.5 x fraction of remaining bytes in the continue set; the floor is 0.5; ties go to the earlier kind in vocabulary order. Inherited Preset kinds take no part, even when a fragment they use was overridden, so a grammar without `[tokens]` (or one that only extends) resembles nothing through inherited kinds.
+Behavior and output are in `AGENT_USAGE.md`. Scoring runs over the resolved parts of **declared** kinds with a run shape - a start-set part followed by a `zero_or_more`/`one_or_more` continue-set part - whether the shape was written directly or reached through fragment references: membership = 0.5 x first-code-point start-set membership + 0.5 x fraction of remaining code points in the continue set; the floor is 0.5; ties go to the earlier kind in vocabulary order. Inherited Preset kinds take no part, even when a fragment they use was overridden, so a grammar without `[tokens]` (or one that only extends) resembles nothing through inherited kinds.
 
 ## Identifier Captures and Exact Matching
 - `$name:IDENTIFIER` captures one identifier into field `name`.
@@ -249,7 +251,7 @@ sequence = ["Config:IDENTIFIER", ".", "$method:IDENTIFIER", "("]
 |----------------------|--------------------------------------------|
 | `identifier`         | Any identifier token                       |
 | `"keyword"`          | Exact keyword string (token kind: keyword) |
-| `"symbol"`           | Exact punctuation character: operator, symbol or delimiter |
+| `"symbol"`           | A quoted literal that the grammar's own vocabulary tokenizes as exactly one operator, symbol or delimiter token, matched by exact text, any length (so `"->"` and `"→"`), any script |
 | `"$name:IDENTIFIER"` | Identifier captured into field `name`      |
 | `"$n:NUMBER"`        | Number token captured into field `n`       |
 | `"$s:STRING"`        | String token captured into field `s` (source text, quotes included) |
@@ -261,7 +263,7 @@ sequence = ["Config:IDENTIFIER", ".", "$method:IDENTIFIER", "("]
 `block` and `line` are not sequence elements: written in a `sequence`, they are plain keyword literals like any other word (declare them in `[keywords]`). Block structure comes from `[[patterns.extent]]` and `[[patterns.count]]` tables.
 
 ## Authoring rules (present tense)
-- Operators are kinds like any other: a multi-character operator needs a kind that matches it (`operator = { choice = ["->", ...] }` or a `match` sequence); a `one_of` kind matches one byte per token. A quoted punctuation element matches `operator`, `symbol` and `delimiter` tokens by exact text, so sigil constructs anchor directly: `["&", "$callee:IDENTIFIER"]`, `["@", ...]`, `["?", ...]`.
+- Operators are kinds like any other: a multi-character operator needs a kind that matches it (`operator = { choice = ["->", ...] }` or a `match` sequence); a `one_of` kind matches one code point per token. A quoted punctuation element, multi-character or non-ASCII included, matches when the vocabulary tokenizes it as one `operator`, `symbol` or `delimiter` token, by exact text, so sigil constructs anchor directly: `["&", "$callee:IDENTIFIER"]`, `["@", ...]`, `["?", ...]`.
 - Kinds compete by match length, ties by vocabulary order: a kind written only with fragment references scores and matches exactly like its inlined spelling, and an extended grammar's new kinds precede inherited ones in ties. A pattern that captures a keyword-shaped token (`$name:word`) must come after the single-keyword patterns it would shadow.
 - Patterns with identical sequences coexist. The shared trie terminal keeps every colliding pattern's event in grammar order and each competes as a candidate. Route matches with `position` and `[[patterns.constraints]]`, for example `position = "start"` on `function` so column-0 `foo(` is a definition and indented `bar(` a `call`, or lower one with `prior`.
 - Captures are single-token unless a `[[patterns.capture]]` table is declared for the field (dotted paths such as `BeamApp.Processor.Manifest`, sigil suffixes such as `resolve_type!`).
@@ -280,12 +282,12 @@ Union semantics are an engine property; the engine hardcodes no `type` names. `-
 
 ## Example: a line-oriented DSL (`tests/features/gherkin.toml`)
 The grammar that parses the repository's `.feature` files. Points worth copying:
-- `:` needs its own kind (`punct = { choice = [{ one_of = ":" }] }`). With a custom `[tokens]` vocabulary, a byte no kind claims is skipped silently.
+- `:` needs its own kind (`punct = { choice = [{ one_of = ":" }] }`). With a custom `[tokens]` vocabulary, input no kind claims advances one code point (or one maximal ill-formed subsequence) and yields no token.
 - A `[tokens]` kind named like a Class (`string`, `number`, ...) takes that Class; name quoted kinds distinctly (the gherkin grammar calls its quoted kind `dq`).
 - Declare every pattern literal (including `Feature`, `Given`, `And`) in `[keywords]`. An undeclared literal becomes a relaxed match with a lower score, and a shorter form can then beat a longer one. A test asserts every step scores 1.00.
 - One pattern per step keyword, all sharing one `type`, so any keyword can lead any step form.
 - Comments: `[comments] line = ["#"]`.
-Load-time checks for the built-in kind name, the silently skipped byte and the undeclared keyword are not implemented; they are tracked in `backlog.md` (grammar diagnostics).
+Load-time checks for the built-in kind name, the silently skipped input and the undeclared keyword are not implemented; they are tracked in `backlog.md` (grammar diagnostics).
 
 ## Complexity
 

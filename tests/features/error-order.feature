@@ -13,13 +13,13 @@ Feature: Error order
     When I run "query function[ tests/fixtures/sample.zig -g tests/fixtures/grammars_err/bad_charset.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/bad_charset.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/bad_charset.toml\n"
   Scenario: query with a malformed default grammar and a missing source reports the grammar first
     Given the working directory "tests/fixtures/cwd/default_bad"
     When I run "query function missing.erl"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
   Scenario: query with no matching default grammar, a missing source and a bad selector requires -g first
     Given the working directory "tests/fixtures/cwd/default_nomatch"
     When I run "query function[ missing.erl"
@@ -60,7 +60,7 @@ Feature: Error order
     When I run "parse missing.erl"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
   Scenario: parse with several default matches and a missing source reports the source before the names-only fatal
     Given the working directory "tests/fixtures/cwd/default_multi"
     When I run "parse missing.erl --names-only"
@@ -72,7 +72,7 @@ Feature: Error order
     When I run "parse-dir nope"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
   Scenario: parse-dir with a missing target and a missing grammar directory reports the grammar directory first
     When I run "parse-dir nope --grammar-dir nope2"
     Then the exit code is 1

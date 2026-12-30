@@ -1,0 +1,13 @@
+kind defn_start class=symbol
+  0 set 0
+  1 accept
+  set[0] = 3a
+kind defn_end class=symbol
+  0 set 0
+  1 accept
+  set[0] = 3b
+kind word class=identifier
+  0 set 0
+  1 split 0 2
+  2 accept
+  set[0] = 21-7e

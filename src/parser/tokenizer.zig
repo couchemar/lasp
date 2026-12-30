@@ -1,5 +1,6 @@
 pub const CommentConfig = @import("../grammar/types.zig").CommentConfig;
 const std = @import("std");
+const utf8 = @import("../utf8.zig");
 
 pub const TokenKind = enum {
     identifier,
@@ -191,6 +192,12 @@ pub const Scanner = struct {
 
     pub fn done(self: *const Scanner) bool {
         return self.i >= self.source.len;
+    }
+
+    /// Advances over input no kind claimed: one code point, or one maximal
+    /// ill-formed subsequence. The one place unclaimed input is skipped.
+    pub fn skipUnclaimed(self: *Scanner) void {
+        self.i += utf8.next(self.source, self.i).len;
     }
 
     /// Stamps line/col from `start`, folds the token's bytes into the tracker

@@ -1,6 +1,7 @@
 const std = @import("std");
 const testing = std.testing;
 const events_mod = @import("../parser/events.zig");
+const json_escape = @import("../output/json_escape.zig");
 const lr = @import("line_render.zig");
 const minish = @import("minish");
 const qe = @import("../query/evaluator.zig");
@@ -421,14 +422,28 @@ test "property: placeholder renders the association" {
             };
             const tpl = try compileOk("{language}", a);
             const out = try renderAlloc(.{ .format = tpl }, event, env, a);
-            const want = if (name.len == 0) "\n" else try std.fmt.allocPrint(a, "{s}\n", .{name});
-            try testing.expectEqualStrings(want, out);
+            if (name.len == 0) {
+                try testing.expectEqualStrings("\n", out);
+            } else {
+                var aw: std.Io.Writer.Allocating = .init(a);
+                defer aw.deinit();
+                try json_escape.writeJsonEscaped(&aw.writer, name);
+                const escaped = try aw.toOwnedSlice();
+                defer a.free(escaped);
+                const want = try std.fmt.allocPrint(a, "{s}\n", .{escaped});
+                try testing.expectEqualStrings(want, out);
+            }
 
             const field = try renderAlloc(.{ .field = "language" }, event, env, a);
             if (name.len == 0) {
                 try testing.expectEqual(@as(usize, 0), field.len);
             } else {
-                try testing.expectEqualStrings(try std.fmt.allocPrint(a, "{s}\n", .{name}), field);
+                var aw: std.Io.Writer.Allocating = .init(a);
+                defer aw.deinit();
+                try json_escape.writeJsonEscaped(&aw.writer, name);
+                const escaped = try aw.toOwnedSlice();
+                defer a.free(escaped);
+                try testing.expectEqualStrings(try std.fmt.allocPrint(a, "{s}\n", .{escaped}), field);
             }
         }
     }.prop, .{ .num_runs = 100 });

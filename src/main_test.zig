@@ -1410,10 +1410,8 @@ const characterized_grammars = [_]CharacterizedGrammar{
     \\[tokens]
     \\fence = "```"
     \\brace = { choice = ["{", "}"] }
-    \\label = [{ one_of = "A-Z_a-z" }, { zero_or_more = "\\-0-9A-Z_a-z
-    ++ "\x80\xd0" ++
-        \\" }]
-        \\
+    \\label = [{ one_of = "A-Z_a-z" }, { zero_or_more = "\\-0-9A-Z_a-zЀ" }]
+    \\
     },
     .{ .path = "tests/fixtures/grammars/colliding_function_call.toml", .rendered =
     \\[language]
@@ -2655,7 +2653,7 @@ test "property: explicit and default selection agree when every grammar matches"
     }.prop, .{ .num_runs = 100 });
 }
 
-test "token-text-field: binary bytes in token text (0xFF raw, 0x01 escaped)" {
+test "token-text-field: invalid UTF-8 bytes in token text are replaced (0x01 escaped, 0xFF -> \\ufffd)" {
     const allocator = std.testing.allocator;
     var sb = try Sandbox.init(allocator);
     defer sb.deinit();
@@ -2668,5 +2666,6 @@ test "token-text-field: binary bytes in token text (0xFF raw, 0x01 escaped)" {
     defer allocator.free(r.stderr);
     try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r.term);
     try std.testing.expect(std.mem.indexOf(u8, r.stdout, "\\u0001") != null);
-    try std.testing.expect(std.mem.indexOf(u8, r.stdout, "\xff") != null);
+    try std.testing.expect(std.mem.indexOf(u8, r.stdout, "\\ufffd") != null);
+    try std.testing.expect(std.mem.indexOf(u8, r.stdout, "\xff") == null);
 }

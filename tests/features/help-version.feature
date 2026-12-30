@@ -83,7 +83,7 @@ Feature: help and usage output
       Flags:
         -g, --grammar <path>     Grammar TOML file; without a grammar, raw tokens are printed
             --grammar-dir <dir>  Grammar directory: every grammar runs on a file; on a directory, only those matching by extension
-        -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
+        -n, --node <type>        Emit only events of this type (ASCII case-insensitive) (needs a grammar)
             --names-only         Print the first capture of each event, one per line (needs a grammar)
             --jsonl              Emit NDJSON (one JSON value per line)
             --field <name>       Print one field value per event (e.g. --field callee) (needs a grammar)
@@ -178,7 +178,7 @@ Feature: help and usage output
       Flags:
         -g, --grammar <path>     Grammar TOML file; without a grammar, raw tokens are printed
             --grammar-dir <dir>  Grammar directory: every grammar runs on a file; on a directory, only those matching by extension
-        -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
+        -n, --node <type>        Emit only events of this type (ASCII case-insensitive) (needs a grammar)
             --names-only         Print the first capture of each event, one per line (needs a grammar)
             --jsonl              Emit NDJSON (one JSON value per line)
             --field <name>       Print one field value per event (e.g. --field callee) (needs a grammar)
@@ -307,12 +307,12 @@ Feature: help and usage output
   Scenario: parse-dir --help lists -n, --node
     When I run "parse-dir --help"
     Then the exit code is 0
-    And stdout contains "  -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)\n"
+    And stdout contains "  -n, --node <type>        Emit only events of this type (ASCII case-insensitive) (needs a grammar)\n"
     And stderr is empty
   Scenario: query --help lists -n, --node
     When I run "query --help"
     Then the exit code is 0
-    And stdout contains "  -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)\n"
+    And stdout contains "  -n, --node <type>        Emit only events of this type (ASCII case-insensitive) (needs a grammar)\n"
     And stderr is empty
   Scenario: parse-dir --help lists neither --names-only, --tokens nor -g
     When I run "parse-dir --help"
@@ -354,7 +354,7 @@ Feature: help and usage output
 
       Flags:
             --grammar-dir <dir>  Grammar directory: every grammar runs on a file; on a directory, only those matching by extension
-        -n, --node <type>        Emit only events of this type (case-insensitive) (needs a grammar)
+        -n, --node <type>        Emit only events of this type (ASCII case-insensitive) (needs a grammar)
             --jsonl              Emit NDJSON (one JSON value per line)
             --field <name>       Print one field value per event (e.g. --field callee) (needs a grammar)
             --format <template>  Print one line per event from a template (e.g. {line} {name}) (needs a grammar)

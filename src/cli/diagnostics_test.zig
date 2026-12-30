@@ -66,13 +66,13 @@ const msg_cases = [_]MsgCase{
     .{ .err = error.InvalidCommentLineType, .message = "[comments] line must be an array of strings" },
     .{ .err = error.InvalidCommentBlockType, .message = "[comments] block_open/block_close must be strings" },
     .{ .err = error.UnpairedBlockDelimiter, .message = "[comments] block_open and block_close must both be present or both absent" },
-    .{ .err = error.CommentPrefixTooLong, .message = "[comments] line prefix too long (max 8 characters)" },
+    .{ .err = error.CommentPrefixTooLong, .message = "[comments] line prefix too long (max 8 bytes)" },
     .{ .err = error.TooManyLinePrefixes, .message = "[comments] too many line prefixes (max 16)" },
-    .{ .err = error.BlockDelimiterTooLong, .message = "[comments] block delimiter too long (max 8 characters)" },
+    .{ .err = error.BlockDelimiterTooLong, .message = "[comments] block delimiter too long (max 8 bytes)" },
     .{ .err = error.InvalidTokenSection, .message = "[tokens] expected a part (string or one-key table) or a table with match = [...]" },
     .{ .err = error.DuplicateKindName, .message = "[tokens] duplicate kind name" },
     .{ .err = error.EmptyKindName, .message = "[tokens] kind name must not be empty" },
-    .{ .err = error.InvalidCharSet, .message = "[tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed)" },
+    .{ .err = error.InvalidCharSet, .message = "[tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed)" },
     .{ .err = error.RemovedRecognizer, .message = "[tokens] recognizer was removed; see AGENT_USAGE.md \"Tokens section\"" },
     .{ .err = error.UnknownPartKey, .message = "[tokens] unknown part key (parts: text, one_of, zero_or_more, one_or_more, optional, choice, until, fragment)" },
     .{ .err = error.AmbiguousPart, .message = "[tokens] a part has exactly one key" },
@@ -80,7 +80,7 @@ const msg_cases = [_]MsgCase{
     .{ .err = error.EmptyText, .message = "[tokens] text must not be empty" },
     .{ .err = error.EmptyCharSet, .message = "[tokens] empty character set" },
     .{ .err = error.EmptyUntilClose, .message = "[tokens] until needs a non-empty close" },
-    .{ .err = error.InvalidUntilEscape, .message = "[tokens] until escape must be exactly one byte" },
+    .{ .err = error.InvalidUntilEscape, .message = "[tokens] until escape must be exactly one character" },
     .{ .err = error.UnknownFragment, .message = "[tokens] unknown fragment" },
     .{ .err = error.FragmentCycle, .message = "[tokens] fragment cycle" },
     .{ .err = error.FragmentNameConflict, .message = "[tokens] fragment name conflict" },
@@ -141,7 +141,7 @@ const detail_cases = [_]DetailCase{
     .{ .err = error.EmptyText, .filled = "[tokens] text must not be empty at a.b.c", .empty = "[tokens] text must not be empty", .small = "[tokens] text must not be empty" },
     .{ .err = error.EmptyCharSet, .filled = "[tokens] empty character set at a.b.c", .empty = "[tokens] empty character set", .small = "[tokens] empty character set" },
     .{ .err = error.EmptyUntilClose, .filled = "[tokens] until needs a non-empty close at a.b.c", .empty = "[tokens] until needs a non-empty close", .small = "[tokens] until needs a non-empty close" },
-    .{ .err = error.InvalidUntilEscape, .filled = "[tokens] until escape must be exactly one byte at a.b.c", .empty = "[tokens] until escape must be exactly one byte", .small = "[tokens] until escape must be exactly one byte" },
+    .{ .err = error.InvalidUntilEscape, .filled = "[tokens] until escape must be exactly one character at a.b.c", .empty = "[tokens] until escape must be exactly one character", .small = "[tokens] until escape must be exactly one character" },
     .{ .err = error.UnknownFragment, .filled = "[tokens] unknown fragment \"n\" at a.b.c", .empty = "[tokens] unknown fragment \"\" at ", .small = "[tokens] unknown fragment" },
     .{ .err = error.FragmentCycle, .filled = "[tokens] fragment cycle: a.b.c", .empty = "[tokens] fragment cycle", .small = "[tokens] fragment cycle" },
     .{ .err = error.FragmentNameConflict, .filled = "[tokens] fragment name conflict at a.b.c, the name is also a n", .empty = "[tokens] fragment name conflict at , the name is also a ", .small = "[tokens] fragment name conflict" },
@@ -271,8 +271,8 @@ test "grammar messages: fill replaces each placeholder once, without rescanning"
     try testing.expect(diag_mod.fill(&small, "x={path}", &d) == null);
 }
 
-test "grammar messages: 83 rows, 25 detail forms, 58 path-less variants" {
-    try testing.expectEqual(@as(usize, 83), diag_mod.rows.len);
+test "grammar messages: 84 rows, 26 detail forms, 58 path-less variants" {
+    try testing.expectEqual(@as(usize, 84), diag_mod.rows.len);
     var details: usize = 0;
     for (diag_mod.rows) |row| {
         switch (row.detail) {
@@ -280,6 +280,6 @@ test "grammar messages: 83 rows, 25 detail forms, 58 path-less variants" {
             else => details += 1,
         }
     }
-    try testing.expectEqual(@as(usize, 25), details);
+    try testing.expectEqual(@as(usize, 26), details);
     try testing.expectEqual(@as(usize, 58), diag_mod.rows.len - details);
 }

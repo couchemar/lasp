@@ -1,0 +1,185 @@
+kind keyword class=keyword
+  0 split 1 9
+  1 set 0
+  2 set 1
+  3 set 2
+  4 set 3
+  5 set 4
+  6 set 5
+  7 set 6
+  8 jmp 112
+  9 split 10 18
+  10 set 0
+  11 set 6
+  12 set 7
+  13 set 8
+  14 set 2
+  15 set 9
+  16 set 10
+  17 jmp 112
+  18 split 19 32
+  19 set 0
+  20 set 6
+  21 set 7
+  22 set 8
+  23 set 2
+  24 set 9
+  25 set 10
+  26 set 11
+  27 set 10
+  28 set 12
+  29 set 8
+  30 set 6
+  31 jmp 112
+  32 split 33 39
+  33 set 0
+  34 set 13
+  35 set 8
+  36 set 6
+  37 set 14
+  38 jmp 112
+  39 split 40 46
+  40 set 0
+  41 set 10
+  42 set 12
+  43 set 8
+  44 set 6
+  45 jmp 112
+  46 split 47 55
+  47 set 0
+  48 set 9
+  49 set 6
+  50 set 14
+  51 set 2
+  52 set 9
+  53 set 3
+  54 jmp 112
+  55 split 56 67
+  56 set 0
+  57 set 15
+  58 set 6
+  59 set 16
+  60 set 17
+  61 set 18
+  62 set 19
+  63 set 2
+  64 set 4
+  65 set 9
+  66 jmp 112
+  67 split 68 77
+  68 set 0
+  69 set 19
+  70 set 20
+  71 set 14
+  72 set 5
+  73 set 4
+  74 set 3
+  75 set 6
+  76 jmp 112
+  77 split 78 91
+  78 set 0
+  79 set 19
+  80 set 20
+  81 set 14
+  82 set 5
+  83 set 4
+  84 set 3
+  85 set 6
+  86 set 11
+  87 set 5
+  88 set 19
+  89 set 15
+  90 jmp 112
+  91 split 92 100
+  92 set 0
+  93 set 3
+  94 set 6
+  95 set 21
+  96 set 19
+  97 set 20
+  98 set 6
+  99 jmp 112
+  100 set 0
+  101 set 19
+  102 set 22
+  103 set 20
+  104 set 2
+  105 set 9
+  106 set 6
+  107 set 11
+  108 set 7
+  109 set 9
+  110 set 6
+  111 set 21
+  112 accept
+  set[0] = 2d
+  set[1] = 6d
+  set[2] = 6f
+  set[3] = 64
+  set[4] = 75
+  set[5] = 6c
+  set[6] = 65
+  set[7] = 78
+  set[8] = 70
+  set[9] = 72
+  set[10] = 74
+  set[11] = 5f
+  set[12] = 79
+  set[13] = 73
+  set[14] = 63
+  set[15] = 62
+  set[16] = 68
+  set[17] = 61
+  set[18] = 76
+  set[19] = 69
+  set[20] = 6e
+  set[21] = 66
+  set[22] = 67
+kind quoted_atom class=identifier
+  0 set 0
+  1 until close=27 escape=5c
+  2 accept
+  set[0] = 27
+kind string class=string
+  0 set 0
+  1 until close=22 escape=5c
+  2 accept
+  set[0] = 22
+kind number class=number
+  0 set 0
+  1 split 0 2
+  2 split 3 6
+  3 set 1
+  4 set 0
+  5 split 4 6
+  6 split 7 12
+  7 set 2
+  8 split 9 10
+  9 set 3
+  10 set 0
+  11 split 10 12
+  12 accept
+  set[0] = 30-39
+  set[1] = 2e
+  set[2] = 45,65
+  set[3] = 2b,2d
+kind identifier class=identifier
+  0 set 0
+  1 split 2 4
+  2 set 1
+  3 jmp 1
+  4 accept
+  set[0] = 41-5a,5f,61-7a
+  set[1] = 30-39,41-5a,5f,61-7a
+kind operator class=operator
+  0 set 0
+  1 accept
+  set[0] = 21,25-26,2a-2b,2d,2f,3c-3e,5e,7c,7e
+kind delimiter class=delimiter
+  0 set 0
+  1 accept
+  set[0] = 28-29,5b,5d,7b,7d
+kind symbol class=symbol
+  0 set 0
+  1 accept
+  set[0] = 2c,2e,3a-3b,3f-40

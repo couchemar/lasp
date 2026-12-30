@@ -8,6 +8,7 @@ const scan_index = @import("scan_index.zig");
 const std = @import("std");
 const token_vocab = @import("../grammar/token_vocab.zig");
 const tokenizer = @import("tokenizer.zig");
+const utf8 = @import("../utf8.zig");
 
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
@@ -519,9 +520,18 @@ fn firstTokenWithStartGE(tokens: []const Token, from: usize, byte: usize) ?usize
     return null;
 }
 
-fn memberOf(c: u8, set: []const u8) bool {
-    for (set) |s| if (c == s) return true;
-    return false;
+/// The byte length of the code point at `source[at]` when it is one of the
+/// code points of `set` (the suffix text), else 0. An ill-formed sequence is
+/// never a member.
+fn suffixMemberLen(source: []const u8, at: usize, set: []const u8) usize {
+    const here = utf8.decode(source, at) orelse return 0;
+    var i: usize = 0;
+    while (i < set.len) {
+        const member = utf8.decode(set, i) orelse return 0;
+        if (member.cp == here.cp) return here.len;
+        i += member.len;
+    }
+    return 0;
 }
 
 // Greedy span scan for a parameterized capture ($name:IDENTIFIER(sep="...", suffix="...")).
@@ -555,9 +565,7 @@ pub fn spanScan(
     }
 
     if (suffix_set) |set| {
-        if (last_end < source.len and memberOf(source[last_end], set)) {
-            last_end += 1;
-        }
+        if (last_end < source.len) last_end += suffixMemberLen(source, last_end, set);
     }
 
     var next_index = cursor + 1;

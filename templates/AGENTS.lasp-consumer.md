@@ -96,7 +96,7 @@ lasp parse <file> --grammar .lasp/grammars/<lang>.toml   # long form
 
 ### Filters and output modes
 ```bash
-lasp parse <file> -g .lasp/grammars/<lang>.toml --node function   # only events of one type (case-insensitive)
+lasp parse <file> -g .lasp/grammars/<lang>.toml --node function   # only events of one type (ASCII case-insensitive)
 lasp parse <file> -g .lasp/grammars/<lang>.toml --names-only      # first capture value per event, one per line
 lasp parse <file> -g .lasp/grammars/<lang>.toml --alternatives    # each event gains an "alternatives" array of losing competitors (parse only)
 lasp parse <file> -g .lasp/grammars/<lang>.toml --resemble      # advisory grammar-projected resemblance candidates in alternatives (parse only)
@@ -116,7 +116,7 @@ Arguments and flags of `lasp parse` (generated from the command table):
 | `<file\|->` | Source file path, or '-' to read from standard input |
 | `-g, --grammar <path>` | Grammar TOML file; without a grammar, raw tokens are printed |
 | `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
-| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `-n, --node <type>` | Emit only events of this type (ASCII case-insensitive) (needs a grammar) |
 | `--names-only` | Print the first capture of each event, one per line (needs a grammar) |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
 | `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
@@ -167,7 +167,7 @@ Arguments and flags of `lasp query` (generated from the command table):
 | `<file\|->` | Source file path, or '-' to read from standard input |
 | `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
 | `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
-| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `-n, --node <type>` | Emit only events of this type (ASCII case-insensitive) (needs a grammar) |
 | `--names-only` | Print the first capture of each event, one per line |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
 | `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
@@ -177,14 +177,14 @@ Arguments and flags of `lasp query` (generated from the command table):
 
 | Selector | Meaning |
 |----------|---------|
-| `function` | Events of type "function" (case-insensitive) |
+| `function` | Events of type "function" (ASCII case-insensitive) |
 | `*` | All events (wildcard) |
 | `function[name="foo"]` | type is function and captured `name` equals `foo` |
 | `call[callee!="print"]` | `callee` is absent or not equal to `print` |
 | `*[confidence>0.7]` | confidence strictly above 0.7 |
 | `function[args>1]` | numeric condition on an integer count field (`[[patterns.count]]`) — unquoted number compares against the field; `=`/`!=` also work |
 | `call[confidence>=0.8]` | confidence at or above 0.8 (`>`, `<`, `<=` also work) |
-| `function[line>=10][line<=20]` | position fields `line`/`col`/`start`/`end` (1-based line, 0-based column, byte offsets); a grammar integer field or capture of the same name shadows them |
+| `function[line>=10][line<=20]` | position fields `line`/`col`/`start`/`end` (1-based line, 0-based byte column, byte offsets); a grammar integer field or capture of the same name shadows them |
 | `*[type="call"]` | `type` is a selector field, compared ASCII case-insensitively (`=`, `!=`, `~=`, `^=`, `$=`); a capture named `type` shadows it and compares case-sensitively |
 | `*[matched=3]` | `matched`/`total` are the partial-event sequence counts; absent on a full event, so this selects partials only |
 
@@ -203,7 +203,7 @@ Arguments and flags of `lasp enclosing` (generated from the command table):
 | `<line>` | 1-based line number |
 | `-g, --grammar <path>` | Grammar TOML file; --grammar-dir or a matching default grammar can replace it |
 | `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
-| `-n, --node <type>` | Consider only events of this type (case-insensitive) |
+| `-n, --node <type>` | Consider only events of this type (ASCII case-insensitive) |
 | `--all` | Print every containing event, outermost first |
 | `--names-only` | Print the first capture of each event, one per line |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
@@ -231,7 +231,7 @@ Arguments and flags of `lasp parse-dir` (generated from the command table):
 |---|---|
 | `<dir>` | Directory to parse |
 | `--grammar-dir <dir>` | Grammar directory: every grammar runs on a file; on a directory, only those matching by extension |
-| `-n, --node <type>` | Emit only events of this type (case-insensitive) (needs a grammar) |
+| `-n, --node <type>` | Emit only events of this type (ASCII case-insensitive) (needs a grammar) |
 | `--jsonl` | Emit NDJSON (one JSON value per line) |
 | `--field <name>` | Print one field value per event (e.g. --field callee) (needs a grammar) |
 | `--format <template>` | Print one line per event from a template (e.g. {line} {name}) (needs a grammar) |
@@ -343,7 +343,7 @@ Keys of `[blocks]`:
 | Element | Matches |
 |---------|---------|
 | `"fn"` | Exact keyword text (also matches identifiers with reduced confidence) |
-| `"("` | Exact punctuation — symbol, delimiter, or operator (`+ - * / = < > ! & \| ^ % ~`) by exact text. Single-character only: a multi-char literal like `"->"` compiles but never matches |
+| `"("` | A quoted literal that the grammar's own vocabulary tokenizes as exactly one operator, symbol or delimiter token, matched by exact text, any length (so `"->"` and `"→"`), any script |
 | `"-"` | Anchor sigil constructs on their leading operator — e.g. `["-", "module", "("]` for Erlang `-module(...)`, `["@", ...]` for Elixir attributes, `["&", ...]` for capture refs |
 | `"identifier"` | Any identifier token |
 | `"$name:IDENTIFIER"` | Identifier, captured into the `name` field (single token) |
@@ -412,9 +412,9 @@ sq_span     = [ "'",  { until = { close = "'",  escape = "\\" } } ]
 ```
 <!-- /generated:preset -->
 
-- Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-key table, with an optional `class = "..."` beside it. Parts: `text` (or a bare string), `one_of`, `zero_or_more`, `one_or_more` (char-set specs: literals and inclusive ASCII ranges `a-zA-Z0-9_`), `optional`, `choice`, `until` (`close`, optional one-byte `escape`; an unclosed run extends to EOF) and `fragment = "name"`.
-- Char-set specs: a `-` at the start or end of a spec, or written `\-`, is a literal; `\\` is a literal backslash; any other `\` use is an error. Specs are byte-based: a range with a non-ASCII endpoint (`a-é`) is rejected. In TOML, double the backslash: `one_of = "a-zA-Z0-9_\\-"`.
-- Matching is longest-match across kinds; ties go to the earlier kind in vocabulary order (new kinds in written order, then inherited Preset kinds). A byte no kind claims advances one byte silently.
+- Each kind is a part, a sequence (`{ match = [...] }` or a bare list), or a one-key table, with an optional `class = "..."` beside it. Parts: `text` (or a bare string), `one_of`, `zero_or_more`, `one_or_more` (char-set specs: code-point literals and inclusive code-point ranges such as `a-zA-Z0-9_` and `α-ω`), `optional`, `choice`, `until` (`close`, optional one-code-point `escape`; an unclosed run extends to EOF) and `fragment = "name"`.
+- Char-set specs: a `-` at the start or end of a spec, or written `\-`, is a literal; `\\` is a literal backslash; any other `\` use is an error. A member is one code point; ranges are by code point (`a-é`, `α-ω`). In TOML, double the backslash: `one_of = "a-zA-Z0-9_\\-"`.
+- Matching is longest-match across kinds; ties go to the earlier kind in vocabulary order (new kinds in written order, then inherited Preset kinds). Input no kind claims advances one code point (or one maximal ill-formed subsequence) and yields no token.
 - Classes: explicit `class`, else a kind named like a class (`string`, `number`, ...) takes it, else a finite-literal kind is a `symbol`, else `identifier`. Bare `"string"` elements and `$x:STRING` captures match string-class tokens.
 - `extends`: declared kinds are added; a kind named like a Preset kind overrides it in place; `remove = ["name", ...]` drops inherited kinds. `extends`, `remove` and `fragments` cannot be kind names.
 - Fragments (`[tokens.fragments]`) are reusable parts, late-bound after the `extends` merge. A fragment name must not collide with a kind, class or reserved name; cycles are load errors. Patterns cannot name fragments.
@@ -589,7 +589,7 @@ prior = 0.8
 
 ## Output fields
 
-**Token events (no grammar):** `type` (identifier, keyword, symbol, string, number, operator, newline, indent, comment, delimiter), `start`, `end` (byte offsets), `line` (1-based), `col` (0-based).
+**Token events (no grammar):** `type` (identifier, keyword, symbol, string, number, operator, newline, indent, comment, delimiter), `start`, `end` (byte offsets), `line` (1-based), `col` (0-based byte column).
 
 **Structural events (with grammar):** `type`, `start`, `end`, `line`, `col`, `confidence` (0.0–1.0), optional `block_start`, captured fields such as `name` / `callee`, and integer count fields (bare JSON numbers) from `[[patterns.count]]` tables.
 

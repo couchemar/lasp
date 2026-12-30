@@ -119,10 +119,6 @@ Each entry has a longer write-up with a self-contained reproduction in `docs/bac
 - Type: wrong-token (pattern semantics)
 - Command: `["symbol", "$name:IDENTIFIER"]` with `symbol` in `[keywords]`; `printf 'symbol un\nx : Type\n' | lasp parse - -g g.toml --jsonl`
 - Details: the event matches `: Type` (any symbol token) and not `symbol un`; `"symbol:KEYWORD"` fails with `invalid kind name, expected IDENTIFIER, NUMBER, or STRING`. Expected: a quoted-literal escape or a `:KEYWORD` form.
-### Non-ASCII bytes vanish from `--tokens`, columns are in bytes
-- Type: wrong-token
-- Command: `printf 'idb = \xce\xbb x. x\nA \xe2\x86\x92 B\n' | lasp parse - --tokens --token-text --jsonl`
-- Details: `λ` and `→` produce no token; `B` is at col 6, the fifth character. Expected: an `unknown` kind for unclaimed bytes (opt-in) and code-point ranges in char-sets.
 ### List captures keep only the first item
 - Type: missing-feature
 - Command: `printf 'provide { A, B, C }\n' | lasp parse - -g g.toml --jsonl` (`["provide", "{", "$layer:IDENTIFIER"]`)
@@ -139,10 +135,6 @@ Each entry has a longer write-up with a self-contained reproduction in `docs/bac
 - Type: wrong-token
 - Command: `printf '#[derive(Debug)]\nfn f<'"'"'a>(x: &'"'"'a str) {}\n' | lasp parse - --tokens --token-text --jsonl`
 - Details: `#[derive(Debug)]` is a `comment`, `'a>(x: &'` is a `string`, and string parity flips for the rest of the file (27 % of functions hidden in one grammar). Expected: a `rust_family` preset or a note in the docs.
-### Invalid UTF-8 inside JSON strings
-- Type: wrong-token (output correctness)
-- Command: grammar with `one_of` listing U+2124 only and one `data $n:IDENTIFIER` pattern, `printf 'data \xe2\x84\x95\n' | lasp parse - -g g.toml --tokens --token-text --jsonl`
-- Details: one token has `"text"` of the two bytes `E2 84` (a three-byte character cut), so Python `json` raises `UnicodeDecodeError`. Expected: `writeJsonString` escapes or replaces invalid UTF-8.
 ### `--resemble` does not help find unknown constructs
 - Type: observation
 - Command: `lasp parse f.txt -g g.toml --resemble --jsonl` on a line no pattern matches

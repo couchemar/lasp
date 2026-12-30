@@ -3,6 +3,8 @@
 //! program with a set of live threads advanced one byte at a time and
 //! remembers the last position at which `accept` was live.
 
+const utf8 = @import("../utf8.zig");
+
 /// A 256-entry membership bitset (the same shape the tokenizer compiles
 /// char-set specs into).
 pub const CharClass = struct {
@@ -38,7 +40,8 @@ pub const SET_CAP: usize = 64;
 /// (or to end of input), scanning with a KMP prefix state (see `untilStep`).
 pub const UntilInst = struct {
     close: []const u8,
-    escape: ?u8,
+    /// One code point; the code point after it is skipped.
+    escape: ?u21,
 };
 
 pub const Inst = union(enum) {
@@ -68,21 +71,44 @@ pub const Stats = struct {
 
 const Thread = struct { pc: u16, aux: u32 };
 
-const escaped_bit: u32 = 1 << 31;
+/// `aux` of a thread at an `until`: the KMP prefix length of `close` in the
+/// low bits, the matched bytes of the escape's encoding, and the bytes still
+/// to skip after a complete escape (the code point that follows it).
+const kmp_mask: u32 = 0x00FF_FFFF;
+const esc_shift = 24;
+const skip_shift = 28;
 
 const UntilStep = union(enum) { stay: u32, exit };
 
-/// One byte of an `until` scan: `aux` packs the KMP prefix length in
-/// the low bits and the escaped flag in the top bit. An escaped byte resets
-/// the prefix: the scan starts over after the skipped byte.
-fn untilStep(u: UntilInst, aux: u32, byte: u8) UntilStep {
+/// One byte of an `until` scan at `source[pos]`. After a complete escape the
+/// scan skips one code point (`utf8.next`) and starts the close prefix over.
+fn untilStep(u: UntilInst, aux: u32, source: []const u8, pos: usize) UntilStep {
     if (u.close.len == 0) return .exit;
-    if ((aux & escaped_bit) != 0) return .{ .stay = 0 };
+    const byte = source[pos];
+    const skip = aux >> skip_shift;
+    if (skip != 0) return .{ .stay = (skip - 1) << skip_shift };
+    var esc_done: u32 = 0;
     if (u.escape) |esc| {
-        if (byte == esc) return .{ .stay = escaped_bit };
+        var enc: [4]u8 = undefined;
+        const n = utf8.encode(esc, &enc);
+        const got = (aux >> esc_shift) & 0x7;
+        const next_got: u32 = if (byte == enc[got]) got + 1 else @intFromBool(byte == enc[0]);
+        if (next_got == n) {
+            const follow: u32 = if (pos + 1 < source.len) utf8.next(source, pos + 1).len else 0;
+            return .{ .stay = follow << skip_shift };
+        }
+        esc_done = next_got << esc_shift;
     }
-    const kmp: usize = @intCast(aux & ~escaped_bit);
-    const close = u.close;
+    return switch (closeStep(u.close, aux & kmp_mask, byte)) {
+        .exit => .exit,
+        .stay => |kmp| .{ .stay = kmp | esc_done },
+    };
+}
+
+/// The KMP step of the close text: the new prefix length, or exit when
+/// `byte` completes `close`.
+fn closeStep(close: []const u8, kmp_aux: u32, byte: u8) UntilStep {
+    const kmp: usize = @intCast(kmp_aux);
     if (kmp + 1 == close.len and byte == close[kmp]) return .exit;
     var cand: usize = @min(close.len - 1, kmp + 1);
     while (cand > 0) : (cand -= 1) {
@@ -216,7 +242,7 @@ pub fn match(comptime count: bool, prog: Program, source: []const u8, at: usize,
                 .set => |idx| {
                     if (prog.sets[idx].contains(byte)) sim.addThread(&nlist, &nn, th.pc + 1, 0);
                 },
-                .until => |u| switch (untilStep(u, th.aux, byte)) {
+                .until => |u| switch (untilStep(u, th.aux, source, pos)) {
                     .stay => |aux| sim.addThread(&nlist, &nn, th.pc, aux),
                     .exit => sim.addThread(&nlist, &nn, th.pc + 1, 0),
                 },

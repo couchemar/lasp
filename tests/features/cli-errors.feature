@@ -64,7 +64,7 @@ Feature: CLI usage errors
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/bad_charset.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/bad_charset.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/bad_charset.toml\n"
   Scenario: grammar charset error is one exact line on stdin parse
     When I run "parse - -g tests/fixtures/grammars_err/bad_charset.toml" with stdin:
       """
@@ -72,12 +72,12 @@ Feature: CLI usage errors
       """
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/bad_charset.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/bad_charset.toml\n"
   Scenario: grammar charset error is one exact line on query
     When I run "query function tests/fixtures/sample.zig -g tests/fixtures/grammars_err/bad_charset.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/bad_charset.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/bad_charset.toml\n"
   Scenario: comments grammar error has one prefix
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/bad_comments.toml"
     Then the exit code is 1
@@ -154,21 +154,21 @@ Feature: CLI usage errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: [comments] block_open and block_close must both be present or both absent: tests/fixtures/grammars_err/comments_one_block.toml\n"
-  Scenario: a comments line prefix longer than eight characters is one error line
+  Scenario: a comments line prefix longer than eight bytes is one error line
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comments_long_prefix.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [comments] line prefix too long (max 8 characters): tests/fixtures/grammars_err/comments_long_prefix.toml\n"
+    And stderr is "error: [comments] line prefix too long (max 8 bytes): tests/fixtures/grammars_err/comments_long_prefix.toml\n"
   Scenario: more than sixteen comments line prefixes is one error line
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comments_many_prefixes.toml"
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: [comments] too many line prefixes (max 16): tests/fixtures/grammars_err/comments_many_prefixes.toml\n"
-  Scenario: a comments block delimiter longer than eight characters is one error line
+  Scenario: a comments block delimiter longer than eight bytes is one error line
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comments_long_block.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [comments] block delimiter too long (max 8 characters): tests/fixtures/grammars_err/comments_long_block.toml\n"
+    And stderr is "error: [comments] block delimiter too long (max 8 bytes): tests/fixtures/grammars_err/comments_long_block.toml\n"
   Scenario: a deprecated exclude field is one error line
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/deprecated_exclude.toml"
     Then the exit code is 1

@@ -106,7 +106,7 @@ const row_node: FlagSpec = .{
     .spellings = &.{ "--node", "-n" },
     .kind = .{ .value = .node_filter },
     .value_name = "<type>",
-    .summary = "Emit only events of this type (case-insensitive)",
+    .summary = "Emit only events of this type (ASCII case-insensitive)",
 };
 const row_names_only: FlagSpec = .{
     .spellings = &.{"--names-only"},
@@ -272,7 +272,7 @@ const query_flag_specs = [_]FlagSpec{
 const enclosing_flag_specs = [_]FlagSpec{
     row_grammar,
     row_grammar_dir,
-    describe(row_node, "Consider only events of this type (case-insensitive)"),
+    describe(row_node, "Consider only events of this type (ASCII case-insensitive)"),
     row_all,
     row_names_only,
     row_jsonl,

@@ -19,6 +19,7 @@ Source bytes → Tokenizer → Automaton Engine → Events → JSON Output
 src/
  ├─ main.zig, main_test.zig   # CLI dispatch; integration tests and the .feature runner
  ├─ automaton.zig            # std-only generic prefix-trie automaton (Core_Automaton)
+ ├─ utf8.zig                 # one UTF-8 primitive: sequence/maximal-subpart, range lowering, the ASCII check (std-only)
  ├─ feature.zig, feature_test.zig  # test-only .feature model and decoding
  ├─ test_support.zig          # shared test fixtures (Sandbox, runLasp*, ...)
  ├─ automaton_reference_test_helpers.zig  # test-only frozen reference automaton (compile/step/skipOptionals)
@@ -78,7 +79,7 @@ Rule in `AGENTS.md` "Model complex logic first". When writing a spec:
 
 ## Cross-cutting one-place rules
 Each fact is computed or written in exactly one place; new cases reuse it.
-- Line/column: one `PositionTracker`, stamped by `Scanner.emit`, the only `Token` constructor.
+- Line/column: one `PositionTracker`, stamped by `Scanner.emit`, the only `Token` constructor; `col` is a byte column.
 - Grammar-defined kind names: `vocabKindRef`. Char-set specs: `SpecItems`.
 - TOML reads: only through `src/grammar/toml_access.zig`.
 - Grammar keys (flat sections and the seven `[[patterns]]` tables): one Schema_Table (`src/grammar/grammar_schema.zig`); the loader's `Key` values, defaults and the key tables of `AGENT_USAGE.md` come from its rows. The kind and part grammar of `[tokens]` stays hand-written.
@@ -89,7 +90,7 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - Grammar error messages: one table of rows in `src/cli/diagnostics.zig`, one renderer, checked at compile time against `GrammarError`.
 - Match facts: `originAt` / `tailAfter`; `StructuralEvent` is built in one place.
 - Comment kind: `tryMatchComment` (longest prefix); kind name to id: the grammar's one `CommentConfig.kinds` list; opt-in visibility: `visibleKinds`; comment run adjacency and text: `comment_run_index.zig`.
-- JSON strings: `writeJsonString`. Event and token objects: `writeEventObject` / `writeTokenObject` for every framing.
+- JSON strings: `writeJsonString`. Event and token objects: `writeEventObject` / `writeTokenObject` for every framing. UTF-8 sequences (decode/maximal ill-formed subpart): `src/utf8.zig` (`next`/`decode`). Char-set model: one `CodePointSet` and one `lower` to byte sequences (`token_parts.zig`). The ASCII check: `utf8.requireAscii`, one `NotAscii` error. Names: `utf8.nameLen`, shared by the loader, `--format` and the query parser. Text model: [ADR-0006](decisions/0006-text-is-utf8.md).
 - Output framing and trailing newline: `output.write`.
 - Query fields: `resolveField`; numeric comparison: `numericCompare`.
 - The `error: ` prefix: `errorLineFormat`.

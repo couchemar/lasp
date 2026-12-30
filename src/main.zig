@@ -338,6 +338,8 @@ test {
     _ = @import("parser/unclosed_test.zig");
     _ = @import("parser/provenance_test.zig");
     _ = @import("output/json_test.zig");
+    _ = @import("output/json_escape_test.zig");
+    _ = @import("utf8_test.zig");
     _ = @import("grammar/loader_test.zig");
     _ = @import("grammar/loader_validation_test.zig");
     _ = @import("grammar/grammar_defaults_test.zig");
@@ -362,6 +364,9 @@ test {
     _ = @import("grammar/merge_equivalence_test.zig");
     _ = @import("grammar/presets_test.zig");
     _ = @import("grammar/token_parts_test.zig");
+    _ = @import("ascii_guard_test.zig");
+    _ = @import("grammar/ascii_rows_test.zig");
+    _ = @import("grammar/program_equality_test.zig");
     _ = @import("grammar/token_vocab_test.zig");
     _ = @import("parser/tokenizer_test.zig");
     _ = @import("parser/tokenizer_equivalence_test.zig");

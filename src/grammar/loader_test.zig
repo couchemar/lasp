@@ -26,11 +26,36 @@ const presetComments = @import("preset_comments_test_helpers.zig").presetComment
 const GrammarError = loader.GrammarError;
 const parseGrammar = loader.parseGrammar;
 const parseGrammarDiag = loader.parseGrammarDiag;
-const compileCharSet = @import("token_parts.zig").compileCharSet;
+const set_helpers = @import("token_parts_test_helpers.zig");
+
+/// A compiled spec and its ASCII members as a byte class (a test view; the
+/// code-point set itself is `set`).
+const CompiledSet = struct {
+    set: token_parts.CodePointSet,
+    ascii: token_parts.CharClass,
+    ranges: []const token_parts.CpRange,
+
+    fn contains(self: CompiledSet, cp: u21) bool {
+        return self.set.contains(cp);
+    }
+};
+
+/// The ranges live as long as the test process (a few bytes per call), so a
+/// test that passes `testing.allocator` has nothing to free.
+fn compileCharSet(_: std.mem.Allocator, spec: []const u8) !CompiledSet {
+    const set = try token_parts.compileCharSet(std.heap.page_allocator, spec);
+    return .{ .set = set, .ascii = set_helpers.asciiView(set), .ranges = set.ranges };
+}
 const parseSequenceElementV = loader.parseSequenceElementV;
 const token_parts = @import("token_parts.zig");
 const token_vocab = @import("token_vocab.zig");
 const empty_vocab: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} };
+
+/// The Preset's vocabulary: the one that decides which quoted literals are punctuation.
+fn presetVocab(a: std.mem.Allocator) !token_vocab.Vocabulary {
+    var diag: Diagnostic = .{};
+    return @import("preset_comments_test_helpers.zig").presetVocabulary(a, &diag);
+}
 
 test "parseGrammar: full Rust-style grammar" {
     const source =
@@ -2603,10 +2628,13 @@ test "parseSequenceElement: operator characters route to symbol_literal" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
+    // Punctuation is what the vocabulary tokenizes as one operator, symbol or
+    // delimiter token: here the Preset's.
+    const vocab = try presetVocab(alloc);
     const ops = "+-*/=<>!&|^%~";
     for (ops) |c| {
         const s = [1]u8{c};
-        const res = try parseSequenceElementV(&s, 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementV(&s, 0, alloc, &vocab);
         try testing.expect(res.element.matcher.kind == .punctuation);
         try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
     }
@@ -2615,7 +2643,7 @@ test "parseSequenceElement: operator characters route to symbol_literal" {
     const sym_delim = "(){}[],;:.@?";
     for (sym_delim) |c| {
         const s = [1]u8{c};
-        const res = try parseSequenceElementV(&s, 0, alloc, &empty_vocab);
+        const res = try parseSequenceElementV(&s, 0, alloc, &vocab);
         try testing.expect(res.element.matcher.kind == .punctuation);
         try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
     }
@@ -2652,7 +2680,8 @@ test "parseSequenceElement: optional suffix preserved on punctuation routing" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const res = try parseSequenceElementV("-?", 0, alloc, &empty_vocab);
+    const vocab = try presetVocab(alloc);
+    const res = try parseSequenceElementV("-?", 0, alloc, &vocab);
     try testing.expect(res.element.is_optional);
     try testing.expect(res.element.matcher.kind == .punctuation);
     try testing.expectEqualStrings("-", res.element.matcher.text.exact);
@@ -2673,7 +2702,8 @@ test "property: loader routes punctuation characters to the punctuation matcher"
 
             const c = punct[idx];
             const s = [1]u8{c};
-            const res = try parseSequenceElementV(&s, 0, alloc, &empty_vocab);
+            const vocab = try presetVocab(alloc);
+            const res = try parseSequenceElementV(&s, 0, alloc, &vocab);
             try testing.expect(res.element.matcher.kind == .punctuation);
             try testing.expectEqualStrings(&s, res.element.matcher.text.exact);
         }
@@ -2796,7 +2826,8 @@ test "property: existing primitives are unaffected by the number branch" {
             };
             if (std.mem.eql(u8, form, "number")) return;
 
-            const res = try parseSequenceElementV(form, 0, alloc, &empty_vocab);
+            const vocab = try presetVocab(alloc);
+            const res = try parseSequenceElementV(form, 0, alloc, &vocab);
             switch (vals[0]) {
                 0 => try testing.expect(res.element.matcher.kind == .one and res.element.matcher.kind.one == .identifier),
                 1 => {
@@ -3367,14 +3398,14 @@ test "property: new surface forms round-trip" {
 
 test "char-set compiler: literals, ranges, mixed" {
     {
-        const cc = try compileCharSet("abc");
+        const cc = (try compileCharSet(testing.allocator, "abc")).ascii;
         try testing.expect(cc.contains('a'));
         try testing.expect(cc.contains('b'));
         try testing.expect(cc.contains('c'));
         try testing.expect(!cc.contains('d'));
     }
     {
-        const cc = try compileCharSet("a-z");
+        const cc = (try compileCharSet(testing.allocator, "a-z")).ascii;
         try testing.expect(cc.contains('a'));
         try testing.expect(cc.contains('m'));
         try testing.expect(cc.contains('z'));
@@ -3382,7 +3413,7 @@ test "char-set compiler: literals, ranges, mixed" {
         try testing.expect(!cc.contains('{'));
     }
     {
-        const cc = try compileCharSet("a-zA-Z0-9_");
+        const cc = (try compileCharSet(testing.allocator, "a-zA-Z0-9_")).ascii;
         try testing.expect(cc.contains('q'));
         try testing.expect(cc.contains('Q'));
         try testing.expect(cc.contains('7'));
@@ -3391,42 +3422,59 @@ test "char-set compiler: literals, ranges, mixed" {
         try testing.expect(!cc.contains(' '));
     }
     {
-        const cc = try compileCharSet("-a");
+        const cc = (try compileCharSet(testing.allocator, "-a")).ascii;
         try testing.expect(cc.contains('-'));
         try testing.expect(cc.contains('a'));
     }
 }
 
 test "char-set compiler: inverted range rejected" {
-    try testing.expectError(error.InvalidCharSet, compileCharSet("z-a"));
-    try testing.expectError(error.InvalidCharSet, compileCharSet("9-0"));
+    try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, "z-a"));
+    try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, "9-0"));
 }
 
 // --- charset-escape-and-nonascii-ranges: bug condition exploration (Property 1) ---
 // These encode the FIXED behavior and MUST FAIL on unfixed code.
 
 test "char-set exploration E1: escaped dash before a non-ASCII literal does not swallow punctuation" {
-    const cc = try compileCharSet("a-zA-Z0-9_\\-" ++ "\xD0\x80");
-    try testing.expect(!cc.contains('}'));
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cs = try compileCharSet(arena.allocator(), "a-zA-Z0-9_\\-" ++ "\xD0\x80");
+    try testing.expect(!cs.contains('}'));
+    try testing.expect(cs.contains('-') and cs.contains('z') and cs.contains(0x0400));
+    try testing.expectEqual(@as(u21, 0x0400), cs.ranges[cs.ranges.len - 1].lo);
 }
 
 test "char-set exploration E2: escaped dash is a lone '-' and '\\' is not a member" {
-    const cc = try compileCharSet("a-z\\-");
+    const cc = (try compileCharSet(testing.allocator, "a-z\\-")).ascii;
     try testing.expect(cc.contains('-'));
     try testing.expect(!cc.contains('\\'));
 }
 
-test "char-set exploration E3: non-ASCII range is rejected" {
-    try testing.expectError(error.InvalidCharSet, compileCharSet("Ѐ-ӿ"));
+test "char-set exploration E3: non-ASCII range is accepted as a code-point range" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cs = try compileCharSet(arena.allocator(), "Ѐ-ӿ");
+    try testing.expect(cs.ranges.len == 1);
+    try testing.expectEqual(@as(u21, 0x0400), cs.ranges[0].lo);
+    try testing.expectEqual(@as(u21, 0x04FF), cs.ranges[0].hi);
 }
 
-test "char-set exploration E4: mixed ASCII/non-ASCII range endpoint is rejected" {
-    try testing.expectError(error.InvalidCharSet, compileCharSet("a-é"));
+test "char-set exploration E4: mixed ASCII/non-ASCII range endpoint is accepted" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cs = try compileCharSet(arena.allocator(), "a-é");
+    // One range from 'a' to U+00E9: every code point between is a member.
+    try testing.expect(cs.contains('a') and cs.contains('z') and cs.contains(0x80) and cs.contains(0xE9));
+    try testing.expect(!cs.contains('A') and !cs.contains(0xEA));
+    try testing.expect(cs.ranges.len == 1);
+    try testing.expectEqual(@as(u21, 'a'), cs.ranges[0].lo);
+    try testing.expectEqual(@as(u21, 0x00E9), cs.ranges[0].hi);
 }
 
 test "char-set exploration E5: malformed escapes are rejected" {
-    try testing.expectError(error.InvalidCharSet, compileCharSet("a\\x"));
-    try testing.expectError(error.InvalidCharSet, compileCharSet("abc\\"));
+    try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, "a\\x"));
+    try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, "abc\\"));
 }
 
 // --- charset-escape-and-nonascii-ranges: preservation (Property 2) ---
@@ -3434,7 +3482,7 @@ test "char-set exploration E5: malformed escapes are rejected" {
 // literals) on the pre-fix code and MUST PASS before and after the fix.
 
 test "char-set preservation U1: common ASCII specs compile to expected bitsets" {
-    const cc = try compileCharSet("a-zA-Z0-9_");
+    const cc = (try compileCharSet(testing.allocator, "a-zA-Z0-9_")).ascii;
     var count: usize = 0;
     for (cc.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
@@ -3444,17 +3492,17 @@ test "char-set preservation U1: common ASCII specs compile to expected bitsets" 
     }
     try testing.expectEqual(@as(usize, 63), count);
 
-    const au = try compileCharSet("A-Z_");
+    const au = (try compileCharSet(testing.allocator, "A-Z_")).ascii;
     for (au.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
         try testing.expectEqual((c >= 'A' and c <= 'Z') or c == '_', b);
     }
-    const dg = try compileCharSet("0-9");
+    const dg = (try compileCharSet(testing.allocator, "0-9")).ascii;
     for (dg.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
         try testing.expectEqual(c >= '0' and c <= '9', b);
     }
-    const pr = try compileCharSet("!-~");
+    const pr = (try compileCharSet(testing.allocator, "!-~")).ascii;
     for (pr.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
         try testing.expectEqual(c >= 0x21 and c <= 0x7E, b);
@@ -3462,8 +3510,8 @@ test "char-set preservation U1: common ASCII specs compile to expected bitsets" 
 }
 
 test "char-set preservation U2: inverted ranges and empty spec" {
-    try testing.expectError(error.InvalidCharSet, compileCharSet("z-a"));
-    try testing.expectError(error.InvalidCharSet, compileCharSet("9-0"));
+    try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, "z-a"));
+    try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, "9-0"));
     // An empty `start` is rejected by the caller (parseTokensSection), not by compileCharSet.
     try expectGrammarError(
         "[tokens]\nid = { one_of = \"\" }\n[[patterns]]\ntype = \"x\"\nsequence = [\"id\"]\n",
@@ -3473,7 +3521,7 @@ test "char-set preservation U2: inverted ranges and empty spec" {
 
 test "char-set preservation U7: leading and trailing '-' are literal" {
     for ([_][]const u8{ "-a", "a-" }) |spec| {
-        const cc = try compileCharSet(spec);
+        const cc = (try compileCharSet(testing.allocator, spec)).ascii;
         try testing.expect(cc.contains('-'));
         try testing.expect(cc.contains('a'));
         var count: usize = 0;
@@ -3484,13 +3532,17 @@ test "char-set preservation U7: leading and trailing '-' are literal" {
     }
 }
 
-test "char-set preservation U8: non-ASCII single literals are byte-level members" {
-    const cc = try compileCharSet("a-zé");
-    try testing.expect(cc.contains(0xC3));
-    try testing.expect(cc.contains(0xA9));
-    for (cc.bits, 0..) |b, i| {
+test "char-set preservation U8: non-ASCII single literals are code-point members" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cs = try compileCharSet(arena.allocator(), "a-zé");
+    try testing.expect(cs.contains(0xE9) and !cs.contains(0xC3) and !cs.contains(0xA9));
+    try testing.expectEqual(@as(usize, 2), cs.ranges.len);
+    try testing.expectEqual(@as(u21, 0x00E9), cs.ranges[1].lo);
+    try testing.expectEqual(@as(u21, 0x00E9), cs.ranges[1].hi);
+    for (cs.ascii.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
-        try testing.expectEqual((c >= 'a' and c <= 'z') or c == 0xC3 or c == 0xA9, b);
+        try testing.expectEqual(c >= 'a' and c <= 'z', b);
     }
 }
 
@@ -3506,7 +3558,7 @@ fn expectPreserveModel(items: []const PreserveItem) !void {
         @memcpy(buf[n .. n + it.text.len], it.text);
         n += it.text.len;
     }
-    const cc = try compileCharSet(buf[0..n]);
+    const cc = (try compileCharSet(testing.allocator, buf[0..n])).ascii;
     for (cc.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
         var expected = false;
@@ -3543,30 +3595,16 @@ test "property: P-preserve-ASCII escape-free ASCII specs match the item model" {
     }.prop, .{});
 }
 
-test "property: P-preserve-nonascii-literals non-ASCII literals match the item model" {
-    const table = [_]PreserveItem{
-        .{ .text = "a", .bytes = "a" },
-        .{ .text = "0", .bytes = "0" },
-        .{ .text = "_", .bytes = "_" },
-        .{ .text = "a-z", .lo = 'a', .hi = 'z' },
-        .{ .text = "0-9", .lo = '0', .hi = '9' },
-        .{ .text = "A-F", .lo = 'A', .hi = 'F' },
-        .{ .text = "\xC3", .bytes = "\xC3" },
-        .{ .text = "\xA9", .bytes = "\xA9" },
-        .{ .text = "\xD0\x80", .bytes = "\xD0\x80" },
-        .{ .text = "\xE4\xB8\xAD", .bytes = "\xE4\xB8\xAD" },
-    };
-    const idx_gen = comptime gen.list(u8, gen.intRange(u8, 0, table.len - 1), 0, 8);
-    try minish.check(testing.allocator, idx_gen, struct {
-        fn prop(idxs: []const u8) !void {
-            var items: [8]PreserveItem = undefined;
-            for (idxs, 0..) |ix, k| items[k] = table[ix];
-            try expectPreserveModel(items[0..idxs.len]);
-        }
-    }.prop, .{});
+test "property: P-preserve-nonascii-literals non-ASCII code-point literals become ranges" {
+    const table = [_][]const u8{ "é", "Ж", "λ", "ℤ" };
+    for (table) |lit| {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        const cs = try compileCharSet(arena.allocator(), lit);
+        try testing.expectEqual(@as(usize, 1), cs.ranges.len);
+        try testing.expectEqual(cs.ranges[0].lo, cs.ranges[0].hi);
+    }
 }
-
-// --- charset-escape-and-nonascii-ranges: unit tests U3-U13 ---
 
 /// What a compiled char set is expected to contain, checked one byte at a time.
 const ExpectedCharSet = union(enum) {
@@ -3583,11 +3621,15 @@ const ExpectedCharSet = union(enum) {
 
 /// Asserts the compiled set contains exactly the bytes `expected` holds.
 fn expectCharSet(spec: []const u8, expected: ExpectedCharSet) !void {
-    const cc = try compileCharSet(spec);
-    for (cc.bits, 0..) |b, i| {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cs = try compileCharSet(arena.allocator(), spec);
+    for (cs.ascii.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
         try testing.expectEqual(expected.holds(c), b);
     }
+    // An ASCII spec holds no code point above 0x7F.
+    try testing.expect(cs.ranges[cs.ranges.len - 1].hi < 0x80);
 }
 
 /// Asserts the compiled set holds exactly `members` and no other byte.
@@ -3599,11 +3641,10 @@ fn expectExactSet(spec: []const u8, members: []const u8) !void {
 fn expectExactRange(spec: []const u8, lo: u8, hi: u8) !void {
     try expectCharSet(spec, .{ .range = .{ .lo = lo, .hi = hi } });
 }
-
 test "char-set U3: escaped '-' is a lone literal" {
     try expectExactSet("\\-", "-");
     try expectExactSet("a\\-z", "a-z");
-    const cc = try compileCharSet("a\\-z");
+    const cc = (try compileCharSet(testing.allocator, "a\\-z")).ascii;
     try testing.expect(!cc.contains('b'));
     try testing.expect(!cc.contains('y'));
 }
@@ -3616,13 +3657,13 @@ test "char-set U4: escaped backslash and escaped range endpoints" {
 
 test "char-set U5: malformed escapes are rejected" {
     for ([_][]const u8{ "\\", "abc\\", "\\x", "\\a-z", "a-\\x", "a-\\" }) |spec| {
-        try testing.expectError(error.InvalidCharSet, compileCharSet(spec));
+        try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, spec));
     }
 }
 
-test "char-set U6: non-ASCII range endpoints are rejected" {
-    for ([_][]const u8{ "Ѐ-ӿ", "a-é", "é-z", "é-a" }) |spec| {
-        try testing.expectError(error.InvalidCharSet, compileCharSet(spec));
+test "char-set U6: descending non-ASCII range endpoints are rejected" {
+    for ([_][]const u8{ "é-z", "é-a", "ω-α" }) |spec| {
+        try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, spec));
     }
 }
 
@@ -3633,12 +3674,16 @@ test "char-set U7 additions: escaped and doubled '-'" {
 }
 
 test "char-set U8 addition: non-ASCII literal followed by trailing '-'" {
-    try expectExactSet("é-", "\xC3\xA9-");
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const cs = try compileCharSet(arena.allocator(), "é-");
+    try testing.expect(cs.contains('-') and cs.contains(0xE9) and !cs.contains(0xC3));
+    try testing.expectEqual(@as(usize, 2), cs.ranges.len);
 }
 
 test "char-set U9: '-?' is an ordinary range" {
     try expectExactRange("!-?", 0x21, 0x3F);
-    const cc = try compileCharSet("0-?");
+    const cc = (try compileCharSet(testing.allocator, "0-?")).ascii;
     for (cc.bits, 0..) |b, i| {
         const c: u8 = @intCast(i);
         try testing.expectEqual(c >= '0' and c <= '?', b);
@@ -3647,8 +3692,8 @@ test "char-set U9: '-?' is an ordinary range" {
 }
 
 test "char-set U10: 'x-?' is inverted; 'x\\-?' spells three literals" {
-    try testing.expectError(error.InvalidCharSet, compileCharSet("x-?"));
-    try testing.expectError(error.InvalidCharSet, compileCharSet("a-?"));
+    try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, "x-?"));
+    try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, "a-?"));
     try expectExactSet("x\\-?", "x-?");
 }
 
@@ -3747,7 +3792,7 @@ test "property: P-truth compileCharSet equals the bitset computed from the items
             const n = decodeModelItems(bytes, &items);
             var buf: [max_model_items * 6]u8 = undefined;
             const spec = renderModelItems(items[0..n], &buf);
-            const cc = try compileCharSet(spec);
+            const cc = (try compileCharSet(testing.allocator, spec)).ascii;
             for (cc.bits, 0..) |b, i| {
                 try testing.expectEqual(inModel(items[0..n], @intCast(i)), b);
             }
@@ -3762,7 +3807,7 @@ test "property: P-no-leak no byte outside the declared items is in the set" {
             const n = decodeModelItems(bytes, &items);
             var buf: [max_model_items * 6]u8 = undefined;
             const spec = renderModelItems(items[0..n], &buf);
-            const cc = try compileCharSet(spec);
+            const cc = (try compileCharSet(testing.allocator, spec)).ascii;
             for (cc.bits, 0..) |b, i| {
                 if (b) try testing.expect(inModel(items[0..n], @intCast(i)));
             }
@@ -3770,8 +3815,9 @@ test "property: P-no-leak no byte outside the declared items is in the set" {
     }.prop, .{});
 }
 
-test "property: P-nonascii-reject a range with a raw non-ASCII endpoint is rejected" {
-    const tails = [_][]const u8{ "é-z", "a-é", "Ѐ-ӿ", "\xFF-\xFF", "a-\x80", "\x80-a" };
+test "property: P-nonascii-reject a range with an ill-formed UTF-8 endpoint is rejected" {
+    // Non-ASCII code points are accepted; ill-formed UTF-8 bytes are not.
+    const tails = [_][]const u8{ "é-z", "\xFF-\xFF", "a-\x80", "\x80-a" };
     const g = comptime gen.tuple2(
         []const u8,
         u8,
@@ -3786,7 +3832,7 @@ test "property: P-nonascii-reject a range with a raw non-ASCII endpoint is rejec
             const head = renderModelItems(items[0..n], &buf);
             const tail = tails[arg[1]];
             @memcpy(buf[head.len .. head.len + tail.len], tail);
-            try testing.expectError(error.InvalidCharSet, compileCharSet(buf[0 .. head.len + tail.len]));
+            try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, buf[0 .. head.len + tail.len]));
         }
     }.prop, .{});
 }
@@ -3816,7 +3862,7 @@ test "property: P-escape-reject a trailing '\\' or '\\' before another byte is r
                 buf[len] = c;
                 len += 1;
             }
-            try testing.expectError(error.InvalidCharSet, compileCharSet(buf[0..len]));
+            try testing.expectError(error.InvalidCharSet, compileCharSet(testing.allocator, buf[0..len]));
         }
     }.prop, .{});
 }
@@ -3937,7 +3983,7 @@ test "parseGrammar: [tokens] validation errors" {
         \\a = { match = [{ text = "" }, { until = "'" }] }
     , error.EmptyText);
 
-    // Until escape must be exactly one byte.
+    // Until escape must be exactly one character (one code point).
     try expectGrammarError(
         \\[[patterns]]
         \\type = "t"
@@ -4370,10 +4416,6 @@ fn expectFormatRoundTrip(source: []const u8, a: std.mem.Allocator) ![]const u8 {
     return text1;
 }
 
-fn classesEqualTp(x: token_parts.CharClass, y: token_parts.CharClass) bool {
-    return std.mem.eql(bool, &x.bits, &y.bits);
-}
-
 fn partsListEqualTp(x: []const token_parts.Part, y: []const token_parts.Part) bool {
     if (x.len != y.len) return false;
     for (x, y) |a, b| {
@@ -4382,13 +4424,21 @@ fn partsListEqualTp(x: []const token_parts.Part, y: []const token_parts.Part) bo
     return true;
 }
 
+fn codePointSetsEqualTp(x: token_parts.CodePointSet, y: token_parts.CodePointSet) bool {
+    if (x.ranges.len != y.ranges.len) return false;
+    for (x.ranges, y.ranges) |xr, yr| {
+        if (xr.lo != yr.lo or xr.hi != yr.hi) return false;
+    }
+    return true;
+}
+
 fn partsEqualTp(x: token_parts.Part, y: token_parts.Part) bool {
     if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
     return switch (x) {
         .text => std.mem.eql(u8, x.text, y.text),
-        .one_of => classesEqualTp(x.one_of, y.one_of),
-        .zero_or_more => classesEqualTp(x.zero_or_more, y.zero_or_more),
-        .one_or_more => classesEqualTp(x.one_or_more, y.one_or_more),
+        .one_of => codePointSetsEqualTp(x.one_of, y.one_of),
+        .zero_or_more => codePointSetsEqualTp(x.zero_or_more, y.zero_or_more),
+        .one_or_more => codePointSetsEqualTp(x.one_or_more, y.one_or_more),
         .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
         .fragment => std.mem.eql(u8, x.fragment, y.fragment),
         .optional => partsListEqualTp(x.optional, y.optional),
@@ -4543,13 +4593,12 @@ test "formatGrammar: newline and DEL in a char-set spec round-trip" {
     , arena.allocator());
 }
 
-test "formatGrammar: a char class run crossing 0x80 renders as a loadable spec" {
+test "formatGrammar: a code-point range crossing 0x80 renders as one loadable range" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var cc = token_parts.CharClass{};
-    for (0x7E..0x82) |b| cc.set(@intCast(b));
-    const declared = token_vocab.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } }}, .frags = &.{} };
+    const set = try token_parts.compileCharSet(a, "~-\xc2\x81");
+    const declared = token_vocab.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = set }, .{ .zero_or_more = set } } } }}, .frags = &.{} };
     const g = Grammar{
         .comments = presetComments(),
         .language = null,
@@ -4561,17 +4610,11 @@ test "formatGrammar: a char class run crossing 0x80 renders as a loadable spec" 
         }},
         .blocks = .{},
     };
-    // Ranges are ASCII-only: the run splits at 0x80 and the high bytes are
-    // literals. (Bytes at or above 0x80 do not survive TOML as lone bytes, so
-    // only the rendered text is checked.)
+    // One range over code points: the printer has no split at 0x80.
     const text = try print_helpers.formatGrammar(.{ .grammar = g, .declared = declared }, a);
-    try testing.expect(std.mem.indexOf(u8, text, "\"~-\\u007f\x80\x81\"") != null);
-    var ascii = token_parts.CharClass{};
-    ascii.set(0x7E);
-    ascii.set(0x7F);
-    const declared2 = token_vocab.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = ascii }, .{ .zero_or_more = ascii } } } }}, .frags = &.{} };
-    const back = try parseGrammar(try print_helpers.formatGrammar(.{ .grammar = g, .declared = declared2 }, a), a);
-    try testing.expectEqualSlices(bool, &ascii.bits, &token_parts.runShape(&back.tokens.kinds[0].node).?.cont.bits);
+    try testing.expect(std.mem.indexOf(u8, text, "\"~-\xc2\x81\"") != null);
+    const back = try parseGrammar(text, a);
+    try testing.expectEqualSlices(token_parts.CpRange, set.ranges, back.tokens.kinds[0].part.seq[0].one_of.ranges);
 }
 
 test "formatGrammar: DEL in a string renders escaped and round-trips" {
@@ -4612,11 +4655,12 @@ test "property: formatGrammar round-trips char-set specs and strings" {
             if (range[0] <= range[1]) {
                 for (range[0]..@as(usize, range[1]) + 1) |b| cc.set(@intCast(b));
             }
+            const set = try set_helpers.ofClass(a, cc);
             const declared = token_vocab.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{
-                .{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc } } } },
+                .{ .name = "w", .class = null, .part = .{ .seq = &.{ .{ .one_of = set }, .{ .zero_or_more = set } } } },
                 .{ .name = "d", .class = null, .part = .{ .seq = &.{ .{ .text = text }, .{ .until = .{ .close = lits, .escape = lits[0] } } } } },
                 .{ .name = "l", .class = null, .part = .{ .choice = &.{ &.{.{ .text = text }}, &.{.{ .text = lits }} } } },
-                .{ .name = "n", .class = null, .part = .{ .seq = &.{ .{ .one_of = cc }, .{ .zero_or_more = cc }, .{ .optional = &.{.{ .text = lits[0..1] }} }, .{ .optional = &.{.{ .one_of = cc }} } } } },
+                .{ .name = "n", .class = null, .part = .{ .seq = &.{ .{ .one_of = set }, .{ .zero_or_more = set }, .{ .optional = &.{.{ .text = lits[0..1] }} }, .{ .optional = &.{.{ .one_of = set }} } } } },
             }, .frags = &.{} };
             const g = Grammar{
                 .comments = presetComments(),

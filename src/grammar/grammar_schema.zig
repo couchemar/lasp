@@ -57,6 +57,9 @@ pub const KeyRow = struct {
     merge: Merge = .override,
     /// The `GrammarError` variant raised when the key is absent and required; empty means optional.
     missing: []const u8 = "",
+    /// The value is from an ASCII vocabulary: its reader calls the one ASCII
+    /// check (`toml_access.requireAsciiValue`) before the value check.
+    ascii: bool = false,
 };
 
 /// A table whose key names are author-chosen (`[keywords]`): every key has
@@ -90,7 +93,7 @@ pub const root = Table{ .id = "root", .header = "(top level)", .keys = &.{
 pub const language = Table{ .id = "language", .header = "[language]", .keys = &.{
     .{ .name = "name", .path = "[language] name", .kind = .string, .doc = "Language association: a non-empty string naming the language, not the grammar." },
     .{ .name = "extensions", .kind = .string_array, .err = "InvalidExtensionsList", .doc = "File-name suffixes the grammar applies to in directory mode; absent or empty matches no files." },
-    .{ .name = "role", .path = "[language] role", .kind = .string, .doc = "`\"prose\"` marks a prose detector that never competes as a language." },
+    .{ .name = "role", .path = "[language] role", .kind = .string, .doc = "`\"prose\"` marks a prose detector that never competes as a language.", .ascii = true },
 } };
 
 pub const keywords = Table{ .id = "keywords", .header = "[keywords]", .keys = &.{}, .open_keys = .{
@@ -134,7 +137,7 @@ pub const patterns = Table{ .id = "patterns", .header = "[[patterns]]", .keys = 
     .{ .name = "extent", .path = "patterns[].extent", .kind = .table_array, .doc = "Extent table: an integer field holding where the matched construct's region ends; at most one." },
     .{ .name = "embed", .path = "patterns[].embed", .kind = .table_array, .doc = "Embed table: marks the extent interior as another language; needs an extent; at most one." },
     .{ .name = "leading_comment", .path = "patterns[].leading_comment", .kind = .table_array, .err = "InvalidLeadingComment", .doc = "Leading comment tables: attach the comment run above a match as a string field." },
-    .{ .name = "position", .path = "patterns[].position", .kind = .string, .err = "InvalidPositionValue", .doc = "Position constraint; `start` means column 0." },
+    .{ .name = "position", .path = "patterns[].position", .kind = .string, .err = "InvalidPositionValue", .doc = "Position constraint; `start` means column 0.", .ascii = true },
     .{ .name = "prior", .kind = .number, .err = "InvalidPriorValue", .doc = "Pattern precedence in (0, 2].", .default = .{ .number = 1.0 } },
     .{ .name = "exclude", .kind = .removed, .err = "DeprecatedField", .doc = "Removed; use `[[patterns.constraints]]`." },
     .{ .name = "not_preceded_by", .kind = .removed, .err = "DeprecatedField", .doc = "Removed; use `[[patterns.constraints]]`." },
@@ -152,7 +155,7 @@ pub const patterns_count = Table{ .id = "patterns.count", .header = "[[patterns.
     .{ .name = "open", .kind = .string, .err = "InvalidCountTable", .doc = "Opening delimiter to count.", .missing = "InvalidCountTable" },
     .{ .name = "close", .kind = .string, .err = "InvalidCountTable", .doc = "Closing delimiter to count.", .missing = "InvalidCountTable" },
     .{ .name = "separator", .kind = .string, .err = "InvalidCountTable", .doc = "Separator delimiter to count.", .missing = "InvalidCountTable" },
-    .{ .name = "nest", .kind = .array, .err = "InvalidNestKey", .doc = "Pairs that nest inside the counted pair: \"none\", \"all\" or an array of `[brackets]` pair names.", .default = .{ .string = "none" } },
+    .{ .name = "nest", .kind = .array, .err = "InvalidNestKey", .doc = "Pairs that nest inside the counted pair: \"none\", \"all\" or an array of `[brackets]` pair names.", .default = .{ .string = "none" }, .ascii = true },
 } };
 
 pub const patterns_constraints = Table{ .id = "patterns.constraints", .header = "[[patterns.constraints]]", .keys = &.{
@@ -169,12 +172,12 @@ pub const patterns_extent = Table{ .id = "patterns.extent", .header = "[[pattern
     .{ .name = "at_column", .kind = .integer, .err = "InvalidExtentAtColumn", .doc = "Terminator column constraint (0-based)." },
     .{ .name = "open", .kind = .string, .err = "InvalidExtentDelimiter", .doc = "Balanced-mode opening delimiter." },
     .{ .name = "close", .kind = .string, .err = "InvalidExtentDelimiter", .doc = "Balanced-mode closing delimiter." },
-    .{ .name = "nest", .kind = .array, .err = "InvalidNestKey", .doc = "Balanced mode only: as in `patterns.count`.", .default = .{ .string = "none" } },
+    .{ .name = "nest", .kind = .array, .err = "InvalidNestKey", .doc = "Balanced mode only: as in `patterns.count`.", .default = .{ .string = "none" }, .ascii = true },
 } };
 
 pub const patterns_embed = Table{ .id = "patterns.embed", .header = "[[patterns.embed]]", .keys = &.{
     .{ .name = "label", .path = "patterns[].embed.label", .kind = .string, .doc = "Capture field whose value names the target grammar." },
-    .{ .name = "from", .path = "patterns[].embed.from", .kind = .string, .doc = "Where the embedded Interior starts; `next_line` or `end`.", .default = .{ .string = "next_line" } },
+    .{ .name = "from", .path = "patterns[].embed.from", .kind = .string, .doc = "Where the embedded Interior starts; `next_line` or `end`.", .default = .{ .string = "next_line" }, .ascii = true },
 } };
 
 pub const patterns_leading_comment = Table{ .id = "patterns.leading_comment", .header = "[[patterns.leading_comment]]", .keys = &.{

@@ -190,7 +190,7 @@ const Compiler = struct {
                 }
             },
             .until => |u| {
-                _ = try self.emit(.{ .until = .{ .close = u.close, .escape = u.escape } });
+                _ = try self.emit(.{ .until = .{ .close = u.close, .escape = if (u.escape) |e| e else null } });
             },
             .seq => |kids| {
                 for (kids) |kid| try self.compileNode(&kid);

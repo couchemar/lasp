@@ -1,0 +1,13 @@
+[language]
+name = "bad"
+
+[tokens]
+extends = "c_family"
+
+[tokens.fragments]
+ident_first = { one_of = "a-z_â„" }
+ident_rest  = { zero_or_more = "a-z" }
+
+[[patterns]]
+type = "symbol"
+sequence = ["$name:IDENTIFIER"]

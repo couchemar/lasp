@@ -549,3 +549,99 @@ Feature: query results
       { "type": "function", "start": 0, "end": 5, "line": 1, "confidence": 0.56, "col": 0, "block_end": "a" }
       """
     And stderr is empty
+
+  Scenario: a selector field name is UTF-8 text ending at its operator
+    Given a file "names.toml" with:
+      """
+      [[patterns]]
+      type = "функция"
+      sequence = ["fn", "$имя:IDENTIFIER", "("]
+      [keywords]
+      function = ["fn"]
+      """
+    When I run "query функция[имя=\"foo\"] - -g names.toml --format {type}:{имя}" with stdin:
+      """
+      fn foo(
+      fn bar(
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      функция:foo
+      """
+    And stderr is empty
+
+  Scenario: a UTF-8 selector field name ends at the substring and negation operators
+    Given a file "names.toml" with:
+      """
+      [[patterns]]
+      type = "f"
+      sequence = ["fn", "$имя:IDENTIFIER", "("]
+      [keywords]
+      function = ["fn"]
+      """
+    When I run "query f[имя~=\"o\"][имя^=\"f\"][имя$=\"o\"][имя!=\"bar\"] - -g names.toml --format {имя}" with stdin:
+      """
+      fn foo(
+      fn bar(
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      foo
+      """
+    And stderr is empty
+
+  Scenario: a UTF-8 selector field name ends at the numeric operators
+    Given a file "names.toml" with:
+      """
+      [[patterns]]
+      type = "f"
+      sequence = ["fn", "$имя:NUMBER", "("]
+      [keywords]
+      function = ["fn"]
+      """
+    When I run "query f[имя>1][имя>=2][имя<9][имя<=8] - -g names.toml --format {имя}" with stdin:
+      """
+      fn 1(
+      fn 5(
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      5
+      """
+    And stderr is empty
+
+  Scenario: a UTF-8 selector field name ends at the closing bracket
+    Given a file "names.toml" with:
+      """
+      [[patterns]]
+      type = "f"
+      sequence = ["fn", "$имя:IDENTIFIER", "("]
+      """
+    When I run "query f[имя] - -g names.toml" with stdin:
+      """
+      fn foo(
+      """
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: missing or invalid operator in attribute condition\n"
+
+  Scenario: a selector field name may hold any text before its operator and an unknown one selects nothing
+    Given a file "names.toml" with:
+      """
+      [[patterns]]
+      type = "f"
+      sequence = ["fn", "$имя:IDENTIFIER", "("]
+      """
+    When I run "query f[a-b=\"x\"] - -g names.toml" with stdin:
+      """
+      fn foo(
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [] }
+      """
+    And stderr is empty

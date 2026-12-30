@@ -967,19 +967,44 @@ fn appendFmt(out: *std.ArrayList(u8), allocator: std.mem.Allocator, comptime fmt
 
 fn appendEscaped(out: *std.ArrayList(u8), s: []const u8, allocator: std.mem.Allocator) !void {
     // Independent literal table (RFC 8259), deliberately not derived from
-    // production `writeJsonString`.
+    // production `writeJsonString`. Ill-formed UTF-8 is replaced by \ufffd per
+    // maximal ill-formed subsequence (the output contract).
+    const utf8 = @import("../utf8.zig");
     const control = [32][]const u8{
         "\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007",
         "\\b",     "\\t",     "\\n",     "\\u000b", "\\f",     "\\r",     "\\u000e", "\\u000f",
         "\\u0010", "\\u0011", "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017",
         "\\u0018", "\\u0019", "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
     };
-    for (s) |c| {
+    var i: usize = 0;
+    while (i < s.len) {
+        const c = s[i];
         switch (c) {
-            '\\' => try out.appendSlice(allocator, "\\\\"),
-            '"' => try out.appendSlice(allocator, "\\\""),
-            0...0x1f => try out.appendSlice(allocator, control[c]),
-            else => try out.append(allocator, c),
+            '\\' => {
+                try out.appendSlice(allocator, "\\\\");
+                i += 1;
+            },
+            '"' => {
+                try out.appendSlice(allocator, "\\\"");
+                i += 1;
+            },
+            0...0x1f => {
+                try out.appendSlice(allocator, control[c]);
+                i += 1;
+            },
+            0x20...0x21, 0x23...0x5B, 0x5D...0x7F => {
+                try out.append(allocator, c);
+                i += 1;
+            },
+            else => {
+                const seq = utf8.next(s, i);
+                if (seq.well_formed) {
+                    try out.appendSlice(allocator, s[i..][0..seq.len]);
+                } else {
+                    try out.appendSlice(allocator, "\\ufffd");
+                }
+                i += seq.len;
+            },
         }
     }
 }
@@ -1917,19 +1942,19 @@ test "writeJsonString: exact bytes for each escape table row" {
     try expectWrittenString("\x0b", "\"\\u000b\"");
     try expectWrittenString("\x1b", "\"\\u001b\"");
 }
-test "writeJsonString: pass-through rows and invalid UTF-8 bytes unchanged" {
+test "writeJsonString: pass-through rows and invalid UTF-8 bytes replaced" {
     try expectWrittenString("/", "\"/\"");
     try expectWrittenString("\x7f", "\"\x7f\"");
     try expectWrittenString("\u{e9}", "\"\u{e9}\"");
-    try expectWrittenString("\xff", "\"\xff\"");
-    try expectWrittenString("a\xc3(b\x80", "\"a\xc3(b\x80\"");
+    try expectWrittenString("\xff", "\"\\ufffd\"");
+    try expectWrittenString("a\xc3(b\x80", "\"a\\ufffd(b\\ufffd\"");
 }
 // --- Preservation tests (spec: json-string-escaping, task 2) ---
 
-// Feature: json-string-escaping, Unit: pinned preservation bytes (non-UTF-8,
-// DEL, `/`, and quote/backslash in a value-class string stay as today).
+// Feature: json-string-escaping, Unit: pinned preservation bytes (DEL, `/`,
+// quote/backslash, and valid UTF-8 stay as today; ill-formed UTF-8 replaced).
 // **Validates: Requirements 3.1, 2.7**
-test "preservation: value-class bytes pinned (quote, backslash, slash, DEL, high bytes)" {
+test "preservation: value-class bytes pinned (quote, backslash, slash, DEL, valid UTF-8; invalid UTF-8 replaced)" {
     const ev = StructuralEvent{
         .type_name = "t",
         .captures = &.{.{ .field_name = "s", .value = "q\"b\\/\x7f\xff\xc3\xa9" }},
@@ -1942,7 +1967,7 @@ test "preservation: value-class bytes pinned (quote, backslash, slash, DEL, high
     const out = try serializeToBytes(serializeEventsWithAlternatives, StructuralEvent, &.{ev}, .{SerializeOpts{}});
     defer testing.allocator.free(out);
     try testing.expectEqualStrings(
-        "{ \"events\": [ { \"type\": \"t\", \"start\": 0, \"end\": 1, \"line\": 1, \"confidence\": 1.00, \"col\": 0, \"s\": \"q\\\"b\\\\/\x7f\xff\xc3\xa9\" } ] }",
+        "{ \"events\": [ { \"type\": \"t\", \"start\": 0, \"end\": 1, \"line\": 1, \"confidence\": 1.00, \"col\": 0, \"s\": \"q\\\"b\\\\/\x7f\\ufffd\xc3\xa9\" } ] }",
         out,
     );
 }
@@ -2349,7 +2374,7 @@ test "token-text-field: escape cases" {
         "\\u001f",
         "\x7f",
         "\xc3\xa9",
-        "\xff",
+        "\\ufffd",
     };
     for (toks, expected_json_text) |tok, want_text| {
         const one = [_]Token{tok};

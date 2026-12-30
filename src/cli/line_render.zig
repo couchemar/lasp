@@ -2,6 +2,7 @@ const events_mod = @import("../parser/events.zig");
 const json = @import("../output/json.zig");
 const query_evaluator = @import("../query/evaluator.zig");
 const std = @import("std");
+const utf8 = @import("../utf8.zig");
 
 pub const StructuralEvent = events_mod.StructuralEvent;
 pub const DirResult = json.DirResult;
@@ -70,9 +71,9 @@ pub fn compileTemplate(text: []const u8, allocator: std.mem.Allocator) !CompileR
                 literal_start = i;
                 continue;
             }
-            var j = i + 1;
-            while (j < text.len and text[j] != '}' and text[j] != '{') : (j += 1) {}
-            if (j >= text.len or text[j] == '{') {
+            // The placeholder name: the shared name rule, ended by a brace.
+            const j = i + 1 + utf8.nameLen(text[i + 1 ..], "{}");
+            if (j >= text.len or text[j] != '}') {
                 return .{ .invalid = .{ .offset = i, .empty = false, .close = false } };
             }
             if (j == i + 1) return .{ .invalid = .{ .offset = i, .empty = true, .close = false } };

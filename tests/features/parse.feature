@@ -1958,3 +1958,111 @@ Feature: parse output framing
       { "type": "newline", "start": 2, "end": 3, "line": 1, "col": 2 }
       """
     And stderr is empty
+
+  Scenario: a code-point class does not match a different character sharing a byte prefix
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "r11"
+
+      [tokens]
+      extends = "c_family"
+
+      [tokens.fragments]
+      ident_first = { one_of = "a-zA-Z_ℤ" }
+      ident_rest  = { zero_or_more = "a-zA-Z0-9_ℤ" }
+
+      [[patterns]]
+      type = "symbol"
+      sequence = ["$name:IDENTIFIER"]
+      """
+    Given a file "s.txt" with:
+      """
+      data ℕ
+      """
+    When I run "parse s.txt -g g.toml --tokens --token-text --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 4, "line": 1, "col": 0, "text": "data" }
+      { "type": "newline", "start": 8, "end": 9, "line": 1, "col": 8, "text": "\n" }
+      """
+    And stderr is empty
+
+  Scenario: non-ASCII characters count as their UTF-8 byte length in col
+    When I run "parse - --tokens --token-text --jsonl" with stdin:
+      """
+      idb = λ x. x
+      A → B
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 3, "line": 1, "col": 0, "text": "idb" }
+      { "type": "operator", "start": 4, "end": 5, "line": 1, "col": 4, "text": "=" }
+      { "type": "identifier", "start": 9, "end": 10, "line": 1, "col": 9, "text": "x" }
+      { "type": "symbol", "start": 10, "end": 11, "line": 1, "col": 10, "text": "." }
+      { "type": "identifier", "start": 12, "end": 13, "line": 1, "col": 12, "text": "x" }
+      { "type": "newline", "start": 13, "end": 14, "line": 1, "col": 13, "text": "\n" }
+      { "type": "identifier", "start": 14, "end": 15, "line": 2, "col": 0, "text": "A" }
+      { "type": "identifier", "start": 20, "end": 21, "line": 2, "col": 6, "text": "B" }
+      { "type": "newline", "start": 21, "end": 22, "line": 2, "col": 7, "text": "\n" }
+      """
+    And stderr is empty
+
+  Scenario: --token-text passes a real U+FFFD source character through unchanged
+    When I run "parse - --tokens --jsonl --node string --token-text" with stdin:
+      """
+      "�"
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "string", "start": 0, "end": 5, "line": 1, "col": 0, "text": "\"�\"" }
+      """
+    And stderr is empty
+
+
+  Scenario: --token-text escapes ill-formed UTF-8 bytes in a fixture comment token (permanent pin)
+    When I run "parse tests/fixtures/utf8/ill_formed.txt --tokens --token-text --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0, "text": "# \ufffd \ufffd\ufffd\ufffd" }
+      """
+    And stderr is empty
+
+  Scenario: resemblance scores the same letters the same in ASCII and in Greek
+    Given a file "res.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      pair = { match = [ { one_of = "a-zα-ω" }, { one_of = "a-zα-ω" } ] }
+      wa = [ { one_of = "a-c" }, { zero_or_more = "a-c" } ]
+      wg = [ { one_of = "α-γ" }, { zero_or_more = "α-γ" } ]
+      [[patterns]]
+      type = "p"
+      sequence = ["$n:pair"]
+      """
+    And a file "r1.src" with:
+      """
+      ad
+      """
+    And a file "r2.src" with:
+      """
+      αδ
+      """
+    When I run "parse r1.src -g res.toml --resemble --alternatives"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "p", "start": 0, "end": 2, "line": 1, "confidence": 1.00, "col": 0, "n": "ad", "alternatives": [ { "type": "wa", "confidence": 0.50, "source": "resemblance", "resembled_kind": "wa", "membership": 0.50 } ] } ] }
+      """
+    And stderr is empty
+    When I run "parse r2.src -g res.toml --resemble --alternatives"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "events": [ { "type": "p", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0, "n": "αδ", "alternatives": [ { "type": "wg", "confidence": 0.50, "source": "resemblance", "resembled_kind": "wg", "membership": 0.50 } ] } ] }
+      """
+    And stderr is empty

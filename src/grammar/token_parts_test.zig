@@ -11,8 +11,11 @@ const std = @import("std");
 const testing = std.testing;
 const H = @import("toml_access_test_helpers.zig");
 const printer = @import("grammar_print_test_helpers.zig");
+const rec = @import("../parser/recognizer.zig");
+const S = @import("token_parts_test_helpers.zig");
 const ta = @import("toml_access.zig");
 const tp = @import("token_parts.zig");
+const utf8 = @import("../utf8.zig");
 const CharClass = tp.CharClass;
 const Part = tp.Part;
 const Node = tp.Node;
@@ -179,17 +182,25 @@ test "walk: one_of compiles the char set; fragment stays a reference" {
 
 // ---- equality helpers ------------------------------------------------------
 
-fn classesEqual(x: CharClass, y: CharClass) bool {
-    return std.mem.eql(bool, &x.bits, &y.bits);
+fn cs(a: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}!tp.CodePointSet {
+    return S.ofBytes(a, bytes);
+}
+
+fn codePointSetsEqual(x: tp.CodePointSet, y: tp.CodePointSet) bool {
+    if (x.ranges.len != y.ranges.len) return false;
+    for (x.ranges, y.ranges) |xr, yr| {
+        if (xr.lo != yr.lo or xr.hi != yr.hi) return false;
+    }
+    return true;
 }
 
 fn partsEqual(x: Part, y: Part) bool {
     if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
     return switch (x) {
         .text => std.mem.eql(u8, x.text, y.text),
-        .one_of => classesEqual(x.one_of, y.one_of),
-        .zero_or_more => classesEqual(x.zero_or_more, y.zero_or_more),
-        .one_or_more => classesEqual(x.one_or_more, y.one_or_more),
+        .one_of => codePointSetsEqual(x.one_of, y.one_of),
+        .zero_or_more => codePointSetsEqual(x.zero_or_more, y.zero_or_more),
+        .one_or_more => codePointSetsEqual(x.one_or_more, y.one_or_more),
         .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
         .fragment => std.mem.eql(u8, x.fragment, y.fragment),
         .optional => partsListEqual(x.optional, y.optional),
@@ -215,10 +226,11 @@ fn partsListEqual(x: []const Part, y: []const Part) bool {
 fn nodesEqual(x: *const Node, y: *const Node) bool {
     if (std.meta.activeTag(x.*) != std.meta.activeTag(y.*)) return false;
     return switch (x.*) {
-        .set => classesEqual(x.set, y.set),
+        .class => codePointSetsEqual(x.class, y.class),
         .lit => std.mem.eql(u8, x.lit, y.lit),
-        .run => x.run.at_least_one == y.run.at_least_one and classesEqual(x.run.set, y.run.set),
+        .class_run => x.class_run.at_least_one == y.class_run.at_least_one and codePointSetsEqual(x.class_run.set, y.class_run.set),
         .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
+        .opt => nodesEqual(x.opt, y.opt),
         .seq => blk: {
             if (x.seq.len != y.seq.len) break :blk false;
             for (x.seq, y.seq) |*a, *b| {
@@ -233,7 +245,6 @@ fn nodesEqual(x: *const Node, y: *const Node) bool {
             }
             break :blk true;
         },
-        .opt => nodesEqual(x.opt, y.opt),
     };
 }
 
@@ -256,17 +267,16 @@ const Rng = struct {
     }
 };
 
-fn genPartLeaf(a: std.mem.Allocator, rng: *Rng) Part {
-    _ = a;
+fn genPartLeaf(a: std.mem.Allocator, rng: *Rng) error{OutOfMemory}!Part {
     const texts = [_][]const u8{ "a", "ab", "x-y", "a\"b", "back\\slash" };
-    const sets = [_]CharClass{ CharClass.of("a"), CharClass.of("ab"), CharClass.of("0123456789"), CharClass.of("x.y") };
+    const sets = [_][]const u8{ "a", "ab", "0123456789", "x.y" };
     const closes = [_][]const u8{ "x", "\"\"", "ab" };
     const frags = [_][]const u8{ "digits", "ident" };
     return switch (rng.below(7)) {
         0 => .{ .text = texts[rng.below(texts.len)] },
-        1 => .{ .one_of = sets[rng.below(sets.len)] },
-        2 => .{ .zero_or_more = sets[rng.below(sets.len)] },
-        3 => .{ .one_or_more = sets[rng.below(sets.len)] },
+        1 => .{ .one_of = try cs(a, sets[rng.below(sets.len)]) },
+        2 => .{ .zero_or_more = try cs(a, sets[rng.below(sets.len)]) },
+        3 => .{ .one_or_more = try cs(a, sets[rng.below(sets.len)]) },
         4 => .{ .until = .{ .close = closes[rng.below(closes.len)], .escape = if (rng.below(2) == 0) '\\' else null } },
         5 => .{ .fragment = frags[rng.below(frags.len)] },
         else => .{ .text = texts[rng.below(texts.len)] },
@@ -282,7 +292,7 @@ fn genPartSeq(a: std.mem.Allocator, rng: *Rng, depth: usize, count: usize) error
 fn genPart(a: std.mem.Allocator, rng: *Rng, depth: usize) error{OutOfMemory}!Part {
     if (depth == 0) return genPartLeaf(a, rng);
     return switch (rng.below(9)) {
-        0, 1, 2, 3 => genPartLeaf(a, rng),
+        0, 1, 2, 3 => try genPartLeaf(a, rng),
         4 => .{ .seq = try genPartSeq(a, rng, depth - 1, 2 + rng.below(2)) },
         5 => .{ .optional = try genPartSeq(a, rng, depth - 1, 1 + rng.below(2)) },
         6 => blk: {
@@ -291,7 +301,7 @@ fn genPart(a: std.mem.Allocator, rng: *Rng, depth: usize) error{OutOfMemory}!Par
             for (alts) |*slot| slot.* = try genPartSeq(a, rng, depth - 1, 1 + rng.below(2));
             break :blk Part{ .choice = alts };
         },
-        else => genPartLeaf(a, rng),
+        else => try genPartLeaf(a, rng),
     };
 }
 
@@ -436,8 +446,8 @@ test "resolve: late binding (an override equals rewriting every reference)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const digits_v1: Part = .{ .one_or_more = CharClass.of("0123456789") };
-    const digits_v2: Part = .{ .one_or_more = CharClass.of("0123456789_") };
+    const digits_v1: Part = .{ .one_or_more = try cs(a, "0123456789") };
+    const digits_v2: Part = .{ .one_or_more = try cs(a, "0123456789_") };
     const core_seq = try a.alloc(Part, 2);
     core_seq[0] = .{ .fragment = "digits" };
     core_seq[1] = .{ .text = "!" };
@@ -466,17 +476,17 @@ test "compile: instruction, set and nullable limits" {
     var diag: ta.Diagnostic = .{};
     // 300 one-byte sets in a sequence: past the instruction cap.
     const many = try a.alloc(Node, 300);
-    for (many) |*slot| slot.* = .{ .set = CharClass.single('x') };
+    for (many) |*slot| slot.* = .{ .class = try cs(a, "x") };
     const big: Node = .{ .seq = many };
     try testing.expectError(error.TokenExpressionTooLarge, tp.compile(a, big, &diag, "k.match"));
     // 65 distinct sets: past the set cap, under the instruction cap.
     const distinct = try a.alloc(Node, 65);
-    for (distinct, 0..) |*slot, i| slot.* = .{ .set = CharClass.single(@intCast(i)) };
+    for (distinct, 0..) |*slot, i| slot.* = .{ .class = try cs(a, &[_]u8{@intCast(i)}) };
     const wide: Node = .{ .seq = distinct };
     diag = .{};
     try testing.expectError(error.TokenExpressionTooLarge, tp.compile(a, wide, &diag, "k.match"));
     // A nullable match is rejected.
-    const inner: Node = .{ .set = CharClass.single('x') };
+    const inner: Node = .{ .class = try cs(a, "x") };
     const opt_inner = try a.create(Node);
     opt_inner.* = inner;
     const nullable_node: Node = .{ .opt = opt_inner };
@@ -512,17 +522,29 @@ fn endsT(a: std.mem.Allocator, node: *const Node, src: []const u8, at: usize, ou
         }
     }.f;
     switch (node.*) {
-        .set => |cc| {
-            if (src.len > at and cc.contains(src[at])) try add(a, out, at + 1);
-        },
         .lit => |s| {
             if (std.mem.startsWith(u8, src[at..], s)) try add(a, out, at + s.len);
         },
-        .run => |r| {
-            var k: usize = 0;
-            while (src.len > at + k and r.set.contains(src[at + k])) : (k += 1) {}
-            var n: usize = if (r.at_least_one) 1 else 0;
-            while (n != k + 1) : (n += 1) try add(a, out, at + n);
+        .class => |cps| {
+            if (at < src.len) {
+                const seq = @import("../utf8.zig").decode(src, at) orelse return;
+                if (cps.contains(seq.cp)) try add(a, out, at + seq.len);
+            }
+        },
+        .class_run => |r| {
+            var k: usize = at;
+            while (k < src.len) {
+                const seq = @import("../utf8.zig").decode(src, k) orelse break;
+                if (!r.set.contains(seq.cp)) break;
+                k += seq.len;
+            }
+            if (!r.at_least_one) try add(a, out, at);
+            var j: usize = at;
+            while (j < k) {
+                const seq = @import("../utf8.zig").decode(src, j) orelse break;
+                j += seq.len;
+                try add(a, out, j);
+            }
         },
         .until => |u| try add(a, out, untilEndT(u, src, at)),
         .seq => |kids| {
@@ -576,9 +598,9 @@ fn containsUntil(node: *const Node) bool {
 
 fn nullableBrute(node: *const Node) bool {
     return switch (node.*) {
-        .set, .until => false,
+        .class, .until => false,
         .lit => |s| s.len == 0,
-        .run => |r| !r.at_least_one,
+        .class_run => |r| !r.at_least_one,
         .opt => true,
         .seq => blk: {
             for (node.seq) |kid| {
@@ -597,8 +619,8 @@ fn nullableBrute(node: *const Node) bool {
 
 fn finiteBrute(node: *const Node) bool {
     return switch (node.*) {
-        .set, .lit => true,
-        .run, .until => false,
+        .class, .lit => true,
+        .class_run, .until => false,
         .opt => finiteBrute(node.opt),
         .seq => blk: {
             for (node.seq) |kid| {
@@ -617,15 +639,15 @@ fn finiteBrute(node: *const Node) bool {
 
 fn genNodeLeaf(a: std.mem.Allocator, rng: *Rng) !*Node {
     const node = try a.create(Node);
-    const sets = [_]CharClass{ CharClass.of("a"), CharClass.of("b"), CharClass.of("ab"), CharClass.of("x"), CharClass.of("12") };
+    const sets = [_][]const u8{ "a", "b", "ab", "x", "12" };
     const lits = [_][]const u8{ "a", "ab", "x", "b1" };
     const closes = [_][]const u8{ "x", "ab" };
     switch (rng.below(5)) {
-        0 => node.* = .{ .set = sets[rng.below(sets.len)] },
+        0 => node.* = .{ .class = try cs(a, sets[rng.below(sets.len)]) },
         1 => node.* = .{ .lit = lits[rng.below(lits.len)] },
-        2 => node.* = .{ .run = .{ .set = sets[rng.below(sets.len)], .at_least_one = rng.below(2) == 0 } },
+        2 => node.* = .{ .class_run = .{ .set = try cs(a, sets[rng.below(sets.len)]), .at_least_one = rng.below(2) == 0 } },
         3 => node.* = .{ .until = .{ .close = closes[rng.below(closes.len)], .escape = if (rng.below(2) == 0) '\\' else null } },
-        else => node.* = .{ .set = sets[rng.below(sets.len)] },
+        else => node.* = .{ .class = try cs(a, sets[rng.below(sets.len)]) },
     }
     return node;
 }
@@ -660,15 +682,15 @@ fn genNode(a: std.mem.Allocator, rng: *Rng, depth: usize) !*Node {
 
 fn shapeBrute(node: *const Node) ?tp.RunShape {
     switch (node.*) {
-        .run => |r| {
+        .class_run => |r| {
             if (r.at_least_one) return .{ .start = r.set, .cont = r.set };
             return null;
         },
         .seq => |kids| {
             if (kids.len != 2) return null;
-            if (kids[0] != .set) return null;
-            if (kids[1] != .run) return null;
-            return .{ .start = kids[0].set, .cont = kids[1].run.set };
+            if (kids[0] != .class) return null;
+            if (kids[1] != .class_run) return null;
+            return .{ .start = kids[0].class, .cont = kids[1].class_run.set };
         },
         else => return null,
     }
@@ -716,8 +738,8 @@ test "analyses: nullable, finiteLiteral, firstSet and runShape match brute force
         const got_shape = tp.runShape(tree);
         if (want_shape) |ws| {
             try testing.expect(got_shape != null);
-            try testing.expect(classesEqual(ws.start, got_shape.?.start));
-            try testing.expect(classesEqual(ws.cont, got_shape.?.cont));
+            try testing.expect(codePointSetsEqual(ws.start, got_shape.?.start));
+            try testing.expect(codePointSetsEqual(ws.cont, got_shape.?.cont));
         } else {
             try testing.expect(got_shape == null);
         }
@@ -728,19 +750,18 @@ test "runShape: the two run shapes and near misses" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const seq_node: Node = .{ .seq = &.{ .{ .set = CharClass.of("ab") }, .{ .run = .{ .set = CharClass.of("abc"), .at_least_one = false } } } };
+    const seq_node: Node = .{ .seq = &.{ .{ .class = try cs(a, "ab") }, .{ .class_run = .{ .set = try cs(a, "abc"), .at_least_one = false } } } };
     const s1 = tp.runShape(&seq_node) orelse return error.TestExpectedEqual;
-    try testing.expect(classesEqual(s1.start, CharClass.of("ab")));
-    try testing.expect(classesEqual(s1.cont, CharClass.of("abc")));
-    const run_node: Node = .{ .run = .{ .set = CharClass.of("xy"), .at_least_one = true } };
+    try testing.expect(codePointSetsEqual(s1.start, try cs(a, "ab")));
+    try testing.expect(codePointSetsEqual(s1.cont, try cs(a, "abc")));
+    const run_node: Node = .{ .class_run = .{ .set = try cs(a, "xy"), .at_least_one = true } };
     const s2 = tp.runShape(&run_node) orelse return error.TestExpectedEqual;
-    try testing.expect(classesEqual(s2.start, CharClass.of("xy")));
-    try testing.expect(classesEqual(s2.cont, CharClass.of("xy")));
-    const run0: Node = .{ .run = .{ .set = CharClass.of("xy"), .at_least_one = false } };
+    try testing.expect(codePointSetsEqual(s2.start, try cs(a, "xy")));
+    try testing.expect(codePointSetsEqual(s2.cont, try cs(a, "xy")));
+    const run0: Node = .{ .class_run = .{ .set = try cs(a, "xy"), .at_least_one = false } };
     try testing.expect(tp.runShape(&run0) == null);
-    const seq3: Node = .{ .seq = &.{ .{ .set = CharClass.single('a') }, .{ .set = CharClass.single('b') }, .{ .run = .{ .set = CharClass.single('c'), .at_least_one = false } } } };
+    const seq3: Node = .{ .seq = &.{ .{ .class = try cs(a, "a") }, .{ .class = try cs(a, "b") }, .{ .class_run = .{ .set = try cs(a, "c"), .at_least_one = false } } } };
     try testing.expect(tp.runShape(&seq3) == null);
-    _ = a;
 }
 
 // ---- char-set escapes -------------------------------------------------------
@@ -749,20 +770,145 @@ test "charsets: escapes, literal dashes at the ends, ranges, non-ASCII" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    _ = a;
-    const dash = try tp.compileCharSet("\\-");
+    const dash = try tp.compileCharSet(a, "\\-");
     try testing.expect(dash.contains('-') and !dash.contains('a'));
-    const backslash = try tp.compileCharSet("\\\\");
+    const backslash = try tp.compileCharSet(a, "\\\\");
     try testing.expect(backslash.contains('\\') and !backslash.contains('-'));
-    const lead = try tp.compileCharSet("-a");
+    const lead = try tp.compileCharSet(a, "-a");
     try testing.expect(lead.contains('-') and lead.contains('a'));
-    const trail = try tp.compileCharSet("a-");
+    const trail = try tp.compileCharSet(a, "a-");
     try testing.expect(trail.contains('-') and trail.contains('a'));
-    const range = try tp.compileCharSet("a-z");
+    const range = try tp.compileCharSet(a, "a-z");
     try testing.expect(range.contains('m') and !range.contains('A'));
-    try testing.expectError(error.InvalidCharSet, tp.compileCharSet("z-a"));
-    try testing.expectError(error.InvalidCharSet, tp.compileCharSet("a-\xc3\xa9"));
-    const nonascii = try tp.compileCharSet("\xc3\xa9");
-    try testing.expect(nonascii.contains(0xC3) and nonascii.contains(0xA9));
-    try testing.expectError(error.InvalidCharSet, tp.compileCharSet("\\q"));
+    try testing.expectError(error.InvalidCharSet, tp.compileCharSet(a, "z-a"));
+    // A range may cross the ASCII boundary; the set is one range list.
+    const mixed = try tp.compileCharSet(a, "a-\xc3\xa9");
+    try testing.expect(mixed.contains('a') and mixed.contains('z') and mixed.contains(0x80) and mixed.contains(0xE9));
+    try testing.expect(!mixed.contains('A') and !mixed.contains(0xEA));
+    try testing.expectEqual(@as(usize, 1), mixed.ranges.len);
+    // A non-ASCII literal is its code point, not its bytes.
+    const nonascii = try tp.compileCharSet(a, "\xc3\xa9");
+    try testing.expect(nonascii.contains(0xE9) and !nonascii.contains(0xC3) and !nonascii.contains(0xA9));
+    try testing.expectError(error.InvalidCharSet, tp.compileCharSet(testing.allocator, "\\q"));
+}
+
+test "charsets: an ill-formed UTF-8 spec is InvalidCharSet" {
+    const specs = [_][]const u8{ "a\xe2\x84", "\xe2\x84-z", "\x80", "a-\xed\xa0\x80", "\xc0\x80", "\xf5" };
+    for (specs) |spec| {
+        try testing.expectError(error.InvalidCharSet, tp.compileCharSet(testing.allocator, spec));
+    }
+}
+
+fn encodeCp(cp: u21, buf: *[4]u8) []const u8 {
+    return buf[0..utf8.encode(cp, buf)];
+}
+
+/// The one property over all code points: the compiled program of a set
+/// accepts the encoding of `cp` exactly when the set contains `cp`, and
+/// rejects every proper prefix of a multi-byte encoding.
+fn expectProgramMatchesSet(a: std.mem.Allocator, spec: []const u8) !void {
+    const set = try tp.compileCharSet(a, spec);
+    var diag: ta.Diagnostic = .{};
+    const node: Node = .{ .class = set };
+    const prog = try tp.compile(a, node, &diag, "k.match");
+    var stats: rec.Stats = .{};
+    var cp: u21 = 0;
+    while (cp <= 0x10FFFF) {
+        defer cp += if (cp < 0x3000) 1 else 61;
+        if (cp >= 0xD800 and cp <= 0xDFFF) continue;
+        try expectCp(prog, set, cp, &stats);
+    }
+    for (set.ranges) |r| {
+        edges: for ([_]u21{ r.lo -| 1, r.lo, r.hi, r.hi +| 1 }) |edge| {
+            if (edge > 0x10FFFF or (edge >= 0xD800 and edge <= 0xDFFF)) continue :edges;
+            try expectCp(prog, set, edge, &stats);
+        }
+    }
+}
+
+fn expectCp(prog: rec.Program, set: tp.CodePointSet, cp: u21, stats: *rec.Stats) !void {
+    var buf: [4]u8 = undefined;
+    const bytes = encodeCp(cp, &buf);
+    const end = rec.match(false, prog, bytes, 0, stats);
+    if (set.contains(cp)) {
+        try testing.expectEqual(@as(?usize, bytes.len), end);
+    } else {
+        try testing.expect(end == null);
+    }
+    for (1..bytes.len) |cut| {
+        try testing.expect(rec.match(false, prog, bytes[0..cut], 0, stats) == null);
+    }
+}
+
+test "lowering: the compiled program accepts encode(cp) iff the set contains cp" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const specs = [_][]const u8{
+        "a-zA-Z_", // ASCII only
+        "a-\xc3\xa9", // crosses the ASCII boundary
+        "\xc2\x80-\xf4\x8f\xbf\xbf", // every non-ASCII scalar value
+        "\xed\x9f\xbf-\xee\x80\x80", // U+D7FF to U+E000 spans the surrogate block
+        "\xe2\x86\x92", // one member
+        "\xce\xb1-\xcf\x89\xe2\x84\xa4", // Greek letters and one more
+    };
+    for (specs) |spec| try expectProgramMatchesSet(a, spec);
+}
+
+test "lowering: a class that needs more than 255 instructions is TokenExpressionTooLarge" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var spec: std.ArrayList(u8) = .empty;
+    var i: u21 = 0;
+    while (i < 80) : (i += 1) {
+        var buf: [4]u8 = undefined;
+        try spec.appendSlice(a, encodeCp(0x100 + 2 * i, &buf));
+    }
+    const set = try tp.compileCharSet(a, spec.items);
+    var diag: ta.Diagnostic = .{};
+    const node: Node = .{ .class = set };
+    try testing.expectError(error.TokenExpressionTooLarge, tp.compile(a, node, &diag, "k.match"));
+}
+
+test "print/walk: a code-point spec round-trips through the printer" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const set = try tp.compileCharSet(a, "a-z\xce\xb1-\xcf\x89\\-\xe2\x86\x92");
+    const part: Part = .{ .one_or_more = set };
+    var w = std.Io.Writer.Allocating.init(a);
+    try printer.printPart(&w.writer, part);
+    const doc_src = try std.fmt.allocPrint(a, "p = {s}\n", .{try w.toOwnedSlice()});
+    const back = try walkOk(a, doc_src, "p");
+    try testing.expect(partsEqual(part, back));
+}
+
+test "firstSet: the exact first bytes of the encodings of the members" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const specs = [_][]const u8{
+        "a-z",
+        "a-\xc3\xa9",
+        "\xc2\x80-\xf4\x8f\xbf\xbf",
+        "\xed\x9f\xbf-\xee\x80\x80",
+        "\xce\xb1-\xcf\x89\xe2\x84\xa4",
+        "\xf0\x9f\x98\x80",
+    };
+    for (specs) |spec| {
+        const set = try tp.compileCharSet(a, spec);
+        var expected: CharClass = .{};
+        var cp: u21 = 0;
+        cps: while (cp <= 0x10FFFF) : (cp += 1) {
+            if (cp >= 0xD800 and cp <= 0xDFFF) continue :cps;
+            if (!set.contains(cp)) continue :cps;
+            var buf: [4]u8 = undefined;
+            expected.set(encodeCp(cp, &buf)[0]);
+        }
+        const node: Node = .{ .class = set };
+        try testing.expectEqualSlices(bool, &expected.bits, &tp.firstSet(&node).bits);
+        const run: Node = .{ .class_run = .{ .set = set, .at_least_one = true } };
+        try testing.expectEqualSlices(bool, &expected.bits, &tp.firstSet(&run).bits);
+    }
 }

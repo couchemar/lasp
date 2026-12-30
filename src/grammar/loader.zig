@@ -25,6 +25,7 @@ fn hasRow(node: Node, comptime table: schema.Table, comptime name: []const u8) b
 pub const Diagnostic = toml_access.Diagnostic;
 const token_vocab = @import("token_vocab.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
+const utf8 = @import("../utf8.zig");
 const TokenKind = tokenizer.TokenKind;
 const Token = tokenizer.Token;
 
@@ -211,18 +212,18 @@ pub const CommentConfig = types.CommentConfig;
 pub const CommentKind = types.CommentKind;
 pub const GrammarError = types.GrammarError;
 
-const delimiter_chars = "(){}[]";
-const symbol_chars = ",;:.@?";
-const operator_chars = "+-*/=<>!&|^%~";
-
-/// Single-character punctuation: symbols, delimiters, and operators (unified
-/// punctuation matching, spec: operator-token-matching).
-fn isPunctuation(s: []const u8) bool {
-    if (s.len != 1) return false;
-    for (delimiter_chars ++ symbol_chars ++ operator_chars) |c| {
-        if (s[0] == c) return true;
-    }
-    return false;
+/// The punctuation rule: a quoted literal is punctuation when the grammar's
+/// own vocabulary tokenizes it as exactly one token that spans the whole
+/// literal and whose class is operator, symbol or delimiter. No character
+/// table: the literal's script and length do not matter.
+fn isPunctuation(s: []const u8, vocab: *const token_vocab.Vocabulary, allocator: std.mem.Allocator) GrammarError!bool {
+    const toks = try token_vocab.tokenize(s, vocab, null, CommentConfig.none, allocator, null);
+    defer allocator.free(toks);
+    if (toks.len != 1 or toks[0].start != 0 or toks[0].end != s.len) return false;
+    return switch (toks[0].kind) {
+        .operator, .symbol, .delimiter => true,
+        else => false,
+    };
 }
 
 /// Resolves a kind name against the fixed default Kind_Table. Unknown name → null.
@@ -356,7 +357,7 @@ fn parseExtentSpec(
     };
     const kind = try extentKind(keys);
 
-    const nest_spec = try brackets_mod.readNest(ctx, et, comptime rowKey(schema.patterns_extent, "nest"));
+    const nest_spec = try brackets_mod.readNest(ctx, et, schema.patterns_extent);
     switch (nest_spec) {
         .none => {},
         else => if (kind != .balanced) return error.ExtentNestWithoutBalanced,
@@ -393,6 +394,7 @@ fn parseEmbedSpec(
     } else null;
 
     const from_text = (try ctx.read(?[]const u8, et, schema.patterns_embed, "from")).?;
+    try ctx.requireAscii(schema.patterns_embed, "from", from_text);
     const from = std.meta.stringToEnum(EmbedFrom, from_text) orelse return error.InvalidEmbedFrom;
 
     return .{ .label = label, .from = from };
@@ -422,7 +424,9 @@ pub fn parseSequenceElementK(raw: []const u8, position: usize, allocator: std.me
 
     // Capture: $field:KIND — kind resolved via vocabKindRef.
     if (s.len > 0 and s[0] == '$') {
-        const colon_idx = std.mem.indexOf(u8, s, ":") orelse return error.InvalidCaptureFormat;
+        // The field name: the shared name rule, ended by `:`.
+        const colon_idx = 1 + utf8.nameLen(s[1..], ":");
+        if (colon_idx >= s.len or s[colon_idx] != ':') return error.InvalidCaptureFormat;
         if (colon_idx < 2) return error.InvalidCaptureFormat; // need at least $x
         const field_name = try allocator.dupe(u8, s[1..colon_idx]);
         const tail = s[colon_idx + 1 ..];
@@ -459,7 +463,8 @@ pub fn parseSequenceElementK(raw: []const u8, position: usize, allocator: std.me
     }
     // EXACT KIND matching (Name:KIND) — not starting with '$'
     if (s[0] != '$') {
-        if (std.mem.indexOfScalar(u8, s, ':')) |colon_idx| {
+        const colon_idx = utf8.nameLen(s, ":");
+        if (colon_idx < s.len and s[colon_idx] == ':') {
             if (colon_idx > 0) {
                 const kind_name = s[colon_idx + 1 ..];
                 if (kind_name.len == 0) return error.InvalidKindName;
@@ -469,8 +474,8 @@ pub fn parseSequenceElementK(raw: []const u8, position: usize, allocator: std.me
             }
         }
     }
-    // Punctuation literal (single char: symbol, delimiter, or operator)
-    if (isPunctuation(s)) {
+    // Punctuation literal: one operator, symbol or delimiter token of the vocabulary.
+    if (try isPunctuation(s, vocab, allocator)) {
         return .{ .element = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = try allocator.dupe(u8, s) } }, .is_optional = optional }, .capture = null };
     }
     // Keyword literal
@@ -609,6 +614,7 @@ fn parseLanguageSection(ctx: LoadCtx, root: Node) GrammarError!LanguageSection {
     const prose_role = if (lang_table) |lt| blk: {
         const role = try ctx.read(?[]const u8, lt, schema.language, "role");
         if (role) |value| {
+            try ctx.requireAscii(schema.language, "role", value);
             if (std.mem.eql(u8, value, "prose")) break :blk true;
             return error.InvalidLanguageRole;
         }
@@ -726,7 +732,7 @@ fn parsePattern(
         .count_specs = count_specs,
         .extent = extent_spec,
         .embed = embed_spec,
-        .position = try parsePatternPosition(ctx.r, pattern_table),
+        .position = try parsePatternPosition(ctx, pattern_table),
         .prior = try parsePatternPrior(ctx, pattern_table),
         .constraints = try parsePatternConstraints(ctx, pattern_table),
     };
@@ -849,7 +855,7 @@ fn parseCountTables(
             const close = try readDelimiter(ctx, ct, schema.patterns_count, "close");
             const separator = try readDelimiter(ctx, ct, schema.patterns_count, "separator");
 
-            const nest_spec = try brackets_mod.readNest(ctx, ct, comptime rowKey(schema.patterns_count, "nest"));
+            const nest_spec = try brackets_mod.readNest(ctx, ct, schema.patterns_count);
             const nest = try brackets_mod.resolveNest(ctx, brackets, open, close, nest_spec);
 
             try count_specs.append(ctx.allocator, .{
@@ -916,8 +922,9 @@ fn resolveLeadingKinds(allocator: std.mem.Allocator, patterns: []const Pattern, 
     return out;
 }
 
-fn parsePatternPosition(r: Reader, pattern_table: Node) GrammarError!?PositionConstraint {
-    if (try r.optString(pattern_table, rowKey(schema.patterns, "position"))) |pos_val| {
+fn parsePatternPosition(ctx: LoadCtx, pattern_table: Node) GrammarError!?PositionConstraint {
+    if (try ctx.r.optString(pattern_table, rowKey(schema.patterns, "position"))) |pos_val| {
+        try ctx.requireAscii(schema.patterns, "position", pos_val);
         if (std.mem.eql(u8, pos_val, "start")) return .start;
         return error.InvalidPositionValue;
     }

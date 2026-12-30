@@ -1791,3 +1791,254 @@ Feature: grammar features end to end
       { "type": "module_doc", "start": 17, "end": 24, "line": 3, "col": 0, "text": "//! mod" }
       """
     And stderr is empty
+
+  Scenario: a code-point range in a char-set spec tokenizes matching characters
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "greek"
+
+      [tokens]
+      extends = "c_family"
+
+      [tokens.fragments]
+      ident_first = { one_of = "a-zA-Z_α-ω" }
+      ident_rest  = { zero_or_more = "a-zA-Z0-9_α-ω" }
+
+      [[patterns]]
+      type = "symbol"
+      sequence = ["$name:IDENTIFIER"]
+      """
+    Given a file "s.txt" with:
+      """
+      λ x
+      """
+    When I run "parse s.txt -g g.toml --tokens --token-text --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 2, "line": 1, "col": 0, "text": "λ" }
+      { "type": "identifier", "start": 3, "end": 4, "line": 1, "col": 3, "text": "x" }
+      { "type": "newline", "start": 4, "end": 5, "line": 1, "col": 4, "text": "\n" }
+      """
+    And stderr is empty
+
+  Scenario: a char-set range can cross ASCII and non-ASCII code points
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "latin"
+
+      [tokens]
+      extends = "c_family"
+
+      [tokens.fragments]
+      ident_first = { one_of = "a-é" }
+      ident_rest  = { zero_or_more = "a-é" }
+
+      [[patterns]]
+      type = "symbol"
+      sequence = ["$name:IDENTIFIER"]
+      """
+    Given a file "s.txt" with:
+      """
+      café
+      """
+    When I run "parse s.txt -g g.toml --tokens --token-text --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 5, "line": 1, "col": 0, "text": "café" }
+      { "type": "newline", "start": 5, "end": 6, "line": 1, "col": 5, "text": "\n" }
+      """
+    And stderr is empty
+
+  Scenario: an until escape may be one non-ASCII character
+    Given a file "esc.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      q = ["«", { until = { close = "»", escape = "¤" } }]
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:IDENTIFIER", "("]
+      """
+    And a file "e.src" with:
+      """
+      x «a¤»b» f(
+      """
+    When I run "parse e.src -g esc.toml --tokens --token-text --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "identifier", "start": 0, "end": 1, "line": 1, "col": 0, "text": "x" }
+      { "type": "q", "start": 2, "end": 12, "line": 1, "col": 2, "text": "«a¤»b»" }
+      { "type": "identifier", "start": 13, "end": 14, "line": 1, "col": 13, "text": "f" }
+      { "type": "delimiter", "start": 14, "end": 15, "line": 1, "col": 14, "text": "(" }
+      { "type": "newline", "start": 15, "end": 16, "line": 1, "col": 15, "text": "\n" }
+      """
+    And stderr is empty
+
+  Scenario: quoted punctuation literals match finite-literal kinds of any length or script
+    Given a file "punct.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      arrow = "→"
+      darrow = "->"
+      [[patterns]]
+      type = "arrow"
+      sequence = ["$a:IDENTIFIER", "->", "$b:IDENTIFIER"]
+      [[patterns]]
+      type = "uarrow"
+      sequence = ["$a:IDENTIFIER", "→", "$b:IDENTIFIER"]
+      [[patterns]]
+      type = "plus"
+      sequence = ["$a:IDENTIFIER", "+", "$b:IDENTIFIER"]
+      """
+    And a file "p.src" with:
+      """
+      a -> b
+      c → d
+      e + f
+      """
+    When I run "parse p.src -g punct.toml --format {type}_{line}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      arrow_1
+      uarrow_2
+      plus_3
+      """
+    And stderr is empty
+
+  Scenario: quoted punctuation literals match a redeclared operator run kind
+    Given a file "p5b.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      operator = { one_or_more = '+\-*/=<>!&|^%~→' }
+      [[patterns]]
+      type = "darrow"
+      sequence = ["$a:IDENTIFIER", "->", "$b:IDENTIFIER"]
+      [[patterns]]
+      type = "uarrow"
+      sequence = ["$a:IDENTIFIER", "→", "$b:IDENTIFIER"]
+      [[patterns]]
+      type = "plus"
+      sequence = ["$a:IDENTIFIER", "+", "$b:IDENTIFIER"]
+      """
+    And a file "p.src" with:
+      """
+      a -> b
+      c → d
+      e + f
+      """
+    When I run "parse p.src -g p5b.toml --format {type}_{line}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      darrow_1
+      uarrow_2
+      plus_3
+      """
+    And stderr is empty
+
+  Scenario: a quoted non-ASCII punctuation literal matches a one_of operator kind
+    Given a file "p5c.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      operator = { one_of = '+\-*/=<>!&|^%~→' }
+      [[patterns]]
+      type = "uarrow"
+      sequence = ["$a:IDENTIFIER", "→", "$b:IDENTIFIER"]
+      [[patterns]]
+      type = "plus"
+      sequence = ["$a:IDENTIFIER", "+", "$b:IDENTIFIER"]
+      """
+    And a file "p.src" with:
+      """
+      a -> b
+      c → d
+      e + f
+      """
+    When I run "parse p.src -g p5c.toml --format {type}_{line}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      uarrow_2
+      plus_3
+      """
+    And stderr is empty
+
+  Scenario: under the Preset a quoted -> is two tokens and is not a punctuation literal
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "arrow"
+      sequence = ["$a:IDENTIFIER", "->", "$b:IDENTIFIER"]
+      [[patterns]]
+      type = "minus"
+      sequence = ["$a:IDENTIFIER", "-", ">"]
+      """
+    When I run "parse - -g g.toml --format {type}" with stdin:
+      """
+      a -> b
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      minus
+      """
+    And stderr is empty
+
+  Scenario: a capture suffix member is a whole code point
+    Given a file "suffix.toml" with:
+      """
+      [tokens]
+      extends = "c_family"
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:IDENTIFIER", "("]
+      [[patterns.capture]]
+      field = "name"
+      suffix = "→"
+      """
+    When I run "parse - -g suffix.toml --field name" with stdin:
+      """
+      foo→(
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      foo→
+      """
+    And stderr is empty
+
+  Scenario: Greek identifiers from grammar fragments, antt style
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "antt"
+      [tokens]
+      extends = "c_family"
+      [tokens.fragments]
+      ident_first = { one_of = "a-zA-Z_α-ωΑ-Ω" }
+      ident_rest = { zero_or_more = "a-zA-Z0-9_α-ωΑ-Ω'" }
+      [[patterns]]
+      type = "def"
+      sequence = ["$name:IDENTIFIER", "="]
+      """
+    When I run "parse - -g g.toml --names-only" with stdin:
+      """
+      λx' = Γ
+      Δ = αβ
+      """
+    Then the exit code is 0
+    And stdout is:
+      """
+      λx'
+      Δ
+      """
+    And stderr is empty

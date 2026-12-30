@@ -210,7 +210,7 @@ Feature: enclosing lookup
       Flags:
         -g, --grammar <path>     Grammar TOML file; --grammar-dir or a matching default grammar can replace it
             --grammar-dir <dir>  Grammar directory: every grammar runs on a file; on a directory, only those matching by extension
-        -n, --node <type>        Consider only events of this type (case-insensitive)
+        -n, --node <type>        Consider only events of this type (ASCII case-insensitive)
             --all                Print every containing event, outermost first
             --names-only         Print the first capture of each event, one per line
             --jsonl              Emit NDJSON (one JSON value per line)

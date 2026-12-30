@@ -1,5 +1,6 @@
 const std = @import("std");
 const types = @import("types.zig");
+const utf8 = @import("../utf8.zig");
 const QueryFilter = types.QueryFilter;
 const TypeSelector = types.TypeSelector;
 const AttributeCondition = types.AttributeCondition;
@@ -148,14 +149,18 @@ fn parseTypeSelector(trimmed: []const u8, pos: *usize, allocator: std.mem.Alloca
     return .{ .named = name };
 }
 
+/// The syntax characters that end a selector field name: the operator
+/// characters, the brackets and whitespace.
+const selector_name_stops = "=!~^$<>[] \t\r\n";
+
 /// One `[field<op>value]` condition. Allocates `field` and any string value.
 fn parseCondition(trimmed: []const u8, pos: *usize, allocator: std.mem.Allocator) ParseError!AttributeCondition {
     if (trimmed[pos.*] != '[') return ParseError.UnexpectedCharacter;
     pos.* += 1; // skip '['
 
-    // 2a. Read field name — alphanumeric and underscore only
+    // 2a. Read the field name: the shared name rule (`utf8.nameLen`)
     const field_start = pos.*;
-    while (pos.* < trimmed.len and (std.ascii.isAlphanumeric(trimmed[pos.*]) or trimmed[pos.*] == '_')) : (pos.* += 1) {}
+    pos.* += utf8.nameLen(trimmed[pos.*..], selector_name_stops);
     const field_name = trimmed[field_start..pos.*];
     if (field_name.len == 0) return ParseError.MissingFieldName;
     if (pos.* >= trimmed.len) return ParseError.UnclosedBracket;

@@ -1,0 +1,41 @@
+kind string class=string
+  0 split 1 4
+  1 set 0
+  2 until close=22 escape=5c
+  3 jmp 6
+  4 set 1
+  5 until close=27 escape=5c
+  6 accept
+  set[0] = 22
+  set[1] = 27
+kind number class=number
+  0 set 0
+  1 split 0 2
+  2 split 3 7
+  3 set 1
+  4 split 5 7
+  5 set 0
+  6 split 5 7
+  7 accept
+  set[0] = 30-39
+  set[1] = 2e
+kind identifier class=identifier
+  0 set 0
+  1 split 2 4
+  2 set 1
+  3 jmp 1
+  4 accept
+  set[0] = 41-5a,5f,61-7a
+  set[1] = 30-39,41-5a,5f,61-7a
+kind operator class=operator
+  0 set 0
+  1 accept
+  set[0] = 21,25-26,2a-2b,2d,2f,3c-3e,5e,7c,7e
+kind delimiter class=delimiter
+  0 set 0
+  1 accept
+  set[0] = 28-29,5b,5d,7b,7d
+kind symbol class=symbol
+  0 set 0
+  1 accept
+  set[0] = 2c,2e,3a-3b,3f-40

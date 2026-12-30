@@ -182,13 +182,13 @@ Feature: Default grammar search
     When I run "parse a.erl"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
   Scenario: parse-dir with a malformed default grammar reports one error line
     Given the working directory "tests/fixtures/cwd/default_bad"
     When I run "parse-dir ."
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): .lasp/grammars/bad.toml\n"
   Scenario: parse of stdin ignores a malformed default grammar and emits raw tokens
     Given the working directory "tests/fixtures/cwd/default_bad"
     When I run "parse -" with stdin:

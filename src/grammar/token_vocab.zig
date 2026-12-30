@@ -14,6 +14,7 @@ const tokenizer = @import("../parser/tokenizer.zig");
 const tp = @import("token_parts.zig");
 const LoadCtx = load_ctx.LoadCtx;
 const types = @import("types.zig");
+const utf8 = @import("../utf8.zig");
 
 pub const GrammarError = types.GrammarError;
 pub const TokenClass = tokenizer.TokenKind;
@@ -122,6 +123,7 @@ pub fn parseTokensSection(ctx: LoadCtx, tokens: ta.Node) GrammarError!Declared {
     const remove_key = comptime LoadCtx.key(schema.get(schema.tokens, "remove"));
     var preset_name: ?[]const u8 = null;
     if (try ctx.r.optString(tokens, extends_key)) |s| {
+        try ta.requireAsciiValue(ctx.diag(), "[tokens] extends", s);
         preset_name = try ctx.allocator.dupe(u8, s);
     }
     var removes: []const []const u8 = &.{};
@@ -205,6 +207,9 @@ fn stringOrFailDiag(reader: ta.Reader, node: ta.Node, path: []const u8) GrammarE
 
 fn resolveClassName(class_name: ?[]const u8, kind_name: []const u8, diag: *ta.Diagnostic, a: std.mem.Allocator) GrammarError!?TokenClass {
     const cn = class_name orelse return null;
+    if (utf8.firstNonAscii(cn) != null) {
+        try ta.requireAsciiValue(diag, try std.fmt.allocPrint(a, "{s}.class", .{kind_name}), cn);
+    }
     return tokenClassByName(cn) orelse blk: {
         const p = try std.fmt.allocPrint(a, "{s}.class", .{kind_name});
         break :blk diagFail(diag, p, error.UnknownTokenClass);
@@ -398,7 +403,7 @@ pub fn tokenize(source: []const u8, vocab: *const Vocabulary, keyword_table: ?[]
                 const kind = vocab.kinds[idx];
                 try sc.emit(promote(kind.class, source[i..end], keyword_table), i, end, idx);
             } else {
-                sc.i += 1;
+                sc.skipUnclaimed();
             }
             continue :scan;
         }
@@ -417,7 +422,7 @@ pub fn tokenize(source: []const u8, vocab: *const Vocabulary, keyword_table: ?[]
             }
         }
         const winner = rec.choose(.longest, cands[0..ncand]) orelse {
-            sc.i += 1;
+            sc.skipUnclaimed();
             continue :scan;
         };
         var end: usize = i;

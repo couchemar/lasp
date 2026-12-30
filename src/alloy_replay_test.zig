@@ -544,17 +544,21 @@ fn synthKindPart(a: std.mem.Allocator, inst: alloy.Instance, kind_atom: []const 
     return .{ .seq = parts };
 }
 
-fn classesEqual(x: tp.CharClass, y: tp.CharClass) bool {
-    return std.mem.eql(bool, &x.bits, &y.bits);
+fn codePointSetsEqual(x: tp.CodePointSet, y: tp.CodePointSet) bool {
+    if (x.ranges.len != y.ranges.len) return false;
+    for (x.ranges, y.ranges) |xr, yr| {
+        if (xr.lo != yr.lo or xr.hi != yr.hi) return false;
+    }
+    return true;
 }
 
 fn partsEqual(x: tp.Part, y: tp.Part) bool {
     if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
     return switch (x) {
         .text => std.mem.eql(u8, x.text, y.text),
-        .one_of => classesEqual(x.one_of, y.one_of),
-        .zero_or_more => classesEqual(x.zero_or_more, y.zero_or_more),
-        .one_or_more => classesEqual(x.one_or_more, y.one_or_more),
+        .one_of => codePointSetsEqual(x.one_of, y.one_of),
+        .zero_or_more => codePointSetsEqual(x.zero_or_more, y.zero_or_more),
+        .one_or_more => codePointSetsEqual(x.one_or_more, y.one_or_more),
         .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
         .fragment => std.mem.eql(u8, x.fragment, y.fragment),
         .optional => partsSliceEqual(x.optional, y.optional),
@@ -580,10 +584,11 @@ fn partsSliceEqual(x: []const tp.Part, y: []const tp.Part) bool {
 fn nodesEqual(x: *const tp.Node, y: *const tp.Node) bool {
     if (std.meta.activeTag(x.*) != std.meta.activeTag(y.*)) return false;
     return switch (x.*) {
-        .set => classesEqual(x.set, y.set),
+        .class => codePointSetsEqual(x.class, y.class),
         .lit => std.mem.eql(u8, x.lit, y.lit),
-        .run => x.run.at_least_one == y.run.at_least_one and classesEqual(x.run.set, y.run.set),
+        .class_run => x.class_run.at_least_one == y.class_run.at_least_one and codePointSetsEqual(x.class_run.set, y.class_run.set),
         .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
+        .opt => nodesEqual(x.opt, y.opt),
         .seq => blk: {
             if (x.seq.len != y.seq.len) break :blk false;
             for (x.seq, y.seq) |*pa, *pb| {
@@ -598,7 +603,6 @@ fn nodesEqual(x: *const tp.Node, y: *const tp.Node) bool {
             }
             break :blk true;
         },
-        .opt => nodesEqual(x.opt, y.opt),
     };
 }
 

@@ -21,3 +21,4 @@ decisions for LASP. See [0001-adopt-adrs.md](0001-adopt-adrs.md) for the rules.
 | [ADR-0003](0003-repomap-no-source-annotations.md) | Repomap labels need no annotation of source files | accepted | user | `tools/repomap_test.py` |
 | [ADR-0004](0004-repomap-cache-key.md) | Repomap caches LASP output under a content hash of the bytes it reads | accepted | user | `tools/repomap_cache_test.py`, `tools/repomap_test.py` |
 | [ADR-0005](0005-repomap-impact-relevance.md) | Repomap impact reports relevance over name-based edges | accepted | user | `tools/repomap_impact_test.py` |
+| [ADR-0006](0006-text-is-utf8.md) | Text is UTF-8; ASCII is an explicit downgrade | accepted | user | `src/utf8_test.zig`, `src/output/json_escape_test.zig`, `src/grammar/token_parts_test.zig`, `src/grammar/program_equality_test.zig`, `tests/features/parse.feature` |

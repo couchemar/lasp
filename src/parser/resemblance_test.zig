@@ -19,22 +19,22 @@ fn vocabOf(a: std.mem.Allocator, tokens_toml: []const u8) !token_vocab.Vocabular
 }
 
 test "membership: no membership is 0.0" {
-    const start = ccOf("ab");
-    const cont = ccOf("ab");
+    const start = try ccOf("ab");
+    const cont = try ccOf("ab");
     try testing.expectApproxEqRel(@as(f32, 0.0), membership("xyz", start, cont), 0.0001);
     try testing.expectApproxEqRel(@as(f32, 0.0), membership("", start, cont), 0.0001);
 }
 
 test "membership: single-char token uses start test only" {
-    const start = ccOf("ab");
-    const cont = ccOf("z");
+    const start = try ccOf("ab");
+    const cont = try ccOf("z");
     try testing.expectApproxEqRel(@as(f32, 1.0), membership("a", start, cont), 0.0001);
     try testing.expectApproxEqRel(@as(f32, 0.0), membership("z", start, cont), 0.0001);
 }
 
 test "membership: monotonic in continue fraction" {
-    const start = ccOf("a");
-    const cont = ccOf("bc");
+    const start = try ccOf("a");
+    const cont = try ccOf("bc");
     // "ab" → 0.5×1 + 0.5×1 = 1.0; "abc" → 0.5×1 + 0.5×(1/2) = 0.75.
     const hi = membership("ab", start, cont);
     const lo = membership("abc", start, cont);
@@ -97,8 +97,8 @@ test "property: membership endpoints, bounds, and determinism" {
     const bytes_gen = gen.string(.{ .min_len = 0, .max_len = 16, .charset = .custom, .custom_chars = "abc012" });
     try minish.check(testing.allocator, bytes_gen, struct {
         fn prop(bytes: []const u8) !void {
-            const start = ccOf("ab");
-            const cont = ccOf("ab01");
+            const start = try ccOf("ab");
+            const cont = try ccOf("ab01");
             const score = membership(bytes, start, cont);
             try testing.expect(score >= 0.0 and score <= 1.0);
             // Deterministic: same input → same score.
@@ -125,8 +125,8 @@ test "property: extending a continue member never lowers the score" {
     const prefix_gen = gen.string(.{ .min_len = 0, .max_len = 8, .charset = .custom, .custom_chars = "ab" });
     try minish.check(testing.allocator, prefix_gen, struct {
         fn prop(prefix: []const u8) !void {
-            const start = ccOf("ab");
-            const cont = ccOf("ab");
+            const start = try ccOf("ab");
+            const cont = try ccOf("ab");
 
             var buf_base: [32]u8 = undefined;
             const base = try std.fmt.bufPrint(&buf_base, "{s}x", .{prefix});
@@ -154,7 +154,7 @@ test "property: above-floor max reported; ties resolve to earlier kind" {
                 try testing.expect(h.score >= Resemblance_Floor);
             } else {
                 // Below floor means the argmax is below floor.
-                const s = membership(token, ccOf("abc"), ccOf("abc"));
+                const s = membership(token, try ccOf("abc"), try ccOf("abc"));
                 try testing.expect(s < Resemblance_Floor);
             }
         }
@@ -188,4 +188,21 @@ test "resembledKind: a fragment-reference kind scores like its inlined spelling"
     const h2 = resembledKind("ab1", &via_frag).?;
     try testing.expectEqual(h1.kind_index, h2.kind_index);
     try testing.expectApproxEqRel(h1.score, h2.score, 0.0001);
+}
+
+test "membership: the same letters score the same in ASCII and in Greek" {
+    const latin = membership("ad", try H.setOfSpec("a-c"), try H.setOfSpec("a-c"));
+    const greek = membership("\xce\xb1\xce\xb4", try H.setOfSpec("\xce\xb1-\xce\xb3"), try H.setOfSpec("\xce\xb1-\xce\xb3"));
+    try testing.expectApproxEqRel(@as(f32, 0.5), latin, 0.0001);
+    try testing.expectApproxEqRel(latin, greek, 0.0001);
+    const all_in = membership("\xce\xb1\xce\xb2\xce\xb3", try H.setOfSpec("\xce\xb1-\xce\xb3"), try H.setOfSpec("\xce\xb1-\xce\xb3"));
+    try testing.expectApproxEqRel(@as(f32, 1.0), all_in, 0.0001);
+}
+
+test "membership: an ill-formed sequence is one non-member character" {
+    const set = try H.setOfSpec("a");
+    // `a` then the maximal ill-formed subsequence `e2 84`: one character, not a member.
+    try testing.expectApproxEqRel(@as(f32, 0.5), membership("a\xe2\x84", set, set), 0.0001);
+    // A single ill-formed character is a start-set miss.
+    try testing.expectApproxEqRel(@as(f32, 0.0), membership("\xe2\x84", set, set), 0.0001);
 }

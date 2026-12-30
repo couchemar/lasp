@@ -1,14 +1,38 @@
 Feature: Grammar load errors
-  Scenario: a non-ASCII range endpoint in a char set fails with an actionable message
+  Scenario: a non-ASCII range endpoint in a char set is accepted as a code-point range
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/charset_nonascii_range.toml"
-    Then the exit code is 1
-    And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/charset_nonascii_range.toml\n"
-  Scenario: the old non-ASCII range workaround fails to load with the same message
+    Then the exit code is 0
+    And stderr is empty
+  Scenario: a Cyrillic char-set range is accepted as a code-point range
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/charset_old_workaround.toml"
+    Then the exit code is 0
+    And stderr is empty
+  Scenario: a char-set range whose endpoints run high-to-low by code point is InvalidCharSet
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "bad"
+
+      [tokens]
+      extends = "c_family"
+
+      [tokens.fragments]
+      ident_first = { one_of = "é-a" }
+      ident_rest  = { zero_or_more = "a-z" }
+
+      [[patterns]]
+      type = "symbol"
+      sequence = ["$name:IDENTIFIER"]
+      """
+    Given a file "s.txt" with:
+      """
+      x
+      """
+    When I run "parse s.txt -g g.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] invalid char set: ranges must have ASCII endpoints and run low-to-high, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): tests/fixtures/grammars_err/charset_old_workaround.toml\n"
+    And stderr is "error: [tokens] invalid char set: ranges must run low-to-high by code point, use \\- for a literal '-' and \\\\ for a literal '\\' (other escapes are not allowed): g.toml\n"
+
   Scenario: parse -g rejects a pattern type that is not a string
     When I run "parse tests/fixtures/dir_sample/a.erl -g tests/fixtures/grammars_err/crash_type.toml"
     Then the exit code is 1
@@ -219,7 +243,7 @@ Feature: Grammar load errors
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_bad_until_escape.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: [tokens] until escape must be exactly one byte at k.until.escape: tests/fixtures/grammars_err/diag_bad_until_escape.toml\n"
+    And stderr is "error: [tokens] until escape must be exactly one character at k.until.escape: tests/fixtures/grammars_err/diag_bad_until_escape.toml\n"
   Scenario: a nullable kind match names its TOML path
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/diag_nullable.toml"
     Then the exit code is 1
@@ -699,3 +723,145 @@ Feature: Grammar load errors
     Then the exit code is 1
     And stdout is empty
     And stderr is "error: [[patterns.extent]] open/close/terminator must be 1-8 bytes: g.toml\n"
+
+  Scenario: a grammar file with an ill-formed UTF-8 byte is invalid TOML
+    When I run "parse tests/fixtures/sample.zig -g tests/fixtures/utf8/bad_spec.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: invalid TOML syntax in grammar file: tests/fixtures/utf8/bad_spec.toml\n"
+
+  Scenario: a comment prefix limit counts bytes and says so
+    Given a file "long.toml" with:
+      """
+      [comments]
+      line = ["😀😀😀"]
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:IDENTIFIER", "("]
+      """
+    When I run "parse long.toml -g long.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [comments] line prefix too long (max 8 bytes): long.toml\n"
+
+  Scenario: a non-ASCII tokens extends value is NotAscii
+    Given a file "g.toml" with:
+      """
+      [tokens]
+      extends = "ｃ_family"
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:IDENTIFIER", "("]
+      """
+    When I run "parse g.toml -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [tokens] extends: \"ｃ_family\" must be ASCII (byte 0 is not): g.toml\n"
+
+  Scenario: a non-ASCII brackets extends value is NotAscii
+    Given a file "g.toml" with:
+      """
+      [brackets]
+      extends = "c_ｆamily"
+      [[patterns]]
+      type = "call"
+      sequence = ["$name:IDENTIFIER", "("]
+      """
+    When I run "parse g.toml -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [brackets] extends: \"c_ｆamily\" must be ASCII (byte 2 is not): g.toml\n"
+
+  Scenario: a non-ASCII class name is NotAscii
+    Given a file "g.toml" with:
+      """
+      [tokens]
+      w = { one_of = "a", class = "ｏperator" }
+      [[patterns]]
+      type = "t"
+      sequence = ["w"]
+      """
+    When I run "parse g.toml -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: w.class: \"ｏperator\" must be ASCII (byte 0 is not): g.toml\n"
+
+  Scenario: a non-ASCII language role is NotAscii
+    Given a file "g.toml" with:
+      """
+      [language]
+      role = "ｐrose"
+      [[patterns]]
+      type = "t"
+      sequence = ["fn"]
+      """
+    When I run "parse g.toml -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [language] role: \"ｐrose\" must be ASCII (byte 0 is not): g.toml\n"
+
+  Scenario: a non-ASCII position is NotAscii
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "t"
+      sequence = ["fn"]
+      position = "ｓtart"
+      """
+    When I run "parse g.toml -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: patterns[].position: \"ｓtart\" must be ASCII (byte 0 is not): g.toml\n"
+
+  Scenario: a non-ASCII count nest value is NotAscii
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "t"
+      sequence = ["fn"]
+      [[patterns.count]]
+      field = "n"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "ａll"
+      """
+    When I run "parse g.toml -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.count]] nest: \"ａll\" must be ASCII (byte 0 is not): g.toml\n"
+
+  Scenario: a non-ASCII extent nest value is NotAscii
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "t"
+      sequence = ["fn"]
+      [[patterns.extent]]
+      field = "e"
+      open = "("
+      close = ")"
+      nest = "ａll"
+      """
+    When I run "parse g.toml -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: [[patterns.extent]] nest: \"ａll\" must be ASCII (byte 0 is not): g.toml\n"
+
+  Scenario: a non-ASCII embed source is NotAscii
+    Given a file "g.toml" with:
+      """
+      [[patterns]]
+      type = "t"
+      sequence = ["fn"]
+      [[patterns.extent]]
+      field = "e"
+      open = "("
+      close = ")"
+      [[patterns.embed]]
+      from = "ｅnd"
+      """
+    When I run "parse g.toml -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr is "error: patterns[].embed.from: \"ｅnd\" must be ASCII (byte 0 is not): g.toml\n"

@@ -38,6 +38,16 @@ pub const LoadCtx = struct {
 
     /// Read a scalar key as `T` (`f32`, `bool` or `?[]const u8`), falling
     /// back to the row's default (`schema.defaultScalar`).
+    /// The ASCII downgrade of a Schema_Table row: only a row marked `ascii`
+    /// may call it (a compile error otherwise), and `ascii_rows_test` checks
+    /// that every marked row's reader does.
+    pub fn requireAscii(self: LoadCtx, comptime table: schema.Table, comptime name: []const u8, value: []const u8) GrammarError!void {
+        const row = comptime schema.get(table, name);
+        if (comptime !row.ascii) @compileError("LoadCtx.requireAscii on a row not marked ascii: " ++ table.id ++ "." ++ name);
+        const display = comptime if (row.path.len != 0) row.path else table.header ++ " " ++ name;
+        return ta.requireAsciiValue(self.diag(), display, value);
+    }
+
     pub fn read(self: LoadCtx, comptime T: type, node: ta.Node, comptime table: schema.Table, comptime name: []const u8) GrammarError!T {
         if (comptime schema.get(table, name).merge != .override)
             @compileError("LoadCtx.read reads only override rows, not " ++ table.id ++ "." ++ name);

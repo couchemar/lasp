@@ -12,6 +12,11 @@ const testing = std.testing;
 const H = @import("toml_access_test_helpers.zig");
 const loader = @import("loader.zig");
 const presetHelper = @import("preset_comments_test_helpers.zig");
+const set_helpers = @import("token_parts_test_helpers.zig");
+
+fn cs(a: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}!tp.CodePointSet {
+    return set_helpers.ofBytes(a, bytes);
+}
 const rec = @import("../parser/recognizer.zig");
 const ta = @import("toml_access.zig");
 const tp = @import("token_parts.zig");
@@ -127,7 +132,7 @@ test "resolve: KindClassConflict, ReservedKindName, DuplicateKindName, UnknownRe
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const conflict = tv.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "number", .class = .symbol, .part = .{ .one_of = tp.CharClass.single('x') } }}, .frags = &.{} };
+    const conflict = tv.Declared{ .preset_name = null, .removes = &.{}, .kinds = &.{.{ .name = "number", .class = .symbol, .part = .{ .one_of = try cs(a, "x") } }}, .frags = &.{} };
     try testing.expectError(error.KindClassConflict, tv.resolveVocabulary(a, null, conflict, &.{}, &diag));
     try testing.expectEqualStrings("number", diag.path());
     diag = .{};
@@ -179,7 +184,7 @@ test "resolve: extend overrides in place, new kinds first, remove drops" {
         .preset_name = "c_family",
         .removes = &.{"symbol"},
         .kinds = &.{
-            .{ .name = "number", .class = null, .part = .{ .one_or_more = tp.CharClass.of("0123456789") } },
+            .{ .name = "number", .class = null, .part = .{ .one_or_more = try cs(a, "0123456789") } },
             .{ .name = "extra", .class = null, .part = .{ .text = "zz" } },
         },
         .frags = &.{},
@@ -200,8 +205,8 @@ test "resolve: a fragment override reaches an inherited kind" {
     var diag: ta.Diagnostic = .{};
     const base = (try presetHelper.presetVocabulary(a, &diag));
     const digits_seq = try a.alloc(tp.Part, 2);
-    digits_seq[0] = .{ .one_of = tp.CharClass.of("0123456789") };
-    digits_seq[1] = .{ .zero_or_more = tp.CharClass.of("0123456789_") };
+    digits_seq[0] = .{ .one_of = try cs(a, "0123456789") };
+    digits_seq[1] = .{ .zero_or_more = try cs(a, "0123456789_") };
     const d = tv.Declared{
         .preset_name = "c_family",
         .removes = &.{},
@@ -221,9 +226,9 @@ test "resolve: class derivation (name, finite literal, run, written)" {
         .preset_name = null,
         .removes = &.{},
         .kinds = &.{
-            .{ .name = "number", .class = null, .part = .{ .one_or_more = tp.CharClass.of("0123456789") } },
-            .{ .name = "foo", .class = null, .part = .{ .one_of = tp.CharClass.of("ab") } },
-            .{ .name = "bar", .class = null, .part = .{ .one_or_more = tp.CharClass.of("ab") } },
+            .{ .name = "number", .class = null, .part = .{ .one_or_more = try cs(a, "0123456789") } },
+            .{ .name = "foo", .class = null, .part = .{ .one_of = try cs(a, "ab") } },
+            .{ .name = "bar", .class = null, .part = .{ .one_or_more = try cs(a, "ab") } },
             .{ .name = "quoted", .class = .string, .part = .{ .text = "x" } },
         },
         .frags = &.{},
@@ -245,7 +250,7 @@ test "resolve: implicit keyword kind from unmatched keyword words" {
     const d = tv.Declared{
         .preset_name = null,
         .removes = &.{},
-        .kinds = &.{.{ .name = "ident", .class = .identifier, .part = .{ .seq = &.{ .{ .one_of = tp.CharClass.of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_") }, .{ .zero_or_more = tp.CharClass.of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") } } } }},
+        .kinds = &.{.{ .name = "ident", .class = .identifier, .part = .{ .seq = &.{ .{ .one_of = try cs(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_") }, .{ .zero_or_more = try cs(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") } } } }},
         .frags = &.{},
     };
     const vocab = try tv.resolveVocabulary(a, null, d, &.{ "-module", "given" }, &diag);
@@ -352,8 +357,8 @@ test "tokenize: custom vocabulary (multi-char operators, sigil)" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const alpha = tp.CharClass.of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_");
-    const alpha_num = tp.CharClass.of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789");
+    const alpha = try cs(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_");
+    const alpha_num = try cs(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789");
     const sigil_seq = try a.alloc(tp.Part, 2);
     sigil_seq[0] = .{ .text = "$" };
     sigil_seq[1] = .{ .seq = &.{ .{ .one_of = alpha }, .{ .zero_or_more = alpha_num } } };
@@ -483,7 +488,7 @@ test "counter gate: adversarial failing attempt scans far (C1 worst case)" {
     defer arena.deinit();
     const a = arena.allocator();
     var diag: ta.Diagnostic = .{};
-    const lower = tp.CharClass.of("abcdefghijklmnopqrstuvwxyz");
+    const lower = try cs(a, "abcdefghijklmnopqrstuvwxyz");
     const runbang_seq = try a.alloc(tp.Part, 2);
     runbang_seq[0] = .{ .one_or_more = lower };
     runbang_seq[1] = .{ .text = "!" };
@@ -530,4 +535,47 @@ test "preset text printed in docs/grammar-dsl.md matches the shipped Preset file
     const printed = std.mem.trim(u8, block[fence_open + "```toml\n".len .. fence_open + "```toml\n".len + fence_close], " \t\r\n");
     const shipped = try readFile(a, "src/grammar/presets/c_family.toml");
     try testing.expectEqualStrings(std.mem.trim(u8, shipped, " \t\r\n"), printed);
+}
+
+test "dispatch: no kind is dispatched on a continuation byte" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\[language]
+        \\name = "t"
+        \\[tokens]
+        \\extends = "c_family"
+        \\[tokens.fragments]
+        \\ident_first = { one_of = "a-zA-Z_α-ω" }
+        \\ident_rest = { zero_or_more = "a-zA-Z0-9_α-ω" }
+        \\[[patterns]]
+        \\type = "t"
+        \\sequence = ["$x:IDENTIFIER"]
+        \\
+    ;
+    const g = try loader.parseGrammar(src, a);
+    var byte: usize = 0x80;
+    while (byte <= 0xBF) : (byte += 1) {
+        for (g.tokens.kinds, 0..) |_, idx| {
+            try testing.expect(!g.tokens.dispatch.has(@intCast(byte), idx));
+        }
+    }
+}
+
+test "tokenize: unclaimed input advances one code point or one ill-formed subsequence" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: ta.Diagnostic = .{};
+    const vocab = try presetHelper.presetVocabulary(a, &diag);
+    // `é` (2 bytes), `→` (3 bytes) and the ill-formed `e2 84` are unclaimed by the Preset.
+    const source = "a \xc3\xa9 b \xe2\x86\x92 c \xe2\x84 d";
+    const toks = try tv.tokenize(source, &vocab, null, presetComments(), a, null);
+    try testing.expectEqual(@as(usize, 4), toks.len);
+    const starts = [_]usize{ 0, 5, 11, 16 };
+    for (toks, starts) |t, s| {
+        try testing.expectEqual(s, t.start);
+        try testing.expectEqual(s + 1, t.end);
+    }
 }

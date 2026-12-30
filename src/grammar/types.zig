@@ -265,6 +265,8 @@ pub const GrammarError = error{
     UnknownRemovedName,
     RemoveWithoutExtends,
     DeclaredAndRemoved,
+    /// A value from an ASCII vocabulary holds a byte at or above 0x80.
+    NotAscii,
 };
 /// Keys the event serializer writes itself (event body, partial and block
 /// fields, alternative entries, and the multi-record envelope). A capture

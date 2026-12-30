@@ -265,20 +265,6 @@ lines, so "read lines N..M" needs a second lookup to convert the offset.
 grammar toggle). Small follow-on to region-extent; the end token is already known at emit time,
 so its line is in hand. Pairs naturally with numeric-`line` query conditions (see Ergonomics).
 
-### UTF-8 code-point ranges in char-set specs
-**Type**: missing-feature (follow-up to charset-escape-and-nonascii-ranges; originally
-dogfooding report 2026-11-18, a `.qmd` grammar).
-**Problem**: Char-set specs are byte-based. `\-` and `\\` escapes now exist and a range with a
-non-ASCII endpoint (`Ѐ-ӿ`) is rejected at load time, but a grammar still cannot say "any
-Cyrillic letter": non-ASCII bytes are accepted only as single byte-level literals, which
-over-accepts (each UTF-8 byte of a listed character is a member on its own).
-**Reconfirmed** (grammar bootstrapping for a proof language with Greek letters and arrows): listing the characters in `one_of` accepts any mix of their bytes, so a token can end inside a character and then carry invalid UTF-8 into JSON (see "Invalid UTF-8 can reach JSON string fields"), and with no grammar `--tokens` drops non-ASCII bytes without a token (see "Non-ASCII input: bytes dropped silently, columns in bytes").
-**Sketch**: Decode UTF-8 in the spec so ranges are code-point ranges. This needs the tokenizer's
-256-entry `CharClass` bitset to learn multi-byte matching (for example a sorted code-point range
-list consulted when a lead byte >= 0x80 is seen), so it is larger than the escape fix.
-`SpecItems` (loader.zig) is the plug-in point: `SetItem` would gain code-point literals and
-ranges while `atom()` stays the only reader of `\`.
-
 ### Containment constraint: "not inside another construct's extent"
 **Type**: missing-feature (dogfooding report 2026-11-18).
 **Problem**: A `heading` pattern (`$level:hashes $name:ident`, `position = "start"`) also matches
@@ -492,7 +478,7 @@ Specced; not implemented.
 Specced; not implemented.
 
 ## Findings from bootstrapping grammars for unknown languages (unspecced)
-Found with `lasp 0.13.0` by writing grammars for three languages that no shipped grammar covers (two Rust-like systems languages, one with `requires`/`ensures` contract clauses before the body and one with `service`/`layer`/`fails`, plus an Agda-like proof language with Unicode operators), on repositories of 4.5 M and 9.7 M lines. Each reproduction below was re-run on a small inline input with the prebuilt `.bin/lasp`; the observed output is quoted. Nothing here is specced, and none of the open choices is decided. Order of priority: parse-dir streaming, trie shadowing, extents past clauses, invalid UTF-8 in JSON; the rest are ergonomics or docs.
+Found with `lasp 0.13.0` by writing grammars for three languages that no shipped grammar covers (two Rust-like systems languages, one with `requires`/`ensures` contract clauses before the body and one with `service`/`layer`/`fails`, plus an Agda-like proof language with Unicode operators), on repositories of 4.5 M and 9.7 M lines. Each reproduction below was re-run on a small inline input with the prebuilt `.bin/lasp`; the observed output is quoted. Nothing here is specced, and none of the open choices is decided. Order of priority: parse-dir streaming, trie shadowing, extents past clauses; the rest are ergonomics or docs.
 ### `parse-dir` holds all output in memory until the end
 **Type**: scale limit (priority 1: blocks whole-repo use on large trees).
 **Problem**: `parse-dir --jsonl` writes nothing until every file is parsed, and memory grows with the whole result. The output file stays at 0 bytes for the whole run. Measured on real trees: 4.5 M lines (6,233 files with events, 2.7 M events) took 160 s and 5.6 GB max RSS; 41k files (9.7 M lines) were killed at 5.3 GB after 4 minutes with 0 bytes written. Throughput itself is fine (about 30-40k lines per second on one core).
@@ -622,17 +608,6 @@ lasp parse /tmp/l7.txt -g /tmp/l7b.toml --jsonl   # observed: error: invalid kin
 **Workaround**: drop the word from `[keywords]` and write `"symbol:IDENTIFIER"`.
 **Expected**: a quoted-literal escape, or a `:KEYWORD` form, or a load-time warning when a literal spells a class name.
 **Open choices**: which form; whether the warning belongs to `lasp check` (see the literal lint above).
-### Non-ASCII input: bytes dropped silently, columns in bytes
-**Type**: tokenizer behavior; extends "UTF-8 code-point ranges in char-set specs".
-**Problem**: with no grammar, non-ASCII bytes produce no token, so `--tokens` hides every `λ`, `→`, `≡` in Unicode-heavy languages. `col` counts bytes. The byte-wise char-set workaround (listing each character in `one_of`) works, but accepts any combination of the listed bytes (see the invalid UTF-8 item below).
-**Reproduction**:
-```bash
-printf 'idb = \xce\xbb x. x\nA \xe2\x86\x92 B\n' > /tmp/l8.txt
-lasp parse /tmp/l8.txt --tokens --token-text --jsonl
-# observed: tokens idb, =, x (col 9), ., x; the `λ` is absent. Line 2: A (col 0), B (col 6); B is the 5th character but sits at col 6 because `→` is 3 bytes.
-```
-**Expected**: an `unknown` token kind for bytes no kind claims (so `--tokens` shows the gap), code-point ranges in char-sets (the existing item), and a documented statement that `col` is a byte column.
-**Open choices**: an `unknown` kind changes the default token stream for every grammar, so it is opt-in (`--tokens --unknown`) or limited to `--tokens`. Merged with the existing UTF-8 ranges item, which now carries a reconfirmation.
 ### List captures: only the first item is captured
 **Type**: DSL gap.
 **Problem**: a capture reads one token. A comma-separated list (`provide { A, B, C }`, `from X use a, b, c`) yields only the first item, and a count table needs a balanced pair to count items in.
@@ -661,25 +636,22 @@ lasp parse /tmp/l11.txt --tokens --token-text --jsonl
 **Reproduction**: `printf 'priv fn f(a) {}\n' > /tmp/l12.txt` with a grammar that has only a `fn` pattern: `lasp parse /tmp/l12.txt -g <grammar> --resemble --jsonl` prints only the `fn` event.
 **Expected**: none decided. The unknown-construct workflow that worked was partial events plus token statistics (`--tokens` column-0 leaders).
 **Open choices**: a "coverage" view listing token runs no pattern claimed (see the `lasp regions` evidence), or leave as is and document the workflow in the authoring guide.
-### Invalid UTF-8 can reach JSON string fields
-**Type**: correctness bug (priority 4; one reader error breaks a whole output file).
-**Problem**: `writeJsonString` copies bytes as they are, so a token or capture that ends inside a multi-byte character yields invalid UTF-8 in the JSON. With a byte-wise char-set that lists only some bytes of a character, the token stops mid-character. Python's `json` cannot read the line; 6,008 lines of one real output file were invalid.
-**Reproduction**:
-```bash
-printf '[language]\nname = "l13"\n[tokens]\nextends = "c_family"\n[tokens.fragments]\nident_first = { one_of = "a-zA-Z_\xe2\x84\xa4" }\nident_rest = { zero_or_more = "a-zA-Z0-9_\xe2\x84\xa4" }\n[[patterns]]\ntype = "d"\nsequence = ["data", "$n:IDENTIFIER"]\n' > /tmp/l13.toml
-printf 'data \xe2\x84\x95\n' > /tmp/l13.txt      # U+2115; the grammar lists U+2124, which shares its first two bytes
-lasp parse /tmp/l13.txt -g /tmp/l13.toml --tokens --token-text --jsonl > /tmp/l13.jsonl
-python3 -c 'import json; [json.loads(l.decode()) for l in open("/tmp/l13.jsonl","rb")]'
-# observed: the second token has "text": "\xe2\x84" (two bytes of a three-byte character); UnicodeDecodeError
-```
-**Expected**: `writeJsonString` (the one JSON string primitive, `docs/architecture.md`) escapes or replaces invalid UTF-8 (U+FFFD or `\u00XX`), so every framing is valid JSON whatever the input. Code-point ranges (the existing UTF-8 item) would also stop tokens from splitting a character.
-**Open choices**: replacement character versus `\u00XX` escapes for the bad bytes (the second keeps the bytes recoverable); whether `--names-only` and `--format` lines (raw text, not JSON) change too. A change to the output contract needs a scenario in the `.feature` file for the command.
 ### Partials as a worklist for the next grammar iteration
 **Type**: workflow note (no defect).
 **Problem**: after a grammar is clean on a sample, the full run still shows thousands of partial events that name the next missing shape: 10,249 `signature 2/3` partials were `pub name` followed by binders (`pub f (x : A) : B`), and 2,148 `abbrev 3/4` had the same cause. The loop works (confidence and partials point at every bug found), but nothing groups partials by shape.
 **Reproduction**: `lasp parse-dir <tree> --grammar-dir <dir> --jsonl | jq -c 'select(.partial) | [.type, .matched, .total]' | sort | uniq -c | sort -rn`.
 **Expected**: none required. A grouped partial summary (type, matched/total, the first unmatched element) would shorten the loop; see "Partial events: selection and noise follow-ups".
 **Open choices**: a `--summary` mode or a documented `jq` recipe in the authoring guide (cheaper).
+
+## Follow-ups from the UTF-8 text model (unspecced)
+The text model is [ADR-0006](decisions/0006-text-is-utf8.md); each item below is a decision it left open or a defect it found.
+- **Comment block close longer than the remaining source panics.** `tokenizer.tryMatchComment` computes `source.len - close.len` as `usize`; with fewer bytes left than the block-close text it overflows (`thread panic: integer overflow`). Repro: a grammar with `[comments] block_open = "«"` and `block_close = "»»»»"` (any pattern), source `«x` (3 bytes), `lasp parse src -g grammar.toml --tokens`. Not UTF-8 specific; the scenario comes with the fix.
+- **Code-point column.** `col` is a byte column. Add a code-point column field next to it for consumers that need text columns.
+- **Unicode letters as identifiers.** The Preset's `ident_first`, `ident_rest` and `digits` are ASCII, so a non-ASCII letter is unclaimed. Options: a general-category table, or an explicit range in `c_family.toml`.
+- **Line output for captures uses raw bytes.** `--names-only` and `--format` write capture bytes raw; an ill-formed capture could be rendered with the `\ufffd` replacement as JSON is. This would amend the ADR sentence on raw text lines.
+- **`--format` placeholder with an ill-formed byte.** A placeholder name ends at an ill-formed byte, so `--format` with `{na<0xFF>me}` reports "unescaped '{' at byte 0". A dedicated message needs a wording decision.
+- **Unicode whitespace and line terminators.** U+00A0, U+3000, U+2028 and NEL are not whitespace or line ends (space, tab and LF are the vocabulary). Evidence in `lasp regions` weighs bytes; a code-point evidence unit would be a separate spec. `[language] name = "\u00a0"` is accepted as a non-empty name.
+- **Python tools split on ASCII only.** `tools/repomap.py` splits words with an ASCII regex (`имяFoo` gives `['Foo']`), and `tools/models.py` uses `str.isdigit()` for a `:LINE` suffix (true for `²`).
 
 ## Follow-ups from the architecture review (unspecced)
 Each item is a behavior-preserving change; none needs a model.
