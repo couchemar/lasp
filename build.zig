@@ -92,6 +92,9 @@ pub fn build(b: *std.Build) void {
     const git_commit = b.option([]const u8, "git_commit", "Short commit supplied by an external feeder (e.g. the Nix flake)") orelse "";
     const git_dirty = b.option(bool, "git_dirty", "Dirty flag supplied by an external feeder") orelse false;
     const quint_traces = b.option([]const u8, "quint_traces", "Directory of <model>/*.itf.json traces the Quint replay test reads (default tests/quint/traces)") orelse "tests/quint/traces";
+    const test_filters = b.option([]const []const u8, "test-filter", "Run only unit tests whose name contains this text (repeatable)") orelse &.{};
+    const feature_filter = b.option([]const u8, "feature", "features step: run only .feature files whose path contains this text");
+    const scenario_filter = b.option([]const u8, "scenario", "features step: run only Scenarios whose title contains this text");
     const git_tagged = b.option(bool, "git_tagged", "Release-tag fact supplied by an external feeder (the commit carries a tag matching the version)") orelse false;
 
     var git_info: ?GitInfo = null;
@@ -223,6 +226,7 @@ pub fn build(b: *std.Build) void {
     test_module.addOptions("build_options", version_options);
     const main_tests = b.addTest(.{
         .root_module = test_module,
+        .filters = test_filters,
     });
 
     const run_main_tests = b.addRunArtifact(main_tests);
@@ -259,9 +263,25 @@ pub fn build(b: *std.Build) void {
         .filters = &.{"feature contract: every scenario under tests/features passes"},
     });
     const run_features = b.addRunArtifact(features_tests);
+    // The runner reads these in `featureFilterFromEnv` (src/main_test.zig). Run steps
+    // hash their environment into the cache key, so a changed value re-runs the step
+    // without recompiling the test binary.
+    if (feature_filter) |v| run_features.setEnvironmentVariable("LASP_FEATURE", v);
+    if (scenario_filter) |v| run_features.setEnvironmentVariable("LASP_SCENARIO", v);
     run_features.step.dependOn(b.getInstallStep());
     const features_step = b.step("features", "Run only the .feature scenarios and print a PASS line per Scenario");
     features_step.dependOn(&run_features.step);
+
+    // Test-bin step: installs the two test binaries without running them, for
+    // tools/test_times.sh. It is not part of the install step, so a plain `zig build`
+    // does not compile them.
+    const test_bin_dir: std.Build.InstallDir = .{ .custom = "test-bin" };
+    const install_unit_tests = b.addInstallArtifact(main_tests, .{ .dest_dir = .{ .override = test_bin_dir }, .dest_sub_path = "lasp-tests" });
+    const install_feature_tests = b.addInstallArtifact(features_tests, .{ .dest_dir = .{ .override = test_bin_dir }, .dest_sub_path = "lasp-feature-tests" });
+    const test_bin_step = b.step("test-bin", "Install the unit-test and feature-test binaries under zig-out/test-bin without running them");
+    test_bin_step.dependOn(&install_unit_tests.step);
+    test_bin_step.dependOn(&install_feature_tests.step);
+    test_bin_step.dependOn(b.getInstallStep());
 
     // Lint step (zlinter, `src/` only). Rules enabled here are currently
     // finding-free on this tree, so they guard against regressions without

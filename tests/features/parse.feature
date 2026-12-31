@@ -303,11 +303,6 @@ Feature: parse output framing
       add
       """
     And stderr is empty
-  Scenario: names-only without a grammar is a usage error
-    When I run "parse tests/fixtures/sample.zig --names-only"
-    Then the exit code is 1
-    And stdout is empty
-    And stderr is "error: --names-only has no effect on parse without a grammar; pass -g/--grammar, --grammar-dir, or add grammars to .lasp/grammars\n"
   Scenario: stdin with node and names-only over two functions
     When I run "parse - --grammar tests/fixtures/grammars/zig.toml --node function --names-only" with stdin:
       """

@@ -1848,6 +1848,35 @@ const feature_root = "tests/features";
 
 const FeatureSummary = struct { passed: usize = 0, failed: usize = 0, load_errors: usize = 0 };
 
+/// Which `.feature` files and Scenarios `runFeatureDir` runs: a file whose path contains
+/// `feature` and a Scenario whose title contains `scenario`. A null field selects all.
+const FeatureFilter = struct {
+    feature: ?[]const u8 = null,
+    scenario: ?[]const u8 = null,
+
+    fn isActive(self: FeatureFilter) bool {
+        return self.feature != null or self.scenario != null;
+    }
+};
+
+/// The filter of `zig build features -Dfeature=... -Dscenario=...`: build.zig passes the
+/// values as LASP_FEATURE and LASP_SCENARIO. Only the `features` step's binary
+/// (`features_verbose`) reads them, so an exported variable never filters `zig build test`,
+/// which stays the gate. An empty value is no filter.
+fn featureFilterFromEnv() FeatureFilter {
+    if (!build_options.features_verbose) return .{};
+    return .{
+        .feature = envFilterValue("LASP_FEATURE"),
+        .scenario = envFilterValue("LASP_SCENARIO"),
+    };
+}
+
+fn envFilterValue(key: []const u8) ?[]const u8 {
+    const value = std.testing.environ.getPosix(key) orelse return null;
+    if (value.len == 0) return null;
+    return value;
+}
+
 const RunRecord = struct { stdout: []const u8, stderr: []const u8, term: std.process.Child.Term };
 
 fn keywordWord(k: feature.Keyword) []const u8 {
@@ -2063,12 +2092,13 @@ fn runFeatureStep(a: std.mem.Allocator, io: std.Io, step: feature.Step, ctx: *Sc
 /// runs every Scenario, and appends the report lines to `report`. The grammar is always
 /// `tests/features/gherkin.toml`; `root` only selects which files run, so negative
 /// controls can point at a directory outside the repository.
-fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.ArrayList(u8)) !FeatureSummary {
+fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, filter: FeatureFilter, report: *std.ArrayList(u8)) !FeatureSummary {
     var arena = std.heap.ArenaAllocator.init(parent);
     defer arena.deinit();
     const a = arena.allocator();
     const io = std.testing.io;
     var summary: FeatureSummary = .{};
+    var selected: usize = 0;
 
     const grammar_src = readWholeFile(io, a, feature_grammar_path) catch |err| {
         try reportLine(parent, report, "LOAD ERROR {s}: cannot read grammar: {s}", .{ feature_grammar_path, @errorName(err) });
@@ -2100,6 +2130,10 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
 
     for (rels.items) |rel| {
         const path = try std.fmt.allocPrint(a, "{s}/{s}", .{ root, rel });
+        // An unselected file is neither read nor loaded, so its load errors stay out of a filtered run.
+        if (filter.feature) |f| {
+            if (std.mem.indexOf(u8, path, f) == null) continue;
+        }
         const source = readWholeFile(io, a, path) catch |err| {
             try reportLine(parent, report, "LOAD ERROR {s}: cannot read file: {s}", .{ path, @errorName(err) });
             summary.load_errors += 1;
@@ -2125,6 +2159,10 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
             continue;
         }
         for (feat.scenarios) |sc| {
+            if (filter.scenario) |s| {
+                if (std.mem.indexOf(u8, sc.name, s) == null) continue;
+            }
+            selected += 1;
             const result = try runScenario(a, io, sc);
             if (result.failure) |msg| {
                 const st = result.failed_step.?;
@@ -2135,6 +2173,11 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, report: *std.Array
                 if (build_options.features_verbose) try reportLine(parent, report, "PASS {s}: Scenario \"{s}\"", .{ path, sc.name });
             }
         }
+    }
+    // A typo in a filter must not pass silently: selecting nothing is a load error.
+    if (filter.isActive() and selected == 0 and summary.load_errors == 0) {
+        try reportLine(parent, report, "FILTER no Scenario matched feature=\"{s}\" scenario=\"{s}\"", .{ filter.feature orelse "*", filter.scenario orelse "*" });
+        summary.load_errors += 1;
     }
     return summary;
 }
@@ -2176,7 +2219,7 @@ test "feature contract: every scenario under tests/features passes" {
     const a = std.testing.allocator;
     var report: std.ArrayList(u8) = .empty;
     defer report.deinit(a);
-    const summary = try runFeatureDir(a, feature_root, &report);
+    const summary = try runFeatureDir(a, feature_root, featureFilterFromEnv(), &report);
     finishFeatureReport(report.items, summary);
     try std.testing.expectEqual(@as(usize, 0), summary.failed);
     try std.testing.expectEqual(@as(usize, 0), summary.load_errors);
@@ -2222,12 +2265,70 @@ test "feature runner: missing working directory is a load error, other files sti
     const root = buf[0..try tmp.dir.realPath(io, &buf)];
     var report: std.ArrayList(u8) = .empty;
     defer report.deinit(a);
-    const summary = try runFeatureDir(a, root, &report);
+    const summary = try runFeatureDir(a, root, .{}, &report);
     try std.testing.expectEqual(@as(usize, 1), summary.load_errors);
     try std.testing.expectEqual(@as(usize, 1), summary.passed);
     try std.testing.expectEqual(@as(usize, 1), summary.failed);
     try std.testing.expect(std.mem.indexOf(u8, report.items, "a_missing.feature:3: workdir_missing: tests/fixtures/no_such_dir_fv2") != null);
     try std.testing.expect(std.mem.indexOf(u8, report.items, "expected exit code 7, got 0") != null);
+}
+
+fn writeFilterFixture(dir: std.Io.Dir) !void {
+    try writeTmpFeature(dir, "a_first.feature",
+        \\Feature: first
+        \\  Scenario: alpha one
+        \\    When I run "--version"
+        \\    Then the exit code is 0
+        \\  Scenario: beta two
+        \\    When I run "--version"
+        \\    Then the exit code is 0
+        \\
+    );
+    try writeTmpFeature(dir, "b_second.feature",
+        \\Feature: second
+        \\  Scenario: gamma three
+        \\    When I run "--version"
+        \\    Then the exit code is 7
+        \\
+    );
+}
+
+test "feature runner: the feature and scenario filters select what runs, and a filter that selects nothing fails" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try writeFilterFixture(tmp.dir);
+    var buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const root = buf[0..try tmp.dir.realPath(io, &buf)];
+
+    const Case = struct { filter: FeatureFilter, passed: usize, failed: usize, load_errors: usize };
+    const cases = [_]Case{
+        .{ .filter = .{}, .passed = 2, .failed = 1, .load_errors = 0 },
+        .{ .filter = .{ .feature = "a_first" }, .passed = 2, .failed = 0, .load_errors = 0 },
+        .{ .filter = .{ .scenario = "beta" }, .passed = 1, .failed = 0, .load_errors = 0 },
+        .{ .filter = .{ .scenario = "gamma" }, .passed = 0, .failed = 1, .load_errors = 0 },
+        .{ .filter = .{ .feature = "a_first", .scenario = "alpha" }, .passed = 1, .failed = 0, .load_errors = 0 },
+        .{ .filter = .{ .feature = "b_second", .scenario = "alpha" }, .passed = 0, .failed = 0, .load_errors = 1 },
+        .{ .filter = .{ .feature = "no_such_file_zz" }, .passed = 0, .failed = 0, .load_errors = 1 },
+        .{ .filter = .{ .scenario = "no_such_text_zz" }, .passed = 0, .failed = 0, .load_errors = 1 },
+    };
+    for (cases) |c| {
+        var report: std.ArrayList(u8) = .empty;
+        defer report.deinit(a);
+        const summary = try runFeatureDir(a, root, c.filter, &report);
+        try std.testing.expectEqual(c.passed, summary.passed);
+        try std.testing.expectEqual(c.failed, summary.failed);
+        try std.testing.expectEqual(c.load_errors, summary.load_errors);
+        const has_filter_line = std.mem.indexOf(u8, report.items, "FILTER no Scenario matched") != null;
+        try std.testing.expectEqual(c.load_errors == 1, has_filter_line);
+    }
+}
+
+test "feature runner: without the features step no environment filter applies" {
+    // The `test` step must stay the gate even when LASP_FEATURE or LASP_SCENARIO is exported.
+    if (build_options.features_verbose) return error.SkipZigTest;
+    try std.testing.expect(!featureFilterFromEnv().isActive());
 }
 
 test "feature runner: checkWorkdirs rejects a directory that resolves outside tests/fixtures" {
@@ -2580,56 +2681,60 @@ test "property: the explicit set ignores extensions" {
     }.prop, .{ .num_runs = 100 });
 }
 
+fn expectExplicitMatchesDefault(parent: std.mem.Allocator, n: u8) !void {
+    var arena = std.heap.ArenaAllocator.init(parent);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    var sb = try Sandbox.init(allocator);
+    defer sb.deinit();
+    const io = std.testing.io;
+    try writeFixtureFile(sb.tmp.dir, io, "t.txt", "fn add() void {}\n");
+    try sb.tmp.dir.createDir(io, ".lasp", .default_dir);
+    try sb.tmp.dir.createDir(io, ".lasp/grammars", .default_dir);
+    for (0..n) |i| {
+        const name = try std.fmt.allocPrint(allocator, "g{d}.toml", .{i});
+        const body = try std.fmt.allocPrint(
+            allocator,
+            "[language]\nname = \"lang{d}\"\nextensions = [\".txt\"]\n\n[[patterns]]\ntype = \"f\"\nsequence = [\"fn\", \"$n:IDENTIFIER\", \"(\"]\n",
+            .{i},
+        );
+        try writeFixtureFile(sb.tmp.dir, io, name, body);
+        const gdir = try std.fmt.allocPrint(allocator, ".lasp/grammars/g{d}.toml", .{i});
+        try writeFixtureFile(sb.tmp.dir, io, gdir, body);
+    }
+    const modes = [_][]const []const u8{
+        &.{},
+        &.{"--jsonl"},
+        &.{ "--node", "f" },
+        &.{ "--format", "{grammar}:{language}:{line}" },
+    };
+    for (modes) |mode| {
+        var explicit_args: std.ArrayList([]const u8) = .empty;
+        try explicit_args.appendSlice(allocator, &.{ "parse", "t.txt", "--grammar-dir", "." });
+        try explicit_args.appendSlice(allocator, mode);
+        var default_args: std.ArrayList([]const u8) = .empty;
+        try default_args.appendSlice(allocator, &.{ "parse", "t.txt" });
+        try default_args.appendSlice(allocator, mode);
+        const explicit = try runLasp(allocator, explicit_args.items, sb.active());
+        defer allocator.free(explicit.stdout);
+        defer allocator.free(explicit.stderr);
+        const default_out = try runLasp(allocator, default_args.items, sb.active());
+        defer allocator.free(default_out.stdout);
+        defer allocator.free(default_out.stderr);
+        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, explicit.term);
+        try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, default_out.term);
+        try std.testing.expectEqualStrings(default_out.stdout, explicit.stdout);
+    }
+}
+
 // Feature: grammar-set-selection, Property 2: Explicit and default selection agree when every grammar matches
-test "property: explicit and default selection agree when every grammar matches" {
-    const t = gen.intRange(u8, 2, 3);
-    try minish.check(std.testing.allocator, t, struct {
-        fn prop(n: u8) !void {
-            var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-            defer arena.deinit();
-            const allocator = arena.allocator();
-            var sb = try Sandbox.init(allocator);
-            defer sb.deinit();
-            const io = std.testing.io;
-            try writeFixtureFile(sb.tmp.dir, io, "t.txt", "fn add() void {}\n");
-            try sb.tmp.dir.createDir(io, ".lasp", .default_dir);
-            try sb.tmp.dir.createDir(io, ".lasp/grammars", .default_dir);
-            for (0..n) |i| {
-                const name = try std.fmt.allocPrint(allocator, "g{d}.toml", .{i});
-                const body = try std.fmt.allocPrint(
-                    allocator,
-                    "[language]\nname = \"lang{d}\"\nextensions = [\".txt\"]\n\n[[patterns]]\ntype = \"f\"\nsequence = [\"fn\", \"$n:IDENTIFIER\", \"(\"]\n",
-                    .{i},
-                );
-                try writeFixtureFile(sb.tmp.dir, io, name, body);
-                const gdir = try std.fmt.allocPrint(allocator, ".lasp/grammars/g{d}.toml", .{i});
-                try writeFixtureFile(sb.tmp.dir, io, gdir, body);
-            }
-            const modes = [_][]const []const u8{
-                &.{},
-                &.{"--jsonl"},
-                &.{ "--node", "f" },
-                &.{ "--format", "{grammar}:{language}:{line}" },
-            };
-            for (modes) |mode| {
-                var explicit_args: std.ArrayList([]const u8) = .empty;
-                try explicit_args.appendSlice(allocator, &.{ "parse", "t.txt", "--grammar-dir", "." });
-                try explicit_args.appendSlice(allocator, mode);
-                var default_args: std.ArrayList([]const u8) = .empty;
-                try default_args.appendSlice(allocator, &.{ "parse", "t.txt" });
-                try default_args.appendSlice(allocator, mode);
-                const explicit = try runLasp(allocator, explicit_args.items, sb.active());
-                defer allocator.free(explicit.stdout);
-                defer allocator.free(explicit.stderr);
-                const default_out = try runLasp(allocator, default_args.items, sb.active());
-                defer allocator.free(default_out.stdout);
-                defer allocator.free(default_out.stderr);
-                try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, explicit.term);
-                try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, default_out.term);
-                try std.testing.expectEqualStrings(default_out.stdout, explicit.stdout);
-            }
-        }
-    }.prop, .{ .num_runs = 100 });
+// The domain is the grammar counts 2 and 3. Both are run, so no generator is needed.
+test "explicit and default selection agree when every grammar matches: 2 grammars" {
+    try expectExplicitMatchesDefault(std.testing.allocator, 2);
+}
+
+test "explicit and default selection agree when every grammar matches: 3 grammars" {
+    try expectExplicitMatchesDefault(std.testing.allocator, 3);
 }
 
 test "token-text-field: invalid UTF-8 bytes in token text are replaced (0x01 escaped, 0xFF -> \\ufffd)" {

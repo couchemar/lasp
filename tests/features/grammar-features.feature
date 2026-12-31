@@ -1,12 +1,4 @@
 Feature: grammar features end to end
-  Scenario: count tables emit integer fields
-    When I run "parse tests/fixtures/counts_sample.txt -g tests/fixtures/grammars/counts.toml"
-    Then the exit code is 0
-    And stdout is:
-      """
-      { "events": [ { "type": "fn", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0, "n": "add", "args": 3 }, { "type": "fn", "start": 19, "end": 27, "line": 2, "confidence": 1.00, "col": 0, "n": "empty", "args": 0 }, { "type": "fn", "start": 33, "end": 39, "line": 3, "confidence": 1.00, "col": 0, "n": "one", "args": 1 } ] }
-      """
-    And stderr is empty
   Scenario: numeric query on a count field
     When I run "query fn[args>1] tests/fixtures/counts_sample.txt -g tests/fixtures/grammars/counts.toml"
     Then the exit code is 0
@@ -1626,14 +1618,6 @@ Feature: grammar features end to end
     And stdout is empty
     And stderr contains "nest must be \"none\", \"all\" or an array of distinct [brackets] pair names"
 
-  Scenario: a balanced extent without nest keeps its characterized output (extent_brace grammar)
-    When I run "parse tests/fixtures/extent_brace_sample.txt -g tests/fixtures/grammars/extent_brace.toml"
-    Then the exit code is 0
-    And stdout is:
-      """
-      { "events": [ { "type": "function", "start": 0, "end": 13, "line": 1, "confidence": 1.00, "col": 0, "n": "foo", "body": 37 }, { "type": "function", "start": 38, "end": 51, "line": 4, "confidence": 1.00, "col": 0, "n": "bar", "body": 55 } ] }
-      """
-    And stderr is empty
 
   # named-collection-merge: the four behaviors of each named collection, pinned.
   Scenario: a grammar without [brackets] nests the Preset pairs

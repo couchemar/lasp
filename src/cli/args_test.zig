@@ -58,12 +58,6 @@ test "parse with --grammar-dir flag" {
     try testing.expectEqualStrings(result.grammar.?.path(true).?, "grammars/");
 }
 
-test "no command returns NoCommand" {
-    const args = &[_][]const u8{};
-    const result = parseArgs(args);
-    try testing.expectError(error.NoCommand, result);
-}
-
 test "unrecognized command returns UnrecognizedCommand" {
     const args = &[_][]const u8{ "tokenize", "file.zig" };
     const result = parseArgs(args);

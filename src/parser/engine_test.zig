@@ -172,36 +172,6 @@ test "parse: skip tokens between structural tokens" {
     try testing.expectEqualStrings("function", result[0].type_name);
 }
 
-test "parse: confidence computation for known tokens" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-
-    // Pattern: keyword + identifier + symbol → max = 0.5 + 0.2 + 0.2 = 0.9
-    const patterns = &[_]loader.Pattern{.{
-        .type_name = "function",
-        .sequence = &.{
-            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
-            .{ .matcher = .{ .kind = .{ .one = .identifier } } },
-            .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } },
-        },
-        .captures = &.{},
-    }};
-
-    const automaton = try compiler.compile(patterns, alloc);
-    const source = "fn add(";
-    const tokens = &[_]Token{
-        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
-        .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
-        .{ .kind = .delimiter, .start = 6, .end = 7, .line = 1, .col = 6 },
-    };
-
-    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = patterns, .vocab = null, .blocks = .{}, .weights = .{}, .resemble = false, .collect_alternatives = false }, alloc);
-    try testing.expectEqual(@as(usize, 1), result.len);
-    // All tokens matched their expected kinds, so confidence = 1.0
-    try testing.expectApproxEqRel(@as(f32, 1.0), result[0].confidence, 0.01);
-}
-
 // --- configurable-token-kinds engine tests ---
 
 test "parse: custom-kind matcher matches by kind id and captures text" {

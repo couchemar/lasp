@@ -293,7 +293,7 @@ Feature: query results
     And stderr is empty
 
   Scenario: a directory query with no match is an empty array
-    When I run "query nosuchtype tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir"
+    When I run "query function[line>99] tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir"
     Then the exit code is 0
     And stdout is:
       """
