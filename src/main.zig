@@ -167,65 +167,85 @@ const EventConfig = struct {
 const selectTokens = pipeline.selectTokens;
 
 fn runEvents(cfg: EventConfig) !void {
-    const io = cfg.io;
+    const inputs = try pipeline.loadInputs(cfg.io, cfg.allocator, cfg.parsed, cfg.policy);
+    if (inputs.grammars.len == 0 and cfg.policy == .raw_tokens_if_none) return runRawTokens(cfg, inputs);
+    if (cfg.parsed.flags.tokens) return runGrammarTokens(cfg, inputs);
+    return runGrammarEvents(cfg, inputs);
+}
+
+/// The text source `--token-text` attaches to token records, or null.
+fn tokenTextSource(parsed: cli.ParsedArgs, inputs: pipeline.Inputs) ?[]const u8 {
+    return if (parsed.flags.token_text) inputs.source else null;
+}
+
+/// One `DirResult` for `file` and a grammar; `payload` fills the events or the
+/// token stream.
+fn dirResult(
+    file: []const u8,
+    lg: grammar_set.LoadedGrammar,
+    payload: struct { events: []const events.StructuralEvent = &.{}, tokens: ?json.TokenStream = null },
+) json.DirResult {
+    return .{
+        .file = file,
+        .grammar = lg.name,
+        .language = lg.grammar.language,
+        .events = payload.events,
+        .tokens = payload.tokens,
+    };
+}
+
+/// No grammar applies: default-profile token output.
+fn runRawTokens(cfg: EventConfig, inputs: pipeline.Inputs) !void {
     const allocator = cfg.allocator;
     const parsed = cfg.parsed;
-    const stdout = cfg.stdout;
-    const policy = cfg.policy;
+    const framing = output.framingOf(parsed);
+    const preset = pipeline.loadBuiltinPreset(allocator);
+    pipeline.rejectFlagsWithoutGrammar(parsed, inputs.grammars.len);
+    const tokens = try tv.tokenize(inputs.source, &preset.vocabulary, null, preset.comments, allocator, null);
+    if (!parsed.flags.tokens) return output.write(cfg.stdout, .{ .tokens = .{ .tokens = tokens, .names = null, .text_source = null } }, framing);
+    // --tokens: the same --node filter as under a grammar, on built-in names.
+    const names = try allocator.alloc([]const u8, tokens.len);
+    for (tokens, 0..) |tok, i| names[i] = tokenizer.tokenKindName(tok.kind);
+    const chosen = try selectTokens(allocator, tokens, names, parsed.node_filter);
+    return output.write(cfg.stdout, .{ .tokens = .{ .tokens = chosen.tokens, .names = null, .text_source = tokenTextSource(parsed, inputs) } }, framing);
+}
+
+/// --tokens: one token stream per grammar, names resolved in the grammar
+/// layer (D6), the case-insensitive --node filter applied to both.
+fn runGrammarTokens(cfg: EventConfig, inputs: pipeline.Inputs) !void {
+    const allocator = cfg.allocator;
+    const parsed = cfg.parsed;
+    const text_source = tokenTextSource(parsed, inputs);
+    var token_results: std.ArrayList(json.DirResult) = .empty;
+    for (inputs.grammars) |lg| {
+        const tokens = try pipeline.grammarTokens(allocator, lg, inputs.source);
+        const names = try pipeline.tokenNames(allocator, lg, tokens);
+        const chosen = try selectTokens(allocator, tokens, names, parsed.node_filter);
+        try token_results.append(allocator, dirResult(parsed.target_path, lg, .{
+            .tokens = .{ .tokens = chosen.tokens, .names = chosen.names, .text_source = text_source },
+        }));
+    }
+    return output.write(cfg.stdout, output.forTokens(token_results.items, output.serializeOptsOf(parsed)), output.framingOf(parsed));
+}
+
+/// Events per grammar. Names-only with several grammars is rejected after the
+/// first payload is built, so a bad selector is still reported first (error
+/// precedence).
+fn runGrammarEvents(cfg: EventConfig, inputs: pipeline.Inputs) !void {
+    const allocator = cfg.allocator;
+    const parsed = cfg.parsed;
     // Output switches come from the parsed flags for every command; `query`
     // and `enclosing` never see --alternatives/--resemble (rejected at parse).
-    const alternatives = parsed.flags.alternatives;
-    const resemble = parsed.flags.resemble;
-    const select = cfg.select;
-    const inputs = try pipeline.loadInputs(io, allocator, parsed, policy);
-    const preset = pipeline.loadBuiltinPreset(allocator);
-    const framing = output.framingOf(parsed);
-    const text_source: ?[]const u8 = if (parsed.flags.token_text) inputs.source else null;
-    // Names-only with several grammars is rejected after the first payload is
-    // built, so a bad selector is still reported first (error precedence).
-    if (inputs.grammars.len == 0 and policy == .raw_tokens_if_none) {
-        pipeline.rejectFlagsWithoutGrammar(parsed, inputs.grammars.len);
-        // No grammar applies: default-profile token output.
-        const tokens = try tv.tokenize(inputs.source, &preset.vocabulary, null, preset.comments, allocator, null);
-        if (!parsed.flags.tokens) return output.write(stdout, .{ .tokens = .{ .tokens = tokens, .names = null, .text_source = null } }, framing);
-        // --tokens: the same --node filter as under a grammar, on built-in names.
-        const names = try allocator.alloc([]const u8, tokens.len);
-        for (tokens, 0..) |tok, i| names[i] = tokenizer.tokenKindName(tok.kind);
-        const chosen = try selectTokens(allocator, tokens, names, parsed.node_filter);
-        return output.write(stdout, .{ .tokens = .{ .tokens = chosen.tokens, .names = null, .text_source = text_source } }, framing);
-    }
-    if (parsed.flags.tokens) {
-        // --tokens: one token stream per grammar, names resolved in the grammar
-        // layer (D6), the case-insensitive --node filter applied to both.
-        var token_results: std.ArrayList(json.DirResult) = .empty;
-        for (inputs.grammars) |lg| {
-            const tokens = try pipeline.grammarTokens(allocator, lg, inputs.source);
-            const names = try pipeline.tokenNames(allocator, lg, tokens);
-            const chosen = try selectTokens(allocator, tokens, names, parsed.node_filter);
-            try token_results.append(allocator, .{
-                .file = parsed.target_path,
-                .grammar = lg.name,
-                .language = lg.grammar.language,
-                .tokens = .{ .tokens = chosen.tokens, .names = chosen.names, .text_source = text_source },
-            });
-        }
-        return output.write(stdout, output.forTokens(token_results.items, output.serializeOptsOf(parsed)), framing);
-    }
     var results: std.ArrayList(json.DirResult) = .empty;
     for (inputs.grammars) |lg| {
-        const found = try pipeline.parseEvents(allocator, lg, inputs.source, .{ .node_filter = parsed.node_filter, .alternatives = alternatives, .resemble = resemble });
-        const chosen = try select(allocator, found, parsed, inputs.source);
+        const found = try pipeline.parseEvents(allocator, lg, inputs.source, .{ .node_filter = parsed.node_filter, .alternatives = parsed.flags.alternatives, .resemble = parsed.flags.resemble });
+        const chosen = try cfg.select(allocator, found, parsed, inputs.source);
         if (results.items.len == 0) pipeline.rejectNamesOnlyMulti(parsed, inputs.grammars.len);
-        try results.append(allocator, .{
-            .file = parsed.target_path,
-            .grammar = lg.name,
-            .language = lg.grammar.language,
-            .events = chosen,
-        });
+        try results.append(allocator, dirResult(parsed.target_path, lg, .{ .events = chosen }));
     }
     if (!line_render.isNone(parsed.line_render))
-        return line_render.writeAll(stdout, results.items, parsed.line_render);
-    try output.write(stdout, output.forGrammars(results.items, output.serializeOptsOf(parsed)), framing);
+        return line_render.writeAll(cfg.stdout, results.items, parsed.line_render);
+    try output.write(cfg.stdout, output.forGrammars(results.items, output.serializeOptsOf(parsed)), output.framingOf(parsed));
 }
 
 /// The shared shape of the directory commands: load grammars, walk the target,
@@ -268,7 +288,7 @@ fn runDir(
             const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ parsed.target_path, rel });
             const source = source_reader.readOrFatal(source_reader.readSourceFile, io, allocator, full_path);
             const chosen = try select(allocator, lg, source, rel, parsed);
-            if (chosen) |ev| try entries.append(allocator, .{ .file = rel, .grammar = lg.name, .language = lg.grammar.language, .events = ev });
+            if (chosen) |ev| try entries.append(allocator, dirResult(rel, lg, .{ .events = ev }));
         }
     }
     if (!line_render.isNone(parsed.line_render))
