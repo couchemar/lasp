@@ -12,3 +12,4 @@ zig-pkg/
 .gates/
 opencode.json
 tools/__pycache__/
+.worktrees
