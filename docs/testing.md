@@ -6,6 +6,7 @@ Tests verify structural correctness: the parser's output must faithfully represe
 - Some modules still hold inline `test` blocks (see `backlog.md`). Keep new tests in siblings.
 - `main.zig` is the single test module root (see `build.zig`). Its unnamed test blocks (`refAllDecls` plus explicit `_ = @import(...)` lines, including `main_test.zig` and each `*_test.zig`) discover tests. A new `*_test.zig` must be registered there; `src/test_registration_test.zig` enforces it in `zig build test` and fails naming the missing import.
 - CLI integration tests (spawning `lasp`, `Sandbox` temp dirs) live in `src/main_test.zig`. Shared fixtures (`Sandbox`, `runLasp*`, `makeParseDirFixture`, ...) live in `src/test_support.zig`.
+- Running one test or Scenario: `zig build test -Dtest-filter=<text>` (repeatable; the test name contains the text, in any imported test file) and `zig build features -Dfeature=<text> -Dscenario=<text>`. The features step passes the two values to the runner as `LASP_FEATURE` and `LASP_SCENARIO`; `runFeatureDir` in `src/main_test.zig` skips the other files and Scenarios, and a filter that selects no Scenario is a load error. `zig build test` never reads those variables. A filtered run is for iteration; the unfiltered `zig build test` is the gate.
 - Black-box CLI behavior belongs in `tests/features/*.feature`, one file per command. Scenarios never write tracked files: the input files a scenario needs can be inline files (`Given a file "<name>" with:` plus a docstring), which the runner writes into a per-scenario scratch directory and removes afterwards, and `[ROOT]` names repository files by absolute path. Tests that observe files after the run, close a pipe early (EPIPE), pass an argument with a space, or loop over many generated grammars stay in Zig.
 - Fixture migration is lazy: a change that touches a scenario may move its single-use fixture inline. Do not bulk-migrate, and keep a fixture that something else still names.
 - Zig 0.16: `std.testing.io` provides an `Io` instance. API patterns are in `zig-conventions.md`.
@@ -160,14 +161,21 @@ changing the declaration. The replay test in `zig build test` stays the gate.
   with `tools/grammars/quint_rows.toml` (from `tools/quint_check.sh`,
   one row per line at column 0).
 
-`tools/alloy_instances.sh --check --changed` is the opt-in form of the
-instance check. Per model with pinned commands it digests the model, its local
+`tools/alloy_instances.sh --check --changed` is the form of the instance
+check that the default gate tier runs. Per model with pinned commands it digests the model, its local
 `open` targets, its pinned command names, its instance files and the `alloy6`
 and `java` version lines (`tools/models.py fingerprint`), and skips the model
 (`SKIP  <model>: unchanged`, no `alloy6` started) when the digest equals the
 one recorded under `.gates/models/` after its last passing check. It does not
 skip on any input outside that list (an Alloy option, a JVM setting); the
 extra-file scan and the size cap always cover the whole directory. The `open`
-lines are read with lasp (`.bin/lasp`, or the binary named by `LASP_BIN`), so
-`--changed` fails with exit 2 when that binary is missing. The full `--check`
-stays what `tools/gates.sh` runs.
+lines are read with lasp (`.bin/lasp`, or the binary named by `LASP_BIN`; the
+gate row sets `LASP_BIN` to the freshly built binary), so `--changed` fails
+with exit 2 when that binary is missing. The fingerprints live under
+`.gates/models/` (ignored by git), so a fresh checkout or worktree checks every
+model on its first run and records them. Two inputs are outside the digest: the
+export code in `tools/alloy_instances.sh` and any Alloy or JVM option. The full
+`--check`, which covers them, is the `alloy_instances_full` row of the models
+tier (`tools/gates.sh --full` or `--models`). The script runs the pinned
+commands in parallel (`--jobs N`, default 4) and prints in the order of its
+pinned list, so the output does not depend on the job count.

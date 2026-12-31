@@ -25,10 +25,17 @@ Closed by the token-vocabulary work (see `CHANGELOG.md`): the sigil-prefix and n
 
 - **Mutant audit leftovers.** These laws have no evident Mutant (no dedicated falsifying check by name or obvious pairing): cli_flags `ForbidsAndConflictsAreReachable`, `RejectedFlagsAreParseOnlyAnnotations`, `HelpNamesEveryAcceptedFlag`, `HelpNamesNoRejectedOrForbiddenFlag`; intervals `RegionEndCheckImpliedByBoundaries`; architecture `PolicyForbidsEvidenceToCli` (only the generic `MutantLayerViolation` stands near it). Deferred: writing Mutants is model-first work with its own Alloy runs.
 - **Default gate tier runs about twice its time budget.** The stated budget is 4 minutes (`DEFAULT_TIER_BUDGET_SECONDS` in `tools/caps.inc`, rule in `docs/testing.md` "Verification budget"). A recent `./tools/gates.sh --reports` record lists the default tier at about 450 s, with the test step about 150 s and `alloy_instances` about 260 s across all models. Earlier runs on the same tree took longer: the test step about 380 s and `alloy_instances` about 670 s, the second over the 10-minute single-gate limit. The record reports this under "Over budget" as a finding, never a failure, so it has gone unaddressed. Why it matters: a slow default tier discourages running the gates before every change. Open choices:
-  - give `alloy_instances` a per-model form in the default tier (re-check only the models whose `.als` or instances changed, with the full re-check as a report). `tools/alloy_instances.sh --check --changed` is the opt-in form of this choice (a per-model fingerprint under `.gates/models/`, `docs/testing.md` "Model ownership"); it is not the default, and `tools/gates.sh` still runs the full `--check`;
+  - **Done:** `alloy_instances` has a per-model form in the default tier. The default tier runs `tools/alloy_instances.sh --check --changed` (a per-model fingerprint under `.gates/models/`, `docs/testing.md` "Model ownership"), the full `--check` is the `alloy_instances_full` row of the models tier, the script runs its commands in parallel, and `balanced:MutantStartAfterTail` has its own smaller scope. The first run in a fresh checkout still checks every model;
   - move the Alloy instance re-check to the report tier, since the replay in `zig build test` already reads every pinned instance;
   - profile the test step for the slowest property and feature tests (Debug-mode property tests dominate) and lower their case counts or move them behind a flag;
   - raise the budget by a reviewed number, the last resort per `docs/testing.md`.
+  - Further cost levers, none started (`./tools/test_times.sh` shows where the time is):
+    - property tiers: a build option that divides the run count of the properties that spawn `lasp` in every iteration, with the gate staying at the full count, or running those properties in-process by calling the pipeline instead of spawning;
+    - `-Doptimize=ReleaseSafe` for the test build (a faster run phase, a slower compile; Debug-only behavior was not audited);
+    - run the independent gates of `tools/gates.sh` concurrently, each with its own log and record row;
+    - run the feature runner in parallel per `.feature` file, keeping the PASS lines sorted;
+    - split the spawn-heavy test files into a second test root so two test binaries run in parallel (this changes the single-root rule of `docs/testing.md`);
+    - parallelize the per-file loops of `tools/dead_code.sh`, `tools/import_cycles.sh` and the other report scripts.
 
 
 These surfaced in dogfooding evaluations and remain unaddressed. Problem statements are

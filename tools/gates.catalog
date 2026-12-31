@@ -11,7 +11,7 @@ union_reads	default	gate	-	bash ./tools/union_reads.sh {lasp} src/grammar/loader
 caps	default	gate	-	./tools/gates.sh --caps	600
 quint_traces	default	gate	-	./tools/quint_traces.sh --check	600
 alloy_arch	default	gate	-	./tools/alloy_arch_check.sh	600
-alloy_instances	default	gate	-	./tools/alloy_instances.sh --check	600
+alloy_instances	default	gate	-	env LASP_BIN={lasp} ./tools/alloy_instances.sh --check --changed	600
 hot_paths	reports	report	-	./tools/hot_paths.sh {lasp}	0
 near_dups	reports	report	-	./tools/near_dups.sh {lasp}	0
 function_sizes	reports	report	-	./tools/function_sizes.sh {lasp}	0
@@ -21,7 +21,9 @@ reachable	reports	report	-	./tools/reachable.sh {lasp}	0
 dead_patterns	reports	report	-	./tools/dead_patterns.sh {lasp}	0
 regions_bench	reports	report	-	./tools/regions_bench.sh {lasp}	0
 complexity_report	reports	report	-	./tools/complexity_report.sh {lasp}	0
+test_times	reports	report	-	./tools/test_times.sh	0
 quint_check	models	report	-	./tools/quint_check.sh	0
+alloy_instances_full	models	report	-	./tools/alloy_instances.sh --check	0
 alloy:architecture	models	report	-	./tools/alloy_check.sh {alloy_model}	0
 alloy:cli_flags	models	report	-	./tools/alloy_check.sh {alloy_model}	0
 alloy:engine_cursor	models	report	-	./tools/alloy_check.sh {alloy_model}	0

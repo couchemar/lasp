@@ -41,6 +41,8 @@ From source (needs Zig 0.16.0):
 nix develop          # dev shell with Zig 0.16
 zig build            # binary at zig-out/bin/lasp
 zig build test       # unit, property, and .feature scenario tests
+zig build test -Dtest-filter="ASCII fast path"                  # only unit tests whose name contains the text
+zig build features -Dfeature=query -Dscenario="no match"        # only matching .feature files and Scenarios
 nix build            # ReleaseSafe build at ./result/bin/lasp
 ```
 

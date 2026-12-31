@@ -6,13 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Filters to run one thing: `zig build test -Dtest-filter=<text>` (repeatable) runs only the unit tests whose name contains the text, and `zig build features -Dfeature=<text> -Dscenario=<text>` runs only the matching `.feature` files and Scenarios. A feature filter that selects no Scenario fails. `zig build test` ignores the feature filters and stays the gate.
+- `zig build test-bin` installs the unit-test and feature-test binaries under `zig-out/test-bin/` without running them.
+- `tools/test_times.sh`: report of the slowest unit tests and the time per module and per `.feature` file (also in the reports tier of `tools/gates.sh`).
 ### Fixed
 - A `[comments] block_close` text longer than the rest of the source no longer panics with an integer overflow in `tryMatchComment`; the block comment runs to end of input, as an unclosed one does.
 
 ### Changed
+- The default gate tier checks only the Alloy models that changed (`tools/alloy_instances.sh --check --changed`); the full check is the `alloy_instances_full` row of `tools/gates.sh --full`. `tools/alloy_instances.sh` runs its commands in parallel (`--jobs N`, default 4) and prints in a fixed order.
+- `tests/alloy/balanced.als`: `MutantStartAfterTail` has its own smaller scope (it found its counterexample at the shared scope only after minutes); the pinned instance is regenerated and still rejected by the replay.
+- The selection-agreement property (explicit grammar directory versus default grammars) runs its two cases (2 and 3 grammars) explicitly instead of 100 random draws over those two values.
 - `examples/grammars/blood.toml` and `rattle.toml` declare an `angle` pair (`<`/`>`) in `[brackets]` and set `nest = "all"` on every `args` count, so commas inside generic argument lists are no longer counted (`fn g(a: simd<u64, 4>, b: u8)` gives `args` 2, was 3). The `args` values of other functions and calls change too, always downward, when their parameter list holds nested brackets, braces, generics or calls. A comparison `<` in a parameter list still hides the separators after it (documented residual).
 - `unclosed` now marks an event when any of its derived regions did not close, count tables included: a count whose instance has no closer, whose instance was popped by a closer of another pair, or that has no `open` after the match prints `"unclosed": true`. The count value is unchanged. `lasp regions` treats such an event as unclosed, as it does for an unclosed extent. Events whose regions all closed are byte-identical.
 - `src/main.zig`: `runEvents` split into one function per phase and one `dirResult` constructor for `json.DirResult`; no behavior change.
+### Removed
+- Three exact-duplicate `.feature` scenarios and two exact-duplicate unit tests (same input, same expectations as a kept one). The directory-query scenario "a directory query with no match is an empty array" now queries an existing node type with a filter that rejects every event, instead of repeating the unknown-type case of its neighbor.
 
 ## [0.14.0] - 2026-12-26
 

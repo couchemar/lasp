@@ -24,6 +24,17 @@ lasp --version       # semver, sourced from build.zig.zon
 
 `zig build lint -Dlint=true` runs zlinter over `src/`: `no_unused` (error) plus the currently finding-free rules `require_fmt`, `require_braces`, `no_panic`, `no_todo`, `no_comment_out_code`, `no_empty_block`, `no_orelse_unreachable`, `no_literal_only_bool_expression`, `no_hidden_allocations`, `switch_case_ordering`, `import_ordering`, `require_labeled_continue`, `no_global_vars`, `no_swallow_error` — so they guard against regressions without churn. The `-Dlint=true` flag is required (plain `zig build lint` fails and names the right command) because Zig 0.16 build scripts cannot see the requested step name, so the flag guards the lazy zlinter dependency. The first run needs `git` and network (zlinter's transitive `zls` dependency is pinned via `git+https`); ordinary `zig build`, `zig build test`, and `nix build` never fetch it. `import_ordering` supports `-- --fix` (may need several passes).
 
+**Run one thing** (the full suite takes minutes; filter while iterating):
+
+```bash
+zig build test -Dtest-filter="ASCII fast path"           # unit tests whose name contains the text (repeatable)
+zig build features -Dfeature=parse-dir                   # one .feature file (its path contains the text)
+zig build features -Dscenario="names-only without"       # Scenarios whose title contains the text
+zig build features -Dfeature=query -Dscenario="no match" # both
+```
+
+A feature filter that selects no Scenario fails (`features: 0 passed, 0 failed, 1 load errors` and a `FILTER` line). A unit-test filter that matches nothing does not fail (Zig still runs the two unnamed root tests and exits 0), so read the printed test count in `--summary all`. `zig build test` ignores `-Dfeature` and `-Dscenario`. The unfiltered commands above stay the gate: a filtered run is for iteration only and is never a result to cite. Tests that spawn `lasp` need a fresh `zig build` first; `zig build test` installs it. Other single-purpose runs: `tools/gates.sh --only test,fmt` (one gate), `./tools/alloy_instances.sh --check --model balanced` (one Alloy model's pinned instances), `./tools/alloy_check.sh tests/alloy/balanced.als` (one model's commands; `--command <pattern>` narrows it), `./tools/models.sh run <file>::<name> --only quint|alloy` (the models a declaration's marker names).
+
 `.bin/lasp` is a prebuilt snapshot; after changing parser/grammar/query code, exercise the freshly built `zig-out/bin/lasp`, not the stale copy.
 
 ## Use LASP during development
@@ -92,6 +103,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Function sizes | `./tools/function_sizes.sh $L` | functions the change pushed into the top of either list |
 | Arity | `./tools/arity_report.sh $L` | new functions with many parameters (default threshold 4) |
 | Complexity | `./tools/complexity_report.sh $L` | functions whose decision count grew (report, not gate) |
+| Test times | `./tools/test_times.sh` | the slowest tests and the per-module and per-feature-file totals; a new entry in the top list is a regression (for example a property that spawns `lasp` in every iteration) |
 | Structs | `./tools/struct_report.sh $L` | new repeated field groups (a shared struct candidate) |
 | Callers | `./tools/callers.sh --exclude-tests <symbol> src --grammar-dir <dir>` | blast radius before changing a function's contract |
 | Region benchmark | `./tools/regions_bench.sh $L` | after a change to `lasp regions` or its fixture grammars: correct / honest-ambiguous / wrong / unknown shares, boundary error, purity |
@@ -99,7 +111,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Impact | `./tools/repomap.sh $L impact` (PR view: `--base "$(git merge-base main HEAD)"`) | after editing, before finishing: open the `dependents` rows that `refs` a changed name and run their `confirm` lines; run the listed `guards` tests; treat `mentions`-only, `path`-only and `*` rows as leads, not callers; a hunk in a method is attributed to its owner, so add `--ident <method>` for the method's callers; for exhaustive callers use `./tools/callers.sh` |
 
 Situational (full text of each: [docs/tools.md](docs/tools.md#situational-checks)):
-- Gate runner: `./tools/gates.sh` runs the gate table plus caps and writes a record under `.gates/`; `--reports`, `--models`, `--full` and `--only <ids>` widen or narrow it, `--verify <record.json>` says `CURRENT` or `STALE`. The budget rule is "Verification budget" in [docs/testing.md](docs/testing.md).
+- Gate runner: `./tools/gates.sh` runs the gate table plus caps and writes a record under `.gates/`; `--reports`, `--models`, `--full` and `--only <ids>` widen or narrow it, `--verify <record.json>` says `CURRENT` or `STALE`. The default tier's `alloy_instances` row runs `./tools/alloy_instances.sh --check --changed` (only the models whose fingerprint changed; a fresh checkout checks all of them once); the full `--check` is the `alloy_instances_full` row under `--full`. The budget rule is "Verification budget" in [docs/testing.md](docs/testing.md).
 - Engine changes that touch per-candidate bookkeeping: `./tools/scale_check.sh .bin/lasp $L` (human timing check).
 - Region rules or their Quint models: the replay of the checked-in traces in `zig build test` is the gate; `./tools/quint_check.sh`, `./tools/quint_traces.sh --check` and `./tools/models.sh run <file>::<name> --only quint` are reports, run inside `nix develop`. See [tests/quint/README.md](tests/quint/README.md).
 - Token-vocabulary changes: the counter gate and quadratic bound run inside `zig build test`; no separate command.
