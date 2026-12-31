@@ -1,5 +1,5 @@
 {
- "command": "Check MutantStartAfterTail for 7 but 5 int, 3 Pair, 7 Pos, 0 BadSinglePop, 0 BadStrayPops",
+ "command": "Check MutantStartAfterTail for 4 but 4 int, 3 Pair, 4 Pos, 0 BadSinglePop, 0 BadStrayPops",
  "instances": [
   {
    "skolems": {
@@ -7,7 +7,7 @@
      "arity": 1,
      "data": [
       [
-       "Pos$6"
+       "Pos$3"
       ]
      ]
     },
@@ -15,7 +15,7 @@
      "arity": 1,
      "data": [
       [
-       "Pos$3"
+       "Pos$2"
       ]
      ]
     }
@@ -27,7 +27,20 @@
     "Pos$0": {
      "pair": [
       [
-       "P2$0"
+       "P1$0"
+      ]
+     ],
+     "role": [
+      [
+       "RClose$0"
+      ]
+     ],
+     "stk": []
+    },
+    "Pos$1": {
+     "pair": [
+      [
+       "P1$0"
       ]
      ],
      "role": [
@@ -37,28 +50,10 @@
      ],
      "stk": []
     },
-    "Pos$1": {
-     "pair": [],
-     "role": [
-      [
-       "RTrivia$0"
-      ]
-     ],
-     "stk": []
-    },
     "Pos$2": {
-     "pair": [],
-     "role": [
-      [
-       "RSep$0"
-      ]
-     ],
-     "stk": []
-    },
-    "Pos$3": {
      "pair": [
       [
-       "P3$0"
+       "P2$0"
       ]
      ],
      "role": [
@@ -69,40 +64,31 @@
      "stk": [
       [
        "0",
-       "Pos$3"
+       "Pos$2"
       ]
      ]
     },
-    "Pos$4": {
+    "Pos$3": {
      "pair": [
       [
-       "P3$0"
+       "P2$0"
       ]
      ],
      "role": [
       [
-       "RClose$0"
+       "ROpen$0"
       ]
      ],
-     "stk": []
-    },
-    "Pos$5": {
-     "pair": [],
-     "role": [
+     "stk": [
       [
-       "RTrivia$0"
-      ]
-     ],
-     "stk": []
-    },
-    "Pos$6": {
-     "pair": [],
-     "role": [
+       "0",
+       "Pos$2"
+      ],
       [
-       "RWord$0"
+       "1",
+       "Pos$3"
       ]
-     ],
-     "stk": []
+     ]
     },
     "RClose$0": {},
     "ROpen$0": {},
@@ -113,7 +99,7 @@
      "nest": [],
      "own": [
       [
-       "P3$0"
+       "P2$0"
       ]
      ]
     },
@@ -135,18 +121,6 @@
       [
        "Pos$2",
        "Pos$3"
-      ],
-      [
-       "Pos$3",
-       "Pos$4"
-      ],
-      [
-       "Pos$4",
-       "Pos$5"
-      ],
-      [
-       "Pos$5",
-       "Pos$6"
       ]
      ]
     }

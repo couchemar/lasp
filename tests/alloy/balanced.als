@@ -362,7 +362,8 @@ fun badStartAt[matchLast: Pos, searchFrom: Pos]: lone Pos { firstOwnOpenFrom[sea
 assert MutantStartAfterTail {
   all tail, searchFrom: Pos | sameOutcome[badStartAt[tail, searchFrom], startAt[tail, searchFrom]]
 }
-check MutantStartAfterTail for 7 but 3 Pair, 7 Pos, 5 Int, 0 BadSinglePop, 0 BadStrayPops
+// Own scope: the counterexample needs two positions; the laws above keep the larger shared scope.
+check MutantStartAfterTail for 4 but 3 Pair, 4 Pos, 4 Int, 0 BadSinglePop, 0 BadStrayPops
 
 // Mutant: trivia counted as content.
 pred badContentOf[p: Pos, opener: Pos] {

@@ -56,7 +56,7 @@ Both models cover balanced pairing. The corresponding names:
 1. **Assertions (`check`)** state intended invariants or temporal laws and must evaluate to `UNSAT` (no counterexample within the declared scope).
 2. **Mutants (`check Mutant*`)** deliberately break one rule or model a known bug; they must evaluate to `SAT` (counterexample found), proving the corresponding assertion is falsifiable.
 3. **Witnesses (`run witness*`)** ask "can this happen, and what does a minimal example look like?" and must evaluate to `SAT`.
-4. **Bounded-scope caveat:** Alloy checks are exhaustive only up to the command's `for ...` atom and `steps` bounds. `UNSAT` inside a bound is strong structural confidence, not an unbounded proof; state bounds explicitly on every `check`/`run`.
+4. **Bounded-scope caveat:** Alloy checks are exhaustive only up to the command's `for ...` atom and `steps` bounds. `UNSAT` inside a bound is strong structural confidence, not an unbounded proof; state bounds explicitly on every `check`/`run`. A command may declare its own scope when its counterexample is small (a Mutant needs only enough atoms to exist, while the laws need the room), and the scope is stated on that command with a comment saying why.
 
 ## Property-source rule
 
