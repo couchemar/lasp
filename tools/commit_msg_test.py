@@ -93,6 +93,9 @@ def test_check():
     T("check known file", cm.check("Update widget.zig", 72, allowed) == [])
     bad = cm.check("Update src/ghost.zig", 72, allowed)
     T("check invented path", len(bad) == 1 and "src/ghost.zig" in bad[0], str(bad))
+    T("check slash prose", cm.check("Update input/output and/or handling", 72, allowed) == [])
+    T("check keeps trailing apostrophe", cm.extract("Fix the users'", False) == "Fix the users'")
+    T("check strips wrapping quotes", cm.extract("`Fix it`", False) == "Fix it")
     T("check sentence dot", cm.check("Fix src/widget.zig.", 72, allowed) == [])
     T("check long body line", any("body line" in p for p in cm.check("S\n\n" + "y" * 73, 72, allowed)))
 

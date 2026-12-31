@@ -106,7 +106,9 @@ def extract(raw, body):
         lines.pop(0)
     if not lines:
         return ""
-    subject = lines[0].strip().strip("`\"'")
+    subject = lines[0].strip()
+    while len(subject) >= 2 and subject[0] == subject[-1] and subject[0] in "`\"'":
+        subject = subject[1:-1].strip()
     if not body:
         return subject
     rest = [ln for ln in lines[1:]]
@@ -133,6 +135,8 @@ def check(msg, max_len, allowed):
     invented = []
     for m in PATH_RE.finditer(msg):
         p = m.group(0).rstrip(".")
+        if "." not in p.rsplit("/", 1)[-1]:
+            continue  # input/output, and/or: prose, not a file name
         if p not in allowed and p not in invented:
             invented.append(p)
     if invented:
@@ -237,7 +241,9 @@ def gather(args, cwd):
     root = top.strip()
     _, diff = git_text(root, ["diff", "--cached", "--no-color", "--no-ext-diff"])
     if not diff.strip():
-        _, diff = git_text(root, ["diff", "HEAD", "--no-color", "--no-ext-diff"])
+        rc, diff = git_text(root, ["diff", "HEAD", "--no-color", "--no-ext-diff"])
+        if rc != 0:
+            raise Failure("git diff HEAD failed (does the repository have a commit?)")
         if not diff.strip():
             raise Failure("no changes: nothing is staged and the working tree matches HEAD")
         eprint("commit_msg: nothing staged; using the working tree against HEAD")
@@ -290,7 +296,7 @@ def make_parser():
                    help="interpreter that has mlx-lm (default: $COMMIT_MSG_PYTHON, else the interpreter running "
                         "this tool, which is the dev shell's python3 inside `nix develop`)")
     p.add_argument("--timeout", type=bounded(1, 3600, int), default=180, metavar="SECONDS",
-                   help="limit for the model run, load included (1-3600, default 180)")
+                   help="limit for each model run, load included; a retry starts a new run (1-3600, default 180)")
     p.add_argument("--seed", type=bounded(0, 2 ** 31, int), default=0, help="sampling seed (default 0)")
     p.add_argument("--lasp", default=None, metavar="BINARY",
                    help="lasp binary for repomap (default: $LASP, .repomap.toml, or lasp on PATH)")
