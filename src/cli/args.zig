@@ -361,8 +361,15 @@ pub fn scanFlags(
     return null;
 }
 
+/// Rejects output-only flags on invocations that print no events (help,
+/// version and the global commands); `--jsonl` is reported first.
+fn rejectNonOutputFlags(args: []const []const u8) CliError!void {
+    if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
+    if (hasAnyFlag(args, "--field", "--format")) return error.FieldOrFormatOnNonOutputCommand;
+}
+
 /// Parses command-line arguments into a ParsedArgs struct.
-/// Receives args[1..] (binary name already stripped).
+/// `args` is the argument list with the binary name already stripped.
 /// Returns CliError on invalid input. The allocator holds the compiled
 /// `--format` template; `detail` receives the template error (Req 4.6: the
 /// template is validated before any source file or grammar is read).
@@ -376,13 +383,8 @@ pub fn parseArgsAlloc(
     // Global prescan — help/version precedence and the
     // `--jsonl`/`--field`/`--format`-with-help/version rejections run before
     // command lookup.
-    if (hasJsonl(args) and (hasVersionFlag(args) or helpScan(args)))
-        return error.JsonlOnNonOutputCommand;
-    if (hasAnyFlag(args, "--field", "--format") and (hasVersionFlag(args) or helpScan(args)))
-        return error.FieldOrFormatOnNonOutputCommand;
+    if (hasVersionFlag(args) or helpScan(args)) try rejectNonOutputFlags(args);
     if (helpScan(args)) {
-        if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
-        if (hasAnyFlag(args, "--field", "--format")) return error.FieldOrFormatOnNonOutputCommand;
         if (!isCommandToken(args[0])) return unknownCommand(args[0], detail);
         return ParsedArgs{
             .command = .help,
@@ -393,8 +395,7 @@ pub fn parseArgsAlloc(
 
     const spec = findSpec(args[0]) orelse return unknownCommand(args[0], detail);
     if (spec.global) {
-        if (hasJsonl(args)) return error.JsonlOnNonOutputCommand;
-        if (hasAnyFlag(args, "--field", "--format")) return error.FieldOrFormatOnNonOutputCommand;
+        try rejectNonOutputFlags(args);
         return ParsedArgs{ .command = spec.command, .target_path = "" };
     }
 
