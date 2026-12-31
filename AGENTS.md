@@ -108,6 +108,7 @@ Reports: read them after a non-trivial change and act on what the change made wo
 | Callers | `./tools/callers.sh --exclude-tests <symbol> src --grammar-dir <dir>` | blast radius before changing a function's contract |
 | Region benchmark | `./tools/regions_bench.sh $L` | after a change to `lasp regions` or its fixture grammars: correct / honest-ambiguous / wrong / unknown shares, boundary error, purity |
 | Repomap | `./tools/repomap.sh [LASP_BINARY] [map\|search\|labels\|embed\|cache\|impact]` | ranked repo map/search/labels/impact; runs on any git repo; guide in [docs/tools.md](docs/tools.md#repository-map), full usage in `--help` |
+| Commit message | `nix develop --command ./tools/commit_msg.sh [-n N] [-t T] [-m M] [--model <id>] \| git commit -F -` | optional, before committing: a local MLX model drafts the message from the impact report, diff, recent messages, repo map and labels; setup and checks in [docs/tools.md](docs/tools.md#commit-message-writer); not a gate, review the draft |
 | Impact | `./tools/repomap.sh $L impact` (PR view: `--base "$(git merge-base main HEAD)"`) | after editing, before finishing: open the `dependents` rows that `refs` a changed name and run their `confirm` lines; run the listed `guards` tests; treat `mentions`-only, `path`-only and `*` rows as leads, not callers; a hunk in a method is attributed to its owner, so add `--ident <method>` for the method's callers; for exhaustive callers use `./tools/callers.sh` |
 
 Situational (full text of each: [docs/tools.md](docs/tools.md#situational-checks)):

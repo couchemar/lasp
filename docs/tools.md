@@ -13,6 +13,7 @@ Per-tool detail for the report and check scripts in `tools/`. [AGENTS.md](../AGE
 - [Near-duplicate report](#near-duplicate-report)
 - [Region-benchmark report](#region-benchmark-report)
 - [Repository map](#repository-map)
+- [Commit-message writer](#commit-message-writer)
 - [Function-size report](#function-size-report)
 - [Arity report](#arity-report)
 - [Complexity report](#complexity-report)
@@ -132,6 +133,15 @@ files = ["*_test.*", "test/*"]
 ```
 Without a config the tool uses `.lasp/grammars` when it exists and reports files without a grammar as file items. Exit 0 on success (including `(no matches)`), 2 on a usage error, a bad config, outside a git repository, a missing binary, a failed `lasp` run without `--keep-going`, or an unusable model.
 
+## Commit-message writer
+**Commit-message writer (`tools/commit_msg.sh`, any git repository, inside `nix develop` on aarch64-darwin):**
+```bash
+git add -p && nix develop --command ./tools/commit_msg.sh | git commit -F -
+nix develop --command ./tools/commit_msg.sh --commits 12 --temperature 0 --max-len 60 --body
+```
+Asks a local model for the message of the current change. The prompt holds the last N commit messages (`--commits`, default 8), the repo labels, the repo map and the `repomap.sh impact` report (each cut to a token budget) and the diff (`--diff-bytes`). The change is the staged diff; with nothing staged it is the working tree against HEAD, with a note on stderr. The impact report always covers the working tree against HEAD, and untracked files are not in the diff. M (`--max-len`, default 72) is the longest subject line in characters; the body is off unless `--body` (then at most 3 lines). T (`--temperature`, default 0.2) and the seed make a run repeatable at 0. stdout is the message only; every note and error is one stderr line.
+
+The message is checked: non-empty, subject within M characters, and no path that is absent from the input. A rejected message is retried once with the reason. If the retry is only too long, its subject is cut at the last word boundary within M, with a note on stderr; any other second rejection exits 2 with an empty stdout. The model runs through mlx-lm in a child process of `--python` (default `$COMMIT_MSG_PYTHON`, else the interpreter running the tool). Run the tool from `nix develop`; the model part needs Apple Silicon. On aarch64-darwin only, the dev shell's `python3` has `mlx-lm` from nixpkgs and `mlx` from the official PyPI wheels (`mlx` plus `mlx-metal`, pinned by hash in `flake.nix`), because nixpkgs builds `mlx` without Metal and a CPU run takes minutes. Other platforms' shells still evaluate, without mlx. The model runs with `--model` (default `$COMMIT_MSG_MODEL`, else `mlx-community/Qwen2.5-1.5B-Instruct-4bit`), and a `--timeout` (default 180 s). Model files come from the Hugging Face cache (`HF_HOME`); the tool installs neither mlx-lm nor a model. Only `tools/commit_msg_mlx.py` imports mlx, so the rest runs, and its tests (`python3 tools/commit_msg_test.py`, stub generator, no model) pass, without it. English only. It is a developer aid, not a gate, and not part of LASP. Exit 0 with the message printed, 2 on a usage error, no changes, a repomap failure, a missing mlx-lm, a model failure or timeout, or a rejected message.
 ## Function-size report
 
 **Function-size report (LASP on its own `src/**/*.zig`):**

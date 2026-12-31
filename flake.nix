@@ -83,6 +83,44 @@
               };
             }
           ];
+          # Dev-shell Python. On aarch64-darwin, mlx is the official PyPI
+          # wheel: nixpkgs builds mlx with MLX_BUILD_METAL off (the `metal`
+          # compiler is not open source), so it runs on the CPU only. The
+          # mlx and mlx-metal wheels go into one output because core.so finds
+          # libmlx.dylib through @loader_path/lib. mlx-lm from nixpkgs picks
+          # this mlx up through packageOverrides. Bump both wheels together
+          # (mlx requires mlx-metal of the same version).
+          mlxVersion = "0.32.4";
+          devPython = pkgs.python3.override {
+            packageOverrides =
+              pyself: pysuper:
+              pkgs.lib.optionalAttrs (system == "aarch64-darwin") {
+                mlx =
+                  assert pyself.python.pythonVersion == "3.14";
+                  pyself.buildPythonPackage {
+                    pname = "mlx";
+                    version = mlxVersion;
+                    format = "wheel";
+                    src = pkgs.fetchurl {
+                      url = "https://files.pythonhosted.org/packages/99/2f/ed874a2de4ad30b47f27960373880aa24b53d8963ea81125e12e460340c2/mlx-${mlxVersion}-cp314-cp314-macosx_14_0_arm64.whl";
+                      hash = "sha256-8ebvRB4eLOVBWQIqj6VZf46k96zyeHUgScT3dLvQUB0=";
+                    };
+                    metalWheel = pkgs.fetchurl {
+                      url = "https://files.pythonhosted.org/packages/77/24/7e5b7ed5d28abacab4577c7a8dd1fca6e9058504f5f95ae4333c09420e2e/mlx_metal-${mlxVersion}-py3-none-macosx_14_0_arm64.whl";
+                      hash = "sha256-gBmy22IlmSZ9ZswWiy8Nv1r5KXkKbDs5E+AOq8QqeUc=";
+                    };
+                    nativeBuildInputs = [ pkgs.unzip ];
+                    postInstall = ''
+                      unzip -q -o $metalWheel -d $out/${pyself.python.sitePackages}
+                    '';
+                    # Stripping would invalidate the wheels' code signatures.
+                    dontStrip = true;
+                    # mlx-metal is installed into this output, not as a separate package.
+                    dontCheckRuntimeDeps = true;
+                    pythonImportsCheck = [ "mlx.core" ];
+                  };
+              };
+          };
           mkLasp = { gitTagged ? false }:
             pkgs.stdenv.mkDerivation {
               pname = "lasp";
@@ -133,7 +171,13 @@
               pkgs.alloy6
               # Python for agent scripts that inspect grammar TOML: tomllib
               # (stdlib) reads, tomlkit writes while keeping comments and order.
-              (pkgs.python3.withPackages (ps: [ ps.tomlkit ps.numpy ps.tokenizers ps.safetensors ]))
+              # mlx and mlx-lm (Apple Silicon only) for tools/commit_msg.sh;
+              # mlx is the PyPI wheel with Metal (see devPython).
+              (devPython.withPackages (
+                ps:
+                [ ps.tomlkit ps.numpy ps.tokenizers ps.safetensors ]
+                ++ pkgs.lib.optionals (system == "aarch64-darwin") [ ps.mlx ps.mlx-lm ]
+              ))
             ];
           };
 
