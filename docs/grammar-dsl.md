@@ -302,7 +302,7 @@ Union semantics are an engine property; the engine hardcodes no `type` names. `-
 The grammar that parses the repository's `.feature` files. Points worth copying:
 - `:` needs its own kind (`punct = { choice = [{ one_of = ":" }] }`). With a custom `[tokens]` vocabulary, input no kind claims advances one code point (or one maximal ill-formed subsequence) and yields no token.
 - A `[tokens]` kind named like a Class (`string`, `number`, ...) takes that Class; name quoted kinds distinctly (the gherkin grammar calls its quoted kind `dq`).
-- Declare every pattern literal (including `Feature`, `Given`, `And`) in `[keywords]`. An undeclared literal becomes a relaxed match with a lower score, and a shorter form can then beat a longer one. A test asserts every step scores 1.00.
+- Declare every pattern literal (including `Feature`, `Given`, `And`) in `[keywords]`; `lasp check <grammar>` reports any literal that is not declared. An undeclared literal becomes a relaxed match with a lower score, and a shorter form can then beat a longer one. A test asserts every step scores the maximum.
 - One pattern per step keyword, all sharing one `type`, so any keyword can lead any step form.
 - Comments: `[comments] line = ["#"]`.
 Load-time checks for the built-in kind name, the silently skipped input and the undeclared keyword are not implemented; they are tracked in `backlog.md` (grammar diagnostics).

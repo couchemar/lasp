@@ -99,6 +99,7 @@ pub fn formatCliError(err: CliError) []const u8 {
         error.MissingFilePath => "command requires a file path",
         error.MissingDirectoryPath => "parse-dir command requires a directory path",
         error.MissingCorpusPath => "calibrate command requires a corpus directory",
+        error.MissingGrammarPath => "check command requires a grammar file",
         // Body after the flag name; `formatCliErrorDetail` always prefixes
         // `ErrorDetail.flag` (Req 20.5).
         error.MissingFlagValue => "requires a value",

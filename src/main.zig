@@ -1,6 +1,7 @@
 pub const agents_cmd = @import("cli/agents_cmd.zig");
 const build_options = @import("build_options");
 pub const calibrate = @import("cli/calibrate.zig");
+pub const check_cmd = @import("cli/check_cmd.zig");
 pub const cli = @import("cli/args.zig");
 pub const diagnostics = @import("cli/diagnostics.zig");
 pub const enclosing = @import("cli/enclosing.zig");
@@ -99,6 +100,7 @@ fn run(
         .parse_dir => try runParseDir(io, allocator, parsed, stdout),
         .calibrate => try calibrate.run(io, allocator, parsed, stdout),
         .regions => try regions_cmd.run(io, allocator, parsed, stdout),
+        .check => try check_cmd.run(io, allocator, parsed, stdout),
         .agents => try agents_cmd.run(stdout),
         .version => unreachable,
         .help => unreachable,

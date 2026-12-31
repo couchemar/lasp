@@ -285,3 +285,33 @@ test "grammar messages: 84 rows, 26 detail forms, 58 path-less variants" {
     try testing.expectEqual(@as(usize, 26), details);
     try testing.expectEqual(@as(usize, 58), diag_mod.rows.len - details);
 }
+
+test "formatLintFinding: uses = 1" {
+    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer aw.deinit();
+    try diag_mod.formatLintFinding(&aw.writer, .{
+        .pattern_index = 0,
+        .pattern_type = "function",
+        .word = "func",
+        .uses = 1,
+    });
+    try testing.expectEqualStrings(
+        "WARNING pattern 0 (function): \"func\" is not declared in [keywords] (1 use); declare it, or write \"func:IDENTIFIER\" if it is a plain identifier",
+        aw.written(),
+    );
+}
+
+test "formatLintFinding: uses > 1" {
+    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer aw.deinit();
+    try diag_mod.formatLintFinding(&aw.writer, .{
+        .pattern_index = 0,
+        .pattern_type = "first",
+        .word = "repeat",
+        .uses = 2,
+    });
+    try testing.expectEqualStrings(
+        "WARNING pattern 0 (first): \"repeat\" is not declared in [keywords] (2 uses); declare it, or write \"repeat:IDENTIFIER\" if it is a plain identifier",
+        aw.written(),
+    );
+}

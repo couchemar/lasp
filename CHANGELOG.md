@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- New command `lasp check <grammar>`: lints a grammar for undeclared keyword literals (a keyword literal element whose word is not declared in any `[keywords]` group and that tokenizes under the grammar's own vocabulary as exactly one `identifier` token). It prints one `WARNING ...` line per distinct word to stdout in first-use order with the first pattern's index and type and the use count, exits 0 with empty stdout when clean and 1 on findings, reports load errors like the other commands, and changes no parsed event, `confidence` or match set. The relaxed-match predicate lives in `loader.relaxable`, shared with the engine.
 - Filters to run one thing: `zig build test -Dtest-filter=<text>` (repeatable) runs only the unit tests whose name contains the text, and `zig build features -Dfeature=<text> -Dscenario=<text>` runs only the matching `.feature` files and Scenarios. A feature filter that selects no Scenario fails. `zig build test` ignores the feature filters and stays the gate.
 - `zig build test-bin` installs the unit-test and feature-test binaries under `zig-out/test-bin/` without running them.
 - `tools/test_times.sh`: report of the slowest unit tests and the time per module and per `.feature` file (also in the reports tier of `tools/gates.sh`).
@@ -15,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `[comments] block_close` text longer than the rest of the source no longer panics with an integer overflow in `tryMatchComment`; the block comment runs to end of input, as an unclosed one does.
 
 ### Changed
+- Confidence docs (`README.md` "Confidence", `AGENT_USAGE.md` "Confidence Scoring" and the new `lasp check` section, `templates/AGENTS.lasp-consumer.md` "Confidence" and the `lasp check` mention): define the score as a weighted evidence ratio, replace the weight-derived band tables with causes (partial event, relaxed keyword, absent optional element, `prior` below 1.0, below the confidence floor), state that the score is not a calibrated probability, keep the floor value in one sentence per document, and point at `lasp check <grammar>`. `docs/architecture-engine.md` and `docs/grammar-dsl.md` prose rewritten as rules. No output change.
 - The default gate tier checks only the Alloy models that changed (`tools/alloy_instances.sh --check --changed`); the full check is the `alloy_instances_full` row of `tools/gates.sh --full`. `tools/alloy_instances.sh` runs its commands in parallel (`--jobs N`, default 4) and prints in a fixed order.
 - `tests/alloy/balanced.als`: `MutantStartAfterTail` has its own smaller scope (it found its counterexample at the shared scope only after minutes); the pinned instance is regenerated and still rejected by the replay.
 - The selection-agreement property (explicit grammar directory versus default grammars) runs its two cases (2 and 3 grammars) explicitly instead of 100 random draws over those two values.

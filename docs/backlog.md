@@ -94,15 +94,17 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
   without that is noise.
 - **Grammar diagnostics, separate from event scores** (user notes, 2026-11-28). Whether a pattern
   literal is declared in `[keywords]` is a fact about the grammar, known at load time; today it
-  lowers every matching event by the same fixed amount (`pub_function` 0.43 on a Zig grammar without keywords). Report it once
-  at load (a warning on stderr, or a `lasp check <grammar>` command), together with the
-  undeclared-keyword lint and a missing `[comments]` hint, instead of per-event fields. Whether
-  relaxed matches should then keep their lower score is a scoring change and waits for the study.
+  lowers every matching event by the same fixed amount (`pub_function` 0.43 on a Zig grammar without keywords). Report grammar facts once through the checker command (`lasp check <grammar>`),
+  instead of per-event fields. The **undeclared-keyword lint** is implemented as `lasp check
+  <grammar>` (the first lint of the planned family; see "Lint for a literal that is not a token
+  under the vocabulary" for what is still open), while the missing `[comments]` hint has not
+  started. Whether relaxed matches should then keep their lower score is a scoring change and
+  waits for the study.
   **Follow-up from feature-contract** (found while writing `tests/features/gherkin.toml`; none of
   these is implemented, the Gherkin grammar does not rely on them): **H2**, an opt-in strict mode for a
   custom `[tokens]` vocabulary that reports bytes no recognizer claims instead of skipping them
-  (`:` vanished until a `punct` kind declared it; the `-` of `-1` is skipped). The
-  **undeclared-keyword lint** above, planned together with `lasp check <grammar>`. Open items of
+  (`:` vanished until a `punct` kind declared it; the `-` of `-1` is skipped); it is a planned
+  diagnostic on the same `lasp check` host. Open items of
   the contract itself: `Scenario Outline`/`Examples:`, tags and `Background:` are rejected, not
   supported.
 - **Feature-contract vocabulary limits** (found while migrating tests in feature-contract; the
@@ -189,13 +191,14 @@ output, then the study with breakdown data, then any change to the `confidence` 
 multiplied by `prior` and clamped; thresholds such as 0.8 are heuristics, not calibrated across
 grammars. `computeConfidence` accepts a noise input the engine never supplies. Scoring is local to
 the pattern's tokens: no block or parent context, no neighboring tokens, no repository frequency.
-**Sketch**: First fix the docs (cheap, independent of the study). `README.md`,
-`AGENT_USAGE.md` and `templates/AGENTS.lasp-consumer.md` call the score "how certain the parser
-is", "statistically likely", and advise LLM escalation below 0.8; none says it is a weighted
-evidence ratio (matched weights / pattern max, × `prior`) or uncalibrated. Their band tables are
-also wrong: one relaxed keyword gives 0.43-0.64 in practice (measured before the 2026-12 `erlang.toml` rewrite: `module_attr` 0.64;
-0.43-0.56 on zig.toml without keywords), not the documented 0.7-0.9. Wiring the noise input, context-aware scoring, or
-calibration waits for the actionability study above; do not change the score before it reports.
+**Docs-first sketch (done)**: `README.md`, `AGENT_USAGE.md` and
+`templates/AGENTS.lasp-consumer.md` now define the score as a weighted evidence ratio (matched
+weights / pattern max, × `prior`), state that it is not a calibrated probability, list causes
+instead of weight-derived band tables (partial event, relaxed keyword, absent optional element,
+`prior` below 1.0, below the confidence floor), give the floor value in one sentence per
+document, and point at `lasp check <grammar>` for undeclared keyword literals.
+**Remaining**: wiring the noise input, context-aware scoring, or calibration waits for the
+actionability study above; do not change the score before it reports.
 
 ### Partial events: selection and noise follow-ups (unspecced)
 **Type**: follow-ups to partial-parsing-events (decision D1).
@@ -235,7 +238,8 @@ walking outward may loop or attribute to a region that ran to EOF.
 ### Side findings (2026-11-27 investigation)
 - A pattern made only of keyword literals with no `[keywords]` section emits nothing: each
   relaxed match scores 0.1, so `["a","b","c"]` on `a b c` is 0.3/1.5 = 0.2, under the 0.3 floor.
-  Silent; a grammar-lint warning ("literal not declared as a keyword") would surface it.
+  Silent; `lasp check <grammar>` now reports the undeclared keyword literals (`"a"`, `"b"`,
+  `"c"`) without changing the score or emitting a load-time warning.
 
 ### Multi-clause function detection
 **Problem**: Functions with multiple clauses (e.g. Erlang clauses separated by `;`)
@@ -433,10 +437,10 @@ Candidates raised while specifying the new grammar syntax from the semantic mode
 **Why it matters**: the extent of a `def` or `class` with a hanging continuation is too short without an error. Severity: low; it needs unusual formatting.
 **Open choices**: ignore lines that start inside an open pair instance (which pairs count: the registered ones, a named set, or none by default); whether the rule reads the same pairing as count, extent and block scope or a cheaper bracket depth; how it behaves on unclosed pairs (the extent then reaches the end of input and is marked unclosed, or falls back to the textual rule).
 ### Lint for a literal that is not a token under the vocabulary
-**Type**: grammar lint (silent false negative); plan together with `lasp check <grammar>` and the undeclared-keyword lint.
-**Problem**: a sequence literal that no token of the grammar's vocabulary can have as its whole text loads without a diagnostic and never matches. Today a multi-character literal such as `"->"` never matches a token, even when a kind produces that text, and a word that equals no token text matches nothing.
+**Type**: grammar lint (silent false negative); the undeclared-keyword lint now lives in `lasp check <grammar>` (the first lint of the family), and this lint is not built yet; it reuses that host and the diagnostics table.
+**Problem**: a sequence literal that no token of the grammar's vocabulary can have as its whole text loads without a diagnostic and never matches: under the bare `c_family` Preset `"->"` is two operator tokens, so the literal matches nothing, and a word that equals no token text matches nothing.
 **Why it matters**: the pattern silently produces no events; the author sees only an empty result. Severity: medium.
-**Scope with the undeclared-keyword lint**: the undeclared-keyword lint reports only literals that tokenize as exactly one identifier under the vocabulary. Operator-like literals (`"->"` under the bare `c_family` Preset, where it is two operator tokens) and any other literal that is not one identifier token are not reported there; they are left to this lint.
+**Scope with the undeclared-keyword lint**: `lasp check` reports only literals that tokenize as exactly one identifier under the vocabulary. Operator-like literals (`"->"` under the bare `c_family` Preset, where it is two operator tokens) and any other literal that is not one identifier token are not reported there; they are left to this lint.
 **Open choices**: load-time warning on stderr or a `lasp check` finding only; how to decide that a literal can be a token (tokenize it alone under the grammar's vocabulary, keywords and comments and require one token with that text, as a pair text check would); how to treat words that match only through the relaxed keyword weight; whether a custom vocabulary with a kind for the whole text counts as producing it.
 ### A literal-set element
 **Type**: missing feature (grammar ergonomics).

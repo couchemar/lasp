@@ -442,3 +442,24 @@ pub fn fatalInvalidLine(text: []const u8) noreturn {
 pub fn fatalLinePastEnd(line: u64, count: u64) noreturn {
     fatalError("line {d} is past the end of the file ({d} lines)", .{ line, count });
 }
+
+/// One lint finding (the row type for `lasp check` output).
+pub const LintFinding = struct {
+    pattern_index: usize,
+    pattern_type: []const u8,
+    word: []const u8,
+    uses: usize,
+};
+
+/// Renders one lint finding line (stdout, no "error:" prefix). The one line-format site.
+pub fn formatLintFinding(w: *std.Io.Writer, f: LintFinding) std.Io.Writer.Error!void {
+    const use_word: []const u8 = if (f.uses == 1) "use" else "uses";
+    return w.print("WARNING pattern {d} ({s}): \"{s}\" is not declared in [keywords] ({d} {s}); declare it, or write \"{s}:IDENTIFIER\" if it is a plain identifier", .{
+        f.pattern_index,
+        f.pattern_type,
+        f.word,
+        f.uses,
+        use_word,
+        f.word,
+    });
+}

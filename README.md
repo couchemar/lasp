@@ -82,6 +82,9 @@ $L parse tests/fixtures/sample.zig -g $G --jsonl
 # Token stream under the grammar's tokenizer
 $L parse tests/fixtures/sample.zig -g $G --tokens --token-text --jsonl
 
+# Lint a grammar for undeclared keyword literals (exit 1 on findings)
+$L check $G
+
 # Walk a directory; each grammar applies to the files its `extensions` match
 $L parse-dir tests/fixtures/dir_sample --grammar-dir tests/fixtures/grammars_dir --jsonl
 
@@ -137,16 +140,21 @@ Each event has `type`, `start`, `end` (byte offsets), `line`, `confidence`, and 
 
 ## Confidence
 
-Every event carries a `confidence` between 0 and 1. It is a weighted evidence ratio: the weights of the pattern elements that matched, divided by the pattern's maximum score, multiplied by the pattern's optional `prior`, and clamped to [0, 1]. Matches below 0.3 are dropped. It is **not** a calibrated probability, and the same number from two grammars does not mean the same thing.
+Every event carries a `confidence` clamped to [0, 1]. It is a weighted evidence ratio: the weights of the pattern elements that matched, divided by the pattern's maximum score, multiplied by the pattern's optional `prior`. It is **not** a calibrated probability, and the same number from two grammars does not mean the same thing.
 
-A full match whose literals are declared in `[keywords]` scores 1.00. A lower score always has a concrete cause:
+A full match of a pattern whose literals are declared in `[keywords]`, with no absent optional element and no `prior` below 1.0, scores the maximum. A lower score always has a concrete cause:
 
-- a **partial** match (see below);
-- a **relaxed keyword**: a pattern literal that is not declared in `[keywords]` still matches an identifier with that text, at a lower weight. With the pattern `["func", "$name:IDENTIFIER", "("]` and `func` undeclared, `func add(` scores 0.56;
-- an absent **optional** element (`(?`);
-- a `prior` below 1.0 on the pattern.
+- a **partial** event: `partial: true`, `matched`, `total` (see below); read the source: the code is cut off or the pattern is too loose;
+- a **relaxed keyword**: a pattern literal not declared in `[keywords]` matched an identifier with that text, at a lower weight; `lasp check` names the word — declare it in `[keywords]`, or write `word:IDENTIFIER` if it is a plain identifier;
+- an **absent optional** element (`(?`): decide whether `?` should be required;
+- a **`prior` below 1.0**: intended demotion; check the pattern;
+- **below the confidence floor**: no event is emitted; run `lasp check`, since a pattern of undeclared literals can drop every match.
 
-So a low score usually tells you to fix the grammar (declare the keyword, check the optional) or to look at incomplete code. Filter with `query '*[confidence>0.8]'`, but read it as "strong evidence", not as "probably correct".
+Matches below the confidence floor, currently 0.3, are dropped.
+
+`[confidence>N]` filters by score, not correctness: partial and relaxed events can pass it. To know why an event scores below the maximum, read `partial`, `matched`/`total`, and run `lasp check <grammar>`.
+
+`lasp check <grammar>` reports undeclared keyword literals in a grammar.
 
 ## Partial code
 

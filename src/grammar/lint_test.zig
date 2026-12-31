@@ -1,8 +1,7 @@
+const compiler = @import("compiler.zig");
+const lint = @import("lint.zig");
 const std = @import("std");
 const testing = std.testing;
-const loader = @import("loader.zig");
-const lint = @import("lint.zig");
-const compiler = @import("compiler.zig");
 
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 
@@ -265,10 +264,10 @@ test "undeclaredKeywords pairing: reports iff engine relaxes an identifier of th
 
     // check each element: lint reports iff relaxed match on identifier token of same text
     for (g.patterns) |pat| {
-        for (pat.sequence) |el| {
+        elements: for (pat.sequence) |el| {
             const text = switch (el.matcher.text) {
                 .exact => |t| t,
-                .any => continue,
+                .any => continue :elements,
             };
             const tok = compiler.TokenView{ .kind = .identifier, .kind_id = 0, .text = text };
             const q = compiler.LaspSpec.match(.{ .kind = el.matcher.kind, .text = el.matcher.text, .has_capture = el.matcher.capture != null }, tok);

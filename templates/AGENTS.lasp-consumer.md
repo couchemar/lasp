@@ -149,6 +149,12 @@ Arguments and flags of `lasp regions` (generated from the command table):
 | `--evidence` | With --jsonl, add one evidence record per non-blank line |
 <!-- /generated:flags -->
 
+### Grammar lint (`lasp check`)
+```bash
+lasp check .lasp/grammars/<lang>.toml
+```
+`lasp check` lints one grammar file for undeclared keyword literals: exact-text keyword elements (`"func"`, `"func?"`, `"func:KEYWORD"`) whose word is not declared in any `[keywords]` group. The engine would match them through the relaxed fallback (an identifier of equal text, at the lower relaxed weight), which is why an undeclared keyword lowers the score or, in a pattern made only of undeclared literals, falls below the confidence floor and emits nothing. One `WARNING ...` line per distinct undeclared word goes to stdout in first-use order, carrying the first pattern index and type and the use count; exit 0 with empty stdout when clean, exit 1 with findings (a missing or invalid grammar reports `error:` on stderr and exits 1). It reports only a word that tokenizes under the grammar's own vocabulary as exactly one `identifier` token spanning the whole text; captures, wildcards, punctuation, `word:IDENTIFIER` elements and declared words are not reported. Remedies go both ways: declare the word in `[keywords]`, or write `word:IDENTIFIER` when it is a plain identifier by design. Declaring has a cost: a declared word tokenizes as a keyword and no longer matches identifier positions (`$x:IDENTIFIER`). `lasp check` is the first lint of the planned family; the literal-not-a-token lint and the shadowed-pattern lint reuse this host and diagnostics table and are not built yet.
+
 ### Structural query (CSS-selector-inspired)
 ```bash
 lasp query 'function' <file> -g .lasp/grammars/<lang>.toml
@@ -261,10 +267,11 @@ lasp parse-dir --help  # Help for parse-dir subcommand
 lasp enclosing --help  # Help for enclosing subcommand
 lasp regions --help    # Help for regions subcommand
 lasp calibrate --help  # Help for calibrate subcommand
+lasp check --help      # Help for check subcommand
 lasp agents --help     # Help for agents subcommand
 ```
 
-Help takes precedence over other flags: `lasp --help --version` shows help, not version. When no arguments are given (`lasp`), general help is printed to stderr and the exit code is 1 (exit codes: 0 success including no matches, 1 any error).
+Help takes precedence over other flags: `lasp --help --version` shows help, not version. When no arguments are given (`lasp`), general help is printed to stderr and the exit code is 1 (exit codes: 0 success including no matches, 1 any error, and findings reported by `lasp check`).
 
 ### Version
 ```bash
@@ -351,7 +358,7 @@ Keys of `[blocks]`:
 | `"$name:IDENTIFIER(suffix=...)"` | **Removed** — see `[[patterns.capture]]` |
 | `"number"` | Any numeric token (kind wildcard; supports `number?`; captures nothing) |
 | `"Config:IDENTIFIER"` | Identifier with exact text `Config` (no capture) |
-| `"fn?"` / `"(?"` | Optional element — boosts confidence when present, doesn't block when absent |
+| `"fn?"` / `"(?"` | Optional element — a present element adds to the score; an absent one does not prevent a full match, but the event scores below the maximum |
 
 
 ### Grammar-defined token kinds (`[tokens]`)
@@ -563,7 +570,7 @@ Keys of `[weights]` (generated from the grammar key table):
 <!-- /generated:keys -->
 
 ### Per-pattern prior (optional)
-A `prior` key on a pattern multiplies its confidence: `final = clamp(evidence × prior, 0, 1)`. Range `(0.0, 2.0]`, default `1.0` (no-op). Use it to soft-demote a likely-false interpretation (below `1.0`) or boost a weak-but-likely one (above `1.0`) without hard blacklists — a strong-enough demotion drops the match below the `0.3` filter.
+A `prior` key on a pattern multiplies its confidence: `final = clamp(evidence × prior, 0, 1)`. Range `(0.0, 2.0]`, default `1.0` (no-op). Use it to soft-demote a likely-false interpretation (below `1.0`) or boost a weak-but-likely one (above `1.0`) without hard blacklists — a strong-enough demotion drops the match below the confidence floor.
 ```toml
 [[patterns]]
 type = "call"
@@ -594,15 +601,24 @@ prior = 0.8
 **Structural events (with grammar):** `type`, `start`, `end`, `line`, `col`, `confidence` (0.0–1.0), optional `block_start`, captured fields such as `name` / `callee`, and integer count fields (bare JSON numbers) from `[[patterns.count]]` tables.
 
 ### Confidence
-| Score | Meaning |
-|-------|---------|
-| 1.0 | Every element matched with its expected token kind, no `prior` below 1.0 |
-| about 0.8 | One absent `?` optional element (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]`) |
-| about 0.4–0.7 | One relaxed keyword (a pattern literal not declared in `[keywords]`). The value depends on pattern length: 0.56 for a three-element pattern, 0.69 for a five-element one |
-| lower | More relaxed keywords or absent optionals, or a `prior` below 1.0 |
-| < 0.3 | Filtered out (not emitted) |
 
-`confidence` is a weighted evidence ratio (matched element weights divided by the pattern's maximum score, times `prior`, clamped to [0, 1]), not a calibrated probability. On a grammar that declares its keywords and has no `?` optionals or `prior`, every match scores 1.00, so a score below 1.0 usually says something about the grammar, not the source: declare the keyword, reconsider the optional, check `prior`. `[confidence>0.9]` in a query filters out relaxed and partial matches; it does not measure whether a match is correct.
+`confidence` is a weighted evidence ratio: the weights of the matched pattern elements divided by the pattern's maximum score, multiplied by the pattern's `prior`, clamped to [0, 1]. It is not a calibrated probability, and the same value from two grammars does not mean the same thing.
+
+A full match of a pattern whose literals are declared in `[keywords]`, with no absent optional element and no `prior` below 1.0, scores the maximum. A lower score has a concrete cause:
+
+| Cause | What the output shows | What to do |
+|-------|-----------------------|------------|
+| Partial event | `partial: true`, `matched`, `total` | Read the source: the code is cut off or the pattern is too loose |
+| Relaxed keyword | below the maximum, no `partial`; `lasp check` names the word | Declare the word in `[keywords]`, or write `word:IDENTIFIER` |
+| Absent optional element | below the maximum, no `partial` | Decide whether `?` should be required |
+| `prior` below 1.0 | below the maximum, no `partial` | Intended demotion; check the pattern |
+| Below the confidence floor | no event | Run `lasp check`; a pattern of undeclared literals can drop every match |
+
+Matches below the confidence floor, currently 0.3, are dropped.
+
+`[confidence>N]` filters by score, not completeness: partial and relaxed events can pass it, and a score above a threshold does not measure whether a match is correct. To know why an event scores below the maximum, read `partial`, `matched`/`total`, and run `lasp check <grammar>`.
+
+`lasp check <grammar>` reports undeclared keyword literals in a grammar.
 
 ## Recording feedback
 

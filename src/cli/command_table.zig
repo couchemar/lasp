@@ -12,6 +12,7 @@ pub const Command = enum {
     enclosing,
     calibrate,
     regions,
+    check,
     agents,
     version,
     help,
@@ -25,6 +26,7 @@ pub const CliError = error{
     MissingFilePath,
     MissingDirectoryPath,
     MissingCorpusPath,
+    MissingGrammarPath,
     MissingFlagValue,
     MissingSelectorString,
     MissingLineNumber,
@@ -295,6 +297,11 @@ const calibrate_flag_specs = [_]FlagSpec{
 const agents_flag_specs = [_]FlagSpec{
     row_version,
 };
+
+/// Flags accepted by `check`: none besides the shared version row.
+const check_flag_specs = [_]FlagSpec{
+    row_version,
+};
 /// Flags accepted by `regions`.
 const regions_flag_specs = [_]FlagSpec{
     describe(row_grammar_dir, "Grammar directory (default: .lasp/grammars); every grammar runs"),
@@ -523,6 +530,14 @@ pub const command_specs = [_]CommandSpec{
         .usage = "lasp regions <file|-> [--grammar-dir <dir>] [--weights <file>] [--param name=value]... [--jsonl [--evidence]]",
         .positionals = &.{.{ .slot = .target_path, .missing = error.MissingFilePath, .name = "<file|->", .summary = summary_file }},
         .flags = &regions_flag_specs,
+    },
+    .{
+        .command = .check,
+        .name = "check",
+        .summary = "lint a grammar for undeclared keyword literals",
+        .usage = "lasp check <grammar>",
+        .positionals = &.{.{ .slot = .target_path, .missing = error.MissingGrammarPath, .name = "<grammar>", .summary = "Grammar TOML file to lint" }},
+        .flags = &check_flag_specs,
     },
     .{
         .command = .agents,

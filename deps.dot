@@ -10,6 +10,7 @@ digraph lasp_deps {
     "cli/agents_cmd" [label="cli/agents_cmd"];
     "cli/args" [label="cli/args"];
     "cli/calibrate" [label="cli/calibrate"];
+    "cli/check_cmd" [label="cli/check_cmd"];
     "cli/command_table" [label="cli/command_table"];
     "cli/diagnostics" [label="cli/diagnostics"];
     "cli/enclosing" [label="cli/enclosing"];
@@ -39,6 +40,7 @@ digraph lasp_deps {
     "grammar/collection" [label="grammar/collection"];
     "grammar/compiler" [label="grammar/compiler"];
     "grammar/grammar_schema" [label="grammar/grammar_schema"];
+    "grammar/lint" [label="grammar/lint"];
     "grammar/load_ctx" [label="grammar/load_ctx"];
     "grammar/loader" [label="grammar/loader"];
     "grammar/presets" [label="grammar/presets"];
@@ -104,6 +106,10 @@ digraph lasp_deps {
   "cli/calibrate" -> "evidence/shape";
   "cli/calibrate" -> "evidence/specificity";
   "cli/calibrate" -> "evidence/weights_table";
+  "cli/check_cmd" -> "cli/args";
+  "cli/check_cmd" -> "cli/diagnostics";
+  "cli/check_cmd" -> "cli/grammar_set";
+  "cli/check_cmd" -> "grammar/lint";
   "cli/diagnostics" -> "grammar/toml_access";
   "cli/diagnostics" -> "grammar/types";
   "cli/diagnostics" -> "query/parser";
@@ -169,6 +175,9 @@ digraph lasp_deps {
   "grammar/compiler" -> "grammar/loader";
   "grammar/compiler" -> "grammar/types";
   "grammar/compiler" -> "parser/tokenizer";
+  "grammar/lint" -> "grammar/loader";
+  "grammar/lint" -> "grammar/token_parts";
+  "grammar/lint" -> "grammar/token_vocab";
   "grammar/load_ctx" -> "grammar/toml_access";
   "grammar/load_ctx" -> "grammar/types";
   "grammar/loader" -> "grammar/brackets";
@@ -197,6 +206,7 @@ digraph lasp_deps {
   "main" -> "cli/agents_cmd";
   "main" -> "cli/args";
   "main" -> "cli/calibrate";
+  "main" -> "cli/check_cmd";
   "main" -> "cli/diagnostics";
   "main" -> "cli/enclosing";
   "main" -> "cli/grammar_set";

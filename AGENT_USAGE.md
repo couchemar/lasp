@@ -157,9 +157,9 @@ Returns structural events with captures, confidence scores, and position info:
 
 ### Partial structural events
 
-Partial matching is default-on. When a region ends at a non-continuable token or EOF after a proper pattern prefix, LASP can emit a normal event with `"partial": true`, `matched`, and `total`. `matched` counts matched sequence elements (not tokens in a multi-token capture), and `total` is the pattern's sequence length. A partial needs at least two matched required elements and at least one matched literal word: a declared keyword, a relaxed keyword (an undeclared literal that matched an identifier), or an exact-text element such as `Config:IDENTIFIER`. Captures, kind wildcards and punctuation never count as a literal word, so a lone identifier (`foo`) or `name =` emits nothing. Position and other constraints and the 0.3 confidence floor still apply. No partial candidate is emitted when the region already has a full candidate. `matched` and `total` saturate at 65535.
+Partial matching is default-on. When a region ends at a non-continuable token or EOF after a proper pattern prefix, LASP can emit a normal event with `"partial": true`, `matched`, and `total`. `matched` counts matched sequence elements (not tokens in a multi-token capture), and `total` is the pattern's sequence length. A partial needs at least two matched required elements and at least one matched literal word: a declared keyword, a relaxed keyword (an undeclared literal that matched an identifier), or an exact-text element such as `Config:IDENTIFIER`. Captures, kind wildcards and punctuation never count as a literal word, so a lone identifier (`foo`) or `name =` emits nothing. Position and other constraints and the confidence floor still apply. No partial candidate is emitted when the region already has a full candidate. `matched` and `total` saturate at 65535.
 
-A pattern whose unmatched elements are all optional (`?`) is not partial: if every required element matched, the region-end candidate is a full event with no `partial` keys. With `["fn", "$name:IDENTIFIER", "(?"]`, `fn add` at EOF and `fn add +` both give a full function at confidence 0.78.
+A pattern whose unmatched elements are all optional (`?`) is not partial: if every required element matched, the region-end candidate is a full event with no `partial` keys. With `["fn", "$name:IDENTIFIER", "(?"]`, `fn add` at EOF and `fn add +` both give a full function below the maximum (the absent optional element).
 
 Integer fields (`[[patterns.count]]`, `[[patterns.extent]]`) on a partial are computed from the end of the matched prefix, as for a full event. An extent therefore reports the end of the next balanced region, or end-of-file when none follows.
 
@@ -408,7 +408,7 @@ LASP provides built-in help for discoverability:
 
 Help is rendered from the command table (`command_specs` in `src/cli/command_table.zig`), so `lasp <command> --help` lists exactly the arguments and flags that command accepts, one description per flag, in the sections `Usage:`, `Arguments:`, `Flags:` and `Global flags:` (`-V`, `--version` and `-h`, `--help`, which every command accepts), followed by the command's notes. A flag that has no effect without a grammar ends with `(needs a grammar)`. The general help lists the usage lines, the global flags and a pointer to `lasp <command> --help`.
 
-The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate` and `regions` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written. The key tables of the grammar sections `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` and the pattern tables (`patterns`, `patterns.capture`, `patterns.count`, `patterns.extent`, `patterns.embed`, `patterns.leading_comment`, `patterns.constraints`) under "Writing a Grammar" are generated the same way from the grammar key table (`src/grammar/grammar_schema.zig`, the table the loader reads its keys through), between `<!-- generated:keys <section> -->` and `<!-- /generated:keys -->`; limits and rules stay in the prose around them. The consumer guide `templates/AGENTS.lasp-consumer.md` (printed by `lasp agents`) holds blocks of the same kinds, plus `<!-- generated:preset c_family -->` (the built-in token profile); `zig build docs` and `zig build docs-check` handle both documents.
+The argument and flag tables of the `parse`, `parse-dir`, `query`, `enclosing`, `calibrate`, `regions` and `check` sections below are generated from the same table. The text between `<!-- generated:flags <command> -->` and `<!-- /generated:flags -->` is rewritten by `zig build docs`; `zig build docs-check` and a test in `zig build test` fail, naming the block and `zig build docs`, when a block differs from the table. Change the table, never the generated text. Usage lines, error messages and conflict rules stay hand-written. The key tables of the grammar sections `[language]`, `[keywords]`, `[blocks]`, `[weights]` and `[comments]` and the pattern tables (`patterns`, `patterns.capture`, `patterns.count`, `patterns.extent`, `patterns.embed`, `patterns.leading_comment`, `patterns.constraints`) under "Writing a Grammar" are generated the same way from the grammar key table (`src/grammar/grammar_schema.zig`, the table the loader reads its keys through), between `<!-- generated:keys <section> -->` and `<!-- /generated:keys -->`; limits and rules stay in the prose around them. The consumer guide `templates/AGENTS.lasp-consumer.md` (printed by `lasp agents`) holds blocks of the same kinds, plus `<!-- generated:preset c_family -->` (the built-in token profile); `zig build docs` and `zig build docs-check` handle both documents.
 
 Help takes precedence over other flags: `.bin/lasp --help --version` shows help, not version. The one exception is the first token: it must be a command, `--help`/`-h` or `--version`/`-V`. An unknown word with a help flag (`.bin/lasp explain --help`) is `error: unrecognized command`, and a leading flag that is not one of those (`.bin/lasp -g x --help`, `.bin/lasp -g x parse`) is `error: expected a command before -g`, naming the flag. Both exit 1. When no arguments are given (`.bin/lasp`), general help is printed to stderr and the exit code is 1 (see Exit Codes below).
 
@@ -781,6 +781,41 @@ Wrapped JSON by default:
 - Bash command lines are weakly covered by identifier-shaped patterns.
 - Thresholds are uncalibrated prototype values; tune them per grammar set with `--param`.
 
+## `lasp check`
+
+`lasp check <grammar>` lints one grammar file for undeclared keyword literals: sequence elements that compile to an exact-text keyword matcher (`"func"`, `"func?"`, `"func:KEYWORD"`) whose word is not listed in any `[keywords]` group. The engine would match such an element through its relaxed fallback — an identifier of equal text at the lower relaxed weight — so the lint names the word instead of leaving only a lower `confidence` or a silent miss (a pattern of undeclared literals can fall below the confidence floor and emit nothing).
+
+```bash
+lasp check .lasp/grammars/python.toml
+```
+
+Arguments and flags of `check` (generated from the command table; `zig build docs` rewrites this table):
+
+<!-- generated:flags check -->
+| Argument / flag | Meaning |
+|---|---|
+| `<grammar>` | Grammar TOML file to lint |
+<!-- /generated:flags -->
+
+It loads the grammar through the same loader as the other commands, runs the pure lint over the loaded `Grammar` (no source file, no corpus), and writes one line per finding to stdout. It exits 0 with empty stdout when the grammar has no findings and exits 1 when any finding exists. A missing grammar file or an invalid grammar prints the usual `error: ...` line on stderr and exits 1; the lint does not run on a grammar that fails to load.
+
+Each finding names one distinct undeclared word, once, in order of first use (pattern order, then element order), carrying the first pattern's 0-based index and type and the number of uses across all patterns:
+
+```
+WARNING pattern 0 (function): "func" is not declared in [keywords] (1 use); declare it, or write "func:IDENTIFIER" if it is a plain identifier
+```
+
+Findings are the product of the command: one `WARNING ...` line per finding, to stdout, with no `error:` or `hint:` prefix; stderr stays empty unless the grammar fails to load.
+
+What is reported and what is not:
+- every keyword literal element (optional elements and the `word:KEYWORD` form included) whose text is not a declared word, compared byte for byte (no case folding);
+- only when the word tokenizes under the grammar's own vocabulary as exactly one `identifier` token spanning the whole text: a literal that is not one identifier token (for example `"->"` under the bare `c_family` Preset, where it is two operator tokens, or `"a-b"`) is not reported and is left to the literal-not-a-token lint;
+- never a capture (`$name:IDENTIFIER`), a class or vocabulary-kind wildcard (`"identifier"`, `"number"`, `"string"`), a punctuation literal, an exact-text identifier or vocabulary-kind element (`word:IDENTIFIER`, `word:kind`), or a word already declared in `[keywords]`.
+
+Remedies go both ways: declare the word in `[keywords]`, or write `word:IDENTIFIER` when it is a plain identifier by design. Declaring has a cost: a declared word tokenizes as a keyword and no longer matches identifier positions (`$x:IDENTIFIER`). Declare only words intended as keywords, and use `word:IDENTIFIER` for words that must match as ordinary identifiers too.
+
+`lasp check` is the first lint of the planned family; the literal-not-a-token lint and the shadowed-pattern lint (see `docs/backlog.md`) reuse this host and the same diagnostics table and are not built here. The command changes no parsed event, `confidence`, match set or grammar load result.
+
 ## Writing a Grammar
 
 Grammars are TOML files. You can write one for any language without recompiling LASP.
@@ -905,7 +940,7 @@ Semantics:
 
 Patterns may share tokens anywhere; no ordering trick is needed:
 - **A failed match does not hide a match that starts inside it.** When a match attempt fails (a token does not fit, a dead-end terminal is rejected, or the input ends), LASP resumes at the token after the attempt's first element, or after the attempt's emitted full match when it had one. With `abc = ["a", "b", "c"]` and `bx = ["b", "x"]`, input `a b x` gives the partial `abc` and a full `bx` at offset 2. Tokens a span capture (`[[patterns.capture]]` `separator`/`suffix`) consumed as the first element never start a match.
-- **A rejected shorter pattern does not hide a longer one.** When a pattern ends at a token but is rejected (`position`, a constraint, the 0.3 confidence floor) and a longer pattern continues from the same prefix, matching goes on: with `short = ["a"]` (`position = "start"`) and `long = ["a", "b"]`, input `x a b` gives `long` at offset 2.
+- **A rejected shorter pattern does not hide a longer one.** When a pattern ends at a token but is rejected (`position`, a constraint, the confidence floor) and a longer pattern continues from the same prefix, matching goes on: with `short = ["a"]` (`position = "start"`) and `long = ["a", "b"]`, input `x a b` gives `long` at offset 2.
 - **Full events never overlap.** Tokens inside an emitted full event never start another event, and events come out in order of start offset. A partial event consumes no input, and a rewound attempt reports a partial only when it starts after the previous partial.
 
 ### Position constraints
@@ -1012,7 +1047,7 @@ values = ["print", "len"]
 
 ### Optional elements
 
-Mark sequence elements as optional with `?` — they boost confidence when present but don't prevent matching when absent:
+Mark sequence elements as optional with `?` — a present element adds to the score; an absent one does not prevent a full match, but the event scores below the maximum:
 
 ```toml
 [[patterns]]
@@ -1020,7 +1055,7 @@ type = "function"
 sequence = ["fn", "$name:IDENTIFIER", "(?"]
 ```
 
-With default weights and a declared `fn` keyword, `(` present gives confidence 1.0. When it is absent and a following token triggers the optional skip to the terminal, the full event is emitted with confidence 0.78, and that token is retried from the root. Minimum evidence for this skip-terminal path requires a matched required element; matching only optional elements is not enough. At EOF with every required element matched, the event is also full at 0.78 (`fn add` and `fn add +` give the same full event). A prefix that leaves a required element unmatched can instead produce a partial event.
+With a declared `fn` keyword, a present `(` matches fully and scores the maximum. When it is absent and a following token triggers the optional skip to the terminal, the full event is emitted with a score below the maximum (the absent optional element), and that token is retried from the root. Minimum evidence for this skip-terminal path requires a matched required element; matching only optional elements is not enough. At EOF with every required element matched, the event is also full with that lower score (`fn add` and `fn add +` give the same full event). A prefix that leaves a required element unmatched can instead produce a partial event.
 
 ### Configurable weights
 
@@ -1344,7 +1379,7 @@ lasp query '*[pattern=1]' src.js -g js.toml     # events produced by the second 
 
 ### Prior (per-pattern confidence multiplier)
 
-An optional `prior` key on a `[[patterns]]` entry multiplies that pattern's evidence confidence: `final = clamp(evidence × prior, 0, 1)`, applied before the 0.3 filter and before competing-candidate selection. Valid range `(0.0, 2.0]`; `1.0` is an exact no-op. Below 1.0 demotes an interpretation (mild demotion keeps it visible at reduced confidence; strong demotion can drop it below the 0.3 filter); above 1.0 boosts toward — never past — 1.0.
+An optional `prior` key on a `[[patterns]]` entry multiplies that pattern's evidence confidence: `final = clamp(evidence × prior, 0, 1)`, applied before the confidence floor and before competing-candidate selection. Valid range `(0.0, 2.0]`; `1.0` is an exact no-op. Below 1.0 demotes an interpretation (mild demotion keeps it visible at a lower score; strong demotion can drop it below the confidence floor); above 1.0 boosts toward — never past — the maximum.
 
 ```toml
 [[patterns]]
@@ -1392,29 +1427,23 @@ Use it to disambiguate identical-sequence interpretations (e.g. a column-0 `func
 
 ## Confidence Scoring
 
-`confidence` is a weighted evidence ratio: the weights of the matched pattern elements divided by the pattern's maximum score, multiplied by the pattern's `prior`, clamped to [0, 1]. Matches below 0.3 are dropped. It is not a calibrated probability.
+`confidence` is a weighted evidence ratio: the weights of the matched pattern elements divided by the pattern's maximum score, multiplied by the pattern's `prior`, clamped to [0, 1]. It is not a calibrated probability, and the same value from two grammars does not mean the same thing.
 
-For a full match with declared keywords, no absent optional elements, and no prior adjustment, confidence is 1.00. A value below 1.0 can come from:
-- A partial prefix with unmatched sequence elements
-- A relaxed keyword: a pattern literal that is not declared in `[keywords]` matched an identifier token (for example `fn` not in `[keywords]`)
-- An absent optional element (`?` suffix)
-- A `prior` below 1.0
+A full match of a pattern whose literals are declared in `[keywords]`, with no absent optional element and no `prior` below 1.0, scores the maximum. A lower score has a concrete cause:
 
-The score reflects matched evidence, not a calibrated probability.
+| Cause | What the output shows | What to do |
+|-------|-----------------------|------------|
+| Partial event | `partial: true`, `matched`, `total` | Read the source: the code is cut off or the pattern is too loose |
+| Relaxed keyword | below the maximum, no `partial`; `lasp check` names the word | Declare the word in `[keywords]`, or write `word:IDENTIFIER` |
+| Absent optional element | below the maximum, no `partial` | Decide whether `?` should be required |
+| `prior` below 1.0 | below the maximum, no `partial` | Intended demotion; check the pattern |
+| Below the confidence floor | no event | Run `lasp check`; a pattern of undeclared literals can drop every match |
 
-| Score | Typical cause |
-|-------|---------------|
-| 1.0 | Every element matched with its expected token kind, no `prior` below 1.0 |
-| about 0.8 | One absent `?` optional element (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "(?"]`, a full event at EOF or before another token) |
-| about 0.4–0.7 | One relaxed keyword. The value depends on pattern length: 0.56 for a three-element `fn name (` pattern, 0.69 for a five-element one, 0.43 for `pub_function` in a Zig grammar without keywords |
-| lower | A partial prefix (0.78 for `fn add` against `["fn", "$name:IDENTIFIER", "("]`), more relaxed keywords or absent optionals, or a `prior` below 1.0 (`prior = 0.5` halves the score) |
-| < 0.3 | Filtered out (not emitted) |
+Matches below the confidence floor, currently 0.3, are dropped.
 
-These values are measured on small grammars and are not fixed bands. Competing patterns appear as `alternatives`, not as lower-scored winners.
+`[confidence>N]` filters by score, not completeness: partial and relaxed events can pass it, and a score above a threshold does not measure whether a match is correct. To know why an event scores below the maximum, read `partial`, `matched`/`total`, and run `lasp check <grammar>`.
 
-When a score is below 1.0, inspect whether the event is partial, whether keywords are declared in `[keywords]`, whether `?` elements should be required, and whether a `prior` lowers the score on purpose. `[confidence>N]` filters by score, not completeness: partial and relaxed matches can pass the threshold. Do not treat the number as the chance that a match is correct.
-
-Not implemented yet: the noise penalty is not wired into the engine, and a score breakdown and context scoring (extent closed, ambiguity margin) are planned, after a study of how agents use the score.
+`lasp check <grammar>` reports undeclared keyword literals in a grammar.
 
 ## Executable Contract (`.feature` scenarios)
 
@@ -1572,8 +1601,8 @@ LASP uses two exit codes.
 
 | Code | Meaning |
 |------|---------|
-| 0 | Success: output written, including a `parse`, `query` or `enclosing` with no matches (empty result), `help`/`--help`/`-h`, `version`/`--version`/`-V`, and a downstream reader closing the pipe early (EPIPE) |
-| 1 | Any error: no arguments, unknown command or flag (including any extra argument or flag on `lasp agents`), missing file, grammar or directory, malformed grammar, bad selector, conflicting flags, other stdout write failures. The message is one `error: ...` line on stderr (no arguments prints the help text) |
+| 0 | Success: output written, including a `parse`, `query` or `enclosing` with no matches (empty result), a `lasp check` with no findings, `help`/`--help`/`-h`, `version`/`--version`/`-V`, and a downstream reader closing the pipe early (EPIPE) |
+| 1 | Any error: no arguments, unknown command or flag (including any extra argument or flag on `lasp agents`), missing file, grammar or directory, malformed grammar, bad selector, conflicting flags, other stdout write failures. For an error the message is one `error: ...` line on stderr (no arguments prints the help text). A `lasp check` with findings also exits 1, but its `WARNING ...` lines go to stdout and stderr stays empty |
 
 A `parse`, `query` or `enclosing` with no matches exits 0, unlike `grep`. Scripts should test the output (for example `| wc -l`), not the exit code.
 
@@ -1583,6 +1612,7 @@ A `parse`, `query` or `enclosing` with no matches exits 0, unlike `grep`. Script
 |-----------|----------|
 | File not found | stderr message, exit 1 |
 | Grammar not found | stderr message, exit 1 |
+| `lasp check` grammar has undeclared keyword literals | one `WARNING ...` line per distinct word on stdout, empty stderr, exit 1 |
 | Invalid TOML | stderr message, exit 1 |
 | Missing `[[patterns]]` | stderr message, exit 1 |
 | Grammar value of the wrong TOML type, or an integer outside its range (for example `[[patterns]] type = 1`, `sequence = [1]`, `keywords.function = "fn"`, `[blocks] open = 1`). Keys whose error already names them keep it: `position` (`invalid position value, expected 'start'`) and constraint `type`/`field`/`values`/`depth` (`invalid constraint ...`) | `error: invalid value for '<key path>': expected <a string\|an array of strings\|an integer from <lo> to <hi>\|a number\|a boolean\|a table\|an array of tables>: <grammar path>` on stderr, empty stdout, exit 1; never a panic |

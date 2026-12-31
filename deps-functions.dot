@@ -28,6 +28,7 @@ digraph lasp_deps {
     "firstDrift" [label="firstDrift"];
     "flagUsed" [label="flagUsed"];
     "formatCliErrorDetail" [label="formatCliErrorDetail"];
+    "formatLintFinding" [label="formatLintFinding"];
     "framingOf" [label="framingOf"];
     "grammarErrorDetail" [label="grammarErrorDetail"];
     "grammarMatches" [label="grammarMatches"];
@@ -169,6 +170,7 @@ digraph lasp_deps {
     "hasRow" [label="hasRow"];
     "implicitKeywordKind" [label="implicitKeywordKind"];
     "indexPath" [label="indexPath"];
+    "isIdentifierShaped" [label="isIdentifierShaped"];
     "isListed" [label="isListed"];
     "isOneOf" [label="isOneOf"];
     "isOwn" [label="isOwn"];
@@ -265,6 +267,7 @@ digraph lasp_deps {
     "tokenView" [label="tokenView"];
     "tokenize" [label="tokenize"];
     "tokensMergeError" [label="tokensMergeError"];
+    "undeclaredKeywords" [label="undeclaredKeywords"];
     "validateFragments" [label="validateFragments"];
     "validatePairs" [label="validatePairs"];
     "validateTablesListing" [label="validateTablesListing"];
@@ -654,6 +657,7 @@ digraph lasp_deps {
   "init" -> "prefixSums";
   "isCommandToken" -> "findSpec";
   "isCommandToken" -> "matchesAny";
+  "isIdentifierShaped" -> "tokenize";
   "isListed" -> "eql";
   "isOneOf" -> "eql";
   "isOwn" -> "eql";
@@ -1125,10 +1129,12 @@ digraph lasp_deps {
   "run" -> "collectDirFiles";
   "run" -> "discover";
   "run" -> "fatalError";
+  "run" -> "formatLintFinding";
   "run" -> "fromHostEvents";
   "run" -> "helpText";
   "run" -> "labelCorpus";
   "run" -> "loadDirGrammars";
+  "run" -> "loadGrammarFile";
   "run" -> "loadSet";
   "run" -> "path";
   "run" -> "readOrFatal";
@@ -1140,6 +1146,7 @@ digraph lasp_deps {
   "run" -> "runSingle";
   "run" -> "stageOne";
   "run" -> "staleGrammars";
+  "run" -> "undeclaredKeywords";
   "run" -> "writeAll";
   "run" -> "writeJsonl";
   "run" -> "writeTable";
@@ -1278,6 +1285,10 @@ digraph lasp_deps {
   "tokenize" -> "stepStructural";
   "tokensMergeError" -> "set";
   "tokensMergeError" -> "setNote";
+  "undeclaredKeywords" -> "deinit";
+  "undeclaredKeywords" -> "eql";
+  "undeclaredKeywords" -> "isIdentifierShaped";
+  "undeclaredKeywords" -> "isOneOf";
   "untilStep" -> "next";
   "validSecond" -> "isContinuation";
   "validateFragments" -> "checkNameClashes";
