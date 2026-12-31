@@ -49,8 +49,8 @@ fn matchesKindText(mkind: loader.KindRef, mtext: loader.TextConstraint, kind: To
     if (kind_ok and text_ok) return .full_match;
     // Relaxed keyword fallback: a keyword-kind exact-text matcher also matches an
     // identifier token of equal text, at reduced confidence (preserved behavior).
-    if (mkind == .one and mkind.one == .keyword and mtext == .exact and
-        kind == .identifier and std.mem.eql(u8, text, mtext.exact)) return .relaxed_match;
+    if (loader.relaxable(mkind, mtext) and kind == .identifier and std.mem.eql(u8, text, mtext.exact))
+        return .relaxed_match;
     return .no_match;
 }
 

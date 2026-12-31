@@ -429,6 +429,7 @@ Candidates raised while specifying the new grammar syntax from the semantic mode
 **Type**: grammar lint (silent false negative); plan together with `lasp check <grammar>` and the undeclared-keyword lint.
 **Problem**: a sequence literal that no token of the grammar's vocabulary can have as its whole text loads without a diagnostic and never matches. Today a multi-character literal such as `"->"` never matches a token, even when a kind produces that text, and a word that equals no token text matches nothing.
 **Why it matters**: the pattern silently produces no events; the author sees only an empty result. Severity: medium.
+**Scope with the undeclared-keyword lint**: the undeclared-keyword lint reports only literals that tokenize as exactly one identifier under the vocabulary. Operator-like literals (`"->"` under the bare `c_family` Preset, where it is two operator tokens) and any other literal that is not one identifier token are not reported there; they are left to this lint.
 **Open choices**: load-time warning on stderr or a `lasp check` finding only; how to decide that a literal can be a token (tokenize it alone under the grammar's vocabulary, keywords and comments and require one token with that text, as a pair text check would); how to treat words that match only through the relaxed keyword weight; whether a custom vocabulary with a kind for the whole text counts as producing it.
 ### A literal-set element
 **Type**: missing feature (grammar ergonomics).

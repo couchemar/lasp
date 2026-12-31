@@ -135,6 +135,14 @@ pub fn isLiteralWord(element: SequenceElement) bool {
     };
     return exact and !punct;
 }
+
+/// True when a matcher is a keyword literal that the engine can also match
+/// relaxed against an identifier token of the same text. This is the single
+/// predicate shared by the compiler's relaxed fallback and the undeclared-keyword
+/// lint.
+pub fn relaxable(kind: KindRef, text: TextConstraint) bool {
+    return kind == .one and kind.one == .keyword and text == .exact;
+}
 pub const Capture = struct {
     field_name: []const u8,
     position: usize,

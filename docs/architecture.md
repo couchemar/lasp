@@ -29,6 +29,7 @@ src/
  │              token_vocab, brackets (bracket pair resolve/nest), collection (the one merge rule),
  │              presets (the Preset registry), load_ctx (LoadCtx),
  │              grammar_schema (Schema_Table rows; named module),
+ │              lint (grammar lints over a loaded Grammar: undeclaredKeywords),
  │              grammar_print_test_helpers (test-side printer), presets/ (the embedded c_family Preset)
  ├─ parser/     tokenizer, recognizer (kind matcher), engine, events, resemblance, scan_index, comment_run_index
  ├─ query/      types, filter, parser, evaluator

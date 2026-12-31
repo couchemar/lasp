@@ -5442,3 +5442,53 @@ test "formatGrammar: fragment references print as references" {
     try std.testing.expect(std.mem.indexOf(u8, text, "{ fragment = \"run\" }") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "{ fragment = \"wordrun\" }") != null);
 }
+
+// confidence-docs-and-keyword-lint task 1.1: relaxable() classifies element forms.
+// Red until task 2.1 adds loader.relaxable (compile error counts as red).
+test "relaxable: every parseSequenceElementK element form" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const vocab = try presetVocab(alloc);
+
+    // Plain literal: keyword + exact text.
+    {
+        const res = try parseSequenceElementK("func", 0, alloc, &empty_vocab, &.{});
+        try testing.expect(loader.relaxable(res.element.matcher.kind, res.element.matcher.text));
+    }
+    // Optional literal: matcher is the same; optional flag does not change relaxability.
+    {
+        const res = try parseSequenceElementK("func?", 0, alloc, &empty_vocab, &.{});
+        try testing.expect(res.element.is_optional);
+        try testing.expect(loader.relaxable(res.element.matcher.kind, res.element.matcher.text));
+    }
+    // word:IDENTIFIER: exact-text identifier matcher (full match, not relaxed).
+    {
+        const res = try parseSequenceElementK("func:IDENTIFIER", 0, alloc, &empty_vocab, &.{});
+        try testing.expect(!loader.relaxable(res.element.matcher.kind, res.element.matcher.text));
+    }
+    // Punctuation literal.
+    {
+        const res = try parseSequenceElementK("(", 0, alloc, &vocab, &.{});
+        try testing.expect(!loader.relaxable(res.element.matcher.kind, res.element.matcher.text));
+    }
+    // Class wildcards (identifier / number / string).
+    {
+        const id = try parseSequenceElementK("identifier", 0, alloc, &empty_vocab, &.{});
+        try testing.expect(!loader.relaxable(id.element.matcher.kind, id.element.matcher.text));
+        const num = try parseSequenceElementK("number", 0, alloc, &empty_vocab, &.{});
+        try testing.expect(!loader.relaxable(num.element.matcher.kind, num.element.matcher.text));
+        const str = try parseSequenceElementK("string", 0, alloc, &empty_vocab, &.{});
+        try testing.expect(!loader.relaxable(str.element.matcher.kind, str.element.matcher.text));
+    }
+    // Vocabulary kind wildcard (named comment kind form).
+    {
+        const res = try parseSequenceElementK("line", 0, alloc, &empty_vocab, &.{"line"});
+        try testing.expect(!loader.relaxable(res.element.matcher.kind, res.element.matcher.text));
+    }
+    // Capture.
+    {
+        const res = try parseSequenceElementK("$name:IDENTIFIER", 0, alloc, &empty_vocab, &.{});
+        try testing.expect(!loader.relaxable(res.element.matcher.kind, res.element.matcher.text));
+    }
+}

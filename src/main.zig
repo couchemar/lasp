@@ -361,6 +361,7 @@ test {
     _ = @import("output/json_escape_test.zig");
     _ = @import("utf8_test.zig");
     _ = @import("grammar/loader_test.zig");
+    _ = @import("grammar/lint_test.zig");
     _ = @import("grammar/loader_validation_test.zig");
     _ = @import("grammar/grammar_defaults_test.zig");
     _ = @import("grammar/grammar_keys_test.zig");
