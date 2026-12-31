@@ -1216,7 +1216,24 @@ close = ")"
 separator = ","
 ```
 
-Semantics (items): the field is an integer item count. Start: if the match's last token is an `open`, that pair is counted; otherwise the first `open` at or after the match is counted. `newline`, `indent`, and `comment` tokens are trivia (not content). By default only the table's own `open`/`close` are structural; `nest = "all"` or `nest = ["name", ...]` (names from `[brackets]`) makes listed pairs structural inside the region (a nested open/close counts as content, not as an item). A stray closer is ignored; a closer that matches an open pair below the top closes that pair and leaves pairs above it unclosed. An unclosed region counts to EOF.
+Semantics (items): the field is an integer item count. Start: if the match's last token is an `open`, that pair is counted; otherwise the first `open` at or after the match is counted. `newline`, `indent`, and `comment` tokens are trivia (not content). By default only the table's own `open`/`close` are structural; `nest = "all"` or `nest = ["name", ...]` (names from `[brackets]`) makes listed pairs structural inside the region (a nested open/close counts as content, not as an item). A stray closer is ignored; a closer that matches an open pair below the top closes that pair and leaves pairs above it unclosed. An unclosed region counts to EOF and marks the event `unclosed` (see "Unclosed regions" below).
+
+Generic argument lists (`simd<u64, 4>`, `Map<K, V<X, Y>>`): declare the angle brackets as a pair and set `nest = "all"` on the count, so the commas inside `<...>` are not item boundaries. The Preset tokenizes `>>` as two `>` tokens, so nested generics close. `nest = "all"` also hides commas inside `[...]`, `{...}` and nested calls; `nest = ["angle"]` hides only the generic ones. The shipped `blood.toml` and `rattle.toml` use this recipe.
+
+```toml
+[brackets]
+extends = "c_family"
+angle = { open = "<", close = ">" }
+
+[[patterns.count]]
+field = "args"
+open = "("
+close = ")"
+separator = ","
+nest = "all"
+```
+
+A stray `>` (as in `->` or `>=`) has no open `<` and is ignored. Two residuals remain, because a comparison `<` is also an opener: in `fn h(a: u8 = x < 3, b: u8, c: u8)` the `<` never closes, so the commas after it stay hidden until the owner's `)` and `args` is 1; and a comparison `<` earlier in the file can pair with a later `>` inside a count (`max_u64(if a > b { a } else { b }, c)` after `if n < LEN {`), which pops the count's `(` and truncates the count (that event is marked `unclosed`).
 
 
 ### Region extent (`[[patterns.extent]]`)
@@ -1261,7 +1278,7 @@ close = "}"
 - **Captured terminator** (`terminator_capture = "<capture>"`, optional `at_column`): like terminator mode, but the delimiter text is the event's captured value (a heredoc `<<'PY' … PY`). Exclusive with `terminator`; the name must be a capture of the pattern. An absent capture, or one that never occurs, makes the extent unclosed (it reaches EOF).
 - **Embed tables** (`[[patterns.embed]]`): `label = "<capture>"` and/or `from = "next_line" | "end"`, on a pattern with an extent. The embedded Interior runs from the match end (`end`) or the next line's start (`next_line`) to the start of the extent's closing delimiter; an unclosed extent has no Interior. `label` must name a capture. An embed table never changes `parse`/`query` output.
 - Output: bare JSON integer (never quoted), queryable with numeric conditions (`[body>100]`), `--names-only` prints the first string capture and falls back to this integer only when the event has no string capture.
-- **Unclosed extents**: an event whose extent ran to EOF (no close, no `open` after the match, or no terminator) also carries `"unclosed": true`, printed after the partial keys and before captures. Closed events have no `unclosed` key at all, so the output stays byte-identical for them. The field is queryable (`[unclosed="true"]`), printable (`--field unclosed`, `--format '{unclosed}'`), and never set on `--alternatives` entries. The extent field of an unclosed event keeps its value: it stays the source length (EOF), so `unclosed` is the only signal that the region did not close.
+- **Unclosed regions**: an event whose count or extent region ran to EOF (no close, no `open` after the match, a closer of another pair popped the instance, or no terminator) also carries `"unclosed": true`, printed after the partial keys and before captures. Closed events have no `unclosed` key at all, so the output stays byte-identical for them. The field is queryable (`[unclosed="true"]`), printable (`--field unclosed`, `--format '{unclosed}'`), and never set on `--alternatives` entries. The integer fields of an unclosed event keep their values: a count is the items seen so far, and an extent stays the source length (EOF), so `unclosed` is the only signal that the region did not close. A count that did not close marks the event even when its extent closed; `region_end` still comes from the extent.
 - Validation: mode conflict (`terminator` with `open`/`close`: `cannot combine terminator with open/close`; `terminator_capture` with either: `cannot combine terminator_capture with terminator or open/close`) / missing mode / half-balanced / `field` empty or >64 bytes / delimiter empty or >8 bytes / `at_column` without terminator or outside 0–65535 / field collision with captures·counts / >1 table per pattern — each a load-time grammar error.
 - No extent table ⇒ byte-identical output.
 

@@ -1184,6 +1184,7 @@ fn buildIntFields(
     const search_from = scanStartIndex(count, env.tokens, tail, env.stats);
 
     var fields: std.ArrayList(events_mod.IntegerField) = .empty;
+    var unclosed = false;
     for (pattern.count_specs) |spec| {
         const idx = try indexFor(count, env, scan_index.BalancedKey{
             .open = spec.open,
@@ -1193,9 +1194,9 @@ fn buildIntFields(
         });
         const r = idx.region(tail.index, search_from, env.tokens);
         try fields.append(env.allocator, .{ .field_name = spec.field, .value = r.items() });
+        unclosed = unclosed or !r.closed;
     }
     var region_end: ?usize = null;
-    var unclosed = false;
     if (pattern.extent) |ext| {
         switch (ext.mode) {
             .balanced => |b| {
@@ -1209,7 +1210,7 @@ fn buildIntFields(
                 std.debug.assert(r.close_end >= tail.end); // scans start at or after the match end
                 try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(r.close_end) });
                 region_end = @max(tail.end, r.close_end);
-                unclosed = !r.closed;
+                unclosed = unclosed or !r.closed;
             },
             .terminator => |t| {
                 // An absent or empty delimiter capture makes the extent unclosed.
@@ -1226,7 +1227,7 @@ fn buildIntFields(
                     std.debug.assert(end >= tail.end);
                     try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(end) });
                     region_end = @max(tail.end, end);
-                    unclosed = !idx.found(search_from);
+                    unclosed = unclosed or !idx.found(search_from);
                 } else {
                     try fields.append(env.allocator, .{ .field_name = ext.field, .value = @intCast(env.source.len) });
                     region_end = env.source.len;

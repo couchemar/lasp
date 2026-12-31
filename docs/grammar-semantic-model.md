@@ -113,7 +113,7 @@ A layer reads only layers to its left. Grammar identity (`name`, `extensions`, `
 
 **Constraint (pattern).** A rule that rejects a match by the captured value or by one of the preceding tokens. Position is the same kind of rule applied to the column of the attempt origin. A constraint decides whether a match is emitted; it is part of the pattern, not of the structural layer.
 
-**Count (derived).** The number of separator-delimited items in the first owner-pair instance at or after the match (or the instance the match's last token just opened). A pair with only trivia holds zero items. Nested pairs from the nest set count as content and hide their separators.
+**Count (derived).** The number of separator-delimited items in the first owner-pair instance at or after the match (or the instance the match's last token just opened). A pair with only trivia holds zero items. Nested pairs from the nest set count as content and hide their separators. A count over an unclosed instance counts to end of input and marks the event `unclosed`.
 
 **Extent (derived).** Where a construct ends. Balanced mode: the close of the same pair instance a count would read. Terminator mode: the next token with a given text (or the text a capture took), optionally at a column; no pairing is involved. An extent over an unclosed instance reaches end of input and marks the event `unclosed`.
 
@@ -277,7 +277,7 @@ A simple grammar states no structural section and does not feel the layers: the 
 | Tracker | `Scan_Index` (pair-set stack, or `buildSameText`) | same | engine `BlockStack` | `Scan_Index` | tokenizer |
 | Stray closer | ignored | ignored | ignored (one pair) | ignored | n/a |
 | Same-text allowed | yes (anchors) | yes | accepted, reports nothing | rejected | n/a |
-| Unclosed | to EOF | to EOF and `unclosed` | stays open | to EOF | to EOF |
+| Unclosed | to EOF and `unclosed` | to EOF and `unclosed` | stays open | to EOF | to EOF |
 | Output | integer | integer | `block_start` | none | token |
 
 ### 6.3 Candidate unifications (semantic level)

@@ -354,6 +354,308 @@ Feature: grammar features end to end
       """
     And stderr is empty
 
+  Scenario: count nest "all" with an angle pair skips generic commas
+    Given a file "generic_all.g.toml" with:
+      """
+      [language]
+      name = "n"
+
+      [keywords]
+      function = ["fn"]
+
+      [brackets]
+      extends = "c_family"
+      angle = { open = "<", close = ">" }
+
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$name:IDENTIFIER", "("]
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "generic.txt" with:
+      """
+      fn g(a: simd<u64, 4>, b: u8) {}
+      fn k(a: u8, b: Map<K, V<X, Y>>, c: u8) {}
+      fn cb(cb: fn(x) -> T, b: u8) {}
+      fn ge(a: u8 = a >= b, c: u8) {}
+      fn m(a: u8 = [1, 2], b: u8) {}
+      """
+    When I run "parse generic.txt -g generic_all.g.toml --format {line}:{name}:{args}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:g:2
+      2:k:3
+      3:cb:2
+      4:ge:2
+      5:m:2
+      """
+    And stderr is empty
+
+  Scenario: count nest list with an angle pair does not skip a square literal
+    Given a file "generic_list.g.toml" with:
+      """
+      [language]
+      name = "n"
+
+      [keywords]
+      function = ["fn"]
+
+      [brackets]
+      extends = "c_family"
+      angle = { open = "<", close = ">" }
+
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$name:IDENTIFIER", "("]
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = ["angle"]
+      """
+    And a file "generic.txt" with:
+      """
+      fn g(a: simd<u64, 4>, b: u8) {}
+      fn k(a: u8, b: Map<K, V<X, Y>>, c: u8) {}
+      fn m(a: u8 = [1, 2], b: u8) {}
+      """
+    When I run "parse generic.txt -g generic_list.g.toml --format {line}:{name}:{args}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:g:2
+      2:k:3
+      3:m:3
+      """
+    And stderr is empty
+
+  Scenario: count without an angle pair counts generic commas (characterization)
+    Given a file "generic_none.g.toml" with:
+      """
+      [language]
+      name = "n"
+
+      [keywords]
+      function = ["fn"]
+
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$name:IDENTIFIER", "("]
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      """
+    And a file "generic.txt" with:
+      """
+      fn g(a: simd<u64, 4>, b: u8) {}
+      fn k(a: u8, b: Map<K, V<X, Y>>, c: u8) {}
+      """
+    When I run "parse generic.txt -g generic_none.g.toml --format {line}:{name}:{args}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:g:3
+      2:k:5
+      """
+    And stderr is empty
+
+  Scenario: residual: a comparison less-than hides the separators after it
+    Given a file "generic_residual.g.toml" with:
+      """
+      [language]
+      name = "n"
+
+      [keywords]
+      function = ["fn"]
+
+      [brackets]
+      extends = "c_family"
+      angle = { open = "<", close = ">" }
+
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$name:IDENTIFIER", "("]
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "generic_residual.txt" with:
+      """
+      fn h(a: u8 = x < 3, b: u8, c: u8) {}
+      """
+    When I run "parse generic_residual.txt -g generic_residual.g.toml --format {line}:{name}:{args}"
+    Then the exit code is 0
+    And stdout is "1:h:1\n"
+    And stderr is empty
+
+  Scenario: residual: a later greater-than closes an earlier less-than and truncates a count
+    Given a file "generic_f12.g.toml" with:
+      """
+      [language]
+      name = "f12"
+
+      [brackets]
+      extends = "c_family"
+      angle = { open = "<", close = ">" }
+
+      [[patterns]]
+      type = "call"
+      sequence = ["$callee:IDENTIFIER", "("]
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      nest = "all"
+      """
+    And a file "generic_f12.txt" with:
+      """
+      fn q() {
+              if tables.len < SEQ_TABLES_LEN { fail Error.Corrupt }
+              let cap_lim: u64 = max_u64(if alloc_cap > limit { alloc_cap } else { limit }, frame.wrap_end)
+      }
+      """
+    When I run "parse generic_f12.txt -g generic_f12.g.toml --node call --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "call", "start": 3, "end": 5, "line": 1, "confidence": 1.00, "col": 3, "callee": "q", "args": 0 }
+      { "type": "call", "start": 98, "end": 106, "line": 3, "confidence": 1.00, "col": 27, "unclosed": true, "callee": "max_u64", "args": 1 }
+      """
+    And stderr is empty
+
+  Scenario: the shipped blood grammar counts generic parameters
+    When I run "parse tests/fixtures/unknown_langs/generics.blood -g examples/grammars/blood.toml --node function --format {line}:{name}:{args}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:g:2
+      2:k:3
+      3:m:2
+      4:cb:2
+      5:ge:2
+      6:h:1
+      """
+    And stderr is empty
+
+  Scenario: the shipped rattle grammar counts generic parameters
+    When I run "parse tests/fixtures/unknown_langs/generics.rt -g examples/grammars/rattle.toml --node function --format {line}:{name}:{args}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      1:g:2
+      2:k:3
+      3:m:2
+      4:cb:2
+      5:ge:2
+      6:h:1
+      """
+    And stderr is empty
+
+  Scenario: a count over an instance that never closed is unclosed
+    Given a file "count_unclosed.g.toml" with:
+      """
+      [language]
+      name = "o1"
+
+      [keywords]
+      function = ["fn"]
+      struct = ["box"]
+      other = ["bare"]
+
+      [[patterns]]
+      type = "function"
+      sequence = ["fn", "$name:IDENTIFIER", "("]
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+
+      [[patterns.extent]]
+      field = "body_end"
+      open = "{"
+      close = "}"
+
+      [[patterns]]
+      type = "box"
+      sequence = ["box", "{"]
+
+      [[patterns.count]]
+      field = "n"
+      open = "{"
+      close = "}"
+      separator = ";"
+
+      [[patterns]]
+      type = "bare"
+      sequence = ["bare", "$name:IDENTIFIER"]
+
+      [[patterns.count]]
+      field = "args"
+      open = "("
+      close = ")"
+      separator = ","
+      """
+    And a file "count_open.txt" with:
+      """
+      box { a ; b ; c
+      """
+    And a file "count_closed.txt" with:
+      """
+      box { a ; b }
+      """
+    And a file "count_extent.txt" with:
+      """
+      fn f ( a , b { }
+      """
+    And a file "count_no_open.txt" with:
+      """
+      bare x ;
+      """
+    When I run "parse count_open.txt -g count_unclosed.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "box", "start": 0, "end": 5, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "n": 3 }
+      """
+    When I run "parse count_closed.txt -g count_unclosed.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout does not contain "unclosed"
+    When I run "parse count_extent.txt -g count_unclosed.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "name": "f", "args": 2, "body_end": 16 }
+      """
+    When I run "parse count_no_open.txt -g count_unclosed.g.toml --jsonl"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "type": "bare", "start": 0, "end": 6, "line": 1, "confidence": 1.00, "col": 0, "unclosed": true, "name": "x", "args": 0 }
+      """
+    When I run "query *[unclosed=\"true\"] count_open.txt -g count_unclosed.g.toml --format {type}"
+    Then the exit code is 0
+    And stdout is "box\n"
+
   Scenario: markdown grammar finds a heading and a lowercase bullet
     When I run "parse tests/fixtures/polyglot/markdown.md -g examples/grammars/markdown.toml --format {line}:{type}:{title}{item}"
     Then the exit code is 0

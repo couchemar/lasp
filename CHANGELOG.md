@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A `[comments] block_close` text longer than the rest of the source no longer panics with an integer overflow in `tryMatchComment`; the block comment runs to end of input, as an unclosed one does.
 
+### Changed
+- `examples/grammars/blood.toml` and `rattle.toml` declare an `angle` pair (`<`/`>`) in `[brackets]` and set `nest = "all"` on every `args` count, so commas inside generic argument lists are no longer counted (`fn g(a: simd<u64, 4>, b: u8)` gives `args` 2, was 3). The `args` values of other functions and calls change too, always downward, when their parameter list holds nested brackets, braces, generics or calls. A comparison `<` in a parameter list still hides the separators after it (documented residual).
+- `unclosed` now marks an event when any of its derived regions did not close, count tables included: a count whose instance has no closer, whose instance was popped by a closer of another pair, or that has no `open` after the match prints `"unclosed": true`. The count value is unchanged. `lasp regions` treats such an event as unclosed, as it does for an unclosed extent. Events whose regions all closed are byte-identical.
+
 ## [0.14.0] - 2026-12-26
 
 ### Added

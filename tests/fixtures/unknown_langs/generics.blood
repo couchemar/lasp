@@ -1,0 +1,6 @@
+fn g(a: simd<u64, 4>, b: u8) {}
+fn k(a: u8, b: Map<K, V<X, Y>>, c: u8) {}
+fn m(a: u8 = [1, 2], b: u8) {}
+fn cb(f: fn(x) -> T, b: u8) {}
+fn ge(a: u8 = a >= b, c: u8) {}
+fn h(a: u8 = x < 3, b: u8, c: u8) {}

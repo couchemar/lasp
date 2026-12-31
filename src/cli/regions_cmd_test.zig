@@ -150,6 +150,44 @@ test "property: stage 1 events equal parse --provenance --jsonl" {
     }.prop, .{ .num_runs = 100 });
 }
 
+test "stage 1: an event with an unclosed count and a closed extent paints start..end" {
+    const io = testing.io;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var sb = try Sandbox.init(testing.allocator);
+    defer sb.deinit();
+    const toml =
+        \\[keywords]
+        \\function = ["fn"]
+        \\
+        \\[[patterns]]
+        \\type = "function"
+        \\sequence = ["fn", "$name:IDENTIFIER", "("]
+        \\
+        \\[[patterns.count]]
+        \\field = "args"
+        \\open = "("
+        \\close = ")"
+        \\separator = ","
+        \\
+        \\[[patterns.extent]]
+        \\field = "body_end"
+        \\open = "{"
+        \\close = "}"
+    ;
+    try test_support.writeFixtureFile(sb.tmp.dir, io, "g.toml", toml);
+    const path = try sb.join("g.toml");
+    defer testing.allocator.free(path);
+    const lg = try grammar_set.loadGrammarFile(io, a, path, "g.toml");
+    const class_of = [_]u32{0};
+    const source = "fn f ( a , b { }\n";
+    const out = try regions_cmd.stageOne(a, lg, source, .{ .weights = null, .class_of = &class_of, .candidate = 0, .vis_lines = 3 });
+    try testing.expectEqual(@as(usize, 1), out.evidence.events.len);
+    // The extent closed at byte 16, but the count did not: Region_Bytes end at `end` (6).
+    try testing.expectEqual(@as(usize, 6), out.evidence.events[0].region_end);
+}
+
 const param_choices = [_][]const u8{ "window=1", "window=5", "min_cov=0.5", "margin=0.3", "hysteresis=1", "tau_d=0.2", "vis_lines=2", "vis_share=0.8", "prose_share=0.4", "prose_win=0.7", "comment_weight=0", "class_hint=2", "boundary_hints=0" };
 
 fn expectParamsEcho(echo: std.json.ObjectMap, args: []const []const u8) !void {

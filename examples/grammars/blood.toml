@@ -6,8 +6,7 @@
 # confidence and partial-event feedback on real sources, not from a language
 # specification.
 # Limits: `fails`, `provide` and `needs` yield only the first name of their
-# list; `args` counts commas inside generic brackets (`simd<u64, 4>` counts
-# as two); a `body_end` lands at the end of a `fails { E }` clause when one
+# list; a `body_end` lands at the end of a `fails { E }` clause when one
 # sits between the signature and the body. Details: docs/backlog.md, section
 # "Findings from bootstrapping grammars for unknown languages".
 [language]
@@ -21,6 +20,10 @@ control = ["if", "else", "while", "for", "match", "return", "let", "mut"]
 line = ["//"]
 [comments.kinds]
 doc = ["///"]
+# Generic brackets are a pair, so a count with nest = "all" skips `simd<u64, 4>`.
+[brackets]
+extends = "c_family"
+angle = { open = "<", close = ">" }
 # Blood has raw strings #"..."#, raw identifiers r#name and 'c' chars; no lifetimes.
 [tokens]
 extends = "c_family"
@@ -43,6 +46,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -61,6 +65,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -79,6 +84,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -97,6 +103,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -115,6 +122,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -133,6 +141,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -285,3 +294,4 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"

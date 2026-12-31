@@ -106,7 +106,7 @@ Each entry has a longer write-up with a self-contained reproduction in `docs/bac
 ### `[[patterns.count]]` counts commas inside generics
 - Type: false-positive
 - Command: `printf 'fn g(a: simd<u64, 4>, b: u8) {}\n' | lasp parse - -g g.toml --jsonl` (count with `separator = ","` over `(`/`)`)
-- Details: `"args": 3` for two parameters. `<`/`>` cannot be a bracket pair because they are also comparison operators. Expected: an angle pair active only after an identifier, or a skip list for counts.
+- Details: `"args": 3` for two parameters. `<`/`>` cannot be a bracket pair because they are also comparison operators. Expected: an angle pair active only after an identifier, or a skip list for counts. Resolved: an `angle` pair in `[brackets]` plus `nest = "all"` on the count gives 2 (`docs/grammar-dsl.md`, "Count tables"); the comparison-`<` residual is in `docs/backlog.md`.
 ### Extent stops at the first clause block
 - Type: false-negative (wrong span)
 - Command: `printf 'fn f(x) fails { E } {\n  body()\n}\n' | lasp parse - -g g.toml --jsonl` (extent `open = "{"`, `close = "}"`), then `lasp enclosing <file> 2 -g g.toml`

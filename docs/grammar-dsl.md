@@ -41,7 +41,8 @@ separator = ","
 - Start: if the match's last token is an `open`, count that pair; otherwise count the first `open` at or after the match.
 - Items/separators: a top-level `separator` separates items; an empty or trivia-only region gives `0`; a closed region gives `separators + 1` when it has content. `newline`, `indent` and `comment` tokens are trivia (not content).
 - Nested pairs: by default only the table's own `open`/`close` are structural. `nest = "all"` or `nest = ["name", ...]` (names from `[brackets]`) makes listed pairs structural inside the region. A nested open/close is not an item but counts as content. `nest` is `"none"` (default), `"all"`, or an array of distinct `[brackets]` pair names, and a listed name must not share text with the table's own `open`/`close`.
-- Recovery: a stray closer is ignored; a closer that matches an open pair below the top closes that pair and leaves pairs above it unclosed. An unclosed region counts to EOF.
+- Recovery: a stray closer is ignored; a closer that matches an open pair below the top closes that pair and leaves pairs above it unclosed. An unclosed region counts to EOF and sets the event's `unclosed` (also when the count's own instance was popped by a closer of another pair, or no `open` follows the match).
+- Generics recipe: declare `angle = { open = "<", close = ">" }` in `[brackets]` (with `extends = "c_family"`) and set `nest = "all"` on the count; `simd<u64, 4>` is then one item and `Map<K, V<X, Y>>` too (the Preset tokenizes `>>` as two `>`). `nest = ["angle"]` is the narrower form; it leaves the commas of `[1, 2]` counted. A stray `>` (`->`, `>=`) is ignored. Residuals: a comparison `<` that never closes hides the separators after it until the owner closes (`fn h(a: u8 = x < 3, b: u8, c: u8)` gives 1), and a comparison `<` earlier in the file can pair with a `>` inside a later count, which pops the count's open and truncates it (the event is `unclosed`). `blood.toml` and `rattle.toml` use the recipe.
 - Validation: `field`/`open`/`close`/`separator` are required, non-empty, 1-8 bytes (`InvalidCountTable`); at most 16 tables per pattern (`TooManyCountTables`); the field must not collide with a capture or earlier count field (`DuplicateCountField`).
 
 ## Extent tables (`[[patterns.extent]]`)
@@ -104,6 +105,23 @@ open = "{"
 close = "}"
 ```
 Empty-string delimiters are treated as absent.
+
+`[blocks]` and `[brackets]` describe the same concept, a structural pair, through two trackers today: `[blocks]` feeds the engine's online block stack (`block_start`), `[brackets]` feeds the per-parse pairing that count and extent tables read. How they differ:
+
+| Aspect | `[blocks]` | `[brackets]` pairs (count, extent) |
+|---|---|---|
+| A stray closer on an empty stack | ignored | ignored |
+| A closer with other pairs open | pops the top whatever it is; the pair has no identity | pops down to the nearest open of its own pair, leaving opens above it unclosed |
+| Other pairs | invisible, no `nest` | the table's `nest` set is structural inside the region |
+| Same-text pair (`open == close`) | loads; pushes and pops on one token, so no `block_start` | a pair is a load error; a count or extent with the same text works as an anchor |
+| Several opener texts for one closer (Erlang `end`) | one `open` text; an inner `end` pops the outer scope | one `open` per pair |
+| Reported | `block_start`: the innermost open delimiter at the match's last token, including the match's own opener | the count or extent field, and `unclosed` |
+| Section absent | no block scope, although the Preset registers `brace` | the Preset's `paren`, `square`, `brace` |
+| `extends` | accepted and ignored | `extends`, `remove`, override by name |
+| Limits | open and close are unbounded strings; no `open == close` check | pair texts 1 to 8 bytes, name 1 to 32 bytes, at most 16 pairs |
+| Unclosed instance | stays open to the end, nothing is marked | runs to the end and the event is marked `unclosed` |
+
+Whether `[blocks]` should become a `[brackets]` pair read through the same pairing is open (`backlog.md`).
 
 ## Comments Section
 Syntax is in `AGENT_USAGE.md`. Rules not repeated there:

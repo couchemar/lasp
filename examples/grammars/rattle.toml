@@ -6,9 +6,9 @@
 # Bootstrapped from LASP's own token statistics (`parse --tokens`) and its
 # confidence and partial-event feedback on real sources, not from a language
 # specification.
-# Limits: `args` counts commas inside generic brackets; a `body_end` stops at
-# the end of a `requires`/`ensures` clause when one sits between the signature
-# and the body; the `requires`/`ensures` events carry `contract_end` only.
+# Limits: a `body_end` stops at the end of a `requires`/`ensures` clause when
+# one sits between the signature and the body; the `requires`/`ensures` events
+# carry `contract_end` only.
 # Details: docs/backlog.md, section "Findings from bootstrapping grammars for
 # unknown languages".
 [language]
@@ -23,6 +23,10 @@ line = ["//"]
 [comments.kinds]
 doc = ["///"]
 module_doc = ["//!"]
+# Generic brackets are a pair, so a count with nest = "all" skips `Map<K, V>`.
+[brackets]
+extends = "c_family"
+angle = { open = "<", close = ">" }
 # Rust-like: 'a lifetimes are NOT strings; 'c' chars are.
 [tokens]
 extends = "c_family"
@@ -46,6 +50,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -64,6 +69,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -82,6 +88,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -100,6 +107,7 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"
 [[patterns.extent]]
 field = "body_end"
 open = "{"
@@ -204,3 +212,4 @@ field = "args"
 open = "("
 close = ")"
 separator = ","
+nest = "all"

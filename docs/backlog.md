@@ -525,31 +525,11 @@ lasp parse /tmp/l3.txt -g /tmp/l3b.toml --jsonl    # observed: { "type": "sym", 
 ```
 **Expected**: both patterns coexist whatever their order (the exact-text branch is tried before the capture branch, or both are followed), or a load-time warning names the shadowed pattern. Pairs with the lint items "Lint for a literal that is not a token under the vocabulary" and "`[keywords]` removes the word from `$x:IDENTIFIER` and `identifier` elements", which are the same kind of silent false negative.
 **Open choices**: reorder the trie so literals win, keep declaration order and warn, or follow both branches (this adds a second transition at one state and interacts with the declaration-order step priority in `tests/alloy/automaton.als`, so the automaton model changes first).
-### `[[patterns.count]]` counts commas inside `<...>` generics
-**Type**: DSL gap.
-**Problem**: a count table with `separator = ","` counts every top-level comma between its pair. Generic argument lists such as `simd<u64, 4>` hold commas, and `<`/`>` cannot be declared as a bracket pair because they are also comparison operators.
-**Reproduction**:
-```bash
-cat > /tmp/l4.toml <<'E'
-[language]
-name = "l4"
-[keywords]
-function = ["fn"]
-[[patterns]]
-type = "function"
-sequence = ["fn", "$name:IDENTIFIER", "("]
-[[patterns.count]]
-field = "args"
-open = "("
-close = ")"
-separator = ","
-E
-printf 'fn g(a: simd<u64, 4>, b: u8) {}\n' > /tmp/l4.txt
-lasp parse /tmp/l4.txt -g /tmp/l4.toml --jsonl    # observed: "args": 3 (two parameters)
-```
-A real case: `priv fn b2b_round(mut r0: simd<u64, 4>, ...)` with 8 parameters reported `args=17`, so `query '*[args>=6]'` selects wrong functions.
-**Expected**: a way to say "an angle pair only directly after an identifier" or a skip list for the count.
-**Open choices**: a pair kind that is only active after an identifier token (the pairing pass in `src/parser/scan_index.zig` stays one pass); a count option `skip_inside` naming pairs that hide separators; or a token-level rule. Related: "Balanced-region follow-ups" (`nest`).
+### A comparison `<` hides or truncates count separators when `<`/`>` is a pair
+**Type**: DSL gap (residual of the generics recipe).
+**Status**: generic argument lists are counted correctly with an `angle` pair in `[brackets]` and `nest = "all"` on the count (`docs/grammar-dsl.md`, "Count tables"); `blood.toml` and `rattle.toml` use it, pinned by scenarios on `tests/fixtures/unknown_langs/generics.*`. A guard "only after an identifier" does not help: the token before a comparison `<` is an identifier too (`x < 3` as in `Vec<u8>`).
+**Problem**: a comparison `<` is also an opener. (1) A `<` that never closes hides the separators after it until the owner closes: `fn h(a: u8 = x < 3, b: u8, c: u8) {}` gives `args=1` (scenario "residual: a comparison less-than hides the separators after it"). (2) The pairing runs over the whole file, so a comparison `<` earlier in the file can pair with a `>` inside a later count; the `>` pops the count's `(` instance, and the count is truncated and marked `unclosed` (scenario "residual: a later greater-than closes an earlier less-than and truncates a count").
+**Open choices**: a soft pair (an opener that never closes inside its owner instance is content, which fixes (1) only); a pairing that does not let a closer pop an owner instance it did not open (would also fix (2)); or leave both as documented limits.
 ### An extent cannot skip clauses between the signature and the body
 **Type**: DSL gap (priority 3).
 **Problem**: `[[patterns.extent]]` with `open`/`close` takes the first balanced region after the match. When a signature carries clause blocks before the body (`fn f(x) fails { E } { body }`, `fn at(..) requires { .. } ensures { .. } { body }`), `body_end` is the end of the first clause. Then `enclosing` on a body line finds no function, and function sizes are too small for every function with a clause (33k `fails` functions in one repository, 34k contract functions in the other).

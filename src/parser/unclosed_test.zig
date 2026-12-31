@@ -359,6 +359,115 @@ test "the same captured delimiter is indexed once and every lookup is counted" {
     try testing.expectEqual(2 * r.tokens.len, r.stats.index_visits);
     try testing.expectEqual(@as(usize, 3), r.stats.lookup_count);
 }
+// The match does not end on an `open`, so both regions start at the first
+// `open` at or after the match, as the reference scan does.
+const grammar_count_extent =
+    \\[keywords]
+    \\function = ["fn"]
+    \\
+    \\[[patterns]]
+    \\type = "function"
+    \\sequence = ["fn", "$n:IDENTIFIER"]
+    \\
+    \\[[patterns.count]]
+    \\field = "args"
+    \\open = "("
+    \\close = ")"
+    \\separator = ","
+    \\
+    \\[[patterns.extent]]
+    \\field = "body"
+    \\open = "{"
+    \\close = "}"
+;
+const grammar_no_tables =
+    \\[keywords]
+    \\function = ["fn"]
+    \\
+    \\[[patterns]]
+    \\type = "function"
+    \\sequence = ["fn", "$n:IDENTIFIER", "("]
+;
+// The same pattern as `grammar_no_tables` (three elements, so partials occur)
+// with a count and an extent table.
+const grammar_paren_tables = grammar_no_tables ++
+    \\
+    \\
+    \\[[patterns.count]]
+    \\field = "args"
+    \\open = "("
+    \\close = ")"
+    \\separator = ","
+    \\
+    \\[[patterns.extent]]
+    \\field = "body"
+    \\open = "{"
+    \\close = "}"
+;
+const count_words = [_][]const u8{ "fn", "x", "{", "}", "(", ")", ",", "fn", "y", "(", ")", "," };
+
+fn countSourceFrom(alloc: std.mem.Allocator, seed: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (seed) |b| {
+        try out.appendSlice(alloc, count_words[b % count_words.len]);
+        try out.append(alloc, if (b % 2 == 0) ' ' else '\n');
+    }
+    return out.items;
+}
+
+// Feature: generic-count-separators, Property 1: unclosed is the OR of the event's regions
+test "property: unclosed equals the OR of not-closed over the count and the extent" {
+    const seed_gen = gen.string(.{ .min_len = 0, .max_len = 40, .charset = .custom, .custom_chars = "abcdefghijklmnopqrstuvwxyz" });
+    try minish.check(testing.allocator, seed_gen, struct {
+        fn prop(seed: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const src = try countSourceFrom(a, seed);
+            const r = try run(a, grammar_count_extent, src, false);
+            for (r.events) |ev| {
+                const search_from = engine.referenceSearchFrom(r.tokens, ev.end);
+                var match_last: usize = 0;
+                for (r.tokens, 0..) |t, i| {
+                    if (t.end == ev.end) match_last = i;
+                }
+                const c = scan_ref.balancedRegion(r.tokens, src, match_last, search_from, "(", ")", ",", &.{});
+                const e = scan_ref.balancedRegion(r.tokens, src, match_last, search_from, "{", "}", null, &.{});
+                try testing.expectEqual(!c.closed or !e.closed, ev.unclosed);
+                try testing.expectEqual(@as(usize, 2), ev.int_fields.len);
+                const want_count: u32 = if (c.has_content) c.separators + 1 else 0;
+                try testing.expectEqual(want_count, ev.int_fields[0].value);
+                try testing.expectEqual(@as(u32, @intCast(e.close_end)), ev.int_fields[1].value);
+            }
+        }
+    }.prop, .{ .num_runs = 200 });
+}
+
+// Feature: generic-count-separators, Property 5: unclosed never changes the match set
+test "property: count and extent tables leave type, offsets, confidence and partial unchanged" {
+    const seed_gen = gen.string(.{ .min_len = 0, .max_len = 40, .charset = .custom, .custom_chars = "abcdefghijklmnopqrstuvwxyz" });
+    try minish.check(testing.allocator, seed_gen, struct {
+        fn prop(seed: []const u8) !void {
+            var arena = std.heap.ArenaAllocator.init(testing.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const src = try countSourceFrom(a, seed);
+            const with = try run(a, grammar_paren_tables, src, true);
+            const without = try run(a, grammar_no_tables, src, true);
+            try testing.expectEqual(without.events.len, with.events.len);
+            for (with.events, without.events) |x, y| {
+                try testing.expectEqualStrings(x.type_name, y.type_name);
+                try testing.expectEqual(y.start, x.start);
+                try testing.expectEqual(y.end, x.end);
+                try testing.expectEqual(y.confidence, x.confidence);
+                try testing.expectEqual(y.partial, x.partial);
+                try testing.expectEqual(y.matched, x.matched);
+                try testing.expectEqual(y.alternatives.len, x.alternatives.len);
+            }
+        }
+    }.prop, .{ .num_runs = 200 });
+}
+
 // Feature: region-hints, Property 2: an embed table does not change parse output
 test "property: adding an embed table leaves the serialized events unchanged" {
     const seed_gen = gen.string(.{ .min_len = 0, .max_len = 40, .charset = .custom, .custom_chars = "abcdefghijklmnopqrstuvwxyz" });

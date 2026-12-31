@@ -60,7 +60,7 @@ pub const StructuralEvent = struct {
     matched: u16 = 0,
     /// Pattern sequence-element count (partial only).
     total: u16 = 0,
-    /// True when the event's extent scan reached EOF without closing.
+    /// True when any of the event's count or extent regions did not close.
     unclosed: bool = false,
     /// End of the region the event covers: `@max(end, extent)` when the event's
     /// own pattern declares a [[patterns.extent]] table, otherwise null (the
