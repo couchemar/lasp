@@ -1577,6 +1577,20 @@ test "tokenize: named kinds emit comment tokens carrying the kind id (Requiremen
     try testing.expectEqualSlices(usize, &.{ 0, 1, 2, 0 }, &ids);
 }
 
+test "tryMatchComment: a block close not shorter than the rest of the source leaves the comment unclosed" {
+    const cfg = CommentConfig{ .line_prefixes = &.{}, .kinds = &.{}, .block_open = "«", .block_close = "»»»»" };
+    // The close text is longer than the bytes after the opener, and equal to them.
+    const cases = [_][]const u8{ "«x", "«", "«»»»", "«x»»»" };
+    for (cases) |src| {
+        const got = tz.tryMatchComment(src, 0, cfg) orelse return error.TestExpectedMatch;
+        try testing.expectEqual(src.len, got.end);
+    }
+    // Exactly the close text remaining closes the comment at its end.
+    const closed = tz.tryMatchComment("«x»»»» y", 0, cfg) orelse return error.TestExpectedMatch;
+    try testing.expectEqual(@as(usize, "«x»»»»".len), closed.end);
+    const exact = tz.tryMatchComment("«»»»»", 0, cfg) orelse return error.TestExpectedMatch;
+    try testing.expectEqual(@as(usize, "«»»»»".len), exact.end);
+}
 /// A comment-kind chooser: the kind id of the comment at `start`, or null.
 const KindFn = fn ([]const u8, usize, CommentConfig) ?usize;
 

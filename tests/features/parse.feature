@@ -855,6 +855,13 @@ Feature: parse output framing
       { "tokens": [ { "type": "comment", "start": 0, "end": 8, "line": 1, "col": 0 }, { "type": "newline", "start": 8, "end": 9, "line": 1, "col": 8 } ] }
       """
 
+  Scenario: a block close longer than the rest of the source leaves the comment unclosed
+    When I run "parse tests/fixtures/tok_comment_unclosed.txt -g tests/fixtures/grammars/tok_comment_long_close.toml --tokens"
+    Then the exit code is 0
+    And stdout is:
+      """
+      { "tokens": [ { "type": "comment", "start": 0, "end": 3, "line": 1, "col": 0 } ] }
+      """
   Scenario: tokens of a grammar with declared token kinds
     When I run "parse tests/fixtures/tok_sample.txt -g tests/fixtures/grammars/tok_vocab.toml --tokens"
     Then the exit code is 0

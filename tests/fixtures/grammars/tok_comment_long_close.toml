@@ -1,0 +1,9 @@
+[language]
+name = "tokcommentlongclose"
+extensions = [".tok"]
+[[patterns]]
+type = "decl"
+sequence = ["def", "$name:IDENTIFIER"]
+[comments]
+block_open = "«"
+block_close = "»»»»"

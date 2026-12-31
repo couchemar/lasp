@@ -645,7 +645,6 @@ lasp parse /tmp/l11.txt --tokens --token-text --jsonl
 
 ## Follow-ups from the UTF-8 text model (unspecced)
 The text model is [ADR-0006](decisions/0006-text-is-utf8.md); each item below is a decision it left open or a defect it found.
-- **Comment block close longer than the remaining source panics.** `tokenizer.tryMatchComment` computes `source.len - close.len` as `usize`; with fewer bytes left than the block-close text it overflows (`thread panic: integer overflow`). Repro: a grammar with `[comments] block_open = "«"` and `block_close = "»»»»"` (any pattern), source `«x` (3 bytes), `lasp parse src -g grammar.toml --tokens`. Not UTF-8 specific; the scenario comes with the fix.
 - **Code-point column.** `col` is a byte column. Add a code-point column field next to it for consumers that need text columns.
 - **Unicode letters as identifiers.** The Preset's `ident_first`, `ident_rest` and `digits` are ASCII, so a non-ASCII letter is unclaimed. Options: a general-category table, or an explicit range in `c_family.toml`.
 - **Line output for captures uses raw bytes.** `--names-only` and `--format` write capture bytes raw; an ill-formed capture could be rendered with the `\ufffd` replacement as JSON is. This would amend the ADR sentence on raw text lines.

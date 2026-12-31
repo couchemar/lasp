@@ -104,7 +104,7 @@ pub fn tryMatchComment(source: []const u8, start: usize, config: CommentConfig) 
 
             if (config.block_close) |close| {
                 // Find matching close delimiter
-                while (pos <= source.len - close.len) {
+                while (pos + close.len <= source.len) {
                     if (std.mem.startsWith(u8, source[pos..], close)) {
                         // Found closing delimiter
                         const end = pos + close.len;
