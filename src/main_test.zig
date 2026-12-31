@@ -2158,9 +2158,9 @@ fn runFeatureDir(parent: std.mem.Allocator, root: []const u8, filter: FeatureFil
             summary.load_errors += 1;
             continue;
         }
-        for (feat.scenarios) |sc| {
+        scenarios: for (feat.scenarios) |sc| {
             if (filter.scenario) |s| {
-                if (std.mem.indexOf(u8, sc.name, s) == null) continue;
+                if (std.mem.indexOf(u8, sc.name, s) == null) continue :scenarios;
             }
             selected += 1;
             const result = try runScenario(a, io, sc);
