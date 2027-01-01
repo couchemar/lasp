@@ -16,21 +16,21 @@
     "Capture$0": {
      "cname": [
       [
-       "Name$2"
+       "Name$3"
       ]
      ]
     },
     "Capture$1": {
      "cname": [
       [
-       "Name$1"
+       "Name$2"
       ]
      ]
     },
     "Capture$2": {
      "cname": [
       [
-       "Name$0"
+       "Name$1"
       ]
      ]
     },
@@ -39,7 +39,14 @@
     "CommentKind$0": {
      "ckname": [
       [
-       "Name$1"
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKind$1": {
+     "ckname": [
+      [
+       "Name$0"
       ]
      ]
     },
@@ -48,14 +55,14 @@
     "CommentRunSpec$0": {
      "crfield": [
       [
-       "Name$1"
+       "Name$4"
       ]
      ]
     },
     "CommentRunSpec$1": {
      "crfield": [
       [
-       "Name$1"
+       "Name$3"
       ]
      ]
     },
@@ -66,13 +73,24 @@
       ]
      ]
     },
+    "CommentRunSpec$3": {
+     "crfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
     "DefaultFitsKind$0": {},
     "DupCaptureNames$0": {},
     "DupCommentKindNames$0": {},
     "DupCommentRunFields$0": {},
     "DupCountFields$0": {},
     "Elem$0": {
-     "capture": [],
+     "capture": [
+      [
+       "Capture$1"
+      ]
+     ],
      "declaredInKeywords": [
       [
        "False$0"
@@ -85,33 +103,62 @@
      ],
      "refKindName": [
       [
-       "Name$2"
+       "Name$4"
       ]
      ]
     },
     "EmbedLabelCapture$0": {},
     "EmbedNeedsExtent$0": {},
-    "EmbedSpec$0": {
-     "labelCap": [
-      [
-       "Capture$0"
-      ]
-     ]
-    },
     "ExtendOnNamedList$0": {},
     "ExtentModeConflict$0": {},
     "ExtentModeMissing$0": {},
+    "ExtentSpec$0": {
+     "closeDelim": [
+      [
+       "Name$4"
+      ]
+     ],
+     "efield": [
+      [
+       "Name$4"
+      ]
+     ],
+     "termCapture": [
+      [
+       "Capture$1"
+      ]
+     ],
+     "terminator": []
+    },
+    "ExtentSpec$1": {
+     "closeDelim": [
+      [
+       "Name$3"
+      ]
+     ],
+     "efield": [
+      [
+       "Name$3"
+      ]
+     ],
+     "termCapture": [
+      [
+       "Capture$0"
+      ]
+     ],
+     "terminator": []
+    },
     "ExtentVsFields$0": {},
     "False$0": {},
     "Grammar$0": {
      "ckinds": [
       [
-       "CommentKind$0"
+       "CommentKind$1"
       ]
      ],
      "patterns": [
       [
-       "Pattern$0"
+       "Pattern$4"
       ]
      ],
      "vocab": []
@@ -130,6 +177,8 @@
     "Name$0": {},
     "Name$1": {},
     "Name$2": {},
+    "Name$3": {},
+    "Name$4": {},
     "Pattern$0": {
      "counts": [],
      "elems": [
@@ -137,11 +186,79 @@
        "Elem$0"
       ]
      ],
-     "embed": [
+     "embed": [],
+     "extent": [],
+     "runs": [
       [
-       "EmbedSpec$0"
+       "CommentRunSpec$0"
+      ],
+      [
+       "CommentRunSpec$2"
+      ]
+     ]
+    },
+    "Pattern$1": {
+     "counts": [],
+     "elems": [
+      [
+       "Elem$0"
       ]
      ],
+     "embed": [],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$0"
+      ],
+      [
+       "CommentRunSpec$2"
+      ]
+     ]
+    },
+    "Pattern$2": {
+     "counts": [],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$0"
+      ],
+      [
+       "CommentRunSpec$2"
+      ]
+     ]
+    },
+    "Pattern$3": {
+     "counts": [],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [],
+     "extent": [],
+     "runs": [
+      [
+       "CommentRunSpec$0"
+      ],
+      [
+       "CommentRunSpec$2"
+      ]
+     ]
+    },
+    "Pattern$4": {
+     "counts": [],
+     "elems": [
+      [
+       "Elem$0"
+      ]
+     ],
+     "embed": [],
      "extent": [],
      "runs": []
     },
@@ -152,11 +269,16 @@
     "ReservedSet$0": {
      "reserved": [
       [
-       "Name$2"
+       "Name$4"
       ]
      ]
     },
     "SRow$0": {
+     "dderived": [
+      [
+       "False$0"
+      ]
+     ],
      "dpreset": [
       [
        "True$0"
@@ -200,7 +322,7 @@
     "VocabClass$0": {
      "clname": [
       [
-       "Name$2"
+       "Name$4"
       ]
      ]
     }

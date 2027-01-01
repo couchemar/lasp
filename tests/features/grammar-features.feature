@@ -2328,3 +2328,183 @@ Feature: grammar features end to end
       Δ
       """
     And stderr is empty
+
+  Scenario: explicit min_confidence above a partial confidence drops the partial
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "g6"
+      [keywords]
+      k = ["aa","bb","cc","dd","ee","ff"]
+      [weights]
+      min_confidence = 0.9
+      [[patterns]]
+      type = "six"
+      sequence = ["aa","bb","cc","dd","ee","ff"]
+      """
+    And a file "in.txt" with:
+      """
+      aa bb
+      """
+    When I run "parse in.txt -g g.toml --format {type},{partial},{matched},{total}"
+    Then the exit code is 0
+    And stdout is empty
+    And stderr is empty
+
+  Scenario: explicit min_confidence 0 disables the floor
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "g7"
+      [keywords]
+      k = ["aa","bb","cc","dd","ee","ff","gg"]
+      [weights]
+      keyword = 0.5
+      identifier = 0.2
+      symbol = 0.2
+      relaxed_keyword = 0.1
+      min_confidence = 0
+      [[patterns]]
+      type = "seven"
+      sequence = ["aa","bb","cc","dd","ee","ff","gg"]
+      """
+    And a file "in.txt" with:
+      """
+      aa bb
+      """
+    When I run "parse in.txt -g g.toml --format {type},{partial},{matched},{total}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      seven,true,2,7
+      """
+    And stderr is empty
+
+  Scenario: derived floor keeps an admissible long-pattern partial
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "g7"
+      [keywords]
+      k = ["aa","bb","cc","dd","ee","ff","gg"]
+      [weights]
+      keyword = 0.5
+      identifier = 0.2
+      symbol = 0.2
+      relaxed_keyword = 0.1
+      [[patterns]]
+      type = "seven"
+      sequence = ["aa","bb","cc","dd","ee","ff","gg"]
+      """
+    And a file "in.txt" with:
+      """
+      aa bb
+      """
+    When I run "parse in.txt -g g.toml --format {type},{partial},{matched},{total}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      seven,true,2,7
+      """
+    And stderr is empty
+
+  Scenario: min_confidence outside range is rejected
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "t"
+      [keywords]
+      k = ["a"]
+      [weights]
+      min_confidence = 1.5
+      [[patterns]]
+      type = "x"
+      sequence = ["a"]
+      """
+    And a file "in.txt" with:
+      """
+      a
+      """
+    When I run "parse in.txt -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "weights must be finite and non-negative, and min_confidence must be between 0 and 1"
+
+  Scenario: non-number min_confidence is rejected
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "t"
+      [keywords]
+      k = ["a"]
+      [weights]
+      min_confidence = "high"
+      [[patterns]]
+      type = "x"
+      sequence = ["a"]
+      """
+    And a file "in.txt" with:
+      """
+      a
+      """
+    When I run "parse in.txt -g g.toml"
+    Then the exit code is 1
+    And stdout is empty
+    And stderr contains "invalid weight value, weights must be finite and non-negative"
+
+  Scenario: derived floor includes prior and keeps cheapest admissible prefix
+    Given a file "g.toml" with:
+      """
+      [language]
+      name = "t"
+      [keywords]
+      k = ["aa","bb","cc","dd","ee"]
+      [weights]
+      keyword = 1.0
+      identifier = 1.0
+      symbol = 0.5
+      relaxed_keyword = 0.5
+      [[patterns]]
+      type = "five"
+      prior = 0.4
+      sequence = ["aa","bb","cc","dd","ee"]
+      """
+    And a file "in.txt" with:
+      """
+      aa bb
+      """
+    When I run "parse in.txt -g g.toml --format {type},{partial},{matched},{total}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      five,true,2,5
+      """
+    And stderr is empty
+
+  Scenario: pattern whose derived floor reaches the cap keeps existing behavior
+    Given a file "g6.toml" with:
+      """
+      [language]
+      name = "g6"
+      [keywords]
+      k = ["aa","bb","cc","dd","ee","ff"]
+      [weights]
+      keyword = 0.5
+      identifier = 0.2
+      symbol = 0.2
+      relaxed_keyword = 0.1
+      [[patterns]]
+      type = "six"
+      sequence = ["aa","bb","cc","dd","ee","ff"]
+      """
+    And a file "in.txt" with:
+      """
+      aa bb
+      """
+    When I run "parse in.txt -g g6.toml --format {type},{partial},{matched},{total}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      six,true,2,6
+      """
+    And stderr is empty

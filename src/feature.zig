@@ -598,7 +598,7 @@ pub fn loadFeature(
 pub fn parseSorted(a: std.mem.Allocator, p: Parser, source: []const u8) ![]events.StructuralEvent {
     const grammar = p.grammar;
     const tokens = try tv.tokenize(source, &grammar.tokens, grammar.keyword_table, grammar.comments, a, null);
-    const parsed = try engine.parse(.{ .automaton = p.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
+    const parsed = try engine.parse(.{ .automaton = p.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .min_confidence = grammar.min_confidence, .resemble = false, .collect_alternatives = false }, a);
     var sorted: std.ArrayList(events.StructuralEvent) = .empty;
     for (parsed) |ev| {
         if (!ev.partial) try sorted.append(a, ev);

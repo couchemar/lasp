@@ -30,6 +30,7 @@ classify    1     12  10
 relations   1     10  10
 smooth      1     8   7
 classwindow 1     12  10
+floor       1     5   5
 "
 CHECK=0
 EXPLORE=0

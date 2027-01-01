@@ -15,6 +15,7 @@ const minimal_pattern =
 const Want = union(enum) {
     none,
     preset,
+    derived,
     number: f32,
     boolean: bool,
     string: []const u8,
@@ -29,6 +30,7 @@ const expected = [_]Expected{
     .{ .table = "weights", .key = "identifier", .want = .{ .number = 0.2 } },
     .{ .table = "weights", .key = "symbol", .want = .{ .number = 0.2 } },
     .{ .table = "weights", .key = "relaxed_keyword", .want = .{ .number = 0.1 } },
+    .{ .table = "weights", .key = "min_confidence", .want = .derived },
     .{ .table = "patterns", .key = "prior", .want = .{ .number = 1.0 } },
     .{ .table = "patterns.embed", .key = "from", .want = .{ .string = "next_line" } },
     .{ .table = "patterns.leading_comment", .key = "join", .want = .{ .string = "\n" } },
@@ -77,6 +79,7 @@ fn defaultMatches(row: schema.KeyRow, want: Want) bool {
     return switch (want) {
         .none => row.default == .none,
         .preset => row.default == .preset,
+        .derived => row.default == .derived,
         .number => |v| row.default == .number and row.default.number == v,
         .boolean => |v| row.default == .boolean and row.default.boolean == v,
         .string => |v| row.default == .string and std.mem.eql(u8, row.default.string, v),
@@ -261,6 +264,7 @@ const samples = [_]Sample{
     .{ .table = "weights", .key = "identifier", .toml = "[weights]\nidentifier = 0.9\n", .stated = &.{.{ .key = "identifier", .want = "0.9" }} },
     .{ .table = "weights", .key = "symbol", .toml = "[weights]\nsymbol = 0.9\n", .stated = &.{.{ .key = "symbol", .want = "0.9" }} },
     .{ .table = "weights", .key = "relaxed_keyword", .toml = "[weights]\nrelaxed_keyword = 0.9\n", .stated = &.{.{ .key = "relaxed_keyword", .want = "0.9" }} },
+    .{ .table = "weights", .key = "min_confidence", .toml = "[weights]\nmin_confidence = 0.7\n", .stated = &.{.{ .key = "min_confidence", .want = "0.7" }} },
     .{ .table = "blocks", .key = "open", .toml = "[blocks]\nopen = \"{\"\n", .stated = &.{.{ .key = "open", .want = "{" }} },
     .{ .table = "blocks", .key = "close", .toml = "[blocks]\nclose = \"}\"\n", .stated = &.{.{ .key = "close", .want = "}" }} },
     .{ .table = "language", .key = "name", .toml = "[language]\nname = \"x\"\n", .stated = &.{.{ .key = "name", .want = "x" }} },
@@ -283,7 +287,12 @@ fn sampleFor(table: []const u8, key: []const u8) ?Sample {
 fn effective(a: std.mem.Allocator, g: loader.Grammar, table: []const u8, key: []const u8) ![]const u8 {
     const eq = std.mem.eql;
     if (eq(u8, table, "weights")) {
+        if (eq(u8, key, "min_confidence")) {
+            if (g.min_confidence) |v| return std.fmt.allocPrint(a, "{d}", .{v});
+            return a.dupe(u8, "derived");
+        }
         inline for (schema.weights.keys) |row| {
+            if (comptime row.default == .derived) continue;
             if (eq(u8, key, row.name)) return std.fmt.allocPrint(a, "{d}", .{@field(g.weights, row.name)});
         }
     }

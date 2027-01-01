@@ -1,9 +1,9 @@
 ---
 id: ADR-0007
-status: proposed
+status: accepted
 date: 2026-12-30
 decided_by: user
-enforced_by: []
+enforced_by: [tests/quint/floor.qnt, src/parser/floor_replay_test.zig, src/grammar/scoring_test.zig, tests/features/grammar-features.feature, tests/features/parse.feature]
 ---
 # Confidence weights and the floor derive from the grammar; calibration is offline
 
@@ -55,7 +55,7 @@ weights and the floor are not hardcoded by default.
 - `confidence` keeps its name until the actionability study is done.
 - `--resemble` constants stay documented constants; they score token
   membership, not pattern evidence.
-- Enforcement is pending. A Quint model of the partial rule, the floor and
-  selection, and `.feature` scenarios in `tests/features/` for the long-pattern
-  case move into `enforced_by` when the floor change lands. This record stays
-  `proposed` until then.
+- The floor/partial/selection laws are pinned by the Quint model and replayed
+  traces; the derived floor and `min_confidence` override are enforced by
+  `scoring.zig`, the loader/grammar_set post-load step, the engine gate, and
+  `.feature` scenarios.

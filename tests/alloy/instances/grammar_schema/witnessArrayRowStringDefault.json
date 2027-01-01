@@ -23,7 +23,7 @@
     "Capture$1": {
      "cname": [
       [
-       "Name$0"
+       "Name$1"
       ]
      ]
     },
@@ -32,19 +32,40 @@
     "CommentKind$0": {
      "ckname": [
       [
+       "Name$1"
+      ]
+     ]
+    },
+    "CommentKind$1": {
+     "ckname": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "CommentKind$2": {
+     "ckname": [
+      [
+       "Name$1"
+      ]
+     ]
+    },
+    "CommentKind$3": {
+     "ckname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CommentKind$4": {
+     "ckname": [
+      [
        "Name$0"
       ]
      ]
     },
     "CommentKindVsClass$0": {},
     "CommentKindVsTokenKind$0": {},
-    "CommentRunSpec$0": {
-     "crfield": [
-      [
-       "Name$0"
-      ]
-     ]
-    },
     "CountSpec$0": {
      "cfield": [
       [
@@ -67,7 +88,7 @@
     "Elem$0": {
      "capture": [
       [
-       "Capture$0"
+       "Capture$1"
       ]
      ],
      "declaredInKeywords": [
@@ -88,17 +109,66 @@
     },
     "EmbedLabelCapture$0": {},
     "EmbedNeedsExtent$0": {},
+    "EmbedSpec$0": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$1": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$2": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$3": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
+    "EmbedSpec$4": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
     "ExtendOnNamedList$0": {},
     "ExtentModeConflict$0": {},
     "ExtentModeMissing$0": {},
+    "ExtentSpec$0": {
+     "closeDelim": [
+      [
+       "Name$1"
+      ]
+     ],
+     "efield": [
+      [
+       "Name$1"
+      ]
+     ],
+     "termCapture": [
+      [
+       "Capture$1"
+      ]
+     ],
+     "terminator": []
+    },
     "ExtentVsFields$0": {},
     "False$0": {},
     "Grammar$0": {
-     "ckinds": [
-      [
-       "CommentKind$0"
-      ]
-     ],
+     "ckinds": [],
      "patterns": [
       [
        "Pattern$0"
@@ -133,7 +203,11 @@
        "Elem$0"
       ]
      ],
-     "embed": [],
+     "embed": [
+      [
+       "EmbedSpec$4"
+      ]
+     ],
      "extent": [],
      "runs": []
     },
@@ -166,6 +240,11 @@
      ]
     },
     "SRow$0": {
+     "dderived": [
+      [
+       "False$0"
+      ]
+     ],
      "dpreset": [
       [
        "False$0"
@@ -226,6 +305,13 @@
      "clname": [
       [
        "Name$1"
+      ]
+     ]
+    },
+    "VocabClass$1": {
+     "clname": [
+      [
+       "Name$0"
       ]
      ]
     }

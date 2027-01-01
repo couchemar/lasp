@@ -59,7 +59,7 @@ Feature: CLI usage errors
     When I run "parse tests/fixtures/sample.zig --grammar tests/fixtures/grammars/bad_weights_nan.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: invalid weight value, weights must be finite and non-negative: tests/fixtures/grammars/bad_weights_nan.toml\n"
+    And stderr is "error: invalid weight value, weights must be finite and non-negative, and min_confidence must be between 0 and 1: tests/fixtures/grammars/bad_weights_nan.toml\n"
   Scenario: grammar charset error is one exact line on parse
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/bad_charset.toml"
     Then the exit code is 1
@@ -148,7 +148,7 @@ Feature: CLI usage errors
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/neg_weight.toml"
     Then the exit code is 1
     And stdout is empty
-    And stderr is "error: invalid weight value, weights must be finite and non-negative: tests/fixtures/grammars_err/neg_weight.toml\n"
+    And stderr is "error: invalid weight value, weights must be finite and non-negative, and min_confidence must be between 0 and 1: tests/fixtures/grammars_err/neg_weight.toml\n"
   Scenario: a comments section with only block_open is one error line
     When I run "parse tests/fixtures/sample.zig -g tests/fixtures/grammars_err/comments_one_block.toml"
     Then the exit code is 1

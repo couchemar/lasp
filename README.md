@@ -150,7 +150,7 @@ A full match of a pattern whose literals are declared in `[keywords]`, with no a
 - a **`prior` below 1.0**: intended demotion; check the pattern;
 - **below the confidence floor**: no event is emitted; run `lasp check`, since a pattern of undeclared literals can drop every match.
 
-Matches below the confidence floor, currently 0.3, are dropped.
+A candidate below the confidence floor is dropped. The floor is derived per pattern from its cheapest admissible prefix and its `prior` (capped at 0.3); set `[weights] min_confidence` (0..1) to override it for the whole grammar.
 
 `[confidence>N]` filters by score, not correctness: partial and relaxed events can pass it. To know why an event scores below the maximum, read `partial`, `matched`/`total`, and run `lasp check <grammar>`.
 
@@ -158,7 +158,7 @@ Matches below the confidence floor, currently 0.3, are dropped.
 
 ## Partial code
 
-LASP reports constructs that are cut off. When the input ends, or a token cannot continue the pattern, after a proper prefix of a pattern, LASP emits a normal event marked `"partial": true` with `matched` and `total` (sequence elements matched and in the pattern). With the grammar above, the unfinished input `fn add` gives:
+LASP reports constructs that are cut off. A partial is emitted when the partial rule admits it and its confidence reaches the pattern's floor. When the input ends, or a token cannot continue the pattern, after a proper prefix of a pattern, LASP emits a normal event marked `"partial": true` with `matched` and `total` (sequence elements matched and in the pattern). With the grammar above, the unfinished input `fn add` gives:
 
 ```json
 { "events": [ { "type": "function", "start": 0, "end": 6, "line": 1, "confidence": 0.78, "col": 0, "partial": true, "matched": 2, "total": 3, "unclosed": true, "name": "add", "body_end": 6 } ] }

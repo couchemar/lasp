@@ -55,7 +55,7 @@ How to read it: section 1 (what exists), section 2 (the model), section 3 (invar
 | `[brackets]` | Named bracket pairs | A registry read only by `nest`. Nothing else reads `Grammar.brackets`. | `loader.zig:354,778`, `brackets.zig:150` |
 | `[blocks]` | Block delimiters | One `open`/`close` text pair. The engine pushes on every token whose text equals `open` and pops on `close`; `block_start` is the top at buffering time. | `engine.zig:98-168,1059-1067,1330` |
 | `[blocks] indentation` | Indentation blocks | Read and stored. No consumer. | `loader.zig:939` (only reader), run A1 |
-| `[weights]` | Confidence weights | `keyword`, `identifier`, `symbol`, `relaxed_keyword` are used. `block` is read and never consulted. | `engine.zig:217-231`, `loader.zig:36` |
+| `[weights]` | Confidence weights and floor | `keyword`, `identifier`, `symbol`, `relaxed_keyword` weight evidence. `min_confidence` is an optional explicit floor (0..1); absent means the derived per-pattern floor (`min(cap, c_min * prior)`, cap 0.3). | `scoring.zig`, `loader.zig`, `grammar_set.zig` |
 | `[[patterns]]` `type`, `sequence`, `position`, `prior` | A recognizable construct | Elements become automaton transitions; `position = "start"` checks column 0 of the attempt origin; `prior` multiplies confidence. | `loader.zig:81`, `compiler.zig:36-52` |
 | Sequence elements | A token matcher | Capture, class wildcard, kind name, comment kind name, `Text:KIND`, one-character punctuation and keyword literal, resolved in a fixed code order that consults the vocabulary (section 5). | `loader.zig:415-478` |
 | `[[patterns.capture]]` | Join a captured path | Modifies a `$name:KIND` already in the sequence (`separator`, `suffix`). | `loader.zig:708-728` |

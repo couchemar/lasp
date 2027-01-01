@@ -407,6 +407,7 @@ sig SRow {
   rk: one SKind,
   dval: lone SVal,
   dpreset: one Bool,
+  dderived: one Bool,
   rmerge: one SMerge,
   required: one Bool,
   presetOk: one Bool
@@ -422,7 +423,7 @@ pred absentRepresentable[k: SKind] {
 }
 
 pred hasDefault[r: SRow] {
-  some r.dval or r.dpreset = True
+  some r.dval or r.dpreset = True or r.dderived = True
 }
 
 abstract sig SchemaCheck {}
@@ -443,6 +444,8 @@ pred schemaAccepts[en: set SchemaCheck] {
     (all r: SRow | {
       (some r.dval implies valFits[r.dval, r.rk])
       not (some r.dval and r.dpreset = True)
+      not (some r.dval and r.dderived = True)
+      not (r.dpreset = True and r.dderived = True)
       (r.dpreset = True implies presetKind[r.rk])
     })
   // presetOk marks a row the schema lists as Preset-backed (`preset_rows`).
@@ -462,6 +465,8 @@ assert AcceptedRowsAreSound {
     (all r: SRow | {
       (some r.dval implies valFits[r.dval, r.rk])
       not (some r.dval and r.dpreset = True)
+      not (some r.dval and r.dderived = True)
+      not (r.dpreset = True and r.dderived = True)
       (r.dpreset = True implies presetKind[r.rk])
       (r.dpreset = True iff r.presetOk = True)
       (r.required = True implies not hasDefault[r])
@@ -476,7 +481,7 @@ check AcceptedRowsAreSound for 5 but 4 SRow, 2 STable, 3 SVal
 // Source: docs/architecture-engine.md "Schema_Table rows" (Default: the variant fits the row's kind; preset only on string, string-array, table and table-array rows)
 assert MutantNoDefaultFitsKind {
   schemaAccepts[SchemaCheck - DefaultFitsKind] implies
-    (all r: SRow | (some r.dval implies valFits[r.dval, r.rk]) and not (some r.dval and r.dpreset = True) and (r.dpreset = True implies presetKind[r.rk]))
+    (all r: SRow | (some r.dval implies valFits[r.dval, r.rk]) and not (some r.dval and r.dpreset = True) and not (some r.dval and r.dderived = True) and not (r.dpreset = True and r.dderived = True) and (r.dpreset = True implies presetKind[r.rk]))
 }
 
 check MutantNoDefaultFitsKind for 5 but 4 SRow, 2 STable, 3 SVal
@@ -491,9 +496,14 @@ assert MutantArrayFitsAnyValue {
   (all r: SRow | {
     (some r.dval implies arrayFitsAny[r.dval, r.rk])
     not (some r.dval and r.dpreset = True)
+    not (some r.dval and r.dderived = True)
+    not (r.dpreset = True and r.dderived = True)
     (r.dpreset = True implies presetKind[r.rk])
   }) implies
-    (all r: SRow | r.rk = KArray implies (no r.dval or r.dval.vk in KString + KStrings))
+    // The conclusion is exactly what valFits admits on an array row: a string
+    // or strings value, or the row's own kind (`v.vk = k`). Without KArray the
+    // check also "finds" lawful instances, which the real validator accepts.
+    (all r: SRow | r.rk = KArray implies (no r.dval or r.dval.vk in KString + KStrings + KArray))
 }
 
 check MutantArrayFitsAnyValue for 5 but 4 SRow, 2 STable, 3 SVal

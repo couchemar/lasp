@@ -2068,3 +2068,31 @@ Feature: parse output framing
       { "events": [ { "type": "p", "start": 0, "end": 4, "line": 1, "confidence": 1.00, "col": 0, "n": "αδ", "alternatives": [ { "type": "wg", "confidence": 0.50, "source": "resemblance", "resembled_kind": "wg", "membership": 0.50 } ] } ] }
       """
     And stderr is empty
+
+  Scenario: long pattern emits a partial when the partial rule admits it
+    Given a file "g7.toml" with:
+      """
+      [language]
+      name = "g7"
+      [keywords]
+      k = ["aa","bb","cc","dd","ee","ff","gg"]
+      [weights]
+      keyword = 0.5
+      identifier = 0.2
+      symbol = 0.2
+      relaxed_keyword = 0.1
+      [[patterns]]
+      type = "seven"
+      sequence = ["aa","bb","cc","dd","ee","ff","gg"]
+      """
+    And a file "in.txt" with:
+      """
+      aa bb
+      """
+    When I run "parse in.txt -g g7.toml --format {type},{partial},{matched},{total}"
+    Then the exit code is 0
+    And stdout is:
+      """
+      seven,true,2,7
+      """
+    And stderr is empty

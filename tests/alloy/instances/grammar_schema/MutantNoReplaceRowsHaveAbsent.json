@@ -21,12 +21,26 @@
     }
    },
    "values": {
+    "Capture$0": {
+     "cname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "Capture$1": {
+     "cname": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
     "CaptureVsCount$0": {},
     "ClassNameConflict$0": {},
     "CommentKind$0": {
      "ckname": [
       [
-       "Name$1"
+       "Name$0"
       ]
      ]
     },
@@ -35,19 +49,26 @@
     "CommentRunSpec$0": {
      "crfield": [
       [
-       "Name$2"
+       "Name$0"
       ]
      ]
     },
-    "CommentRunSpec$1": {
-     "crfield": [
+    "CountSpec$0": {
+     "cfield": [
       [
-       "Name$1"
+       "Name$0"
       ]
      ]
     },
-    "CommentRunSpec$2": {
-     "crfield": [
+    "CountSpec$1": {
+     "cfield": [
+      [
+       "Name$0"
+      ]
+     ]
+    },
+    "CountSpec$2": {
+     "cfield": [
       [
        "Name$0"
       ]
@@ -59,7 +80,11 @@
     "DupCommentRunFields$0": {},
     "DupCountFields$0": {},
     "Elem$0": {
-     "capture": [],
+     "capture": [
+      [
+       "Capture$1"
+      ]
+     ],
      "declaredInKeywords": [
       [
        "False$0"
@@ -72,12 +97,19 @@
      ],
      "refKindName": [
       [
-       "Name$2"
+       "Name$0"
       ]
      ]
     },
     "EmbedLabelCapture$0": {},
     "EmbedNeedsExtent$0": {},
+    "EmbedSpec$0": {
+     "labelCap": [
+      [
+       "Capture$0"
+      ]
+     ]
+    },
     "ExtendOnNamedList$0": {},
     "ExtentModeConflict$0": {},
     "ExtentModeMissing$0": {},
@@ -108,8 +140,6 @@
     "MOverride$0": {},
     "MReplace$0": {},
     "Name$0": {},
-    "Name$1": {},
-    "Name$2": {},
     "Pattern$0": {
      "counts": [],
      "elems": [
@@ -128,11 +158,29 @@
     "ReservedSet$0": {
      "reserved": [
       [
-       "Name$2"
+       "Name$0"
       ]
      ]
     },
+    "SLoad$0": {
+     "ltable": [
+      [
+       "STable$0"
+      ]
+     ],
+     "present": [
+      [
+       "True$0"
+      ]
+     ],
+     "stated": []
+    },
     "SRow$0": {
+     "dderived": [
+      [
+       "False$0"
+      ]
+     ],
      "dpreset": [
       [
        "False$0"
@@ -191,14 +239,7 @@
     "SlotStated$0": {},
     "TermCaptureIsCapture$0": {},
     "TerminatorCaptureConflict$0": {},
-    "True$0": {},
-    "VocabClass$0": {
-     "clname": [
-      [
-       "Name$1"
-      ]
-     ]
-    }
+    "True$0": {}
    }
   }
  ]

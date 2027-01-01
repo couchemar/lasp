@@ -158,7 +158,7 @@ pub fn parseTokens(
     // --resemble implies collecting alternatives so resemblance candidates are
     // surfaced through the alternatives path.
     const collect_alternatives = opts.alternatives or opts.resemble;
-    var structural_events = try engine.parse(.{ .automaton = lg.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = opts.resemble, .collect_alternatives = collect_alternatives }, allocator);
+    var structural_events = try engine.parse(.{ .automaton = lg.automaton, .tokens = tokens, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .min_confidence = grammar.min_confidence, .resemble = opts.resemble, .collect_alternatives = collect_alternatives }, allocator);
 
     if (opts.node_filter) |filter| {
         var filtered_events: std.ArrayList(events.StructuralEvent) = .empty;

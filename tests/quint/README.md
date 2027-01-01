@@ -2,10 +2,11 @@
 
 Quint models of three decision rules of `lasp regions`: the winner rule
 (`outcome.classify`), smoothing (`outcome.smoothSegmented`) and the sliding
-class count (`window.ClassWindow.advance`). Each model draws random inputs,
-writes them into an ITF trace, and `zig build test` replays the checked-in
-traces against the real code. The models also carry laws (`check_` values),
-Mutants and Witnesses. Run everything inside `nix develop`.
+class count (`window.ClassWindow.advance`), and of the engine's confidence
+floor / partial rule (`floor.qnt`). Each model draws random inputs, writes them
+into an ITF trace, and `zig build test` replays the checked-in traces against
+the real code. The models also carry laws (`check_` values), Mutants and
+Witnesses. Run everything inside `nix develop`.
 
 | File | Content |
 |---|---|
@@ -14,6 +15,7 @@ Mutants and Witnesses. Run everything inside `nix develop`.
 | `relations.qnt` | winner-rule laws over two runs |
 | `smooth.qnt` | smoothing laws |
 | `classwindow.qnt` | sliding class count |
+| `floor.qnt` | confidence floor, partial rule, selection; floor Mutants and Witnesses |
 | `witnesses.qnt` | `witness_` questions |
 | `traces/<model>/` | checked-in traces replayed by the Zig tests |
 

@@ -62,6 +62,7 @@ fn sample(comptime table: schema.Table, comptime row: schema.KeyRow, comptime va
     if (comptime same(n, "extends")) return "\"c_family\"";
     if (comptime same(id, "comments") and same(n, "kinds")) return if (variant == 0) "{ zz = [\"x\"] }" else "{ zz = [\"x\"], ww = [\"y\"] }";
     if (comptime same(id, "patterns.embed") and same(n, "from")) return if (variant == 0) "\"next_line\"" else "\"end\"";
+    if (comptime same(id, "weights") and same(n, "min_confidence")) return if (variant == 0) "0.5" else "0.8";
     if (comptime same(id, "tokens") and same(n, "fragments")) return if (variant == 0) "{ zz = \"x\" }" else "{ zz = \"x\", ww = \"y\" }";
     if (comptime same(id, "patterns.leading_comment") and same(n, "kind")) return if (variant == 0) "\"doc\"" else "\"todo\"";
     if (comptime same(id, "patterns.leading_comment") and same(n, "field")) return if (variant == 0) "\"d1\"" else "\"d2\"";

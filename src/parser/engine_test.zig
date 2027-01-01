@@ -8,6 +8,7 @@ const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const presetComments = @import("../grammar/preset_comments_test_helpers.zig").presetComments;
 const scan_index = @import("scan_index.zig");
 const scan_ref = @import("scan_reference_test_helpers.zig");
+const scoring = @import("../grammar/scoring.zig");
 const ta = @import("../grammar/toml_access.zig");
 const tokenizer = @import("tokenizer.zig");
 const tv = @import("../grammar/token_vocab.zig");
@@ -23,6 +24,7 @@ fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u
 }
 
 const Token = tokenizer.Token;
+
 const TokenKind = tokenizer.TokenKind;
 const Automaton = compiler.Automaton;
 const CaptureValue = compiler.CaptureValue;
@@ -911,7 +913,7 @@ test "property: confidence computation correctness" {
                 matched_weights += w.keyword;
             }
 
-            const confidence = events_mod.computeConfidence(matched_weights, max, 0, events_mod.default_noise_penalty_per_token, events_mod.default_max_noise_penalty);
+            const confidence = scoring.confidence(matched_weights, max, 1.0);
             try testing.expectApproxEqRel(expected_score, confidence, 0.01);
         }
     }.prop, .{ .num_runs = 100 });
@@ -1194,7 +1196,7 @@ test "property: confidence always in 0.0 to 1.0" {
         fn prop(raw_val: u16) !void {
             const matched_weights: f32 = @as(f32, @floatFromInt(raw_val)) / 100.0;
             const pattern_max_score: f32 = 1.0;
-            const confidence = events_mod.computeConfidence(matched_weights, pattern_max_score, 0, events_mod.default_noise_penalty_per_token, events_mod.default_max_noise_penalty);
+            const confidence = scoring.confidence(matched_weights, pattern_max_score, 1.0);
             try testing.expect(confidence >= 0.0);
             try testing.expect(confidence <= 1.0);
         }
@@ -1909,124 +1911,6 @@ test "property: competing patterns — highest confidence wins" {
             }
         }
     }.prop, .{ .num_runs = 100 });
-}
-
-// --- Phase 4: Noise Penalty Tests ---
-
-// Feature: probabilistic-confidence-scoring, Property 7: Noise penalty is bounded and monotonic
-// **Validates: Requirements 4.1, 4.2, 4.3, 7.5**
-test "property: noise penalty is bounded and monotonic" {
-    const noise_gen = gen.intRange(u32, 0, 20);
-
-    try minish.check(testing.allocator, noise_gen, struct {
-        fn prop(noise_count: u32) !void {
-            const matched_weights: f32 = 0.9; // typical full match
-            const pattern_max_score: f32 = 0.9;
-            const penalty_per_token: f32 = events_mod.default_noise_penalty_per_token;
-            const max_penalty: f32 = events_mod.default_max_noise_penalty;
-
-            // Verify penalty formula: capped_penalty = min(N * 0.1, 0.5)
-            const expected_penalty = @min(@as(f32, @floatFromInt(noise_count)) * penalty_per_token, max_penalty);
-            const expected_raw = @max(@as(f32, 0.0), matched_weights - expected_penalty);
-            const expected_confidence = @min(expected_raw / pattern_max_score, 1.0);
-
-            const confidence = events_mod.computeConfidence(matched_weights, pattern_max_score, noise_count, penalty_per_token, max_penalty);
-            try testing.expectApproxEqRel(expected_confidence, confidence, 0.001);
-
-            // Verify bounded: confidence in [0.0, 1.0]
-            try testing.expect(confidence >= 0.0);
-            try testing.expect(confidence <= 1.0);
-
-            // Verify monotonicity: more noise → lower or equal confidence
-            if (noise_count > 0) {
-                const prev_confidence = events_mod.computeConfidence(matched_weights, pattern_max_score, noise_count - 1, penalty_per_token, max_penalty);
-                try testing.expect(prev_confidence >= confidence);
-            }
-        }
-    }.prop, .{ .num_runs = 100 });
-}
-
-// Feature: probabilistic-confidence-scoring, Property 8: Noise exclusion in balanced delimiters
-// **Validates: Requirements 4.5**
-// NOTE: This tests the computeConfidence formula with noise_count parameter.
-// The engine does not supply the noise inputs of the formula; it passes none.
-// If the engine ever counts noise, tokens inside balanced delimiters would be excluded from noise_count.
-// For now, we verify that the formula correctly handles noise_count = 0 (as if excluded).
-test "property: noise exclusion in balanced delimiters (formula infrastructure)" {
-    const weight_gen = gen.intRange(u16, 1, 100);
-
-    try minish.check(testing.allocator, weight_gen, struct {
-        fn prop(raw_weight: u16) !void {
-            const matched_weights: f32 = @as(f32, @floatFromInt(raw_weight)) / 10.0;
-            const pattern_max_score: f32 = matched_weights; // perfect match scenario
-
-            // With noise_count = 0 (tokens inside balanced delimiters excluded), confidence = 1.0
-            const confidence_no_noise = events_mod.computeConfidence(matched_weights, pattern_max_score, 0, events_mod.default_noise_penalty_per_token, events_mod.default_max_noise_penalty);
-            try testing.expectApproxEqRel(@as(f32, 1.0), confidence_no_noise, 0.001);
-
-            // With noise_count > 0 (tokens outside delimiters counted), confidence < 1.0
-            const confidence_with_noise = events_mod.computeConfidence(matched_weights, pattern_max_score, 3, events_mod.default_noise_penalty_per_token, events_mod.default_max_noise_penalty);
-            try testing.expect(confidence_with_noise <= confidence_no_noise);
-        }
-    }.prop, .{ .num_runs = 100 });
-}
-
-// --- Phase 4: Noise Penalty Unit Tests ---
-
-test "computeConfidence: no noise produces same result as pre-noise formula" {
-    // matched_weights = 0.9, max_score = 0.9, noise = 0 → confidence = 1.0
-    const confidence = events_mod.computeConfidence(0.9, 0.9, 0, 0.1, 0.5);
-    try testing.expectApproxEqRel(@as(f32, 1.0), confidence, 0.001);
-}
-
-test "computeConfidence: 1 noise token reduces confidence" {
-    // matched_weights = 0.9, max_score = 0.9, noise = 1
-    // penalty = min(1 * 0.1, 0.5) = 0.1
-    // raw = max(0, 0.9 - 0.1) = 0.8
-    // confidence = 0.8 / 0.9 ≈ 0.889
-    const confidence = events_mod.computeConfidence(0.9, 0.9, 1, 0.1, 0.5);
-    try testing.expect(confidence < 1.0);
-    try testing.expectApproxEqRel(@as(f32, 0.8 / 0.9), confidence, 0.001);
-}
-
-test "computeConfidence: 5+ noise tokens penalty capped at 0.5" {
-    // matched_weights = 0.9, max_score = 0.9, noise = 5
-    // penalty = min(5 * 0.1, 0.5) = 0.5
-    // raw = max(0, 0.9 - 0.5) = 0.4
-    // confidence = 0.4 / 0.9 ≈ 0.444
-    const conf_5 = events_mod.computeConfidence(0.9, 0.9, 5, 0.1, 0.5);
-    try testing.expectApproxEqRel(@as(f32, 0.4 / 0.9), conf_5, 0.001);
-
-    // noise = 10 → penalty still capped at 0.5
-    const conf_10 = events_mod.computeConfidence(0.9, 0.9, 10, 0.1, 0.5);
-    try testing.expectApproxEqRel(conf_5, conf_10, 0.001);
-
-    // noise = 100 → same cap
-    const conf_100 = events_mod.computeConfidence(0.9, 0.9, 100, 0.1, 0.5);
-    try testing.expectApproxEqRel(conf_5, conf_100, 0.001);
-}
-
-test "computeConfidence: noise can push confidence below threshold" {
-    // matched_weights = 0.4, max_score = 0.9, noise = 3
-    // penalty = min(3 * 0.1, 0.5) = 0.3
-    // raw = max(0, 0.4 - 0.3) = 0.1
-    // confidence = 0.1 / 0.9 ≈ 0.111 — below 0.3 threshold
-    const confidence = events_mod.computeConfidence(0.4, 0.9, 3, 0.1, 0.5);
-    try testing.expect(confidence < 0.3);
-}
-
-test "computeConfidence: noise cannot produce negative confidence" {
-    // matched_weights = 0.2, max_score = 0.9, noise = 10
-    // penalty = min(10 * 0.1, 0.5) = 0.5
-    // raw = max(0, 0.2 - 0.5) = 0.0
-    // confidence = 0.0 / 0.9 = 0.0
-    const confidence = events_mod.computeConfidence(0.2, 0.9, 10, 0.1, 0.5);
-    try testing.expectApproxEqRel(@as(f32, 0.0), confidence, 0.001);
-}
-
-test "computeConfidence: zero max_score returns 0.0 regardless of noise" {
-    const confidence = events_mod.computeConfidence(0.5, 0.0, 3, 0.1, 0.5);
-    try testing.expectApproxEqRel(@as(f32, 0.0), confidence, 0.001);
 }
 
 // --- Phase 5: Configurable Weights Tests ---
@@ -4760,7 +4644,7 @@ test "parse: prior 1.0 yields confidence identical to no prior" {
     try testing.expectApproxEqRel(res_bare[0].confidence, res_prior[0].confidence, 0.001);
 }
 
-test "parse: demoting prior drops match below 0.3" {
+test "parse: demoting prior drops match below the confidence floor" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
@@ -4772,16 +4656,16 @@ test "parse: demoting prior drops match below 0.3" {
     const items = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x") };
     const stream = try buildStream(alloc, &items);
     const result = try parse(.{ .automaton = automaton, .tokens = stream.tokens, .source = stream.source, .patterns = patterns, .vocab = null, .blocks = .{}, .weights = .{}, .resemble = false, .collect_alternatives = false }, alloc);
-    // Evidence ≈ 0.5 × 0.4 = 0.2 < 0.3 → dropped.
+    // Evidence is below the pattern floor (prior-demoted) → dropped.
     try testing.expectEqual(@as(usize, 0), result.len);
 
-    // Milder prior keeps it visible at reduced confidence.
+    // Milder prior keeps it visible at reduced confidence, at or above the floor.
     const patterns_mild = &[_]loader.Pattern{priorPattern(&seq, 0.8)};
     const auto_mild = try compiler.compile(patterns_mild, alloc);
     const result_mild = try parse(.{ .automaton = auto_mild, .tokens = stream.tokens, .source = stream.source, .patterns = patterns_mild, .vocab = null, .blocks = .{}, .weights = .{}, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 1), result_mild.len);
     try testing.expect(result_mild[0].confidence < 1.0);
-    try testing.expect(result_mild[0].confidence >= 0.3);
+    try testing.expect(result_mild[0].confidence >= scoring.floorOf(null, patterns_mild[0]));
 }
 
 // Feature: per-pattern-priors, Property 1: Default prior is a no-op
@@ -4856,8 +4740,8 @@ test "property: monotonic demotion" {
                 const evidence = res_b[0].confidence;
                 try testing.expect(res_p[0].confidence < evidence);
             } else {
-                // Demoted below threshold: absent.
-                try testing.expect(0.3 > res_b[0].confidence * prior);
+                // Demoted below the pattern floor: absent.
+                try testing.expect(scoring.floorOf(null, patterns_p[0]) > res_b[0].confidence * prior);
             }
         }
     }.prop, .{ .num_runs = 100 });
@@ -4930,7 +4814,8 @@ test "property: threshold interaction" {
             try testing.expectEqual(@as(usize, 1), res_b.len);
             const evidence = res_b[0].confidence;
             const final: f32 = std.math.clamp(evidence * prior, 0.0, 1.0);
-            if (final < 0.3) {
+            const floor = scoring.floorOf(null, patterns_p[0]);
+            if (final < floor) {
                 try testing.expectEqual(@as(usize, 0), res_p.len);
             } else {
                 try testing.expectEqual(@as(usize, 1), res_p.len);
@@ -6691,29 +6576,28 @@ test "partial: full terminal wins and no partial is emitted" {
     try testing.expectEqual(@as(usize, 0), collected[0].alternatives.len);
 }
 
-test "partial: a partial below the 0.3 confidence floor is dropped" {
+test "partial: a candidate below the confidence floor is dropped" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
 
     var seq: [3]loader.SequenceElement = undefined;
     setKwCaptureParenSeq(&seq, "fn", "name");
-    const kept = &[_]loader.Pattern{.{ .type_name = "fn_decl", .sequence = &seq, .captures = &.{.{ .field_name = "name", .position = 1 }}, .prior = 1.0 }};
-    const demoted = &[_]loader.Pattern{.{ .type_name = "fn_decl", .sequence = &seq, .captures = &.{.{ .field_name = "name", .position = 1 }}, .prior = 0.35 }};
+    const patterns = &[_]loader.Pattern{.{ .type_name = "fn_decl", .sequence = &seq, .captures = &.{.{ .field_name = "name", .position = 1 }} }};
     const source = "fn add";
     const tokens = &[_]Token{
         .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
         .{ .kind = .identifier, .start = 3, .end = 6, .line = 1, .col = 3 },
     };
 
-    // Control: the same prefix at full prior is emitted (0.7 / 0.9 ≈ 0.78).
-    const kept_result = try parse(.{ .automaton = try compiler.compile(kept, alloc), .tokens = tokens, .source = source, .patterns = kept, .vocab = null, .blocks = .{}, .weights = .{}, .resemble = false, .collect_alternatives = false }, alloc);
+    // Control: no explicit floor — the admissible partial is emitted (meets the pattern floor).
+    const kept_result = try parse(.{ .automaton = try compiler.compile(patterns, alloc), .tokens = tokens, .source = source, .patterns = patterns, .vocab = null, .blocks = .{}, .weights = .{}, .min_confidence = null, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 1), kept_result.len);
     try testing.expect(kept_result[0].partial);
 
-    // Demoted prior: 0.78 * 0.35 ≈ 0.27 is below the floor, so nothing is buffered.
-    const demoted_result = try parse(.{ .automaton = try compiler.compile(demoted, alloc), .tokens = tokens, .source = source, .patterns = demoted, .vocab = null, .blocks = .{}, .weights = .{}, .resemble = false, .collect_alternatives = false }, alloc);
-    try testing.expectEqual(@as(usize, 0), demoted_result.len);
+    // Explicit floor above the candidate confidence: dropped by the floor gate.
+    const dropped = try parse(.{ .automaton = try compiler.compile(patterns, alloc), .tokens = tokens, .source = source, .patterns = patterns, .vocab = null, .blocks = .{}, .weights = .{}, .min_confidence = 0.99, .resemble = false, .collect_alternatives = false }, alloc);
+    try testing.expectEqual(@as(usize, 0), dropped.len);
 }
 
 test "partial: optional skip keeps captures at their sequence positions" {
@@ -7846,8 +7730,9 @@ test "parse: a confidence-floor rejected terminal continues to a longer match (p
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    // `short` scores 1.0 x prior 0.2 = 0.2, below the 0.3 floor, so it buffers
-    // nothing; its terminal has an edge to `long`, which must still match.
+    // `short` is rejected by the confidence floor (its prior-demoted score is below
+    // the pattern floor), so it buffers nothing; its terminal has an edge to `long`,
+    // which must still match.
     const grammar =
         \\[keywords]
         \\structure = ["a", "b"]
@@ -8155,4 +8040,90 @@ test "shouldSkip and isTrivia over all kinds and comment kind ids" {
             try testing.expect(skipped_none);
         }
     }
+}
+
+test "parse: derived floor admits admissible long-pattern partial (G7 repro)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    var patterns = [_]loader.Pattern{.{
+        .type_name = "seven",
+        .sequence = &.{
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "aa" } } },
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "bb" } } },
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "cc" } } },
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "dd" } } },
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "ee" } } },
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "ff" } } },
+            .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "gg" } } },
+        },
+        .captures = &.{},
+    }};
+    @import("../grammar/scoring.zig").applyDerivedFloors(&patterns, .{});
+
+    const automaton = try compiler.compile(&patterns, alloc);
+    const source = "aa bb";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .keyword, .start = 3, .end = 5, .line = 1, .col = 3 },
+    };
+
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = &patterns, .vocab = null, .blocks = .{}, .weights = .{}, .resemble = false, .collect_alternatives = false }, alloc);
+    try testing.expectEqual(@as(usize, 1), result.len);
+    try testing.expectEqualStrings("seven", result[0].type_name);
+    try testing.expect(result[0].partial);
+}
+
+test "parse: explicit min_confidence 0 keeps long-pattern partial" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const g = try parseGrammar(
+        \\[keywords]
+        \\k = ["aa","bb","cc","dd","ee","ff","gg"]
+        \\[weights]
+        \\min_confidence = 0
+        \\[[patterns]]
+        \\type = "seven"
+        \\sequence = ["aa","bb","cc","dd","ee","ff","gg"]
+    , alloc);
+
+    const automaton = try compiler.compile(g.patterns, alloc);
+    const source = "aa bb";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .keyword, .start = 3, .end = 5, .line = 1, .col = 3 },
+    };
+
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = g.patterns, .vocab = null, .blocks = g.blocks, .weights = g.weights, .resemble = false, .collect_alternatives = false, .min_confidence = g.min_confidence }, alloc);
+    try testing.expectEqual(@as(usize, 1), result.len);
+    try testing.expect(result[0].partial);
+}
+
+test "parse: explicit min_confidence above confidence drops partial" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const g = try parseGrammar(
+        \\[keywords]
+        \\k = ["aa","bb","cc","dd","ee","ff","gg"]
+        \\[weights]
+        \\min_confidence = 0.9
+        \\[[patterns]]
+        \\type = "seven"
+        \\sequence = ["aa","bb","cc","dd","ee","ff","gg"]
+    , alloc);
+
+    const automaton = try compiler.compile(g.patterns, alloc);
+    const source = "aa bb";
+    const tokens = &[_]Token{
+        .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
+        .{ .kind = .keyword, .start = 3, .end = 5, .line = 1, .col = 3 },
+    };
+
+    const result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = g.patterns, .vocab = null, .blocks = g.blocks, .weights = g.weights, .resemble = false, .collect_alternatives = false, .min_confidence = g.min_confidence }, alloc);
+    try testing.expectEqual(@as(usize, 0), result.len);
 }

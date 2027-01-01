@@ -240,7 +240,7 @@ fn expectNames(comptime expected: []const []const u8, comptime actual: anytype) 
 const skip_pins = .{
     .{ .type = token_vocab.Kind, .model = &.{ "node", "program" }, .equivalence = &.{} },
     .{ .type = token_vocab.Vocabulary, .model = &.{"dispatch"}, .equivalence = &.{} },
-    .{ .type = loader.Pattern, .model = &.{}, .equivalence = &.{ "type_name", "captures", "position", "constraints", "prior", "embed", "comment_runs" } },
+    .{ .type = loader.Pattern, .model = &.{}, .equivalence = &.{ "type_name", "captures", "position", "constraints", "prior", "derived_floor", "embed", "comment_runs" } },
     .{ .type = loader.Capture, .model = &.{}, .equivalence = &.{"field_name"} },
     .{ .type = types.BracketPair, .model = &.{}, .equivalence = &.{"name"} },
 };
@@ -484,6 +484,7 @@ const mutation_table = .{
     .{ .type = loader.Pattern, .field = "position", .mutate = mutateOptional },
     .{ .type = loader.Pattern, .field = "constraints", .mutate = mutateGeneric },
     .{ .type = loader.Pattern, .field = "prior", .mutate = mutateFloat },
+    .{ .type = loader.Pattern, .field = "derived_floor", .mutate = mutateFloat },
     .{ .type = loader.Pattern, .field = "count_specs", .mutate = mutateGeneric },
     .{ .type = loader.Pattern, .field = "extent", .mutate = mutateOptional },
     .{ .type = loader.Pattern, .field = "embed", .mutate = mutateOptional },
@@ -546,6 +547,7 @@ const mutation_table = .{
     .{ .type = loader.Grammar, .field = "patterns", .mutate = mutateGeneric },
     .{ .type = loader.Grammar, .field = "blocks", .mutate = mutateGeneric },
     .{ .type = loader.Grammar, .field = "weights", .mutate = mutateGeneric },
+    .{ .type = loader.Grammar, .field = "min_confidence", .mutate = mutateOptional },
     .{ .type = loader.Grammar, .field = "comments", .mutate = mutateGeneric },
     .{ .type = loader.Grammar, .field = "tokens", .mutate = mutateGeneric },
     .{ .type = loader.Grammar, .field = "brackets", .mutate = mutateGeneric },

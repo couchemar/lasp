@@ -29,6 +29,7 @@ src/
  │              token_vocab, brackets (bracket pair resolve/nest), collection (the one merge rule),
  │              presets (the Preset registry), load_ctx (LoadCtx),
  │              grammar_schema (Schema_Table rows; named module),
+ │              scoring (confidence/floor arithmetic: weights, admissibility, derived floor),
  │              lint (grammar lints over a loaded Grammar: undeclaredKeywords),
  │              grammar_print_test_helpers (test-side printer), presets/ (the embedded c_family Preset)
  ├─ parser/     tokenizer, recognizer (kind matcher), engine, events, resemblance, scan_index, comment_run_index
@@ -90,6 +91,7 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - Grammar spec and index-key equality: `types.deepEql` / `deepEqlIn` (model and equivalence views; `eql_derived` and `eql_equivalence_ignore` declarations).
 - Grammar error messages: one table of rows in `src/cli/diagnostics.zig`, one renderer, checked at compile time against `GrammarError`.
 - Match facts: `originAt` / `tailAfter`; `StructuralEvent` is built in one place.
+- Confidence floor, admissibility, element weight and max score: `src/grammar/scoring.zig` (one place); the engine's floor gate is `meetsFloor` (`confidence >= floorOf(explicit, pattern)`) in `bufferCandidate`, and admissibility is one rule, `admits`, shared by the engine and the floor derivation; derived floors are applied once post-load (`grammar_set.loadGrammarFile`).
 - Comment kind: `tryMatchComment` (longest prefix); kind name to id: the grammar's one `CommentConfig.kinds` list; opt-in visibility: `visibleKinds`; comment run adjacency and text: `comment_run_index.zig`.
 - JSON strings: `writeJsonString`. Event and token objects: `writeEventObject` / `writeTokenObject` for every framing. UTF-8 sequences (decode/maximal ill-formed subpart): `src/utf8.zig` (`next`/`decode`). Char-set model: one `CodePointSet` and one `lower` to byte sequences (`token_parts.zig`). The ASCII check: `utf8.requireAscii`, one `NotAscii` error. Names: `utf8.nameLen`, shared by the loader, `--format` and the query parser. Text model: [ADR-0006](decisions/0006-text-is-utf8.md).
 - Output framing and trailing newline: `output.write`.

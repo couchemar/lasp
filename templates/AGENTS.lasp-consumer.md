@@ -567,6 +567,7 @@ Keys of `[weights]` (generated from the grammar key table):
 | `identifier` | number | `0.2` | Weight of a matched identifier. |
 | `symbol` | number | `0.2` | Weight of a matched symbol, operator or custom kind. |
 | `relaxed_keyword` | number | `0.1` | Weight of an identifier accepted for a keyword. |
+| `min_confidence` | number | derived | Minimum confidence to emit a candidate (0..1); absent means the derived floor (cap 0.3). |
 <!-- /generated:keys -->
 
 ### Per-pattern prior (optional)
@@ -614,7 +615,7 @@ A full match of a pattern whose literals are declared in `[keywords]`, with no a
 | `prior` below 1.0 | below the maximum, no `partial` | Intended demotion; check the pattern |
 | Below the confidence floor | no event | Run `lasp check`; a pattern of undeclared literals can drop every match |
 
-Matches below the confidence floor, currently 0.3, are dropped.
+A candidate below the confidence floor is dropped. The floor is derived per pattern from its cheapest admissible prefix and its `prior` (capped at 0.3); set `[weights] min_confidence` (0..1) to override it for the whole grammar.
 
 `[confidence>N]` filters by score, not completeness: partial and relaxed events can pass it, and a score above a threshold does not measure whether a match is correct. To know why an event scores below the maximum, read `partial`, `matched`/`total`, and run `lasp check <grammar>`.
 

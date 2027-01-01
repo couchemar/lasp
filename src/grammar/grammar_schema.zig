@@ -24,6 +24,8 @@ pub const Default = union(enum) {
     none,
     /// The value is the same-named key of the Preset file (table `comments`: keys `line`, `block_open`, `block_close`).
     preset,
+    /// Computed at resolve time (not a literal default); see the row doc.
+    derived,
     string: []const u8,
     strings: []const []const u8,
     boolean: bool,
@@ -198,11 +200,15 @@ pub const comments = Table{ .id = "comments", .header = "[comments]", .keys = &.
     .{ .name = "block_close", .kind = .string, .err = "InvalidCommentBlockType", .doc = "Block comment closer; needs `block_open`.", .default = .preset },
 } };
 
+/// Cap for the derived confidence floor (Req 2.5 / D1). The one named place.
+pub const confidence_floor_cap: f32 = 0.3;
+
 pub const weights = Table{ .id = "weights", .header = "[weights]", .keys = &.{
     .{ .name = "keyword", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of a matched keyword.", .default = .{ .number = 0.5 } },
     .{ .name = "identifier", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of a matched identifier.", .default = .{ .number = 0.2 } },
     .{ .name = "symbol", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of a matched symbol, operator or custom kind.", .default = .{ .number = 0.2 } },
     .{ .name = "relaxed_keyword", .kind = .number, .err = "InvalidWeightValue", .doc = "Weight of an identifier accepted for a keyword.", .default = .{ .number = 0.1 } },
+    .{ .name = "min_confidence", .kind = .number, .err = "InvalidWeightValue", .doc = "Minimum confidence to emit a candidate (0..1); absent means the derived floor (cap 0.3).", .default = .derived },
 } };
 
 /// What the loader does with a key no row names. Unknown keys are accepted
@@ -240,6 +246,7 @@ fn defaultFitsKind(row: KeyRow) bool {
             .string, .string_array, .table, .table_array => true,
             else => false,
         },
+        .derived => true,
         .string => row.kind == .string or row.kind == .array,
         .strings => row.kind == .string_array or row.kind == .array,
         .boolean => row.kind == .boolean,
@@ -480,6 +487,7 @@ pub fn defaultCell(comptime row: KeyRow) []const u8 {
     return switch (row.default) {
         .none => if (row.missing.len != 0) "required" else "-",
         .preset => "the `c_family` Preset block",
+        .derived => "derived",
         .string => |v| "`\"" ++ escapeCellText(v) ++ "\"`",
         .strings => |vals| blk: {
             var out: []const u8 = "`[";

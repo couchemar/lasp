@@ -44,6 +44,9 @@ pub const Grammar = struct {
     patterns: []const Pattern,
     blocks: BlockConfig,
     weights: EvidenceWeights = .{},
+    /// Optional explicit confidence floor from [weights] min_confidence.
+    /// null means "use derived floor" (task 3.4 computes per-pattern).
+    min_confidence: ?f32 = null,
     comments: CommentConfig,
     /// The resolved token vocabulary every grammar tokenizes with (the
     /// `c_family` Preset when `[tokens]` is absent).
@@ -86,6 +89,9 @@ pub const Pattern = struct {
     position: ?PositionConstraint = null,
     constraints: []const Constraint = &.{},
     prior: f32 = schema.defaultScalar(f32, schema.patterns, "prior"),
+    /// Derived confidence floor (task 3.4): min(cap, c_min * prior), or cap.
+    /// Computed post-load; not part of pattern equivalence.
+    derived_floor: f32 = schema.confidence_floor_cap,
     count_specs: []const CountSpec = &.{},
     extent: ?ExtentSpec = null,
     embed: ?EmbedSpec = null,
@@ -95,7 +101,7 @@ pub const Pattern = struct {
     /// pattern-equivalence rule of region discovery): labels and selection hints that do not change which
     /// tokens a pattern describes. `captures` repeats the capture modifiers
     /// each matcher already carries.
-    pub const eql_equivalence_ignore = .{ "type_name", "captures", "position", "constraints", "prior", "embed", "comment_runs" };
+    pub const eql_equivalence_ignore = .{ "type_name", "captures", "position", "constraints", "prior", "derived_floor", "embed", "comment_runs" };
 };
 
 /// Kind axis: a resolved reference, not a per-kind variant. The fixed default Kind_Table
@@ -561,7 +567,7 @@ pub fn parseGrammarCounting(source: []const u8, allocator: std.mem.Allocator, di
     const parsed_patterns = try parsePatternsSection(ctx, root, &tokens_vocab, comment_kinds, brackets);
     const blocks = try parseBlocksSection(ctx, root);
     const comments = try parseCommentsSection(ctx, root, &tokens_vocab, &preset);
-    const weights = try parseWeightsSection(ctx, root);
+    const weights_section = try parseWeightsSection(ctx, root);
     const patterns = try resolveLeadingKinds(ctx.allocator, parsed_patterns, comments);
 
     return Grammar{
@@ -569,7 +575,8 @@ pub fn parseGrammarCounting(source: []const u8, allocator: std.mem.Allocator, di
         .keyword_table = keyword_table,
         .patterns = patterns,
         .blocks = blocks,
-        .weights = weights,
+        .weights = weights_section.weights,
+        .min_confidence = weights_section.min_confidence,
         .comments = comments,
         .tokens = tokens_vocab,
         .extensions = language.extensions,
@@ -1193,16 +1200,30 @@ fn parsePrefixList(ctx: LoadCtx, comments_node: Node, key: toml_access.Key, item
     return prefixes.toOwnedSlice(ctx.allocator);
 }
 
-fn parseWeightsSection(ctx: LoadCtx, root: Node) GrammarError!EvidenceWeights {
+const WeightsSection = struct {
+    weights: EvidenceWeights,
+    min_confidence: ?f32,
+};
+
+fn parseWeightsSection(ctx: LoadCtx, root: Node) GrammarError!WeightsSection {
     const r = ctx.r;
     var w = EvidenceWeights{};
+    var min_confidence: ?f32 = null;
     if (try r.optTable(root, rowKey(schema.root, "weights"))) |weights_node| {
         const wn = ctx.enter(schema.weights, weights_node);
         inline for (schema.weights.keys) |row| {
+            if (comptime std.mem.eql(u8, row.name, "min_confidence")) {
+                const k = comptime LoadCtx.key(row);
+                if (try r.optNumber(wn, k)) |v| {
+                    if (!std.math.isFinite(v) or v < 0.0 or v > 1.0) return @field(GrammarError, row.err);
+                    min_confidence = v;
+                }
+                continue;
+            }
             const v = try ctx.read(f32, wn, schema.weights, row.name);
             if (v < 0.0) return @field(GrammarError, row.err);
             @field(w, row.name) = v;
         }
     }
-    return w;
+    return .{ .weights = w, .min_confidence = min_confidence };
 }

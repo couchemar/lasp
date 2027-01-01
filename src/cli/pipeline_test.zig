@@ -38,7 +38,7 @@ test "parseEvents equals the inline query sequence" {
     const got = try parseEvents(a, lg, src, .{});
 
     const tokens = try tv.tokenize(src, &preset.vocabulary, grammar.keyword_table, grammar.comments, a, null);
-    const want = try engine.parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
+    const want = try engine.parse(.{ .automaton = automaton, .tokens = tokens, .source = src, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .min_confidence = grammar.min_confidence, .resemble = false, .collect_alternatives = false }, a);
 
     try std.testing.expect(want.len > 0);
     try std.testing.expectEqual(want.len, got.len);

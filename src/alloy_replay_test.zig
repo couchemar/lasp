@@ -1339,8 +1339,14 @@ fn schemaRow(a: std.mem.Allocator, inst: alloy.Instance, atom: []const u8, table
     else
         .override;
     // A default of the instance's value kind may mismatch the row kind; the validator must catch it.
-    const def: schema.Default = if (try atomIsTrue(inst, atom, "dpreset"))
+    const dpreset = try atomIsTrue(inst, atom, "dpreset");
+    const dderived = try atomIsTrue(inst, atom, "dderived");
+    const def: schema.Default = if (dpreset and dderived)
+        mismatchDefault(rk) // impossible in schema; gives validator a mismatch
+    else if (dpreset)
         (if (dval != null) mismatchDefault(rk) else .preset)
+    else if (dderived)
+        (if (dval != null) mismatchDefault(rk) else .derived)
     else if (dval) |d|
         defaultForKind(try skKind(try alloy.one(inst, d, "vk")))
     else
@@ -2175,7 +2181,7 @@ fn replayPairingScope(a: std.mem.Allocator, inst: alloy.Instance, name: []const 
     const grammar = try parseGrammar(grammar_text, a);
     const automaton = try compiler.compile(grammar.patterns, a);
     const toks = try tv.tokenize(source, &grammar.tokens, grammar.keyword_table, grammar.comments, a, null);
-    const parsed = try engine.parse(.{ .automaton = automaton, .tokens = toks, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .resemble = false, .collect_alternatives = false }, a);
+    const parsed = try engine.parse(.{ .automaton = automaton, .tokens = toks, .source = source, .patterns = grammar.patterns, .vocab = &grammar.tokens, .blocks = grammar.blocks, .weights = grammar.weights, .min_confidence = grammar.min_confidence, .resemble = false, .collect_alternatives = false }, a);
     // Each event's block_start equals the scope at its position.
     var checked: usize = 0;
     for (parsed) |ev| {

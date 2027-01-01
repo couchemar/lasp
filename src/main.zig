@@ -403,6 +403,7 @@ test {
     _ = @import("regions/itf_test_helpers.zig");
     _ = @import("regions/quint_decode_test_helpers.zig");
     _ = @import("regions/quint_replay_test.zig");
+    _ = @import("parser/floor_replay_test.zig");
     _ = @import("regions/hints_test.zig");
     _ = @import("cli/regions_cmd_test.zig");
     _ = @import("cli/regions_equivalence_reference_test_helpers.zig");
@@ -414,6 +415,7 @@ test {
     _ = @import("automaton_test.zig");
     _ = @import("automaton_reference_test.zig");
     _ = @import("grammar/compiler_test.zig");
+    _ = @import("grammar/scoring_test.zig");
     _ = @import("query/filter_test.zig");
     _ = @import("cli/pipeline_test.zig");
     _ = @import("cli/diagnostics_test.zig");

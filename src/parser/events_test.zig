@@ -6,7 +6,6 @@ const Alternative = events_mod.Alternative;
 const CaptureEntry = events_mod.CaptureEntry;
 const StructuralEvent = events_mod.StructuralEvent;
 const captureValue = events_mod.captureValue;
-const computeConfidence = events_mod.computeConfidence;
 
 // Feature: competing-candidate-emission, Unit: Alternative type and default
 // **Validates: Requirements 3.1, 5.1**

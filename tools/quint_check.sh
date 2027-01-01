@@ -82,6 +82,18 @@ check smooth.qnt check_smoothIdempotent stepPrevInput violation
 check smooth.qnt check_smoothNoLeakage stepAcrossBoundary violation
 check smooth.qnt check_hysteresisOneIdentity stepShortAtMost violation
 check smooth.qnt check_smoothIdempotent stepFirstReplaced violation
+# confidence-floor Mutants (Requirement 5.2): each violates a floor law.
+check floor.qnt mutant_capOnlyNeverDrops step violation
+check floor.qnt mutant_f2NoRegression step violation
+check floor.qnt mutant_longestPrefixNeverDrops step violation
+check floor.qnt mutant_noPriorNeverDrops step violation
+check floor.qnt mutant_admissibleGe3NeverDrops step violation
+check floor.qnt mutant_admissibleGe1NeverPartial step violation
+check floor.qnt mutant_strictFloorNeverDrops step violation
+check floor.qnt mutant_countDependentFloorLocal step violation
+# floor witnesses (task 1.4): each must find an example.
+check floor.qnt witness_longPatternDropped step violation
+check floor.qnt witness_floorFlipsWinner step violation
 # Witnesses (tests/quint/README.md): each must find an example, that is, its
 # invariant must be violated. A Witness that finds none within the budget fails.
 check witnesses.qnt witness_fiveEighthsUnknown step violation
@@ -104,7 +116,7 @@ if ! command -v quint >/dev/null 2>&1; then
   echo "error: quint not found on PATH (run inside nix develop: nix develop --command $0)" >&2
   exit 2
 fi
-MODEL_FILES="regions_common classify relations smooth classwindow witnesses"
+MODEL_FILES="regions_common classify relations smooth classwindow witnesses floor"
 for m in $MODEL_FILES; do
   if [ ! -f "$MODELS/$m.qnt" ]; then
     echo "error: model file not found: $MODELS/$m.qnt" >&2

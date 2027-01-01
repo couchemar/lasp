@@ -5492,3 +5492,53 @@ test "relaxable: every parseSequenceElementK element form" {
         try testing.expect(!loader.relaxable(res.element.matcher.kind, res.element.matcher.text));
     }
 }
+
+test "parseGrammar: min_confidence absent gives null" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const grammar = try parseGrammar(
+        \\[keywords]
+        \\k = ["a"]
+        \\[[patterns]]
+        \\type = "x"
+        \\sequence = ["a"]
+    , allocator);
+    try testing.expectEqual(@as(?f32, null), grammar.min_confidence);
+}
+
+test "parseGrammar: min_confidence accepts boundary values" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    {
+        const grammar = try parseGrammar(
+            \\[keywords]
+            \\k = ["a"]
+            \\[weights]
+            \\min_confidence = 0
+            \\[[patterns]]
+            \\type = "x"
+            \\sequence = ["a"]
+        , allocator);
+        try testing.expectEqual(@as(?f32, 0.0), grammar.min_confidence);
+    }
+    {
+        const grammar = try parseGrammar(
+            \\[keywords]
+            \\k = ["a"]
+            \\[weights]
+            \\min_confidence = 1
+            \\[[patterns]]
+            \\type = "x"
+            \\sequence = ["a"]
+        , allocator);
+        try testing.expectEqual(@as(?f32, 1.0), grammar.min_confidence);
+    }
+}
+
+test "parseGrammar: min_confidence rejects out of range and non-number" {
+    try expectLoadErrorWith(error.InvalidWeightValue, "[weights]\nmin_confidence = -0.1\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.InvalidWeightValue, "[weights]\nmin_confidence = 1.5\n\n", plain_pat, "");
+    try expectLoadErrorWith(error.InvalidWeightValue, "[weights]\nmin_confidence = \"high\"\n\n", plain_pat, "");
+}

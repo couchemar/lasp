@@ -127,10 +127,7 @@ Proposed: turn the score into a multi-signal plausibility score. Triage of each 
 - **Field name.** `confidence` suggests a probability. Renaming to e.g. `evidence_score` is cheap
   (pre-release) but breaks every `[confidence>N]` query and consumer script; decide with the study
   result, not before. The docs already state the real meaning.
-- **Grammar-configurable drop threshold** (e.g. `[weights] min_confidence`, default 0.3). The 0.3
-  cutoff is hardcoded in `bufferCandidate`; making it a grammar input fits the language-agnostic
-  rule. Small; changes output only for grammars that set it. Do the undeclared-keyword lint first,
-  since that is the usual reason a match falls under 0.3 silently.
+- ~~Grammar-configurable drop threshold~~ (done: `[weights] min_confidence` overrides the derived per-pattern floor; default floor is derived from the cheapest admissible prefix, capped at 0.3).
 - **Polyglot discovery (direction, 2026-12-05; supersedes the bullet below)**: LASP's role shifts from
   "parse a file with a chosen grammar" to "discover which grammars explain which parts of a file".
   Three separate stages, the engine unchanged: (1) grammar execution, every grammar independently,
@@ -189,7 +186,7 @@ output, then the study with breakdown data, then any change to the `confidence` 
 ### Confidence: score semantics and noise input (deferred)
 **Problem**: `confidence` is additive evidence normalized by the pattern's maximum score, then
 multiplied by `prior` and clamped; thresholds such as 0.8 are heuristics, not calibrated across
-grammars. `computeConfidence` accepts a noise input the engine never supplies. Scoring is local to
+grammars. The engine has no noise input (the unused `computeConfidence` noise formula is removed). Scoring is local to
 the pattern's tokens: no block or parent context, no neighboring tokens, no repository frequency.
 **Docs-first sketch (done)**: `README.md`, `AGENT_USAGE.md` and
 `templates/AGENTS.lasp-consumer.md` now define the score as a weighted evidence ratio (matched
@@ -197,7 +194,7 @@ weights / pattern max, × `prior`), state that it is not a calibrated probabilit
 instead of weight-derived band tables (partial event, relaxed keyword, absent optional element,
 `prior` below 1.0, below the confidence floor), give the floor value in one sentence per
 document, and point at `lasp check <grammar>` for undeclared keyword literals.
-**Remaining**: wiring the noise input, context-aware scoring, or calibration waits for the
+**Remaining**: a noise input, context-aware scoring, or calibration waits for the
 actionability study above; do not change the score before it reports.
 
 ### Partial events: selection and noise follow-ups (unspecced)
@@ -237,9 +234,9 @@ walking outward may loop or attribute to a region that ran to EOF.
 
 ### Side findings (2026-11-27 investigation)
 - A pattern made only of keyword literals with no `[keywords]` section emits nothing: each
-  relaxed match scores 0.1, so `["a","b","c"]` on `a b c` is 0.3/1.5 = 0.2, under the 0.3 floor.
-  Silent; `lasp check <grammar>` now reports the undeclared keyword literals (`"a"`, `"b"`,
-  `"c"`) without changing the score or emitting a load-time warning.
+  relaxed match scores 0.1, so `["a","b","c"]` on `a b c` is 0.3/1.5 = 0.2, under the derived floor
+  (the 0.3 cap for this pattern). Silent; `lasp check <grammar>` now reports the undeclared keyword
+  literals (`"a"`, `"b"`, `"c"`) without changing the score or emitting a load-time warning.
 
 ### Multi-clause function detection
 **Problem**: Functions with multiple clauses (e.g. Erlang clauses separated by `;`)

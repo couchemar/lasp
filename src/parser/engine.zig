@@ -5,6 +5,7 @@ const events_mod = @import("events.zig");
 const loader = @import("../grammar/loader.zig");
 const resemblance = @import("resemblance.zig");
 const scan_index = @import("scan_index.zig");
+const scoring = @import("../grammar/scoring.zig");
 const std = @import("std");
 const token_vocab = @import("../grammar/token_vocab.zig");
 const tokenizer = @import("tokenizer.zig");
@@ -215,27 +216,6 @@ fn visibleKinds(patterns: []const loader.Pattern, vocab: ?*const token_vocab.Voc
     return visible;
 }
 
-/// Computes the max possible confidence score for a pattern's matchers.
-fn patternMaxScore(sequence: []const loader.SequenceElement, weights: loader.EvidenceWeights) f32 {
-    var total: f32 = 0.0;
-    for (sequence) |elem| {
-        total += switch (elem.matcher.kind) {
-            .any => 0.0,
-            .one => |k| switch (k) {
-                .keyword => weights.keyword,
-                .identifier => weights.identifier,
-                .string => weights.symbol,
-                .operator, .symbol, .delimiter, .number => weights.symbol,
-                else => 0.0,
-            },
-            .punctuation => weights.symbol,
-            .id => weights.symbol,
-            .comment_kind => 0.0,
-        };
-    }
-    return total;
-}
-
 // --- Competing Pattern Evaluation ---
 
 /// `CandidateEvent.pattern_index` of a resemblance candidate: it comes from
@@ -329,6 +309,8 @@ pub const BufferEnv = struct {
     tokens: []const Token,
     source: []const u8,
     weights: loader.EvidenceWeights,
+    /// Explicit confidence floor; null means derived.
+    min_confidence: ?f32 = null,
     lookback: LookbackBuffer,
     block_stack: BlockStack,
     allocator: std.mem.Allocator,
@@ -638,6 +620,8 @@ pub const ParseConfig = struct {
     vocab: ?*const token_vocab.Vocabulary,
     blocks: loader.BlockConfig,
     weights: loader.EvidenceWeights,
+    /// Explicit confidence floor from [weights] min_confidence; null means derived.
+    min_confidence: ?f32 = null,
     resemble: bool,
     collect_alternatives: bool,
 };
@@ -670,6 +654,7 @@ pub const ParseState = struct {
     vocab: ?*const token_vocab.Vocabulary,
     blocks: loader.BlockConfig,
     weights: loader.EvidenceWeights,
+    min_confidence: ?f32 = null,
     resemble: bool,
     collect_alternatives: bool,
     stats: *ScanStats,
@@ -707,6 +692,7 @@ pub const ParseState = struct {
             .tokens = self.tokens,
             .source = self.source,
             .weights = self.weights,
+            .min_confidence = self.min_confidence,
             .lookback = self.lookback,
             .block_stack = self.block_stack,
             .allocator = self.allocator,
@@ -1026,6 +1012,7 @@ pub fn parseImpl(
         .vocab = cfg.vocab,
         .blocks = cfg.blocks,
         .weights = cfg.weights,
+        .min_confidence = cfg.min_confidence,
         .resemble = cfg.resemble,
         .collect_alternatives = cfg.collect_alternatives,
         .stats = stats,
@@ -1276,6 +1263,7 @@ fn withLeadingComments(
 /// then buffers a candidate event if all checks pass. Used for the normal
 /// (non-optional-skip) code path.
 /// Returns true if the candidate was buffered, false if rejected.
+/// @quint_model tests/quint/floor.qnt
 pub fn bufferCandidate(
     comptime count: bool,
     env: BufferEnv,
@@ -1307,7 +1295,7 @@ pub fn bufferCandidate(
     }
 
     const confidence = candidateConfidence(pattern, view, env.weights);
-    if (confidence < 0.3) return false;
+    if (!scoring.meetsFloor(confidence, env.min_confidence, pattern)) return false;
 
     // Line number of the first token in the pattern
     const pattern_line = lineOfMatch(count, env.tokens, view.origin, env.stats);
@@ -1381,25 +1369,17 @@ fn candidateCaptures(allocator: std.mem.Allocator, pattern: ?loader.Pattern, vie
 
 /// Evidence confidence (weights ratio) times the pattern prior, clamped to [0, 1].
 fn candidateConfidence(pattern: ?loader.Pattern, view: MatchView, weights: loader.EvidenceWeights) f32 {
-    const max_score = if (pattern) |p| patternMaxScore(p.sequence, weights) else 1.0;
+    const max_score = if (pattern) |p| scoring.maxScore(p.sequence, weights) else 1.0;
     var matched_weights: f32 = 0.0;
     for (view.kinds, view.qualities) |kind, quality| {
         if (quality == .relaxed_match) {
             matched_weights += weights.relaxed_keyword;
         } else {
-            matched_weights += switch (kind) {
-                .keyword => weights.keyword,
-                .identifier => weights.identifier,
-                .delimiter, .symbol, .operator => weights.symbol,
-                .number => weights.symbol,
-                .string => weights.symbol,
-                else => 0.0,
-            };
+            matched_weights += scoring.elementWeight(.{ .one = kind }, weights);
         }
     }
-    const evidence_confidence = events_mod.computeConfidence(matched_weights, max_score, 0, events_mod.default_noise_penalty_per_token, events_mod.default_max_noise_penalty);
     const prior: f32 = if (pattern) |p| p.prior else 1.0;
-    return std.math.clamp(evidence_confidence * prior, 0.0, 1.0);
+    return scoring.confidence(matched_weights, max_score, prior);
 }
 
 /// Like bufferCandidate but also checks Minimum_Evidence rule (at least one
@@ -1419,45 +1399,11 @@ pub fn bufferCandidateWithMinEvidence(
     // Minimum_Evidence: at least one matched position must refer to a required
     // (non-optional) element of the pattern. A pattern with no required element
     // never satisfies the rule.
-    const has_required_match = if (pattern) |p| hasRequiredMatch(p, view.positions) else view.positions.len > 0;
+    const has_required_match = if (pattern) |p| scoring.requiredMatchCount(p.sequence, view.positions) > 0 else view.positions.len > 0;
 
     if (!has_required_match) return false;
 
     return bufferCandidate(count, env, candidates, event_info, view);
-}
-
-/// True when one of `positions` refers to a required (non-optional) element of `pattern`.
-fn hasRequiredMatch(pattern: loader.Pattern, positions: []const usize) bool {
-    return requiredMatchCount(pattern, positions) > 0;
-}
-
-/// Number of `positions` that refer to required (non-optional) elements of `pattern`.
-fn requiredMatchCount(pattern: loader.Pattern, positions: []const usize) usize {
-    var n: usize = 0;
-    for (positions) |pos| {
-        if (pos < pattern.sequence.len and !pattern.sequence[pos].is_optional) n += 1;
-    }
-    return n;
-}
-
-/// True when one of `positions` refers to a literal-word element: exact text over a
-/// non-punctuation kind (a keyword, an exact-text identifier or custom-kind word).
-/// A relaxed keyword match is the same element and counts.
-fn hasLiteralWordMatch(pattern: loader.Pattern, positions: []const usize) bool {
-    for (positions) |pos| {
-        if (pos >= pattern.sequence.len) continue;
-        if (loader.isLiteralWord(pattern.sequence[pos])) return true;
-    }
-    return false;
-}
-
-/// True when every required (non-optional) element of `pattern` has a matched position.
-fn allRequiredMatched(pattern: loader.Pattern, positions: []const usize) bool {
-    for (pattern.sequence, 0..) |el, i| {
-        if (el.is_optional) continue;
-        if (matchedIndexOf(positions, i) == null) return false;
-    }
-    return true;
 }
 
 /// Casts a count to u16, saturating at the maximum instead of trapping.
@@ -1503,15 +1449,15 @@ fn bufferPartialCandidates(
         if (hasEventFor(terminals, pattern_index)) continue;
         if (comptime count) env.stats.partial_visits += 1;
         const pattern = env.patterns[pattern_index];
-        if (!hasRequiredMatch(pattern, view.positions)) continue;
+        if (scoring.requiredMatchCount(pattern.sequence, view.positions) == 0) continue;
         const event_info = EventInfo{ .type_name = pattern.type_name, .pattern_index = pattern_index };
         // Only optional elements remain: the region-end candidate is a full event.
-        if (allRequiredMatched(pattern, view.positions)) {
+        if (scoring.allRequiredMatched(pattern.sequence, view.positions)) {
             _ = try bufferCandidate(count, env, candidates, event_info, view);
             continue;
         }
         // Noise policy: a proper prefix needs two matched required elements and a literal word.
-        if (requiredMatchCount(pattern, view.positions) < 2 or !hasLiteralWordMatch(pattern, view.positions)) continue;
+        if (!scoring.isAdmissible(pattern.sequence, view.positions)) continue;
         const buffered = try bufferCandidate(count, env, candidates, event_info, view);
         if (!buffered) continue;
         const cand = &candidates.items[candidates.items.len - 1];

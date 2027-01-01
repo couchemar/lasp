@@ -126,11 +126,12 @@ const rows = [_]Row{
     .{ .table = "comments", .key = "block_open", .order = 3, .snippet = "[comments]\nblock_open = 1\nblock_close = \"*/\"\n\n" ++ plain_pattern, .expected = error.InvalidCommentBlockType },
     .{ .table = "comments", .key = "block_close", .order = 4, .snippet = "[comments]\nblock_open = \"/*\"\nblock_close = 1\n\n" ++ plain_pattern, .expected = error.InvalidCommentBlockType },
 
-    // [weights]: keyword, identifier, symbol, relaxed_keyword.
+    // [weights]: keyword, identifier, symbol, relaxed_keyword, min_confidence.
     .{ .table = "weights", .key = "keyword", .order = 1, .snippet = "[weights]\nkeyword = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
     .{ .table = "weights", .key = "identifier", .order = 2, .snippet = "[weights]\nidentifier = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
     .{ .table = "weights", .key = "symbol", .order = 3, .snippet = "[weights]\nsymbol = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
     .{ .table = "weights", .key = "relaxed_keyword", .order = 4, .snippet = "[weights]\nrelaxed_keyword = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
+    .{ .table = "weights", .key = "min_confidence", .order = 5, .snippet = "[weights]\nmin_confidence = -1.0\n\n" ++ plain_pattern, .expected = error.InvalidWeightValue },
 
     // The 9 presence (`has`) checks: patterns.capture separator/suffix,
     // patterns.extent open/close/terminator/terminator_capture/at_column,
@@ -183,7 +184,7 @@ test "grammar keys: every Key literal and presence check" {
             return err;
         };
     }
-    try testing.expectEqual(@as(usize, 64), typed);
+    try testing.expectEqual(@as(usize, 65), typed);
     try testing.expectEqual(@as(usize, 9), presence);
 }
 
@@ -306,7 +307,7 @@ test "grammar keys: the Schema_Table key set equals the inventory for the covere
         }
     }
     try testing.expectEqual(covered, schema_rows);
-    try testing.expectEqual(@as(usize, 64), schema_rows);
+    try testing.expectEqual(@as(usize, 65), schema_rows);
 }
 
 test "grammar keys: LoadCtx.key equals the literal each row replaced" {

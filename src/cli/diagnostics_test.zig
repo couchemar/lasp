@@ -58,7 +58,7 @@ const msg_cases = [_]MsgCase{
     .{ .err = error.EmptyPatternSequence, .message = "pattern has empty sequence" },
     .{ .err = error.InvalidCaptureFormat, .message = "invalid capture format, expected $name:IDENTIFIER" },
     .{ .err = error.InvalidPositionValue, .message = "invalid position value, expected 'start'" },
-    .{ .err = error.InvalidWeightValue, .message = "invalid weight value, weights must be finite and non-negative" },
+    .{ .err = error.InvalidWeightValue, .message = "invalid weight value, weights must be finite and non-negative, and min_confidence must be between 0 and 1" },
     .{ .err = error.InvalidPriorValue, .message = "invalid prior value, prior must be greater than 0.0 and at most 2.0" },
     .{ .err = error.InvalidKindName, .message = "invalid kind name, expected IDENTIFIER, NUMBER, or STRING" },
     .{ .err = error.InvalidConstraintType, .message = "invalid constraint type" },

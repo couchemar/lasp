@@ -1,6 +1,7 @@
 const diagnostics = @import("diagnostics.zig");
 const grammar_compiler = @import("../grammar/compiler.zig");
 const grammar_loader = @import("../grammar/loader.zig");
+const scoring = @import("../grammar/scoring.zig");
 const specificity = @import("../evidence/specificity.zig");
 const std = @import("std");
 const fatalError = diagnostics.fatalError;
@@ -71,6 +72,8 @@ pub fn loadGrammarFile(io: std.Io, allocator: std.mem.Allocator, path: []const u
         const msg: []const u8 = grammarErrorDetail(err, &diag, &detail_buf);
         fatalError("{s}: {s}", .{ msg, path });
     };
+    // Post-load step (design C2, task 3.4): derive per-pattern floors once.
+    scoring.applyDerivedFloors(grammar.patterns, grammar.weights);
     return .{
         .name = name,
         .grammar = grammar,

@@ -21,6 +21,7 @@ fn runGrammar(alloc: std.mem.Allocator, grammar_source: []const u8, source: []co
         .vocab = &grammar.tokens,
         .blocks = grammar.blocks,
         .weights = grammar.weights,
+        .min_confidence = grammar.min_confidence,
         .resemble = resemble,
         .collect_alternatives = alternatives or resemble,
     }, alloc);
