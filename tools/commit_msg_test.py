@@ -121,6 +121,14 @@ def test_main_params():
     T("params body tokens", r["max_tokens"] > 80)
 
 
+def test_dump_prompt():
+    code, out, err, reqs = run_main(["--dump-prompt"], ["Add widget maker\n"])
+    T("dump exit", code == 0, err)
+    T("dump stdout only message", out == "Add widget maker\n", repr(out))
+    T("dump prompt on stderr", "----- user -----" in err and "+fn make() void {}" in err, err)
+    T("dump sizes on stderr", "diff=" in err and "history=2 messages" in err, err)
+    code, out, err, reqs = run_main([], ["Add widget maker\n"])
+    T("no dump by default", "----- user -----" not in err)
 def test_retry():
     code, out, err, reqs = run_main(["-m", "20"], ["x" * 30, "Add widget"])
     T("retry exit", code == 0, err)
@@ -254,6 +262,7 @@ def main():
     test_check()
     test_main_ok()
     test_main_params()
+    test_dump_prompt()
     test_retry()
     test_shorten()
     test_cut_after_retry()

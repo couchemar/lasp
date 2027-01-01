@@ -308,14 +308,25 @@ def make_parser():
                    help="token budget of the repo labels, about 4 bytes each (default 300)")
     p.add_argument("--diff-bytes", type=bounded(0, 10 ** 7, int), default=6000, metavar="BYTES",
                    help="bytes of the diff given to the model (default 6000)")
+    p.add_argument("--dump-prompt", action="store_true",
+                   help="print the size of each input and the exact prompt to stderr before the model runs")
     return p
 
 
+def dump_prompt(ctx, args):
+    """To stderr: the size of each input and the exact chat messages of the first request."""
+    sizes = ["%s=%d bytes" % (k, len(ctx[k].encode("utf-8"))) for k in ("labels", "map", "impact", "diff")]
+    eprint("commit_msg: inputs: history=%d messages, %s" % (len(ctx["history"]), ", ".join(sizes)))
+    for m in build_messages(ctx, args.max_len, args.body):
+        eprint("----- %s -----\n%s" % (m["role"], m["content"]))
+    eprint("----- end of prompt -----")
 def main(argv, generate=None, gather_fn=None, cwd=None):
     """generate(req, args) -> text and gather_fn(args, cwd) -> ctx are replaceable for tests."""
     args = make_parser().parse_args(argv)
     try:
         ctx = (gather_fn or gather)(args, cwd or os.getcwd())
+        if args.dump_prompt:
+            dump_prompt(ctx, args)
         msg = generate_with_retry(generate or run_mlx, ctx, args)
     except Failure as e:
         eprint("commit_msg: error: %s" % e)
