@@ -105,16 +105,65 @@ def load_test_regions(lasp, path, test_grammar):
     return regions
 
 
+def _prefix_max_ends(regions):
+    """Prefix maxima of the region ends, for fast containment queries."""
+    out = []
+    mx = None
+    for r in regions:
+        end = r[1]
+        if mx is None or end > mx:
+            mx = end
+        out.append(mx)
+    return out
+
+
+def make_enclosing_region(regions):
+    """Return enclosing(pos) for sorted regions [(start, end, ...)]: the
+    innermost region containing pos (start <= pos < end, latest start wins),
+    or None when pos is outside every region."""
+    starts = [r[0] for r in regions]
+    max_ends = _prefix_max_ends(regions)
+
+    def enclosing(pos):
+        i = bisect_right(starts, pos) - 1
+        if i < 0 or max_ends[i] <= pos:
+            return None
+        while regions[i][1] <= pos:
+            i -= 1
+        return regions[i]
+
+    return enclosing
+
+
+def make_containing_regions(regions):
+    """Return containing(start, end) for sorted regions [(start, end, ...)]:
+    the regions whose extent contains the span (r_start <= start < r_end and
+    end <= r_end), outermost first."""
+    starts = [r[0] for r in regions]
+    max_ends = _prefix_max_ends(regions)
+
+    def containing(start, end):
+        out = []
+        i = bisect_right(starts, start) - 1
+        while i >= 0 and max_ends[i] >= end:
+            r = regions[i]
+            if start < r[1] and end <= r[1]:
+                out.append(r)
+            i -= 1
+        out.reverse()
+        return out
+
+    return containing
+
+
 def make_in_test(regions, file_is_test):
     """Return a predicate: is a source position inside a test block/file?"""
-    starts = [r[0] for r in regions]
-    ends = [r[1] for r in regions]
+    enclosing = make_enclosing_region(regions)
 
     def in_test(pos):
         if file_is_test:
             return True
-        i = bisect_right(starts, pos) - 1
-        return i >= 0 and ends[i] > pos
+        return enclosing(pos) is not None
 
     return in_test
 

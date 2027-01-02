@@ -38,7 +38,6 @@ command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" 
 export ZIG_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB DEFINITION_TYPES TOP
 exec python3 - "$LASP" <<'PY'
 import hashlib, os, sys
-from bisect import bisect_left
 from collections import defaultdict
 sys.path.insert(0, "tools")
 import lasp_toolkit as tk
@@ -71,19 +70,16 @@ for f in files:
     for _, _, callee in calls:
         call_counts[callee] += 1
 
-    # Attribute each call to the function whose extent contains it. Functions
-    # are disjoint, so each call is visited once.
-    call_starts = [c[0] for c in calls]
     for fstart, fend, name, line in funcs:
         func_sites[name].append((f, line))
-        i = bisect_left(call_starts, fstart)
-        seen = set()
-        while i < len(calls) and calls[i][0] < fend:
-            cstart, cend, callee = calls[i]
-            if cend <= fend:
-                seen.add(callee)
-            i += 1
-        distinct_callees[name].update(seen)
+        distinct_callees.setdefault(name, set())
+
+    # Attribute each call to the function extents that contain it (a call in a
+    # nested function extent is attributed to every enclosing extent).
+    containing = tk.make_containing_regions(funcs)
+    for cstart, cend, callee in calls:
+        for fn in containing(cstart, cend):
+            distinct_callees[fn[2]].add(callee)
 
     # Duplicate bodies: normalized token sequence inside each function extent.
     tokens = [t for t in tk.run(lasp, ["parse", f, "--tokens", "--jsonl", "--token-text"]) if t.get("type") not in ("newline", "indent", "comment")]

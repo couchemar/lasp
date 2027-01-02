@@ -337,7 +337,6 @@ mechanism (the reusable-profile half); a per-language authoring guide remains op
 - **`parse-dir --names-only` with a real format**: the combination is now rejected (`NamesOnlyOnParseDir`). A per-file names listing needs a defined output format (for example `file:name` lines); not specced.
 
 ## Follow-ups from the public-API tool (unspecced)
-- **One shared call-attribution helper (partly done)**: `tools/lasp_toolkit.py` has `make_attributor` ("a call belongs to the nearest preceding function or top-level declaration start in the same file") and `make_in_test` (the test-block filter). `public_api.py`, `reachable.py` and `callers.sh` use both. `dep_graph.sh --functions`, `complexity_report.sh`, `near_dups.sh` and `hot_paths.sh` still keep their own attribution code.
 - **Container-qualified names** (`Box.get`) in the public-API listing need a cheap enclosing-container fact from the Zig grammar; today names are plain.
 
 ## Follow-ups from doc comments (unspecced)

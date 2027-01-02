@@ -51,18 +51,6 @@ def _clean_env(tmp):
     return env
 
 
-def run_tool(args, cwd, tmp):
-    return subprocess.run(
-        [sys.executable, os.path.join(HERE, "repomap.py")] + args,
-        cwd=cwd, capture_output=True, text=True, env=_clean_env(tmp),
-    )
-
-
-def run_git(args, cwd, env=None):
-    e = env or _clean_env(tempfile.mkdtemp())
-    return subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True, env=e)
-
-
 def mk_scan(path, source="", tokens=None, events=None, test_regions=None, edge_events=None, gset=None):
     scan = types.SimpleNamespace()
     scan.path = path

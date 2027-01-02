@@ -14,6 +14,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 
 import repomap as rm  # noqa: E402
+from repomap_test_support import _cache_dir, run_tool, scratch_git, tool_env  # noqa: E402
 
 passed = 0
 failed = 0
@@ -21,21 +22,8 @@ failed = 0
 # The real git, resolved once from the PATH this process started with, before any test puts a wrapper first.
 _REAL_GIT = os.path.realpath(shutil.which("git") or "git")
 
-_CACHE_DIR = None
 _AGNOSTIC_BANNED = ["src/", "tests/", "tools/", "examples/", ".gates", ".zig", "zig", "erlang", "gherkin", "alloy", "quint"]
 _AGNOSTIC_EXPECTED = {"repomap.py", "repomap_embed.py", "repomap_cache.py", "repomap_provenance.py", "repomap_rules.py", "repomap_impact.py"}
-
-
-def _cache_dir():
-    global _CACHE_DIR
-    if _CACHE_DIR is None:
-        _CACHE_DIR = tempfile.mkdtemp(prefix="repomap-test-cache-")
-    return _CACHE_DIR
-
-
-def run_tool(args, cwd=None, extra_env=None):
-    return subprocess.run([sys.executable, os.path.join(HERE, "repomap.py")] + list(args),
-                          cwd=cwd, capture_output=True, text=True, env=_tool_env(extra_env))
 
 
 def run_tool_patched(patch, args, cwd=None, extra_env=None):
@@ -43,47 +31,12 @@ def run_tool_patched(patch, args, cwd=None, extra_env=None):
     code = ("import sys; sys.path.insert(0, %r); %s; import repomap; "
             "sys.exit(repomap.main(sys.argv[1:]))" % (HERE, patch))
     return subprocess.run([sys.executable, "-c", code] + list(args),
-                          cwd=cwd, capture_output=True, text=True, env=_tool_env(extra_env))
-
-
-def _tool_env(extra_env=None):
-    env = os.environ.copy()
-    env["REPOMAP_CACHE_DIR"] = _cache_dir()
-    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
-    env["GIT_CONFIG_SYSTEM"] = "/dev/null"
-    env["GIT_AUTHOR_NAME"] = "T"
-    env["GIT_AUTHOR_EMAIL"] = "t@t.com"
-    env["GIT_COMMITTER_NAME"] = "T"
-    env["GIT_COMMITTER_EMAIL"] = "t@t.com"
-    if extra_env:
-        for k, v in extra_env.items():
-            if v is None:
-                env.pop(k, None)
-            else:
-                env[k] = v
-    return env
-
-
-def scratch_git(args, cwd, extra_env=None):
-    env = os.environ.copy()
-    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
-    env["GIT_CONFIG_SYSTEM"] = "/dev/null"
-    env["GIT_AUTHOR_NAME"] = "T"
-    env["GIT_AUTHOR_EMAIL"] = "t@t.com"
-    env["GIT_COMMITTER_NAME"] = "T"
-    env["GIT_COMMITTER_EMAIL"] = "t@t.com"
-    if extra_env:
-        for k, v in extra_env.items():
-            if v is None:
-                env.pop(k, None)
-            else:
-                env[k] = v
-    return subprocess.run(["git"] + list(args), cwd=cwd, capture_output=True, text=True, env=env)
+                          cwd=cwd, capture_output=True, text=True, env=tool_env(extra_env))
 
 
 def agnostic_modules(tools_dir):
     return sorted(os.path.basename(p) for p in glob.glob(os.path.join(tools_dir, "repomap*.py"))
-                  if not os.path.basename(p).endswith("_test.py"))
+                  if not os.path.basename(p).endswith(("_test.py", "_test_support.py")))
 
 
 def agnostic_hits(path, lasp, grammar_path):

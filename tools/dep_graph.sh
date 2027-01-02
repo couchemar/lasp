@@ -131,25 +131,24 @@ else:
             elif t == "call" and e.get("callee"):
                 calls.append((e["callee"], f, e["start"]))
 
-    by_file = {}
-    for fn in funcs:
-        by_file.setdefault(fn[1], []).append(fn)
+    defs_by_file = {}
+    for name, f, start in funcs:
+        defs_by_file.setdefault(f, []).append((start, name))
+    # Nearest preceding definition start wins: definitions are sequential in a
+    # file, and a grammar extent can end early (a return-type struct brace), so
+    # body_end is not a safe region end.
+    attributors = {f: tk.make_attributor(sorted(defs, key=lambda d: d[0]))
+                   for f, defs in defs_by_file.items()}
 
-    defined = {fn[0] for fn in funcs}
+    defined = {name for name, _, _ in funcs}
     edge_counts = {}
     for callee, f, start in calls:
         if callee not in defined:
             continue
-        # Nearest preceding definition start wins: definitions are sequential
-        # in a file, and a grammar extent can end early (a return-type
-        # struct brace), so body_end is not a safe region end.
-        best = None
-        for fn in by_file.get(f, []):
-            if not (fn[2] > start):
-                if best is None or fn[2] > best[2]:
-                    best = fn
-        if best is not None:
-            edge_counts[(best[0], callee)] = edge_counts.get((best[0], callee), 0) + 1
+        attribute = attributors.get(f)
+        caller = attribute(start) if attribute is not None else None
+        if caller is not None:
+            edge_counts[(caller, callee)] = edge_counts.get((caller, callee), 0) + 1
 
     neighbors = {}
     for (a, b) in edge_counts:

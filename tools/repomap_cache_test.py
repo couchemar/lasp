@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Tests for tools/repomap_cache.py."""
-import glob
 import io
-import json
 import os
 import subprocess
 import sys
@@ -17,34 +15,6 @@ import repomap_cache as rc  # noqa: E402
 
 passed = 0
 failed = 0
-
-_CACHE_DIR = None
-
-
-def _cache_dir():
-    global _CACHE_DIR
-    if _CACHE_DIR is None:
-        _CACHE_DIR = tempfile.mkdtemp(prefix="repomap-cache-test-")
-    return _CACHE_DIR
-
-
-def run_tool(args, cwd=None, extra_env=None):
-    env = os.environ.copy()
-    env["REPOMAP_CACHE_DIR"] = _cache_dir()
-    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
-    env["GIT_CONFIG_SYSTEM"] = "/dev/null"
-    env["GIT_AUTHOR_NAME"] = "T"
-    env["GIT_AUTHOR_EMAIL"] = "t@t.com"
-    env["GIT_COMMITTER_NAME"] = "T"
-    env["GIT_COMMITTER_EMAIL"] = "t@t.com"
-    if extra_env:
-        for k, v in extra_env.items():
-            if v is None:
-                env.pop(k, None)
-            else:
-                env[k] = v
-    return subprocess.run([sys.executable, os.path.join(HERE, "repomap.py")] + list(args),
-                          cwd=cwd, capture_output=True, text=True, env=env)
 
 
 def T(name, ok, detail=""):

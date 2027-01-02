@@ -55,7 +55,6 @@ export LASP ZIG_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB DEFINITION_TYPES \
        THRESHOLD MIN_TOKENS TOP INCLUDE_TESTS TEST_FILE_SUFFIXES TEST_FILE_NAMES
 exec python3 - <<'PY'
 import difflib, os, sys
-from bisect import bisect_right
 sys.path.insert(0, "tools")
 import lasp_toolkit as tk
 
@@ -97,18 +96,14 @@ for f in files:
         if "body_end" in e:
             regions.append((e["start"], e["body_end"], test_name(e)))
     regions.sort()
-    starts = [r[0] for r in regions]
-    ends = [r[1] for r in regions]
-
-    def enclosing_test(pos):
-        i = bisect_right(starts, pos) - 1
-        return regions[i][2] if i >= 0 and pos < ends[i] else None
+    enclosing_test = tk.make_enclosing_region(regions)
 
     extents = []
     for e in tk.run(lasp, ["parse", f, "-g", zig_grammar, "--jsonl"]):
         if e.get("type") not in def_types or "name" not in e or "body_end" not in e:
             continue
-        enclosing = enclosing_test(e["start"])
+        region = enclosing_test(e["start"])
+        enclosing = region[2] if region is not None else None
         if not include_tests and enclosing is not None:
             continue
         extents.append((e["start"], e["body_end"], e["name"], e["line"], enclosing))

@@ -104,5 +104,5 @@ Each fact is computed or written in exactly one place; new cases reuse it.
 - Attempt end: `endAttempt` computes the resume index and restores the side state of a failed or finished attempt.
 - Token record output: `TokenStream` (`src/output/json.zig`) carries tokens, resolved names and the optional text source for every framing.
 - Flag preconditions: `ForbidSpec` / `RequireSpec` rows in `command_specs`, checked after the scan (precedence in `architecture-cli.md`).
-- Report tools: `tools/lasp_toolkit.py` attributes calls and test regions in one place (`make_attributor`, `make_in_test`); four report scripts still keep their own attribution code (`backlog.md`).
+- Report tools: `tools/lasp_toolkit.py` holds the one place for call, extent and test-region attribution (`make_attributor`, `make_enclosing_region`, `make_containing_regions`, `make_in_test`); the repomap test files share `tools/repomap_test_support.py`.
 - Executable CLI contract: `.feature` scenarios in `tests/features/` pin argv, stdin, exit code, stdout and stderr; vocabulary in `AGENT_USAGE.md`.

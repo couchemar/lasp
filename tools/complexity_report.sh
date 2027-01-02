@@ -28,7 +28,6 @@ command -v python3 >/dev/null 2>&1 || { echo "error: python3 not found on PATH" 
 export ZIG_EXTENT_GRAMMAR BRANCH_GRAMMAR TEST_BLOCK_GRAMMAR SCAN_GLOB TOP
 exec python3 - "$LASP" <<'PY'
 import os, sys
-from bisect import bisect_right
 sys.path.insert(0, "tools")
 import lasp_toolkit as tk
 
@@ -54,31 +53,24 @@ for f in files:
     if not funcs and tk.is_test_file(f):
         continue
     funcs.sort()
-    starts = [fn[0] for fn in funcs]
+    enclosing = tk.make_enclosing_region(funcs)
 
-    counts = [0] * len(funcs)
+    counts = {}
     for e in tk.run(lasp, ["parse", f, "-g", branch_grammar, "--jsonl"]):
         if e.get("type") != "branch":
             continue
         pos = e.get("start")
         if pos is None or in_test(pos):
             continue
-        # innermost extent wins: largest start that still contains pos
-        i = bisect_right(starts, pos) - 1
-        found = None
-        while i >= 0:
-            s, end, name, line = funcs[i]
-            if s <= pos < end:
-                found = i
-                break
-            i -= 1
+        found = enclosing(pos)
         if found is None:
             outside += 1
         else:
-            counts[found] += 1
+            counts[found] = counts.get(found, 0) + 1
 
-    for idx, (s, end, name, line) in enumerate(funcs):
-        rows.append((1 + counts[idx], name, f, line))
+    for fn in funcs:
+        s, end, name, line = fn
+        rows.append((1 + counts.get(fn, 0), name, f, line))
 
 rows.sort(key=lambda r: (-r[0], r[2], r[3], r[1]))
 n = len(rows)

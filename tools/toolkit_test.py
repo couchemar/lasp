@@ -51,6 +51,44 @@ def main():
     in_test_file = tk.make_in_test([], True)
     T("in_test: whole file is test", in_test_file(999) is True)
 
+    # --- make_enclosing_region / load_test_regions shape ---
+    named_regions = [(10, 50, "first"), (100, 200, "second")]
+    enclosing = tk.make_enclosing_region(named_regions)
+    T("enclosing_region: before first", enclosing(0) is None)
+    T("enclosing_region: at start", enclosing(10) == named_regions[0], repr(enclosing(10)))
+    T("enclosing_region: inside", enclosing(25) == named_regions[0], repr(enclosing(25)))
+    T("enclosing_region: at end (exclusive)", enclosing(50) is None)
+    T("enclosing_region: between regions", enclosing(75) is None)
+    T("enclosing_region: inside second", enclosing(150) == named_regions[1], repr(enclosing(150)))
+    T("enclosing_region: after all", enclosing(250) is None)
+    T("enclosing_region: empty", tk.make_enclosing_region([])(10) is None)
+    enclosing2 = tk.make_enclosing_region(regions)
+    T("enclosing_region: two-tuples", enclosing2(25) == (10, 50), repr(enclosing2(25)))
+    T("enclosing_region: two-tuples gap", enclosing2(75) is None)
+    nested = [(0, 100, "outer"), (10, 20, "inner"), (30, 60, "sibling")]
+    en_nested = tk.make_enclosing_region(nested)
+    T("enclosing_region: nested before inner", en_nested(5) == nested[0], repr(en_nested(5)))
+    T("enclosing_region: nested innermost", en_nested(15) == nested[1], repr(en_nested(15)))
+    T("enclosing_region: nested after inner returns outer", en_nested(25) == nested[0], repr(en_nested(25)))
+    T("enclosing_region: nested sibling", en_nested(35) == nested[2], repr(en_nested(35)))
+    T("enclosing_region: nested outer after sibling", en_nested(70) == nested[0], repr(en_nested(70)))
+    T("enclosing_region: nested at outer end", en_nested(100) is None)
+
+    # --- make_containing_regions ---
+    containing = tk.make_containing_regions(nested)
+    T("containing: nested span has outer and inner",
+      containing(12, 15) == [nested[0], nested[1]], repr(containing(12, 15)))
+    T("containing: exact extent bounds",
+      containing(10, 20) == [nested[0], nested[1]], repr(containing(10, 20)))
+    T("containing: sibling span has outer and sibling",
+      containing(32, 35) == [nested[0], nested[2]], repr(containing(32, 35)))
+    T("containing: outer-only span", containing(5, 6) == [nested[0]], repr(containing(5, 6)))
+    T("containing: span after inner but inside outer", containing(20, 21) == [nested[0]], repr(containing(20, 21)))
+    T("containing: gap between regions", containing(120, 130) == [], repr(containing(120, 130)))
+    T("containing: span starting outside", containing(95, 105) == [], repr(containing(95, 105)))
+    T("containing: span ending past region", containing(15, 25) == [nested[0]], repr(containing(15, 25)))
+    T("containing: empty regions", tk.make_containing_regions([])(0, 1) == [])
+
     # --- token_shape ---
     src = b'fn foo(x: i32) { return "hi"; }'
     # fabricate tokens covering: fn foo ( x : i32 ) { return "hi" ; }

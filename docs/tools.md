@@ -37,7 +37,7 @@ Per-tool detail for the report and check scripts in `tools/`. [AGENTS.md](../AGE
 
 ## Report conventions
 
-The report scripts are name-based. Every LASP report tool that excludes test code uses the shared list in `tools/test_files.inc` (`*_test.zig`, `*_test_helpers.zig`, `test_support.zig`, `feature.zig`) and the test-block grammar (`tools/grammars/zig_test_blocks.toml`). Reports that do not exclude test code may surface test helpers as production code; read such entries as test code.
+The report scripts are name-based. Every LASP report tool that excludes test code uses the shared list in `tools/test_files.inc` (`*_test.zig`, `*_test_helpers.zig`, `test_support.zig`, `feature.zig`) and the test-block grammar (`tools/grammars/zig_test_blocks.toml`). Reports that do not exclude test code may surface test helpers as production code; read such entries as test code. Attribution lives in one place, `tools/lasp_toolkit.py`: `make_attributor` (nearest preceding definition or top-level start), `make_enclosing_region` (innermost extent containing a point; also behind `make_in_test`) and `make_containing_regions` (every extent containing a span). Report scripts import these instead of keeping local `bisect` scans.
 
 ## Dead-code report
 
@@ -69,7 +69,7 @@ Per grammar in `examples/grammars`, counts primary events per `[[patterns]]` ent
 ```bash
 ./tools/hot_paths.sh zig-out/bin/lasp   # default binary: .bin/lasp
 ```
-Section 1 `Hot functions` ranks callees by production call sites, section 2 `Widest functions` ranks production functions by distinct callees, section 3 `Duplicate bodies` groups production functions whose normalized token sequences are identical (identifiers, keywords, strings and numbers collapsed) as factoring candidates. It uses `tools/grammars/zig_extent.toml` for function extents, the test-block grammar, and the shared test-file list (`tools/test_files.inc`) to exclude tests. Name-based, so same-name collisions and method-style calls count per name; clone detection finds token-shape clones, not near-misses. Exit 0 on a report, 2 on a usage or tool failure.
+Section 1 `Hot functions` ranks callees by production call sites, section 2 `Widest functions` ranks production functions by distinct callees, section 3 `Duplicate bodies` groups production functions whose normalized token sequences are identical (identifiers, keywords, strings and numbers collapsed) as factoring candidates. It uses `tools/grammars/zig_extent.toml` for function extents, the test-block grammar, and the shared test-file list (`tools/test_files.inc`) to exclude tests. Each call is attributed to every function extent that contains it (nested extents included). Name-based, so same-name collisions and method-style calls count per name; clone detection finds token-shape clones, not near-misses. Exit 0 on a report, 2 on a usage or tool failure.
 
 ## Near-duplicate report
 
