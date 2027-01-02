@@ -35,8 +35,6 @@ digraph lasp_deps {
     "grammarNote" [label="grammarNote"];
     "grammarTokens" [label="grammarTokens"];
     "hasAcceptedFlag" [label="hasAcceptedFlag"];
-    "hasAnyFlag" [label="hasAnyFlag"];
-    "hasJsonl" [label="hasJsonl"];
     "hasVersionFlag" [label="hasVersionFlag"];
     "helpScan" [label="helpScan"];
     "helpText" [label="helpText"];
@@ -72,6 +70,7 @@ digraph lasp_deps {
     "regenerate" [label="regenerate"];
     "rejectFlagsWithoutGrammar" [label="rejectFlagsWithoutGrammar"];
     "rejectNamesOnlyMulti" [label="rejectNamesOnlyMulti"];
+    "rejectNonOutputFlags" [label="rejectNonOutputFlags"];
     "render" [label="render"];
     "renderLine" [label="renderLine"];
     "reportError" [label="reportError"];
@@ -120,6 +119,7 @@ digraph lasp_deps {
     label="grammar";
     style="rounded";
     color="#cccccc";
+    "allRequiredMatched" [label="allRequiredMatched"];
     "applyCaptureTables" [label="applyCaptureTables"];
     "arrayValue" [label="arrayValue"];
     "at" [label="at"];
@@ -170,6 +170,7 @@ digraph lasp_deps {
     "hasRow" [label="hasRow"];
     "implicitKeywordKind" [label="implicitKeywordKind"];
     "indexPath" [label="indexPath"];
+    "isAdmissible" [label="isAdmissible"];
     "isIdentifierShaped" [label="isIdentifierShaped"];
     "isListed" [label="isListed"];
     "isOneOf" [label="isOneOf"];
@@ -188,6 +189,7 @@ digraph lasp_deps {
     "lower" [label="lower"];
     "match" [label="match"];
     "matchesKindText" [label="matchesKindText"];
+    "meetsFloor" [label="meetsFloor"];
     "mergeCollection" [label="mergeCollection"];
     "mergeRanges" [label="mergeRanges"];
     "next" [label="next"];
@@ -238,6 +240,7 @@ digraph lasp_deps {
     "reqTableArray" [label="reqTableArray"];
     "requireAscii" [label="requireAscii"];
     "requireAsciiValue" [label="requireAsciiValue"];
+    "requiredMatchCount" [label="requiredMatchCount"];
     "resolve" [label="resolve"];
     "resolveClassName" [label="resolveClassName"];
     "resolveKind" [label="resolveKind"];
@@ -313,7 +316,6 @@ digraph lasp_deps {
     label="parser";
     style="rounded";
     color="#cccccc";
-    "allRequiredMatched" [label="allRequiredMatched"];
     "applySkip" [label="applySkip"];
     "applyStep" [label="applyStep"];
     "bufferCandidate" [label="bufferCandidate"];
@@ -338,8 +340,6 @@ digraph lasp_deps {
     "findPattern" [label="findPattern"];
     "finish" [label="finish"];
     "hasEventFor" [label="hasEventFor"];
-    "hasLiteralWordMatch" [label="hasLiteralWordMatch"];
-    "hasRequiredMatch" [label="hasRequiredMatch"];
     "lineOfMatch" [label="lineOfMatch"];
     "lineText" [label="lineText"];
     "makeEnv" [label="makeEnv"];
@@ -351,7 +351,6 @@ digraph lasp_deps {
     "pushWithUndo" [label="pushWithUndo"];
     "qualifies" [label="qualifies"];
     "regionHasFull" [label="regionHasFull"];
-    "requiredMatchCount" [label="requiredMatchCount"];
     "saturateU16" [label="saturateU16"];
     "settleTrail" [label="settleTrail"];
     "shouldSkip" [label="shouldSkip"];
@@ -462,16 +461,16 @@ digraph lasp_deps {
   "bufferCandidate" -> "candidatePattern";
   "bufferCandidate" -> "evaluateConstraints";
   "bufferCandidate" -> "lineOfMatch";
+  "bufferCandidate" -> "meetsFloor";
   "bufferCandidate" -> "top";
   "bufferCandidate" -> "withLeadingComments";
   "bufferCandidateWithMinEvidence" -> "bufferCandidate";
   "bufferCandidateWithMinEvidence" -> "findPattern";
-  "bufferCandidateWithMinEvidence" -> "hasRequiredMatch";
+  "bufferCandidateWithMinEvidence" -> "requiredMatchCount";
   "bufferPartialCandidates" -> "allRequiredMatched";
   "bufferPartialCandidates" -> "bufferCandidate";
   "bufferPartialCandidates" -> "hasEventFor";
-  "bufferPartialCandidates" -> "hasLiteralWordMatch";
-  "bufferPartialCandidates" -> "hasRequiredMatch";
+  "bufferPartialCandidates" -> "isAdmissible";
   "bufferPartialCandidates" -> "passingPatternsAt";
   "bufferPartialCandidates" -> "regionHasFull";
   "bufferPartialCandidates" -> "requiredMatchCount";
@@ -643,10 +642,9 @@ digraph lasp_deps {
   "has" -> "get";
   "hasAcceptedFlag" -> "eql";
   "hasName" -> "eql";
-  "hasRequiredMatch" -> "requiredMatchCount";
-  "hasRow" -> "defaultScalar";
   "hasRow" -> "get";
   "hasRow" -> "has";
+  "hasRow" -> "key";
   "hasVersionFlag" -> "matchesAny";
   "ignoredWithoutGrammar" -> "eql";
   "ignoredWithoutGrammar" -> "flagUsed";
@@ -655,6 +653,7 @@ digraph lasp_deps {
   "init" -> "count";
   "init" -> "init";
   "init" -> "prefixSums";
+  "isAdmissible" -> "requiredMatchCount";
   "isCommandToken" -> "findSpec";
   "isCommandToken" -> "matchesAny";
   "isIdentifierShaped" -> "tokenize";
@@ -802,12 +801,11 @@ digraph lasp_deps {
   "parse" -> "parseTypeSelector";
   "parseArgsAlloc" -> "applyLineRender";
   "parseArgsAlloc" -> "findSpec";
-  "parseArgsAlloc" -> "hasAnyFlag";
-  "parseArgsAlloc" -> "hasJsonl";
   "parseArgsAlloc" -> "hasVersionFlag";
   "parseArgsAlloc" -> "helpScan";
   "parseArgsAlloc" -> "isCommandToken";
   "parseArgsAlloc" -> "parseSubcommand";
+  "parseArgsAlloc" -> "rejectNonOutputFlags";
   "parseArgsAlloc" -> "scanFlags";
   "parseArgsAlloc" -> "setSlot";
   "parseArgsAlloc" -> "slotEnabled";
@@ -1003,6 +1001,9 @@ digraph lasp_deps {
   "parseTypeSelector" -> "dupe";
   "parseTypeSelector" -> "eql";
   "parseWeightsSection" -> "enter";
+  "parseWeightsSection" -> "eql";
+  "parseWeightsSection" -> "key";
+  "parseWeightsSection" -> "optNumber";
   "parseWeightsSection" -> "optTable";
   "parseWeightsSection" -> "read";
   "parseWeightsSection" -> "rowKey";
@@ -1188,7 +1189,6 @@ digraph lasp_deps {
   "runRawTokens" -> "tokenize";
   "runRawTokens" -> "write";
   "scan" -> "eql";
-  "scanFlags" -> "hasJsonl";
   "scanFlags" -> "matchesAny";
   "scanFlags" -> "setSlot";
   "score" -> "coverage";
