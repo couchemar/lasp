@@ -179,3 +179,5 @@ export code in `tools/alloy_instances.sh` and any Alloy or JVM option. The full
 tier (`tools/gates.sh --full` or `--models`). The script runs the pinned
 commands in parallel (`--jobs N`, default 4) and prints in the order of its
 pinned list, so the output does not depend on the job count.
+
+A law that fails is a finding, not a reason to weaken the law. Example: the floor model showed that walking required positions only leaves a pattern whose only literal word is optional with no admissible prefix, so the cap floor would drop an admissible partial at low prior. The law stayed and the derivation was corrected to consider reachable prefixes that include optional literals. A grammar whose weights are all zero gets floor 0, since every confidence is 0 and any other value would drop an admissible prefix.

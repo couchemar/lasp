@@ -180,7 +180,7 @@ A layer reads only layers to its left. Grammar identity (`name`, `extensions`, `
 | I21 | pattern | Element-to-token compatibility is one relation (kind, text, class to full, relaxed or none), applied uniformly, with its tie rule stated. A model (`tests/alloy/automaton.als`) if the tie rule changes. | one relation table | Violated (C13) |
 | I22 | pattern | Field names are unique per pattern across captures, count, extent, leading-comment fields and the reserved event keys. | existing duplicate and reserved-name scenarios | Holds |
 | I23 | pattern | A pattern holds no structural machinery: no pair text of its own, no pairing, no index. | schema review | Violated (C2) |
-| I24 | derived | A derived value is a function of the tokens, the lexical definitions, a pairing result and the match. It adds fields and never changes the match set, confidence or selection. | differential test with and without the tables | Holds (run A11) |
+| I24 | derived | A derived value is a function of the tokens, the lexical definitions, a pairing result and the match. It adds fields and never changes the match set, confidence or selection. This holds for the pair-health facts (`unclosed` today; `recovered`, `unopened` and `gap` planned): there is no confidence penalty and no numeric pair probability, because matching does not depend on pairing (`tests/alloy/engine_cursor.als` models matching without pairs) and a file-wide balance score is wrong for mixed-language files. One `unclosed` field marks every derived region, counts and extents alike. | differential test with and without the tables | Holds (run A11) |
 | I25 | derived | Count and extent over the same pair and nest set read one pairing result. The separator belongs to the count, not to the identity of the pairing. | `ScanStats` counter: one build for a count and an extent on `( )`; model `tests/alloy/pairing.als` | Violated (C6) |
 | I26 | derived | One start rule for count and extent: if the match's last token is the owner's open, that instance; else the first owner open at or after the match end. | existing scenarios | Holds |
 | I27 | derived | Block scope is the innermost open instance of the designated pair enclosing the end of the match, including the match's own last token. Every pair the grammar can declare as scope gives a scope. | scenarios on a single pair, a same-text pair and a multi-opener pair; model `tests/alloy/pairing.als` | Violated for same-text pairs and for closers shared by several openers (C1, C19) |
@@ -430,6 +430,7 @@ Which concepts each shipped grammar uses (counts of tables; `E-bal` balanced ext
 | Schema defaults (already implemented in the engine) | names, identity | Rows of `src/grammar/grammar_schema.zig` carry typed defaults and merge rules (`docs/architecture-engine.md`). I4 and I34 are what is left: merge declared but unread, and rows bypassed for `[brackets]` (C9, C10). | The merge families and the key list that unknown-key rejection waits for |
 
 ## 11. What Phase B must decide
+Answered in section 12; the list is kept as the checklist the answers cover.
 
 1. The notation for each explicit form and the shorthand table that normalizes to it.
 2. How a pair is written and referenced, including inline text, same-text delimiters and several openers.
@@ -441,6 +442,21 @@ Which concepts each shipped grammar uses (counts of tables; `E-bal` balanced ext
 8. How indentation-based structure is stated.
 9. The diagnostics for the load-time pair-text check, unknown keys and shorthand ambiguity.
 10. The rewrite of Python, Erlang, Zig and the embedded grammars in compact and explicit forms, with the corpus table in section 9.5 as the regression list.
+
+## 12. Decided notation (planned; the binary does not accept it yet)
+The notation chosen for the questions of section 11. It lands one implementation step at a time (order: `docs/backlog.md`, "Follow-ups from the grammar syntax redesign"). `docs/grammar-dsl.md` describes only what the binary accepts, so each bullet moves there when its step ships.
+- **Sigils.** `$name:kind` captures and `@kind` (or `@kind=text`) kind references; `$$` and `@@` at the start of a string escape a literal that begins with a sigil. One byte decides the class of an element and every literal stays expressible.
+- **Pairs.** The section is `[pairs]`. A pair item is an explicit table or one of three shorthands (`[open, close]`, `[[openers], close]`, a bare string for an anchor). Count, extent and block reference a pair with a `pair` key; inline `open`/`close` text is interned to the registered pair when the texts match exactly. A block scope is `[blocks] pair = "name"`. Reasons: [ADR-0008](decisions/0008-pairs-are-one-registry.md).
+- **Class names.** A class name (`identifier`, `number`, `string`, `keyword`, `symbol`, `operator`, `delimiter`) always means the class wildcard; today's split by which names resolve to a same-named kind is removed.
+- **One literal compatibility relation.** A literal matches a token of the same text: at full quality for keyword, operator, symbol and delimiter tokens, relaxed for identifier tokens, never for string, number, comment or trivia tokens. This deletes the separate character sets for punctuation literals.
+- **Optional marker.** A trailing `?` on strings longer than one byte; a one-byte `?` literal stays a literal; a literal ending in `?` uses the explicit form.
+- **Tables.** Capture modifiers (`separator`, `suffix`) live in the element table and `[[patterns.capture]]` goes away. `extent` and `embed` are plain tables; table arrays use singular names; constraints become `reject` with `before`, or `field` and `in` (the old `depth` was a lookback, not nesting).
+- **Templates.** A derived rule used by many patterns is stated once as a named template and applied with `use`: explicit and opt-in, with no hidden defaults (a shared default block would need an opt-out syntax).
+- **One-token check.** It covers pair texts, count `separator` and extent `terminator` (a text that is not one token never matches), for declared and referenced pairs. Preset pairs are checked only when referenced. `nest = "all"` is a snapshot of the usable registered pairs at load, except the owner, so the model equals the explicit array.
+- **Indentation.** `dedent = true` on an extent ends it at the end of the last content token before the first line at a column no deeper than the match; trailing blank and comment lines are excluded, which is stable under reformatting. Synthesized indent and dedent tokens are not added.
+- **Small rulings.** `[keywords]` category names stay free labels. Removed old forms give the generic unknown-key error, not per-key "removed" messages. A grammar whose bare word was matched as a kind by accident is converted by intent, with the behavior change declared. Literal alternation inside one element is not added (pure sugar, can be added later).
+- **Names.** Names are UTF-8 ([ADR-0006](decisions/0006-text-is-utf8.md)): text up to the syntax characters, 1 to 32 bytes for kinds, pairs, templates and comment kinds and 64 for fields; `newline`, `indent` and `comment` are reserved kind names.
+- **Embedded and related languages.** Embedded languages are hints only (a label from a capture; the host never parses the interior). Related grammars are association equality only.
 
 ## Appendix A. Evidence runs
 

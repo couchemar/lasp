@@ -59,7 +59,7 @@ tools/       gate runner (gates.sh, gates.catalog), caps.inc (the one cap source
                      gen_usage_docs.zig (the generator behind `zig build docs` / `docs-check`);
                      per-tool reference: `tools.md`
 ```
-- Tests for a module live in sibling `<module>_test.zig` files; shared builders in `<module>_test_helpers.zig`. A `_test_helpers` module is never imported by the production module it serves. Modules that still hold inline tests are listed in `backlog.md`. Registration in `src/main.zig`'s test block is enforced by `src/test_registration_test.zig`.
+- Tests for a module live in sibling `<module>_test.zig` files; shared builders in `<module>_test_helpers.zig`. A `_test_helpers` module is never imported by the production module it serves. No production module holds a named `test "..."` block; `src/main.zig`'s unnamed `test {}` blocks only register the `_test.zig` files. Registration in `src/main.zig`'s test block is enforced by `src/test_registration_test.zig`.
 
 ## Spec guidance: model complex logic first
 Rule in `AGENTS.md` "Model complex logic first". When writing a spec:
