@@ -1,14 +1,14 @@
 const compiler = @import("grammar/compiler.zig");
-const loader = @import("grammar/loader.zig");
 const minish = @import("minish");
 const ref = @import("automaton_reference_test_helpers.zig");
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("grammar/grammar_model.zig");
 const tokenizer = @import("parser/tokenizer.zig");
 
 const gen = minish.gen;
-const Capture = loader.Capture;
-const Pattern = loader.Pattern;
+const Capture = grammar_model.Capture;
+const Pattern = grammar_model.Pattern;
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 
@@ -45,7 +45,7 @@ const token_pool = [_]TokSpec{
     .{ .kind = .symbol, .text = "}" },
 };
 
-const matcher_pool = [_]loader.ComposableMatcher{
+const matcher_pool = [_]grammar_model.ComposableMatcher{
     .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } },
     .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "if" } },
     .{ .kind = .{ .one = .identifier } },
@@ -77,7 +77,7 @@ fn buildSource(allocator: std.mem.Allocator, specs: []const TokSpec) !struct { s
 
 fn makePattern(allocator: std.mem.Allocator, seed: u8) !Pattern {
     const len: usize = @as(usize, (seed % 4)) + 1;
-    const seq = try allocator.alloc(loader.SequenceElement, len);
+    const seq = try allocator.alloc(grammar_model.SequenceElement, len);
     var caps: std.ArrayList(Capture) = .empty;
     for (seq, 0..) |*el, i| {
         const m = matcher_pool[(seed +% @as(u8, @intCast(i)) *% 3) % matcher_pool.len];

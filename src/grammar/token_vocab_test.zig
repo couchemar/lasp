@@ -72,7 +72,7 @@ test "loadPreset: UnknownPreset lists extends path" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     var diag: ta.Diagnostic = .{};
-    try testing.expectError(error.UnknownPreset, loader.loadPreset(loader.LoadCtx.init(&diag, arena.allocator()), "bogus"));
+    try testing.expectError(error.UnknownPreset, loader.loadPreset(load_ctx.LoadCtx.init(&diag, arena.allocator()), "bogus"));
     try testing.expectEqualStrings("bogus", diag.path());
 }
 

@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const BufferEnv = helpers.BufferEnv;
 const CandidateEvent = helpers.CandidateEvent;
@@ -15,7 +16,6 @@ const compiler = helpers.compiler;
 const countParse = helpers.countParse;
 const count_n = helpers.count_n;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const makeCandidate = helpers.makeCandidate;
 const minish = helpers.minish;
 const originAt = helpers.originAt;
@@ -43,7 +43,7 @@ test "parse: optional terminal preserves next match start" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "ab", .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } }, .is_optional = true },
@@ -69,7 +69,7 @@ test "minimum evidence rejects matched optional before unmatched required" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const patterns = &[_]loader.Pattern{.{ .type_name = "p", .sequence = &.{
+    const patterns = &[_]grammar_model.Pattern{.{ .type_name = "p", .sequence = &.{
         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } }, .is_optional = true },
         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "required" } } },
     }, .captures = &.{} }};
@@ -95,9 +95,9 @@ test "partial: EOF after a proper prefix emits one partial event with its counts
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [3]loader.SequenceElement = undefined;
+    var seq: [3]grammar_model.SequenceElement = undefined;
     setKwCaptureParenSeq(&seq, "fn", "name");
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "fn_decl",
         .sequence = &seq,
         .captures = &.{.{ .field_name = "name", .position = 1 }},
@@ -125,9 +125,9 @@ test "partial: non-continuable token ends the prefix; retried token starts a ful
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [3]loader.SequenceElement = undefined;
+    var seq: [3]grammar_model.SequenceElement = undefined;
     setKwCaptureParenSeq(&seq, "fn", "name");
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "fn_decl",
         .sequence = &seq,
         .captures = &.{.{ .field_name = "name", .position = 1 }},
@@ -159,10 +159,10 @@ test "partial: EOF with only optional elements matched emits nothing (Minimum_Ev
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [2]loader.SequenceElement = undefined;
+    var seq: [2]grammar_model.SequenceElement = undefined;
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } }, .is_optional = true };
     seq[1] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
-    const patterns = &[_]loader.Pattern{.{ .type_name = "p", .sequence = &seq, .captures = &.{} }};
+    const patterns = &[_]grammar_model.Pattern{.{ .type_name = "p", .sequence = &seq, .captures = &.{} }};
     const automaton = try compiler.compile(patterns, alloc);
     const source = "fn";
     const tokens = &[_]Token{
@@ -178,11 +178,11 @@ test "partial: full terminal wins and no partial is emitted" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq_a: [2]loader.SequenceElement = undefined;
-    var seq_b: [3]loader.SequenceElement = undefined;
+    var seq_a: [2]grammar_model.SequenceElement = undefined;
+    var seq_b: [3]grammar_model.SequenceElement = undefined;
     setKwCaptureSeq(&seq_a, "fn", "name");
     setKwCaptureParenSeq(&seq_b, "fn", "name");
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "fn_decl", .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
         .{ .type_name = "fn_call", .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
     };
@@ -210,9 +210,9 @@ test "partial: a candidate below the confidence floor is dropped" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [3]loader.SequenceElement = undefined;
+    var seq: [3]grammar_model.SequenceElement = undefined;
     setKwCaptureParenSeq(&seq, "fn", "name");
-    const patterns = &[_]loader.Pattern{.{ .type_name = "fn_decl", .sequence = &seq, .captures = &.{.{ .field_name = "name", .position = 1 }} }};
+    const patterns = &[_]grammar_model.Pattern{.{ .type_name = "fn_decl", .sequence = &seq, .captures = &.{.{ .field_name = "name", .position = 1 }} }};
     const source = "fn add";
     const tokens = &[_]Token{
         .{ .kind = .keyword, .start = 0, .end = 2, .line = 1, .col = 0 },
@@ -235,12 +235,12 @@ test "partial: optional skip keeps captures at their sequence positions" {
     const alloc = arena.allocator();
 
     // fn [pub]? $name "(" : the optional "pub" is absent, so the name sits at matched index 1.
-    var seq: [4]loader.SequenceElement = undefined;
+    var seq: [4]grammar_model.SequenceElement = undefined;
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "pub" } }, .is_optional = true };
     seq[2] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 2 } } };
     seq[3] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "fn_decl",
         .sequence = &seq,
         .captures = &.{.{ .field_name = "name", .position = 2 }},
@@ -607,7 +607,7 @@ test "parse: derived floor admits admissible long-pattern partial (G7 repro)" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var patterns = [_]loader.Pattern{.{
+    var patterns = [_]grammar_model.Pattern{.{
         .type_name = "seven",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "aa" } } },

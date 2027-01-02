@@ -5,7 +5,6 @@ pub const engine = @import("engine.zig");
 pub const engine_candidates = @import("engine_candidates.zig");
 pub const engine_containers = @import("engine_containers.zig");
 pub const events_mod = @import("events.zig");
-pub const loader = @import("../grammar/loader.zig");
 pub const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 pub const presetComments = @import("../grammar/preset_comments_test_helpers.zig").presetComments;
 pub const scan_index = @import("scan_index.zig");
@@ -15,7 +14,7 @@ pub const ta = @import("../grammar/toml_access.zig");
 pub const tokenizer = @import("tokenizer.zig");
 pub const tv = @import("../grammar/token_vocab.zig");
 
-pub fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: loader.CommentConfig) ![]tokenizer.Token {
+pub fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: types.CommentConfig) ![]tokenizer.Token {
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
     const aa = arena.allocator();
@@ -33,7 +32,6 @@ pub const CaptureValue = compiler.CaptureValue;
 pub const MatchQuality = compiler.MatchQuality;
 pub const StructuralEvent = events_mod.StructuralEvent;
 pub const CaptureEntry = events_mod.CaptureEntry;
-pub const TokenMatcher = loader.TokenMatcher;
 pub const parse = engine.parse;
 pub const referenceLine = engine_candidates.referenceLine;
 pub const referenceSearchFrom = engine_candidates.referenceSearchFrom;
@@ -67,8 +65,10 @@ pub const saturateU16 = engine_candidates.saturateU16;
 
 // --- Property Tests ---
 
+const grammar_model = @import("../grammar/grammar_model.zig");
 pub const minish = @import("minish");
 pub const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
+const types = @import("../grammar/types.zig");
 pub const gen = minish.gen;
 
 // --- Same-Type Pattern Union: shared test helpers ---
@@ -116,26 +116,26 @@ pub fn tokenItem(kind: TokenKind, text: []const u8) TestTokenItem {
 }
 
 /// Fills the shared keyword + captured-identifier prefix of a sequence.
-pub fn setKwCapture(seq: []loader.SequenceElement, kw: []const u8, field: []const u8) void {
+pub fn setKwCapture(seq: []grammar_model.SequenceElement, kw: []const u8, field: []const u8) void {
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = kw } } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = field, .position = 1 } } };
 }
 
-pub fn setKwCaptureSeq(seq: *[2]loader.SequenceElement, kw: []const u8, field: []const u8) void {
+pub fn setKwCaptureSeq(seq: *[2]grammar_model.SequenceElement, kw: []const u8, field: []const u8) void {
     setKwCapture(seq, kw, field);
 }
 
-pub fn setKwCaptureParenSeq(seq: *[3]loader.SequenceElement, kw: []const u8, field: []const u8) void {
+pub fn setKwCaptureParenSeq(seq: *[3]grammar_model.SequenceElement, kw: []const u8, field: []const u8) void {
     setKwCapture(seq, kw, field);
     seq[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
 }
 
-pub fn setKwCaptureOptParenSeq(seq: *[3]loader.SequenceElement, kw: []const u8, field: []const u8) void {
+pub fn setKwCaptureOptParenSeq(seq: *[3]grammar_model.SequenceElement, kw: []const u8, field: []const u8) void {
     setKwCapture(seq, kw, field);
     seq[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } }, .is_optional = true };
 }
 
-pub fn setSingleCaptureSeq(seq: *[1]loader.SequenceElement, field: []const u8) void {
+pub fn setSingleCaptureSeq(seq: *[1]grammar_model.SequenceElement, field: []const u8) void {
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = field, .position = 0 } } };
 }
 
@@ -145,7 +145,7 @@ pub fn distinctStrings(a: []const u8, b: []const u8) bool {
 
 // --- Multi-Token Captures (spec: multi-token-captures) ---
 
-pub fn capturePattern(seq: *[1]loader.SequenceElement, captures: *[1]loader.Capture, cap: loader.Capture) loader.Pattern {
+pub fn capturePattern(seq: *[1]grammar_model.SequenceElement, captures: *[1]grammar_model.Capture, cap: grammar_model.Capture) grammar_model.Pattern {
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = cap } };
     captures[0] = cap;
     return .{ .type_name = "span", .sequence = seq, .captures = captures };
@@ -167,7 +167,7 @@ pub fn scanEnv(tokens: []const Token, source: []const u8, stats: *ScanStats, all
 
 // --- Per-Pattern Priors (spec: per-pattern-priors) ---
 
-pub fn priorPattern(seq: *[2]loader.SequenceElement, prior: f32) loader.Pattern {
+pub fn priorPattern(seq: *[2]grammar_model.SequenceElement, prior: f32) grammar_model.Pattern {
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .identifier } } };
     return .{ .type_name = "decl", .sequence = seq, .captures = &.{}, .prior = prior };
@@ -225,7 +225,7 @@ pub fn flushForTest(
 
 // --- plain-toml-capture-tables count scan tests ---
 
-pub fn countSpec(field: []const u8, open: []const u8, close: []const u8, separator: []const u8) loader.CountSpec {
+pub fn countSpec(field: []const u8, open: []const u8, close: []const u8, separator: []const u8) grammar_model.CountSpec {
     return .{ .field = field, .open = open, .close = close, .separator = separator };
 }
 
@@ -239,18 +239,18 @@ pub fn tokensFromTexts(texts: []const []const u8) ![]Token {
     return tokens;
 }
 
-pub fn countTest(tokens: []const Token, source: []const u8, search_from: usize, spec: loader.CountSpec, expected: u32) !void {
+pub fn countTest(tokens: []const Token, source: []const u8, search_from: usize, spec: grammar_model.CountSpec, expected: u32) !void {
     const result = countRegionScan(tokens, source, search_from, spec);
     try testing.expectEqual(expected, result.count);
 }
 
 // --- region-extent scan tests ---
 
-pub fn extentSpecBalanced(field: []const u8, open: []const u8, close: []const u8) loader.ExtentSpec {
+pub fn extentSpecBalanced(field: []const u8, open: []const u8, close: []const u8) grammar_model.ExtentSpec {
     return .{ .field = field, .mode = .{ .balanced = .{ .open = open, .close = close } } };
 }
 
-pub fn extentSpecTerminator(field: []const u8, terminator: []const u8, at_column: ?u16) loader.ExtentSpec {
+pub fn extentSpecTerminator(field: []const u8, terminator: []const u8, at_column: ?u16) grammar_model.ExtentSpec {
     return .{ .field = field, .mode = .{ .terminator = .{ .terminator = terminator, .at_column = at_column } } };
 }
 // --- engine-linear-candidate-scan: characterization tests (Property 2) ---

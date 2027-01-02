@@ -7,7 +7,7 @@ lint	default	gate	^No issues!$	zig build lint -Dlint=true	600
 docs_check	default	gate	-	zig build docs-check	600
 dead_code	default	gate	-	./tools/dead_code.sh {lasp}	600
 import_cycles	default	gate	-	./tools/import_cycles.sh {lasp}	600
-union_reads	default	gate	-	bash ./tools/union_reads.sh {lasp} src/grammar/loader.zig	600
+union_reads	default	gate	-	bash ./tools/union_reads.sh {lasp} src/grammar/loader.zig src/grammar/pattern_parser.zig	600
 caps	default	gate	-	./tools/gates.sh --caps	600
 quint_traces	default	gate	-	./tools/quint_traces.sh --check	600
 alloy_arch	default	gate	-	./tools/alloy_arch_check.sh	600

@@ -5,8 +5,8 @@
 const cli = @import("args.zig");
 const diagnostics = @import("diagnostics.zig");
 const events = @import("../parser/events.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const grammar_set = @import("grammar_set.zig");
-const loader = @import("../grammar/loader.zig");
 const pipeline = @import("pipeline.zig");
 const regions_hints = @import("../regions/hints.zig");
 const regions_outcome = @import("../regions/outcome.zig");
@@ -17,11 +17,12 @@ const source_reader = @import("source.zig");
 const specificity = @import("../evidence/specificity.zig");
 const std = @import("std");
 const tokenizer = @import("../parser/tokenizer.zig");
+const toml_access = @import("../grammar/toml_access.zig");
 const types = @import("../grammar/types.zig");
 const weights_table_mod = @import("../evidence/weights_table.zig");
 const fatalError = diagnostics.fatalError;
 
-const Grammar = loader.Grammar;
+const Grammar = grammar_model.Grammar;
 const Token = tokenizer.Token;
 
 /// One Param value, validated against the per-Param table (decision D10).
@@ -85,7 +86,7 @@ fn readWeightsTable(io: std.Io, allocator: std.mem.Allocator, path: []const u8) 
     var reader = file.reader(io, &buffer);
     const bytes = reader.interface.allocRemaining(allocator, .unlimited) catch
         fatalError("failed to read weights file: {s}", .{path});
-    var diag: loader.Diagnostic = .{};
+    var diag: toml_access.Diagnostic = .{};
     return weights_table_mod.WeightsTable.load(allocator, bytes, &diag) catch |err| switch (err) {
         error.UnsupportedFormat => fatalError("unsupported weights table format in {s}", .{path}),
         error.WeightOutOfRange => fatalError("weights value out of range in {s}", .{path}),
@@ -94,7 +95,7 @@ fn readWeightsTable(io: std.Io, allocator: std.mem.Allocator, path: []const u8) 
         error.InvalidToml => fatalError("invalid TOML syntax in weights file: {s}", .{path}),
         else => {
             var buf: [256]u8 = undefined;
-            const gerr: loader.GrammarError = @errorCast(err);
+            const gerr: types.GrammarError = @errorCast(err);
             fatalError("invalid weights file {s}: {s}", .{ path, diagnostics.grammarErrorDetail(gerr, &diag, &buf) });
         },
     };
@@ -117,8 +118,8 @@ fn resolveWeights(io: std.Io, allocator: std.mem.Allocator, parsed: cli.ParsedAr
 /// The pattern-equivalence rule: the equivalence view of the one structural equality (labels
 /// and selection hints are not compared). Leading comment tables are ignored:
 /// an attached field never changes a pattern's region.
-pub fn samePattern(a: loader.Pattern, b: loader.Pattern) bool {
-    return types.deepEqlIn(.equivalence, loader.Pattern, a, b);
+pub fn samePattern(a: grammar_model.Pattern, b: grammar_model.Pattern) bool {
+    return types.deepEqlIn(.equivalence, grammar_model.Pattern, a, b);
 }
 
 fn isStringLike(grammar: Grammar, tok: Token) bool {
@@ -237,7 +238,7 @@ pub const StageOneResult = struct {
 
 /// Length of the extent's closing delimiter (the terminator's captured text for
 /// `terminator_capture`).
-fn closerLength(pattern: loader.Pattern, captures: []const events.CaptureEntry) usize {
+fn closerLength(pattern: grammar_model.Pattern, captures: []const events.CaptureEntry) usize {
     const ext = pattern.extent.?;
     return switch (ext.mode) {
         .balanced => |b| b.close.len,

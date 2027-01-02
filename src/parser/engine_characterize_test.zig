@@ -1,6 +1,8 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
+const types = @import("../grammar/types.zig");
 const BufferEnv = helpers.BufferEnv;
 const CandidateEvent = helpers.CandidateEvent;
 const CountRun = helpers.CountRun;
@@ -28,7 +30,6 @@ const expectCharInt = helpers.expectCharInt;
 const expectEventsEqual = helpers.expectEventsEqual;
 const expectStartsStrictlyIncreasing = helpers.expectStartsStrictlyIncreasing;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const minish = helpers.minish;
 const originAt = helpers.originAt;
 const parse = helpers.parse;
@@ -279,7 +280,7 @@ test "bufferCandidateWithMinEvidence: rejects no required element, otherwise for
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "only_optional",
             .sequence = &.{
@@ -369,7 +370,7 @@ test "property: characterize token-start invariant over generated sources" {
             const grammar = try parseGrammar(char_token_grammar, alloc);
             const default_tokens = try presetTokens(alloc, source, null, presetComments());
             try expectStartsStrictlyIncreasing(source, default_tokens);
-            const block = loader.CommentConfig{ .line_prefixes = &.{"//"}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
+            const block = types.CommentConfig{ .line_prefixes = &.{"//"}, .kinds = &.{}, .block_open = "/*", .block_close = "*/" };
             const vocab_tokens = try tv.tokenize(source, &grammar.tokens, null, block, alloc, null);
             try expectStartsStrictlyIncreasing(source, vocab_tokens);
         }

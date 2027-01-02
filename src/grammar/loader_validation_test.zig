@@ -3,9 +3,12 @@ const testing = std.testing;
 const loader = @import("loader.zig");
 const types = @import("types.zig");
 
-const Diagnostic = loader.Diagnostic;
-const GrammarError = loader.GrammarError;
+const Diagnostic = toml_access.Diagnostic;
+const GrammarError = grammar_types.GrammarError;
+const grammar_model = @import("grammar_model.zig");
+const grammar_types = @import("types.zig");
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
+const toml_access = @import("toml_access.zig");
 const parseGrammarDiag = loader.parseGrammarDiag;
 
 fn expectErr(name: []const u8, source: []const u8, expected: GrammarError, diag_path: []const u8) !void {
@@ -477,11 +480,11 @@ test "value pins: ExtentSpec/CountSpec full deepEql (literal expected)" {
             \\
         , arena.allocator());
         const actual = g.patterns[0].extent.?;
-        const expected: loader.ExtentSpec = .{
+        const expected: grammar_model.ExtentSpec = .{
             .field = "e",
             .mode = .{ .balanced = .{ .open = "(", .close = ")", .nest = &.{} } },
         };
-        try testing.expect(types.deepEql(loader.ExtentSpec, actual, expected));
+        try testing.expect(types.deepEql(grammar_model.ExtentSpec, actual, expected));
     }
 
     // Terminator extent.
@@ -499,11 +502,11 @@ test "value pins: ExtentSpec/CountSpec full deepEql (literal expected)" {
             \\
         , arena.allocator());
         const actual = g.patterns[0].extent.?;
-        const expected: loader.ExtentSpec = .{
+        const expected: grammar_model.ExtentSpec = .{
             .field = "e",
             .mode = .{ .terminator = .{ .terminator = ";", .capture = null, .at_column = null } },
         };
-        try testing.expect(types.deepEql(loader.ExtentSpec, actual, expected));
+        try testing.expect(types.deepEql(grammar_model.ExtentSpec, actual, expected));
     }
 
     // Captured terminator with at_column.
@@ -522,11 +525,11 @@ test "value pins: ExtentSpec/CountSpec full deepEql (literal expected)" {
             \\
         , arena.allocator());
         const actual = g.patterns[0].extent.?;
-        const expected: loader.ExtentSpec = .{
+        const expected: grammar_model.ExtentSpec = .{
             .field = "e",
             .mode = .{ .terminator = .{ .terminator = "", .capture = "t", .at_column = 0 } },
         };
-        try testing.expect(types.deepEql(loader.ExtentSpec, actual, expected));
+        try testing.expect(types.deepEql(grammar_model.ExtentSpec, actual, expected));
     }
 
     // Count with nest = "all" (own pair paren excluded; c_family preset gives square, brace).
@@ -551,14 +554,14 @@ test "value pins: ExtentSpec/CountSpec full deepEql (literal expected)" {
             .{ .name = "square", .open = "[", .close = "]" },
             .{ .name = "brace", .open = "{", .close = "}" },
         };
-        const expected: loader.CountSpec = .{
+        const expected: grammar_model.CountSpec = .{
             .field = "args",
             .open = "(",
             .close = ")",
             .separator = ",",
             .nest = expected_nest,
         };
-        try testing.expect(types.deepEql(loader.CountSpec, actual, expected));
+        try testing.expect(types.deepEql(grammar_model.CountSpec, actual, expected));
     }
 }
 

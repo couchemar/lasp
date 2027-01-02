@@ -6,7 +6,7 @@ const comment_run_index = @import("comment_run_index.zig");
 const compiler = @import("../grammar/compiler.zig");
 const containers = @import("engine_containers.zig");
 const events_mod = @import("events.zig");
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const resemblance = @import("resemblance.zig");
 const scan_index = @import("scan_index.zig");
 const scoring = @import("../grammar/scoring.zig");
@@ -118,10 +118,10 @@ pub const MatchView = struct {
 
 /// Per-run, read-only context of the buffering code, built once per loop body.
 pub const BufferEnv = struct {
-    patterns: []const loader.Pattern,
+    patterns: []const grammar_model.Pattern,
     tokens: []const Token,
     source: []const u8,
-    weights: loader.EvidenceWeights,
+    weights: grammar_model.EvidenceWeights,
     /// Explicit confidence floor; null means derived.
     min_confidence: ?f32 = null,
     lookback: LookbackBuffer,
@@ -285,7 +285,7 @@ pub fn selectBestCandidate(candidates: []const CandidateEvent) ?CandidateEvent {
 
 /// Scans all patterns' constraints and returns the maximum depth value.
 /// Used to size the LookbackBuffer dynamically based on grammar needs.
-pub fn computeMaxConstraintDepth(patterns: []const loader.Pattern) usize {
+pub fn computeMaxConstraintDepth(patterns: []const grammar_model.Pattern) usize {
     var max_depth: usize = 0;
     for (patterns) |p| {
         for (p.constraints) |c| {
@@ -420,7 +420,7 @@ pub fn appendResemblanceCandidates(
 }
 /// Evaluates all constraints on a pattern. Returns true if all pass, false if any rejects.
 pub fn evaluateConstraints(
-    pattern: loader.Pattern,
+    pattern: grammar_model.Pattern,
     pending_captures: []const CaptureEntry,
     match_start_prev_token: ?[]const u8,
     lookback: LookbackBuffer,
@@ -497,7 +497,7 @@ fn indexFor(comptime count: bool, env: BufferEnv, key: anytype) !if (@TypeOf(key
 fn buildIntFields(
     comptime count: bool,
     env: BufferEnv,
-    pattern: loader.Pattern,
+    pattern: grammar_model.Pattern,
     tail: MatchTail,
     captures: []const events_mod.CaptureEntry,
 ) !IntFieldsResult {
@@ -568,7 +568,7 @@ fn buildIntFields(
 fn withLeadingComments(
     comptime count: bool,
     env: BufferEnv,
-    pattern: loader.Pattern,
+    pattern: grammar_model.Pattern,
     origin: MatchOrigin,
     captures: []const CaptureEntry,
 ) ![]const CaptureEntry {
@@ -674,13 +674,13 @@ pub fn bufferCandidate(
     return true;
 }
 
-fn candidatePattern(env: BufferEnv, event_info: EventInfo) ?loader.Pattern {
+fn candidatePattern(env: BufferEnv, event_info: EventInfo) ?grammar_model.Pattern {
     if (event_info.pattern_index < env.patterns.len) return env.patterns[event_info.pattern_index];
     return findPattern(env.patterns, event_info.type_name);
 }
 
 /// Event captures from the pattern definition, mapped through the matched positions.
-fn candidateCaptures(allocator: std.mem.Allocator, pattern: ?loader.Pattern, view: MatchView) ![]CaptureEntry {
+fn candidateCaptures(allocator: std.mem.Allocator, pattern: ?grammar_model.Pattern, view: MatchView) ![]CaptureEntry {
     var out: std.ArrayList(CaptureEntry) = .empty;
     errdefer out.deinit(allocator);
     if (pattern) |p| {
@@ -703,7 +703,7 @@ fn candidateCaptures(allocator: std.mem.Allocator, pattern: ?loader.Pattern, vie
 }
 
 /// Evidence confidence (weights ratio) times the pattern prior, clamped to [0, 1].
-fn candidateConfidence(pattern: ?loader.Pattern, view: MatchView, weights: loader.EvidenceWeights) f32 {
+fn candidateConfidence(pattern: ?grammar_model.Pattern, view: MatchView, weights: grammar_model.EvidenceWeights) f32 {
     const max_score = if (pattern) |p| scoring.maxScore(p.sequence, weights) else 1.0;
     var matched_weights: f32 = 0.0;
     for (view.kinds, view.qualities) |kind, quality| {
@@ -803,7 +803,7 @@ pub fn bufferPartialCandidates(
     }
 }
 
-fn findPattern(patterns: []const loader.Pattern, type_name: []const u8) ?loader.Pattern {
+fn findPattern(patterns: []const grammar_model.Pattern, type_name: []const u8) ?grammar_model.Pattern {
     for (patterns) |p| {
         if (std.mem.eql(u8, p.type_name, type_name)) return p;
     }

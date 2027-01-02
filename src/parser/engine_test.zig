@@ -1,11 +1,11 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const TestTokenItem = helpers.TestTokenItem;
 const Token = helpers.Token;
 const buildStream = helpers.buildStream;
 const compiler = helpers.compiler;
-const loader = helpers.loader;
 const parse = helpers.parse;
 const parseGrammar = helpers.parseGrammar;
 const presetTokens = helpers.presetTokens;
@@ -17,7 +17,7 @@ test "parse: single pattern match emits event" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -51,7 +51,7 @@ test "parse: identifier_literal matching pattern emits event" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "test_literal",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .text = .{ .exact = "Config" } } },
@@ -80,7 +80,7 @@ test "parse: no matching pattern emits nothing" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } }, .{ .matcher = .{ .kind = .{ .one = .identifier } } } },
         .captures = &.{},
@@ -102,7 +102,7 @@ test "parse: skip tokens between structural tokens" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } }, .{ .matcher = .{ .kind = .{ .one = .identifier } } } },
         .captures = &.{},
@@ -130,7 +130,7 @@ test "parse: custom-kind matcher matches by kind id and captures text" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "call",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .id = 0 }, .capture = .{ .field_name = "callee", .position = 0 } } },
@@ -195,7 +195,7 @@ test "parse: custom-kind matcher rejects other vocabulary kinds" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "word",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .id = 0 } } },
@@ -221,7 +221,7 @@ test "parse: custom-kind matcher rejects same-kind-but-wrong-id" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "only_first",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .id = 0 } } },
@@ -244,7 +244,7 @@ test "parse: multiple pattern matches" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "call",
         .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .identifier } } }, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } } },
         .captures = &.{},
@@ -272,7 +272,7 @@ test "parse: position = start at col 0 emits event" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } }, .{ .matcher = .{ .kind = .{ .one = .identifier } } } },
         .captures = &.{},
@@ -296,7 +296,7 @@ test "parse: position = start at col > 0 discards event" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } }, .{ .matcher = .{ .kind = .{ .one = .identifier } } } },
         .captures = &.{},
@@ -319,7 +319,7 @@ test "parse: block delimiters set block_start on events" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "call",
         .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .identifier } } }, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } } },
         .captures = &.{},
@@ -344,7 +344,7 @@ test "parse: no blocks section means block_start is null" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "call",
         .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .identifier } } }, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } } },
         .captures = &.{},
@@ -367,7 +367,7 @@ test "parse: unmatched close delimiter does not crash" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "call",
         .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .identifier } } }, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } } },
         .captures = &.{},
@@ -432,9 +432,9 @@ test "parse: typed captures record number and string text" {
     const alloc = arena.allocator();
 
     {
-        var seq: [1]loader.SequenceElement = undefined;
+        var seq: [1]grammar_model.SequenceElement = undefined;
         seq[0] = .{ .matcher = .{ .kind = .{ .one = .number }, .capture = .{ .field_name = "n", .position = 0 } } };
-        const patterns = &[_]loader.Pattern{.{
+        const patterns = &[_]grammar_model.Pattern{.{
             .type_name = "num",
             .sequence = &seq,
             .captures = &.{.{ .field_name = "n", .position = 0 }},
@@ -447,9 +447,9 @@ test "parse: typed captures record number and string text" {
         try testing.expectEqualStrings("42", result[0].captures[0].value);
     }
     {
-        var seq: [1]loader.SequenceElement = undefined;
+        var seq: [1]grammar_model.SequenceElement = undefined;
         seq[0] = .{ .matcher = .{ .kind = .{ .one = .string }, .capture = .{ .field_name = "s", .position = 0 } } };
-        const patterns = &[_]loader.Pattern{.{
+        const patterns = &[_]grammar_model.Pattern{.{
             .type_name = "msg",
             .sequence = &seq,
             .captures = &.{.{ .field_name = "s", .position = 0 }},
@@ -463,9 +463,9 @@ test "parse: typed captures record number and string text" {
     }
     {
         // string wildcard matches a string token; a number token does not.
-        var seq: [1]loader.SequenceElement = undefined;
+        var seq: [1]grammar_model.SequenceElement = undefined;
         seq[0] = .{ .matcher = .{ .kind = .{ .one = .string } } };
-        const patterns = &[_]loader.Pattern{.{
+        const patterns = &[_]grammar_model.Pattern{.{
             .type_name = "any_str",
             .sequence = &seq,
             .captures = &.{},

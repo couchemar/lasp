@@ -7,8 +7,8 @@
 const compiler = @import("grammar/compiler.zig");
 const engine = @import("parser/engine.zig");
 const events = @import("parser/events.zig");
+const grammar_model = @import("grammar/grammar_model.zig");
 const grammar_print = @import("grammar/grammar_print_test_helpers.zig");
-const loader = @import("grammar/loader.zig");
 const parseGrammar = @import("grammar/loader_test_helpers.zig").parseGrammar;
 const std = @import("std");
 const tv = @import("grammar/token_vocab.zig");
@@ -104,7 +104,7 @@ pub const LoadError = struct {
 
 /// A compiled grammar ready to parse `.feature` sources.
 pub const Parser = struct {
-    grammar: loader.Grammar,
+    grammar: grammar_model.Grammar,
     automaton: compiler.Automaton,
 };
 

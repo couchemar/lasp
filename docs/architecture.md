@@ -26,7 +26,9 @@ src/
  ├─ automaton_reference_test_helpers.zig  # test-only frozen reference automaton (compile/step/skipOptionals)
  ├─ cli/        args, command_table, help_render, usage_docs, agents_cmd, diagnostics, source, grammar_set, pipeline, output, enclosing, calibrate
  ├─ evidence/   shape, specificity, calibration, weights_table (imports no src/cli/)
- ├─ grammar/    loader, types (shared dependency-free types), toml_access, compiler, token_parts,
+ ├─ grammar/    loader (orchestration, flat sections, presets), grammar_model (Grammar/Pattern model),
+ │              pattern_parser (pattern-table parsers), types (shared dependency-free types),
+ │              toml_access, compiler, token_parts,
  │              token_vocab, brackets (bracket pair resolve/nest), collection (the one merge rule),
  │              presets (the Preset registry), load_ctx (LoadCtx),
  │              grammar_schema (Schema_Table rows; named module),
@@ -83,11 +85,11 @@ Rule in `AGENTS.md` "Model complex logic first". When writing a spec:
 ## Cross-cutting one-place rules
 Each fact is computed or written in exactly one place; new cases reuse it.
 - Line/column: one `PositionTracker`, stamped by `Scanner.emit`, the only `Token` constructor; `col` is a byte column.
-- Grammar-defined kind names: `vocabKindRef`. Char-set specs: `SpecItems`.
+- Grammar-defined kind names: `vocabKindRef` in `src/grammar/pattern_parser.zig`. Char-set specs: `SpecItems`.
 - TOML reads: only through `src/grammar/toml_access.zig`.
 - Grammar keys (flat sections and the seven `[[patterns]]` tables): one Schema_Table (`src/grammar/grammar_schema.zig`); the loader's `Key` values, defaults and the key tables of `AGENT_USAGE.md` come from its rows. The kind and part grammar of `[tokens]` stays hand-written.
-- Grammar delimiter bounds (1-8 bytes) and bounded string reads: `readDelimiter` / `readOptDelimiter` / `checkBounded` in `src/grammar/loader.zig`.
-- Pattern field-name claims (captures, counts, extent, leading comments): `FieldClaims` / `claimField` / `findCapture` in `src/grammar/loader.zig`.
+- Grammar delimiter bounds (1-8 bytes) and bounded string reads: `readDelimiter` / `readOptDelimiter` / `checkBounded` in `src/grammar/pattern_parser.zig`.
+- Pattern field-name claims (captures, counts, extent, leading comments): `FieldClaims` / `claimField` / `findCapture` in `src/grammar/pattern_parser.zig`.
 - Bracket pair resolution and `nest` validation: `src/grammar/brackets.zig`.
 - Grammar spec and index-key equality: `types.deepEql` / `deepEqlIn` (model and equivalence views; `eql_derived` and `eql_equivalence_ignore` declarations).
 - Grammar error messages: one table of rows in `src/cli/diagnostics.zig`, one renderer, checked at compile time against `GrammarError`.

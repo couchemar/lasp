@@ -1,5 +1,5 @@
 const comment_run_index = @import("comment_run_index.zig");
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const scan_index = @import("scan_index.zig");
 const std = @import("std");
 const tokenizer = @import("tokenizer.zig");
@@ -100,7 +100,7 @@ pub fn countRegionScan(
     tokens: []const Token,
     source: []const u8,
     search_from: usize,
-    spec: loader.CountSpec,
+    spec: grammar_model.CountSpec,
 ) CountResult {
     const s = balancedScan(tokens, source, search_from, spec.open, spec.close, spec.separator);
     if (!s.saw_content) return .{ .count = 0 };
@@ -131,7 +131,7 @@ pub fn terminatorScan(
 }
 /// Computes a pattern's Region_Extent byte offset per its ExtentSpec.
 pub fn computeExtent(
-    spec: loader.ExtentSpec,
+    spec: grammar_model.ExtentSpec,
     tokens: []const Token,
     source: []const u8,
     search_from: usize,

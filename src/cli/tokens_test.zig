@@ -1,4 +1,4 @@
-const grammar_loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const grammar_set = @import("grammar_set.zig");
 const json = @import("../output/json.zig");
 const minish = @import("minish");
@@ -124,7 +124,7 @@ test "property: every printed type is the declared kind name of the token's kind
             for (toks) |tok| {
                 const line = lines.next() orelse return error.TooFewLines;
                 const printed = (try std.json.parseFromSliceLeaky(std.json.Value, alloc, line, .{})).object.get("type").?.string;
-                try testing.expectEqualStrings(grammar_loader.tokenTypeName(g, tok), printed);
+                try testing.expectEqualStrings(grammar_model.tokenTypeName(g, tok), printed);
                 switch (tok.kind) {
                     .comment, .newline, .indent, .keyword => try testing.expectEqualStrings(tokenizer.tokenKindName(tok.kind), printed),
                     else => try testing.expectEqualStrings(kinds[tok.kind_id].name, printed),
@@ -211,19 +211,19 @@ test "tokenTypeName: built-in names, keyword overlay, vocabulary id 0" {
     inline for (.{ .comment, .newline, .indent, .keyword }) |kind| {
         var tok = base;
         tok.kind = kind;
-        try testing.expectEqualStrings(tokenizer.tokenKindName(kind), grammar_loader.tokenTypeName(vocab, tok));
+        try testing.expectEqualStrings(tokenizer.tokenKindName(kind), grammar_model.tokenTypeName(vocab, tok));
     }
     // kind_id 0 is a valid vocabulary index: only a content token takes the declared name.
-    try testing.expectEqualStrings("Ident", grammar_loader.tokenTypeName(vocab, base));
+    try testing.expectEqualStrings("Ident", grammar_model.tokenTypeName(vocab, base));
     var punct = base;
     punct.kind = .symbol;
     punct.kind_id = 1;
-    try testing.expectEqualStrings("punct", grammar_loader.tokenTypeName(vocab, punct));
+    try testing.expectEqualStrings("punct", grammar_model.tokenTypeName(vocab, punct));
     // A grammar without [tokens] resolves the Preset vocabulary: kind_id
     // names the Preset kind at that index (string=0, number=1).
     punct.kind_id = 1;
-    try testing.expectEqualStrings("number", grammar_loader.tokenTypeName(plain, punct));
-    try testing.expectEqualStrings("string", grammar_loader.tokenTypeName(plain, base));
+    try testing.expectEqualStrings("number", grammar_model.tokenTypeName(plain, punct));
+    try testing.expectEqualStrings("string", grammar_model.tokenTypeName(plain, base));
 }
 
 test "selectTokens: case-insensitive filter keeps tokens and names in step" {

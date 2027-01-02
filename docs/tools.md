@@ -240,9 +240,9 @@ Prints, per module in sorted path order, each public function (source order) wit
 
 ## Union-read report
 
-**Union-read report (LASP on `src/grammar/loader.zig`):**
+**Union-read report (LASP on the grammar loader modules):**
 ```bash
-bash ./tools/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig
+bash ./tools/union_reads.sh zig-out/bin/lasp src/grammar/loader.zig src/grammar/pattern_parser.zig
 ```
 Lists direct TOML union reads outside test blocks, using `tools/grammars/zig_union_reads.toml` and the test-block grammar. Exit 0 means none (every typed read goes through `src/grammar/toml_access.zig`), exit 1 means some were found, exit 2 is a usage or tool failure.
 

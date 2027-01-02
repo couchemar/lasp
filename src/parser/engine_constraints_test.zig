@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const CaptureEntry = helpers.CaptureEntry;
 const LookbackBuffer = helpers.LookbackBuffer;
@@ -7,7 +8,6 @@ const Token = helpers.Token;
 const compiler = helpers.compiler;
 const evaluateConstraints = helpers.evaluateConstraints;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const minish = helpers.minish;
 const parse = helpers.parse;
 
@@ -40,7 +40,7 @@ test "property: depth-0 capture value filtering" {
             // Case 1: Captured value IS in constraint values → should reject (return false)
             if (should_match) {
                 const constraint_values = &[_][]const u8{captured_value};
-                const pattern = loader.Pattern{
+                const pattern = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -66,7 +66,7 @@ test "property: depth-0 capture value filtering" {
             } else {
                 // Case 2: Use constraint_value which may differ from captured_value
                 const constraint_values = &[_][]const u8{constraint_value};
-                const pattern = loader.Pattern{
+                const pattern = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -101,7 +101,7 @@ test "property: depth-0 capture value filtering" {
             // Req 3.4: field not found in captures → skip without rejecting
             {
                 const constraint_values = &[_][]const u8{captured_value};
-                const pattern_no_field = loader.Pattern{
+                const pattern_no_field = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -156,7 +156,7 @@ test "property: depth-1 preceding token constraint" {
             // Case 1: Preceding token IS in constraint values → should reject (return false)
             if (should_match) {
                 const constraint_values = &[_][]const u8{prev_token_text};
-                const pattern = loader.Pattern{
+                const pattern = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -177,7 +177,7 @@ test "property: depth-1 preceding token constraint" {
             } else {
                 // Case 2: Use constraint_value which may differ from prev_token_text
                 const constraint_values = &[_][]const u8{constraint_value};
-                const pattern = loader.Pattern{
+                const pattern = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -207,7 +207,7 @@ test "property: depth-1 preceding token constraint" {
             // Req 4.3: no preceding token → allow
             {
                 const constraint_values = &[_][]const u8{prev_token_text};
-                const pattern_null_prev = loader.Pattern{
+                const pattern_null_prev = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -264,7 +264,7 @@ test "property: depth-N lookback window constraint" {
                 lookback.push(constraint_value);
 
                 const constraint_values = &[_][]const u8{constraint_value};
-                const pattern = loader.Pattern{
+                const pattern = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -295,7 +295,7 @@ test "property: depth-N lookback window constraint" {
                 }
 
                 const constraint_values = &[_][]const u8{constraint_value};
-                const pattern = loader.Pattern{
+                const pattern = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -338,7 +338,7 @@ test "property: depth-N lookback window constraint" {
                 }
 
                 const constraint_values = &[_][]const u8{constraint_value};
-                const pattern_outside = loader.Pattern{
+                const pattern_outside = grammar_model.Pattern{
                     .type_name = "test",
                     .sequence = &.{
                         .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -373,7 +373,7 @@ test "evaluateConstraints: depth-0 rejects when captured value matches" {
     const lookback = try LookbackBuffer.init(testing.allocator, 4);
     defer testing.allocator.free(lookback.entries);
 
-    const pattern = loader.Pattern{
+    const pattern = grammar_model.Pattern{
         .type_name = "method",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } },
@@ -397,7 +397,7 @@ test "evaluateConstraints: depth-0 allows when captured value does not match" {
     const lookback = try LookbackBuffer.init(testing.allocator, 4);
     defer testing.allocator.free(lookback.entries);
 
-    const pattern = loader.Pattern{
+    const pattern = grammar_model.Pattern{
         .type_name = "method",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } },
@@ -421,7 +421,7 @@ test "evaluateConstraints: depth-0 skips when field not found in captures" {
     const lookback = try LookbackBuffer.init(testing.allocator, 4);
     defer testing.allocator.free(lookback.entries);
 
-    const pattern = loader.Pattern{
+    const pattern = grammar_model.Pattern{
         .type_name = "method",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } },
@@ -445,7 +445,7 @@ test "evaluateConstraints: depth-1 rejects when preceding token matches" {
     const lookback = try LookbackBuffer.init(testing.allocator, 4);
     defer testing.allocator.free(lookback.entries);
 
-    const pattern = loader.Pattern{
+    const pattern = grammar_model.Pattern{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } },
@@ -469,7 +469,7 @@ test "evaluateConstraints: depth-1 passes at start of stream (null prev token)" 
     const lookback = try LookbackBuffer.init(testing.allocator, 4);
     defer testing.allocator.free(lookback.entries);
 
-    const pattern = loader.Pattern{
+    const pattern = grammar_model.Pattern{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } },
@@ -498,7 +498,7 @@ test "evaluateConstraints: depth-N rejects when lookback contains matching token
     lookback.push("foo");
     lookback.push("bar");
 
-    const pattern = loader.Pattern{
+    const pattern = grammar_model.Pattern{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } },
@@ -526,7 +526,7 @@ test "evaluateConstraints: multiple constraints short-circuit on first rejection
     // 1. depth=0: reject if captured name is "print"
     // 2. depth=1: reject if preceding token is "fun"
     // If the first constraint rejects, the second is never evaluated (short-circuit).
-    const pattern = loader.Pattern{
+    const pattern = grammar_model.Pattern{
         .type_name = "method",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } },
@@ -572,7 +572,7 @@ test "parse: combined position + constraints evaluation order" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } },

@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const ScanStats = helpers.ScanStats;
 const TestTokenItem = helpers.TestTokenItem;
@@ -8,7 +9,6 @@ const buildStream = helpers.buildStream;
 const capturePattern = helpers.capturePattern;
 const compiler = helpers.compiler;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const minish = helpers.minish;
 const parse = helpers.parse;
 const scanEnv = helpers.scanEnv;
@@ -23,10 +23,10 @@ test "parse: parameterized capture spans dotted path and trailing sigil" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [1]loader.SequenceElement = undefined;
-    const cap = loader.Capture{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = "!?" };
-    var caps: [1]loader.Capture = undefined;
-    const patterns = &[_]loader.Pattern{capturePattern(&seq, &caps, cap)};
+    var seq: [1]grammar_model.SequenceElement = undefined;
+    const cap = grammar_model.Capture{ .field_name = "name", .position = 0, .separator = ".", .suffix_set = "!?" };
+    var caps: [1]grammar_model.Capture = undefined;
+    const patterns = &[_]grammar_model.Pattern{capturePattern(&seq, &caps, cap)};
     const automaton = try compiler.compile(patterns, alloc);
 
     {
@@ -51,10 +51,10 @@ test "parse: parameterized capture stops at non-continuation" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [1]loader.SequenceElement = undefined;
-    const cap = loader.Capture{ .field_name = "name", .position = 0, .separator = "." };
-    var caps: [1]loader.Capture = undefined;
-    const patterns = &[_]loader.Pattern{capturePattern(&seq, &caps, cap)};
+    var seq: [1]grammar_model.SequenceElement = undefined;
+    const cap = grammar_model.Capture{ .field_name = "name", .position = 0, .separator = "." };
+    var caps: [1]grammar_model.Capture = undefined;
+    const patterns = &[_]grammar_model.Pattern{capturePattern(&seq, &caps, cap)};
     const automaton = try compiler.compile(patterns, alloc);
 
     // Dangling trailing separator at EOF: no identifier follows, span ends at "A".
@@ -87,10 +87,10 @@ test "parse: later element matches the first token after the span" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [2]loader.SequenceElement = undefined;
+    var seq: [2]grammar_model.SequenceElement = undefined;
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0, .separator = "." } } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } };
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "decl",
         .sequence = &seq,
         .captures = &.{.{ .field_name = "name", .position = 0, .separator = "." }},
@@ -110,9 +110,9 @@ test "parse: depth-0 constraint evaluates against the full span value" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [1]loader.SequenceElement = undefined;
-    const cap = loader.Capture{ .field_name = "name", .position = 0, .separator = "." };
-    const patterns = &[_]loader.Pattern{.{
+    var seq: [1]grammar_model.SequenceElement = undefined;
+    const cap = grammar_model.Capture{ .field_name = "name", .position = 0, .separator = "." };
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "span",
         .sequence = &seq,
         .captures = &.{cap},
@@ -151,10 +151,10 @@ test "property: greedy separator span captures the exact source span" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq: [1]loader.SequenceElement = undefined;
-            const cap = loader.Capture{ .field_name = "name", .position = 0, .separator = seps3[inp.sep_idx] };
-            var caps: [1]loader.Capture = undefined;
-            const patterns = &[_]loader.Pattern{capturePattern(&seq, &caps, cap)};
+            var seq: [1]grammar_model.SequenceElement = undefined;
+            const cap = grammar_model.Capture{ .field_name = "name", .position = 0, .separator = seps3[inp.sep_idx] };
+            var caps: [1]grammar_model.Capture = undefined;
+            const patterns = &[_]grammar_model.Pattern{capturePattern(&seq, &caps, cap)};
             const automaton = try compiler.compile(patterns, alloc);
 
             var items: std.ArrayList(TestTokenItem) = .empty;
@@ -193,10 +193,10 @@ test "property: multi-character separator is tokenizer-split-agnostic" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq: [1]loader.SequenceElement = undefined;
-            const cap = loader.Capture{ .field_name = "name", .position = 0, .separator = "::" };
-            var caps: [1]loader.Capture = undefined;
-            const patterns = &[_]loader.Pattern{capturePattern(&seq, &caps, cap)};
+            var seq: [1]grammar_model.SequenceElement = undefined;
+            const cap = grammar_model.Capture{ .field_name = "name", .position = 0, .separator = "::" };
+            var caps: [1]grammar_model.Capture = undefined;
+            const patterns = &[_]grammar_model.Pattern{capturePattern(&seq, &caps, cap)};
             const automaton = try compiler.compile(patterns, alloc);
 
             // "::" splits into two operator tokens.
@@ -236,10 +236,10 @@ test "property: suffix absorption takes exactly one adjacent set member" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq: [1]loader.SequenceElement = undefined;
-            const cap = loader.Capture{ .field_name = "name", .position = 0, .suffix_set = "!?" };
-            var caps: [1]loader.Capture = undefined;
-            const patterns = &[_]loader.Pattern{capturePattern(&seq, &caps, cap)};
+            var seq: [1]grammar_model.SequenceElement = undefined;
+            const cap = grammar_model.Capture{ .field_name = "name", .position = 0, .suffix_set = "!?" };
+            var caps: [1]grammar_model.Capture = undefined;
+            const patterns = &[_]grammar_model.Pattern{capturePattern(&seq, &caps, cap)};
             const automaton = try compiler.compile(patterns, alloc);
 
             const src_items: [3]TestTokenItem = switch (inp.mode) {
@@ -285,14 +285,14 @@ test "property: confidence is contributed once regardless of span length" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq_span: [1]loader.SequenceElement = undefined;
-            var seq_bare: [1]loader.SequenceElement = undefined;
-            const cap_span = loader.Capture{ .field_name = "name", .position = 0, .separator = "." };
-            const cap_bare = loader.Capture{ .field_name = "name", .position = 0 };
-            var caps_span: [1]loader.Capture = undefined;
-            var caps_bare: [1]loader.Capture = undefined;
-            const patterns_span = &[_]loader.Pattern{capturePattern(&seq_span, &caps_span, cap_span)};
-            const patterns_bare = &[_]loader.Pattern{capturePattern(&seq_bare, &caps_bare, cap_bare)};
+            var seq_span: [1]grammar_model.SequenceElement = undefined;
+            var seq_bare: [1]grammar_model.SequenceElement = undefined;
+            const cap_span = grammar_model.Capture{ .field_name = "name", .position = 0, .separator = "." };
+            const cap_bare = grammar_model.Capture{ .field_name = "name", .position = 0 };
+            var caps_span: [1]grammar_model.Capture = undefined;
+            var caps_bare: [1]grammar_model.Capture = undefined;
+            const patterns_span = &[_]grammar_model.Pattern{capturePattern(&seq_span, &caps_span, cap_span)};
+            const patterns_bare = &[_]grammar_model.Pattern{capturePattern(&seq_bare, &caps_bare, cap_bare)};
             const auto_span = try compiler.compile(patterns_span, alloc);
             const auto_bare = try compiler.compile(patterns_bare, alloc);
 
@@ -330,10 +330,10 @@ test "property: single-token backward compatibility is byte-identical" {
             var arena = std.heap.ArenaAllocator.init(testing.allocator);
             defer arena.deinit();
             const alloc = arena.allocator();
-            var seq: [1]loader.SequenceElement = undefined;
-            const cap = loader.Capture{ .field_name = "name", .position = 0 };
-            var caps: [1]loader.Capture = undefined;
-            const patterns = &[_]loader.Pattern{capturePattern(&seq, &caps, cap)};
+            var seq: [1]grammar_model.SequenceElement = undefined;
+            const cap = grammar_model.Capture{ .field_name = "name", .position = 0 };
+            var caps: [1]grammar_model.Capture = undefined;
+            const patterns = &[_]grammar_model.Pattern{capturePattern(&seq, &caps, cap)};
             const automaton = try compiler.compile(patterns, alloc);
 
             // A bare capture captures exactly one token even when separator-like bytes follow.

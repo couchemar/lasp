@@ -1,14 +1,14 @@
 const std = @import("std");
 const testing = std.testing;
 const compiler = @import("compiler.zig");
-const loader = @import("loader.zig");
+const grammar_model = @import("grammar_model.zig");
 const minish = @import("minish");
 const tokenizer = @import("../parser/tokenizer.zig");
 
 const Automaton = compiler.Automaton;
-const ComposableMatcher = loader.ComposableMatcher;
+const ComposableMatcher = grammar_model.ComposableMatcher;
 const MatchQuality = compiler.MatchQuality;
-const Pattern = loader.Pattern;
+const Pattern = grammar_model.Pattern;
 const State = compiler.State;
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
@@ -128,7 +128,7 @@ test "step: matching identifier_literal returns next state" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "test",
         .sequence = &.{.{ .matcher = .{ .kind = .{ .one = .identifier }, .text = .{ .exact = "Config" } } }},
         .captures = &.{},
@@ -209,7 +209,7 @@ test "property: automaton structural invariants" {
             const alloc = arena.allocator();
 
             // Build a pattern of the given length with alternating keyword/identifier
-            var seq: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq: std.ArrayList(grammar_model.SequenceElement) = .empty;
             for (0..pattern_len) |i| {
                 if (i % 2 == 0) {
                     try seq.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "kw" } } });
@@ -251,7 +251,7 @@ test "property: pattern path correctness" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq: std.ArrayList(grammar_model.SequenceElement) = .empty;
             for (0..pattern_len) |_| {
                 try seq.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "x" } } });
             }
@@ -288,8 +288,8 @@ test "property: prefix sharing" {
             const alloc = arena.allocator();
 
             // Two patterns sharing a prefix of prefix_len keywords, then diverging
-            var seq1: std.ArrayList(loader.SequenceElement) = .empty;
-            var seq2: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq1: std.ArrayList(grammar_model.SequenceElement) = .empty;
+            var seq2: std.ArrayList(grammar_model.SequenceElement) = .empty;
             for (0..prefix_len) |_| {
                 try seq1.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "shared" } } });
                 try seq2.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "shared" } } });
@@ -328,8 +328,8 @@ test "preservation: non-colliding grammars terminal state carries one event and 
             const alloc = arena.allocator();
 
             // Two patterns sharing a prefix of prefix_len keywords, then diverging to distinct terminals
-            var seq1: std.ArrayList(loader.SequenceElement) = .empty;
-            var seq2: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq1: std.ArrayList(grammar_model.SequenceElement) = .empty;
+            var seq2: std.ArrayList(grammar_model.SequenceElement) = .empty;
             for (0..prefix_len) |_| {
                 try seq1.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "shared" } } });
                 try seq2.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "shared" } } });
@@ -394,7 +394,7 @@ test "property: identical-sequence patterns retain all events on shared terminal
             const type_b = vals[2];
 
             // Build identical sequence for both patterns
-            var seq: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq: std.ArrayList(grammar_model.SequenceElement) = .empty;
             for (0..seq_len) |_| {
                 try seq.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "kw" } } });
             }
@@ -1123,18 +1123,18 @@ fn matchersMutated(c: MatcherCase) bool {
 }
 
 fn buildMatcher(m: MatcherModel) ComposableMatcher {
-    const kind: loader.KindRef = switch (m.kind) {
+    const kind: grammar_model.KindRef = switch (m.kind) {
         .any => .any,
         .one => .{ .one = m.one },
         .punctuation => .punctuation,
         .id => .{ .id = m.id },
         .comment_kind => .{ .comment_kind = m.comment_kind },
     };
-    const text: loader.TextConstraint = if (m.text == .any) .any else .{ .exact = m.exact };
+    const text: grammar_model.TextConstraint = if (m.text == .any) .any else .{ .exact = m.exact };
     return .{
         .kind = kind,
         .text = text,
-        .capture = if (m.has_capture) loader.Capture{ .field_name = "x", .position = 0 } else null,
+        .capture = if (m.has_capture) grammar_model.Capture{ .field_name = "x", .position = 0 } else null,
     };
 }
 

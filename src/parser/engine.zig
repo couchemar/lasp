@@ -3,7 +3,7 @@ const compiler = @import("../grammar/compiler.zig");
 const engine_candidates = @import("engine_candidates.zig");
 const engine_containers = @import("engine_containers.zig");
 const events_mod = @import("events.zig");
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const scan_index = @import("scan_index.zig");
 const std = @import("std");
 const token_vocab = @import("../grammar/token_vocab.zig");
@@ -50,10 +50,10 @@ pub const ParseConfig = struct {
     automaton: Automaton,
     tokens: []const Token,
     source: []const u8,
-    patterns: []const loader.Pattern,
+    patterns: []const grammar_model.Pattern,
     vocab: ?*const token_vocab.Vocabulary,
-    blocks: loader.BlockConfig,
-    weights: loader.EvidenceWeights,
+    blocks: grammar_model.BlockConfig,
+    weights: grammar_model.EvidenceWeights,
     /// Explicit confidence floor from [weights] min_confidence; null means derived.
     min_confidence: ?f32 = null,
     resemble: bool,
@@ -84,10 +84,10 @@ pub const ParseState = struct {
     automaton: Automaton,
     tokens: []const Token,
     source: []const u8,
-    patterns: []const loader.Pattern,
+    patterns: []const grammar_model.Pattern,
     vocab: ?*const token_vocab.Vocabulary,
-    blocks: loader.BlockConfig,
-    weights: loader.EvidenceWeights,
+    blocks: grammar_model.BlockConfig,
+    weights: grammar_model.EvidenceWeights,
     min_confidence: ?f32 = null,
     resemble: bool,
     collect_alternatives: bool,

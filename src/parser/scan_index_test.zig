@@ -1,7 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
 
-const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
 const scan_index = @import("scan_index.zig");
 const scan_ref = @import("scan_reference_test_helpers.zig");
@@ -19,6 +18,7 @@ fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u
     const toks = try tv.tokenize(source, &preset, kt, comments, aa, null);
     return a.dupe(tokenizer.Token, toks);
 }
+const grammar_model = @import("../grammar/grammar_model.zig");
 const ta = @import("../grammar/toml_access.zig");
 const tv = @import("../grammar/token_vocab.zig");
 const gen = minish.gen;
@@ -109,10 +109,10 @@ fn checkAgainstOldScans(a: std.mem.Allocator, source: []const u8, key: scan_inde
     try testing.expectEqual(old.separators, got.separators);
     try testing.expectEqual(old.saw_content, got.has_content);
     if (key.separator) |sep| {
-        const spec: loader.CountSpec = .{ .field = "n", .open = key.open, .close = key.close, .separator = sep };
+        const spec: grammar_model.CountSpec = .{ .field = "n", .open = key.open, .close = key.close, .separator = sep };
         try testing.expectEqual(scan_ref.countRegionScan(tokens, source, search_from, spec).count, got.items());
     }
-    const ext: loader.ExtentSpec = .{ .field = "e", .mode = .{ .balanced = .{ .open = key.open, .close = key.close } } };
+    const ext: grammar_model.ExtentSpec = .{ .field = "e", .mode = .{ .balanced = .{ .open = key.open, .close = key.close } } };
     try testing.expectEqual(scan_ref.computeExtent(ext, tokens, source, search_from), got.close_end);
     return true;
 }
@@ -160,7 +160,7 @@ test "property: scan index equals the old scans where they apply, and the termin
             const tidx = try scan_index.buildTerminator(a, tokens, source, tkey);
             const want_end = scan_ref.terminatorScan(tokens, source, search_from, tkey.terminator, tkey.at_column);
             try testing.expectEqual(want_end, tidx.scan(search_from, tokens));
-            const term_ext: loader.ExtentSpec = .{ .field = "e", .mode = .{ .terminator = .{ .terminator = tkey.terminator, .at_column = tkey.at_column } } };
+            const term_ext: grammar_model.ExtentSpec = .{ .field = "e", .mode = .{ .terminator = .{ .terminator = tkey.terminator, .at_column = tkey.at_column } } };
             try testing.expectEqual(scan_ref.computeExtent(term_ext, tokens, source, search_from), tidx.scan(search_from, tokens));
         }
     }.prop, .{ .num_runs = 300 });

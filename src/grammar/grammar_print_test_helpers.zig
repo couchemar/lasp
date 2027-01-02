@@ -5,9 +5,9 @@
 //! live here as test support. `PrintInput` pairs the parsed `Grammar` with the
 //! two declared facts the production struct no longer carries: the
 //! `[keywords]` categories and the declared `[tokens]` section.
+const grammar_model = @import("grammar_model.zig");
 const json_escape = @import("../output/json_escape.zig");
 const load_ctx = @import("load_ctx.zig");
-const loader = @import("loader.zig");
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const std = @import("std");
 const token_parts = @import("token_parts.zig");
@@ -18,9 +18,9 @@ const LoadCtx = load_ctx.LoadCtx;
 
 const CharClass = token_parts.CharClass;
 const Part = token_parts.Part;
-const Grammar = loader.Grammar;
-const Pattern = loader.Pattern;
-const EvidenceWeights = loader.EvidenceWeights;
+const Grammar = grammar_model.Grammar;
+const Pattern = grammar_model.Pattern;
+const EvidenceWeights = grammar_model.EvidenceWeights;
 
 pub const KeywordCategory = struct {
     name: []const u8,
@@ -28,7 +28,7 @@ pub const KeywordCategory = struct {
 };
 
 pub const PrintInput = struct {
-    grammar: loader.Grammar,
+    grammar: grammar_model.Grammar,
     keyword_categories: []const KeywordCategory = &.{},
     declared: token_vocab.Declared = .{ .preset_name = null, .removes = &.{}, .kinds = &.{}, .frags = &.{} },
     declares_brackets: bool = false,
@@ -307,7 +307,7 @@ fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
                     else => {},
                 }
             } else if (m.kind == .id) {
-                try writeTomlEscaped(w, loader.vocabKindName(grammar, m.kind.id));
+                try writeTomlEscaped(w, grammar_model.vocabKindName(grammar, m.kind.id));
             } else if (m.kind == .comment_kind) {
                 try writeTomlEscaped(w, grammar.comments.kinds[m.kind.comment_kind - 1].name);
             }
@@ -347,7 +347,7 @@ fn writeSequence(w: anytype, grammar: Grammar, pattern: Pattern) !void {
                 if (m.text == .exact) try writeTomlEscaped(w, m.text.exact);
             },
             .id => |id| {
-                try writeTomlEscaped(w, loader.vocabKindName(grammar, id));
+                try writeTomlEscaped(w, grammar_model.vocabKindName(grammar, id));
             },
             .comment_kind => |id| {
                 try writeTomlEscaped(w, grammar.comments.kinds[id - 1].name);

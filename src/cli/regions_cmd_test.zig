@@ -1,5 +1,5 @@
+const grammar_model_mod = @import("../grammar/grammar_model.zig");
 const grammar_set = @import("grammar_set.zig");
-const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
 const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const regions_cmd = @import("regions_cmd.zig");
@@ -57,7 +57,7 @@ test "buildCandidates: alias classes, duplicate patterns and the prose role" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const grammars = [_]loader.Grammar{
+    const grammars = [_]grammar_model_mod.Grammar{
         try parseGrammar(base_toml, a),
         try parseGrammar(alias_toml, a),
         try parseGrammar(prose_toml, a),
@@ -476,8 +476,8 @@ test "property: labels never split a class, structure always does" {
             const g1 = try parseGrammar(before, a);
             const g2 = try parseGrammar(after, a);
             // The model view is unequal in every case.
-            try testing.expect(!grammar_types.deepEql(loader.Grammar, g1, g2));
-            const equivalent = grammar_types.deepEqlIn(.equivalence, loader.Pattern, g1.patterns[0], g2.patterns[0]);
+            try testing.expect(!grammar_types.deepEql(grammar_model_mod.Grammar, g1, g2));
+            const equivalent = grammar_types.deepEqlIn(.equivalence, grammar_model_mod.Pattern, g1.patterns[0], g2.patterns[0]);
             if (isLabelChange(c.change)) {
                 try testing.expect(equivalent);
             } else {

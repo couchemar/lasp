@@ -6,7 +6,7 @@
 //! so this file does not depend on the code it replaces.
 const std = @import("std");
 
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const types = @import("../grammar/types.zig");
 
 /// Copy of `src/regions/types.zig` `sameOptionalText`.
@@ -30,8 +30,8 @@ pub fn bracketPairSliceEql(a: []const types.BracketPair, b: []const types.Bracke
     return true;
 }
 
-/// Copy of `src/grammar/loader.zig` `CountSpec.sameSpec`, with the old deep-compare written out.
-pub fn countSpecSameSpec(a: loader.CountSpec, b: loader.CountSpec) bool {
+/// Copy of `src/grammar/grammar_model.zig` `CountSpec.sameSpec`, with the old deep-compare written out.
+pub fn countSpecSameSpec(a: grammar_model.CountSpec, b: grammar_model.CountSpec) bool {
     return std.mem.eql(u8, a.field, b.field) and
         std.mem.eql(u8, a.open, b.open) and
         std.mem.eql(u8, a.close, b.close) and
@@ -39,8 +39,8 @@ pub fn countSpecSameSpec(a: loader.CountSpec, b: loader.CountSpec) bool {
         bracketPairSliceEql(a.nest, b.nest);
 }
 
-/// Copy of `src/grammar/loader.zig` `ExtentSpec.sameSpec`, with the old deep-compare written out.
-pub fn extentSpecSameSpec(a: loader.ExtentSpec, b: loader.ExtentSpec) bool {
+/// Copy of `src/grammar/grammar_model.zig` `ExtentSpec.sameSpec`, with the old deep-compare written out.
+pub fn extentSpecSameSpec(a: grammar_model.ExtentSpec, b: grammar_model.ExtentSpec) bool {
     if (!std.mem.eql(u8, a.field, b.field)) return false;
     return switch (a.mode) {
         .balanced => |x| switch (b.mode) {
@@ -57,7 +57,7 @@ pub fn extentSpecSameSpec(a: loader.ExtentSpec, b: loader.ExtentSpec) bool {
 }
 
 /// Copy of `src/cli/regions_cmd.zig` `sameKind`.
-pub fn sameKind(a: loader.KindRef, b: loader.KindRef) bool {
+pub fn sameKind(a: grammar_model.KindRef, b: grammar_model.KindRef) bool {
     return switch (a) {
         .any => b == .any,
         .one => |x| switch (b) {
@@ -77,7 +77,7 @@ pub fn sameKind(a: loader.KindRef, b: loader.KindRef) bool {
 }
 
 /// Copy of `src/cli/regions_cmd.zig` `sameText`.
-pub fn sameText(a: loader.TextConstraint, b: loader.TextConstraint) bool {
+pub fn sameText(a: grammar_model.TextConstraint, b: grammar_model.TextConstraint) bool {
     return switch (a) {
         .any => b == .any,
         .exact => |x| switch (b) {
@@ -88,7 +88,7 @@ pub fn sameText(a: loader.TextConstraint, b: loader.TextConstraint) bool {
 }
 
 /// Copy of `src/cli/regions_cmd.zig` `sameCapture`.
-pub fn sameCapture(a: ?loader.Capture, b: ?loader.Capture) bool {
+pub fn sameCapture(a: ?grammar_model.Capture, b: ?grammar_model.Capture) bool {
     if (a == null or b == null) return a == null and b == null;
     const x = a.?;
     const y = b.?;
@@ -98,7 +98,7 @@ pub fn sameCapture(a: ?loader.Capture, b: ?loader.Capture) bool {
 }
 
 /// Copy of `src/cli/regions_cmd.zig` `samePattern`, the pattern-equivalence rule.
-pub fn samePattern(a: loader.Pattern, b: loader.Pattern) bool {
+pub fn samePattern(a: grammar_model.Pattern, b: grammar_model.Pattern) bool {
     if (a.sequence.len != b.sequence.len) return false;
     for (a.sequence, b.sequence) |x, y| {
         if (!sameKind(x.matcher.kind, y.matcher.kind)) return false;

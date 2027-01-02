@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const CountRun = helpers.CountRun;
 const TestTokenItem = helpers.TestTokenItem;
@@ -9,7 +10,6 @@ const compiler = helpers.compiler;
 const countParse = helpers.countParse;
 const count_grammar_plain = helpers.count_grammar_plain;
 const count_n = helpers.count_n;
-const loader = helpers.loader;
 const lookbackGrammar = helpers.lookbackGrammar;
 const parse = helpers.parse;
 const parseWithToml = helpers.parseWithToml;
@@ -23,7 +23,7 @@ test "parse: rewind after mismatch finds a match starting inside the aborted spa
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "abc", .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } } },
@@ -59,7 +59,7 @@ test "parse: rewind after dead-end rejection finds a match at the failing token"
 
     // ab = [a, b] with position=start (rejected when origin is not at col 0, dead end).
     // bd = [b, d]
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "ab",
             .sequence = &.{
@@ -96,7 +96,7 @@ test "parse: rewind at end of input finds a match starting inside the open attem
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "abc", .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } } },
@@ -127,7 +127,7 @@ test "parse: position-rejected terminal continues to a longer match (prefix-cont
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "short",
             .sequence = &.{
@@ -161,7 +161,7 @@ test "parse: constraint-rejected terminal continues to a longer match (prefix-co
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "short",
             .sequence = &.{
@@ -203,7 +203,7 @@ test "parse: block_start is correct after rewind over a block delimiter in the a
     // aobq = [a, "{", b, q] - aborts at d (expects q), so { is inside the aborted span.
     // bd   = [b, d]          - starts inside the aborted span and must be found after rewind.
     // cd   = [c, d]          - comes after } and must have no block_start.
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "aobq", .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
             .{ .matcher = .{ .kind = .{ .one = .delimiter }, .text = .{ .exact = "{" } } },
@@ -321,7 +321,7 @@ test "parse: alternatives after rewind report the winner from the rewound attemp
     const alloc = arena.allocator();
 
     // abc = [a,b,c] fails at x, rewind finds bx = [b,x].
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "abc", .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } } },
@@ -367,7 +367,7 @@ test "parse: no premature flush - rejected terminal with outgoing transition doe
     // short = [a] position=start (rejected at non-start but has outgoing transition to b).
     // long  = [a, b]
     // Input: x a c  (a at col 2, long fails at c) -> no event at all.
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "short",
             .sequence = &.{
@@ -496,7 +496,7 @@ test "parse: partial candidates from rewound attempts do not overlap" {
 
     // abc = [a,b,c], b1 = [b]
     // Input: a b a b -> two partial abc (0-3,4-7) and two b1 (2-3,6-7), partials do not overlap.
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "abc", .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "a" } } },
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } } },
@@ -568,12 +568,12 @@ test "parse: rewind after a span-capture first element resumes after the span" {
 
     // p1 = [ $name:IDENTIFIER separated by ".", "q" ] - span consumes A.B then fails at x.
     // b1 = [b]
-    var seq: [2]loader.SequenceElement = undefined;
-    const cap = loader.Capture{ .field_name = "name", .position = 0, .separator = "." };
+    var seq: [2]grammar_model.SequenceElement = undefined;
+    const cap = grammar_model.Capture{ .field_name = "name", .position = 0, .separator = "." };
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = cap } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "q" } } };
-    var caps: [1]loader.Capture = .{cap};
-    const patterns = &[_]loader.Pattern{
+    var caps: [1]grammar_model.Capture = .{cap};
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "p1", .sequence = &seq, .captures = &caps },
         .{ .type_name = "b1", .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "b" } } },

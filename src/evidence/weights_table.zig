@@ -1,5 +1,5 @@
 const calibration = @import("calibration.zig");
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const shape = @import("shape.zig");
 const specificity = @import("specificity.zig");
 const std = @import("std");
@@ -127,7 +127,7 @@ pub const WeightsTable = struct {
     /// measured weight when the table has one for (grammar identity, pattern
     /// index) and its grammar hash matches the loaded file, else the
     /// Shape_Category fallback.
-    pub fn effective(self: WeightsTable, grammar: specificity.GrammarRef, pattern_index: u32, pattern: loader.Pattern, vocab: *const token_vocab.Vocabulary) f32 {
+    pub fn effective(self: WeightsTable, grammar: specificity.GrammarRef, pattern_index: u32, pattern: grammar_model.Pattern, vocab: *const token_vocab.Vocabulary) f32 {
         var hex_buf: [16]u8 = undefined;
         const hex = specificity.hashHex(grammar.hash, &hex_buf);
         for (self.entries) |e| {

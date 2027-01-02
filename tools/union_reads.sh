@@ -2,7 +2,7 @@
 # LASP union-read check: lists direct toml.Value union reads (`base.field` with
 # field in string/array/integer/float/bool/table) outside test blocks.
 # Usage: ./tools/union_reads.sh [LASP_BINARY] [FILE...]
-#   defaults: .bin/lasp  src/grammar/loader.zig
+#   defaults: .bin/lasp  src/grammar/loader.zig src/grammar/pattern_parser.zig
 # Run from the repository root. Not part of `zig build test`.
 # Output: one `file:line base.field` per hit.
 # Exit codes: 0 no hits, 1 any hit, 2 usage/tool failure.
@@ -10,7 +10,7 @@
 set -u
 LASP="${1:-.bin/lasp}"
 [ $# -gt 0 ] && shift
-[ $# -eq 0 ] && set -- src/grammar/loader.zig
+[ $# -eq 0 ] && set -- src/grammar/loader.zig src/grammar/pattern_parser.zig
 # --- All Zig-specific knowledge lives here ---------------------------------
 UNION_GRAMMAR="tools/grammars/zig_union_reads.toml"
 TEST_BLOCK_GRAMMAR="tools/grammars/zig_test_blocks.toml"

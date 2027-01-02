@@ -23,8 +23,10 @@ const enclosing = @import("cli/enclosing.zig");
 const engine = @import("parser/engine.zig");
 const engine_candidates = @import("parser/engine_candidates.zig");
 const events = @import("parser/events.zig");
+const grammar_model = @import("grammar/grammar_model.zig");
 const grammar_types = @import("grammar/types.zig");
 const hints = @import("regions/hints.zig");
+const load_ctx = @import("grammar/load_ctx.zig");
 const loader = @import("grammar/loader.zig");
 const parseGrammar = @import("grammar/loader_test_helpers.zig").parseGrammar;
 const regions_cmd = @import("cli/regions_cmd.zig");
@@ -441,7 +443,7 @@ fn sanitized(arena: std.mem.Allocator, atom: []const u8) ![]const u8 {
 fn replayCandidates(arena: std.mem.Allocator, inst: alloy.Instance) !void {
     const gnames = try alloy.atoms(arena, inst, "Grammar$", "proseRole");
     const pnames = try alloy.atoms(arena, inst, "Pattern$", "shape");
-    const grammars = try arena.alloc(loader.Grammar, gnames.len);
+    const grammars = try arena.alloc(grammar_model.Grammar, gnames.len);
     const langs = try arena.alloc(?[]const u8, gnames.len);
     const prose = try arena.alloc(bool, gnames.len);
     const pat_grammar = try arena.alloc(usize, pnames.len);
@@ -1124,16 +1126,16 @@ fn predecessorEdge(inst: alloy.Instance, states: []const []const u8, to: []const
 /// `termStartOnly` holds and the origin is at a line start, so a state with
 /// both flags becomes two patterns over the same sequence (one free, one
 /// `position = "start"`); the compiler merges them into one terminal.
-fn engineCursorPatterns(a: std.mem.Allocator, inst: alloy.Instance, state_atoms: []const []const u8) ![]const loader.Pattern {
-    var patterns: std.ArrayList(loader.Pattern) = .empty;
+fn engineCursorPatterns(a: std.mem.Allocator, inst: alloy.Instance, state_atoms: []const []const u8) ![]const grammar_model.Pattern {
+    var patterns: std.ArrayList(grammar_model.Pattern) = .empty;
     for (state_atoms) |s_atom| {
         const term_free = isTrue(try alloy.one(inst, s_atom, "termFree"));
         const term_start_only = isTrue(try alloy.one(inst, s_atom, "termStartOnly"));
         if (!term_free and !term_start_only) continue;
         const sym_path = try statePath(a, inst, state_atoms, s_atom);
-        const seq = try a.alloc(loader.SequenceElement, sym_path.len);
+        const seq = try a.alloc(grammar_model.SequenceElement, sym_path.len);
         for (sym_path, 0..) |sym, i| {
-            const kind: loader.KindRef = if (symKind(sym) == .delimiter) .punctuation else .{ .one = .keyword };
+            const kind: grammar_model.KindRef = if (symKind(sym) == .delimiter) .punctuation else .{ .one = .keyword };
             seq[i] = .{ .matcher = .{ .kind = kind, .text = .{ .exact = symText(sym) } } };
         }
         if (term_free) try patterns.append(a, .{
@@ -1980,7 +1982,7 @@ fn pairingAsBalanced(a: std.mem.Allocator, d: PairingDecoded) !BalDecoded {
 
 fn pairingTokenize(a: std.mem.Allocator, source: []const u8) ![]const tokenizer.Token {
     var diag: ta.Diagnostic = .{};
-    const preset = try loader.loadPreset(loader.LoadCtx.init(&diag, a), "c_family");
+    const preset = try loader.loadPreset(load_ctx.LoadCtx.init(&diag, a), "c_family");
     var vocab = preset.vocabulary;
     return tv.tokenize(source, &vocab, null, preset.comments, a, null);
 }

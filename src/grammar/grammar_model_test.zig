@@ -1,7 +1,7 @@
 const std = @import("std");
 const testing = std.testing;
 
-const loader = @import("loader.zig");
+const grammar_model = @import("grammar_model.zig");
 const minish = @import("minish");
 const model = @import("grammar_model_test_helpers.zig");
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
@@ -56,10 +56,10 @@ test "property: loading is deterministic under the model view" {
             const text = try model.renderGrammar(a, m);
             const m1 = try parseGrammar(text, a);
             const m2 = try parseGrammar(text, a);
-            try testing.expect(types.deepEql(loader.Grammar, m1, m2));
+            try testing.expect(types.deepEql(grammar_model.Grammar, m1, m2));
             const variant = try model.layoutVariant(a, text);
             const m3 = try parseGrammar(variant, a);
-            try testing.expect(types.deepEql(loader.Grammar, m1, m3));
+            try testing.expect(types.deepEql(grammar_model.Grammar, m1, m3));
         }
     }.prop, .{ .num_runs = 100 });
 }
@@ -76,7 +76,7 @@ test "property: a change to a compared input changes the model" {
             try testing.expect(!std.mem.eql(u8, before, after));
             const m1 = try parseGrammar(before, a);
             const m2 = try parseGrammar(after, a);
-            if (types.deepEql(loader.Grammar, m1, m2)) {
+            if (types.deepEql(grammar_model.Grammar, m1, m2)) {
                 std.debug.print("mutation {s} is not visible in the model\n", .{@tagName(c.mutation)});
                 return error.MutationInvisible;
             }

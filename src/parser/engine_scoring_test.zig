@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const LPAREN_ITEM = helpers.LPAREN_ITEM;
 const SEP_ITEM = helpers.SEP_ITEM;
@@ -9,7 +10,6 @@ const TokenKind = helpers.TokenKind;
 const buildStream = helpers.buildStream;
 const compiler = helpers.compiler;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const minish = helpers.minish;
 const parse = helpers.parse;
 const priorPattern = helpers.priorPattern;
@@ -30,13 +30,13 @@ test "property: relaxed match produces lower confidence than full match" {
             const alloc = arena.allocator();
 
             // Build a pattern with num_keywords keyword_literals + 1 symbol
-            var seq: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq: std.ArrayList(grammar_model.SequenceElement) = .empty;
             for (0..num_keywords) |_| {
                 try seq.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "kw" } } });
             }
             try seq.append(alloc, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } });
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "test",
                 .sequence = seq.items,
                 .captures = &.{},
@@ -99,12 +99,12 @@ test "property: backward compatibility full keyword match produces confidence 1.
             const alloc = arena.allocator();
 
             // Build a pattern of all keyword_literals
-            var seq: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq: std.ArrayList(grammar_model.SequenceElement) = .empty;
             for (0..num_keywords) |_| {
                 try seq.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "kw" } } });
             }
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "test",
                 .sequence = seq.items,
                 .captures = &.{},
@@ -159,7 +159,7 @@ test "property: perfect match produces confidence 1.0" {
             const alloc = arena.allocator();
 
             // Build a mixed pattern: keyword + identifier alternating
-            var seq: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq: std.ArrayList(grammar_model.SequenceElement) = .empty;
             var tokens_list: std.ArrayList(Token) = .empty;
             var buf: [256]u8 = undefined;
             var offset: usize = 0;
@@ -179,7 +179,7 @@ test "property: perfect match produces confidence 1.0" {
             }
             const source = buf[0..offset];
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "test",
                 .sequence = seq.items,
                 .captures = &.{},
@@ -201,7 +201,7 @@ test "parse: keyword as identifier token produces confidence < 1.0 (relaxed matc
     const alloc = arena.allocator();
 
     // Pattern: "fn" identifier "(" — max = 0.5 + 0.2 + 0.2 = 0.9
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -232,7 +232,7 @@ test "parse: full keyword match produces confidence = 1.0" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -262,7 +262,7 @@ test "parse: mixed relaxed and full matches in same pattern" {
     const alloc = arena.allocator();
 
     // Pattern: "fn" "pub" identifier — two keywords + identifier
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "pub_function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "pub" } } },
@@ -305,7 +305,7 @@ test "property: optional elements affect confidence monotonically" {
             // Pattern: "fn" "$name:IDENTIFIER" "("? or "fn" "$name:IDENTIFIER" "("? "{"?
             // Required: fn, $name:IDENTIFIER
             // Optional: ( and optionally {
-            var seq: std.ArrayList(loader.SequenceElement) = .empty;
+            var seq: std.ArrayList(grammar_model.SequenceElement) = .empty;
             try seq.append(alloc, .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } });
             try seq.append(alloc, .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 1 } } });
             try seq.append(alloc, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } }, .is_optional = true });
@@ -313,7 +313,7 @@ test "property: optional elements affect confidence monotonically" {
                 try seq.append(alloc, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "{" } }, .is_optional = true });
             }
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "function",
                 .sequence = seq.items,
                 .captures = &.{.{ .field_name = "name", .position = 1 }},
@@ -368,7 +368,7 @@ test "parse: optional element present produces confidence = 1.0" {
     const alloc = arena.allocator();
 
     // Pattern: "fn" "$name:IDENTIFIER" "("?
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -397,7 +397,7 @@ test "parse: optional element absent produces confidence < 1.0 but event still e
     const alloc = arena.allocator();
 
     // Pattern: "fn" "$name:IDENTIFIER" "("?
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -433,7 +433,7 @@ test "parse: all-optional pattern with none matching emits no event (Minimum_Evi
     const alloc = arena.allocator();
 
     // Pattern with only optional elements
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "test",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } }, .is_optional = true },
@@ -463,7 +463,7 @@ test "parse: mix of required and optional, optional absent produces confidence <
     // Pattern: "fn" "$name:IDENTIFIER" "("? "{"?
     // Required: fn, $name:IDENTIFIER
     // Optional: (, {
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -515,7 +515,7 @@ test "property: custom weights flow through to confidence" {
             if (@abs(custom_keyword_weight - default_keyword) < 0.01) return;
 
             // Pattern: keyword + identifier + symbol
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "function",
                 .sequence = &.{
                     .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -534,11 +534,11 @@ test "property: custom weights flow through to confidence" {
             };
 
             // Run with default weights
-            const default_weights = loader.EvidenceWeights{};
+            const default_weights = grammar_model.EvidenceWeights{};
             const default_result = try parse(.{ .automaton = automaton, .tokens = tokens, .source = source, .patterns = patterns, .vocab = null, .blocks = .{}, .weights = default_weights, .resemble = false, .collect_alternatives = false }, alloc);
 
             // Run with custom weights (only keyword changed)
-            const custom_weights = loader.EvidenceWeights{
+            const custom_weights = grammar_model.EvidenceWeights{
                 .keyword = custom_keyword_weight,
                 .identifier = 0.2,
                 .symbol = 0.2,
@@ -583,7 +583,7 @@ test "parse: custom weights produce different confidence than defaults for same 
     const alloc = arena.allocator();
 
     // Pattern: keyword + identifier + symbol
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -612,7 +612,7 @@ test "parse: custom weights produce different confidence than defaults for same 
     // Custom weights: keyword=0.8 (higher), rest same
     // Relaxed match: matched = 0.1 + 0.2 + 0.2 = 0.5, max = 0.8 + 0.2 + 0.2 = 1.2
     // confidence = 0.5 / 1.2 ≈ 0.417
-    const custom_weights = loader.EvidenceWeights{
+    const custom_weights = grammar_model.EvidenceWeights{
         .keyword = 0.8,
         .identifier = 0.2,
         .symbol = 0.2,
@@ -641,8 +641,8 @@ test "parse: operator-anchored pattern scores identically to symbol-anchored pat
 
     // A: [kw "fn", id, sym "("]; B: [kw "fn", id, sym "-"]. The first keyword is
     // relaxed (identifier token) so confidence < 1 and the symbol weight is observable.
-    var seq_a: [3]loader.SequenceElement = undefined;
-    var seq_b: [3]loader.SequenceElement = undefined;
+    var seq_a: [3]grammar_model.SequenceElement = undefined;
+    var seq_b: [3]grammar_model.SequenceElement = undefined;
     seq_a[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } };
     seq_a[1] = .{ .matcher = .{ .kind = .{ .one = .identifier } } };
     seq_a[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
@@ -650,12 +650,12 @@ test "parse: operator-anchored pattern scores identically to symbol-anchored pat
     seq_b[1] = .{ .matcher = .{ .kind = .{ .one = .identifier } } };
     seq_b[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "-" } } };
 
-    const patterns_a = &[_]loader.Pattern{.{
+    const patterns_a = &[_]grammar_model.Pattern{.{
         .type_name = "a",
         .sequence = &seq_a,
         .captures = &.{},
     }};
-    const patterns_b = &[_]loader.Pattern{.{
+    const patterns_b = &[_]grammar_model.Pattern{.{
         .type_name = "b",
         .sequence = &seq_b,
         .captures = &.{},
@@ -675,7 +675,7 @@ test "parse: operator-anchored pattern scores identically to symbol-anchored pat
     try testing.expectApproxEqRel(res_a[0].confidence, res_b[0].confidence, 0.001);
 
     // Same equivalence under a [weights] override of the symbol weight.
-    const custom_weights = loader.EvidenceWeights{ .symbol = 0.8 };
+    const custom_weights = grammar_model.EvidenceWeights{ .symbol = 0.8 };
     const res_a_c = try parse(.{ .automaton = auto_a, .tokens = stream_a.tokens, .source = stream_a.source, .patterns = patterns_a, .vocab = null, .blocks = .{}, .weights = custom_weights, .resemble = false, .collect_alternatives = false }, alloc);
     const res_b_c = try parse(.{ .automaton = auto_b, .tokens = stream_b.tokens, .source = stream_b.source, .patterns = patterns_b, .vocab = null, .blocks = .{}, .weights = custom_weights, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectApproxEqRel(res_a_c[0].confidence, res_b_c[0].confidence, 0.001);
@@ -695,8 +695,8 @@ test "property: operator matches contribute the symbol weight" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq_a: [3]loader.SequenceElement = undefined;
-            var seq_b: [3]loader.SequenceElement = undefined;
+            var seq_a: [3]grammar_model.SequenceElement = undefined;
+            var seq_b: [3]grammar_model.SequenceElement = undefined;
             seq_a[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } };
             seq_a[1] = .{ .matcher = .{ .kind = .{ .one = .identifier } } };
             seq_a[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
@@ -704,12 +704,12 @@ test "property: operator matches contribute the symbol weight" {
             seq_b[1] = .{ .matcher = .{ .kind = .{ .one = .identifier } } };
             seq_b[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "-" } } };
 
-            const patterns_a = &[_]loader.Pattern{.{
+            const patterns_a = &[_]grammar_model.Pattern{.{
                 .type_name = "a",
                 .sequence = &seq_a,
                 .captures = &.{},
             }};
-            const patterns_b = &[_]loader.Pattern{.{
+            const patterns_b = &[_]grammar_model.Pattern{.{
                 .type_name = "b",
                 .sequence = &seq_b,
                 .captures = &.{},
@@ -717,7 +717,7 @@ test "property: operator matches contribute the symbol weight" {
             const auto_a = try compiler.compile(patterns_a, alloc);
             const auto_b = try compiler.compile(patterns_b, alloc);
 
-            const weights = if (override) loader.EvidenceWeights{ .symbol = 0.8 } else loader.EvidenceWeights{};
+            const weights = if (override) grammar_model.EvidenceWeights{ .symbol = 0.8 } else grammar_model.EvidenceWeights{};
             const items_a = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x"), LPAREN_ITEM };
             const items_b = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x"), tokenItem(.operator, "-") };
             const stream_a = try buildStream(alloc, &items_a);
@@ -739,12 +739,12 @@ test "parse: -module attribute anchors on the leading '-' operator" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [4]loader.SequenceElement = undefined;
+    var seq: [4]grammar_model.SequenceElement = undefined;
     seq[0] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "-" } } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "module" } } };
     seq[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
     seq[3] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 3 } } };
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "module_attr",
         .sequence = &seq,
         .captures = &.{.{ .field_name = "name", .position = 3 }},
@@ -773,10 +773,10 @@ test "parse: multi-character operator literal compiles but never matches single-
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [2]loader.SequenceElement = undefined;
+    var seq: [2]grammar_model.SequenceElement = undefined;
     seq[0] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "->" } } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "module" } } };
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "arrow_attr",
         .sequence = &seq,
         .captures = &.{},
@@ -802,12 +802,12 @@ test "property: erlang attribute anchoring end-to-end" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq: [4]loader.SequenceElement = undefined;
+            var seq: [4]grammar_model.SequenceElement = undefined;
             seq[0] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "-" } } };
             seq[1] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "module" } } };
             seq[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
             seq[3] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 3 } } };
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "module_attr",
                 .sequence = &seq,
                 .captures = &.{.{ .field_name = "name", .position = 3 }},
@@ -847,11 +847,11 @@ test "property: backward compatibility of existing grammar output" {
 
             // A symbol/delimiter-only grammar (pre-feature surface) must emit the same
             // events as before: one full-match event per occurrence with confidence 1.0.
-            var seq: [3]loader.SequenceElement = undefined;
+            var seq: [3]grammar_model.SequenceElement = undefined;
             seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = vals[0] } } };
             seq[1] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 1 } } };
             seq[2] = .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } };
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "call",
                 .sequence = &seq,
                 .captures = &.{.{ .field_name = "name", .position = 1 }},
@@ -884,9 +884,9 @@ test "parse: lone number pattern scores exactly 1.0" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [1]loader.SequenceElement = undefined;
+    var seq: [1]grammar_model.SequenceElement = undefined;
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .number } } };
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "num",
         .sequence = &seq,
         .captures = &.{},
@@ -907,10 +907,10 @@ test "parse: composed capture + optional number pattern scores sensibly" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [2]loader.SequenceElement = undefined;
+    var seq: [2]grammar_model.SequenceElement = undefined;
     seq[0] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 0 } } };
     seq[1] = .{ .matcher = .{ .kind = .{ .one = .number } }, .is_optional = true };
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "decl",
         .sequence = &seq,
         .captures = &.{.{ .field_name = "name", .position = 0 }},
@@ -946,11 +946,11 @@ test "property: a lone required number match scores 1.0 with the symbol weight" 
             const alloc = arena.allocator();
 
             const sym_weight: f32 = @as(f32, @floatFromInt(pct)) / 100.0;
-            const weights = loader.EvidenceWeights{ .symbol = sym_weight };
+            const weights = grammar_model.EvidenceWeights{ .symbol = sym_weight };
 
-            var seq: [1]loader.SequenceElement = undefined;
+            var seq: [1]grammar_model.SequenceElement = undefined;
             seq[0] = .{ .matcher = .{ .kind = .{ .one = .number } } };
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "num",
                 .sequence = &seq,
                 .captures = &.{},
@@ -971,10 +971,10 @@ test "parse: prior 1.0 yields confidence identical to no prior" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq_prior: [2]loader.SequenceElement = undefined;
-    var seq_bare: [2]loader.SequenceElement = undefined;
-    const patterns_prior = &[_]loader.Pattern{priorPattern(&seq_prior, 1.0)};
-    const patterns_bare = &[_]loader.Pattern{priorPattern(&seq_bare, 1.0)};
+    var seq_prior: [2]grammar_model.SequenceElement = undefined;
+    var seq_bare: [2]grammar_model.SequenceElement = undefined;
+    const patterns_prior = &[_]grammar_model.Pattern{priorPattern(&seq_prior, 1.0)};
+    const patterns_bare = &[_]grammar_model.Pattern{priorPattern(&seq_bare, 1.0)};
     const auto_prior = try compiler.compile(patterns_prior, alloc);
     const auto_bare = try compiler.compile(patterns_bare, alloc);
 
@@ -993,8 +993,8 @@ test "parse: demoting prior drops match below the confidence floor" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq: [2]loader.SequenceElement = undefined;
-    const patterns = &[_]loader.Pattern{priorPattern(&seq, 0.4)};
+    var seq: [2]grammar_model.SequenceElement = undefined;
+    const patterns = &[_]grammar_model.Pattern{priorPattern(&seq, 0.4)};
     const automaton = try compiler.compile(patterns, alloc);
 
     const items = [_]TestTokenItem{ tokenItem(.identifier, "fn"), tokenItem(.identifier, "x") };
@@ -1004,7 +1004,7 @@ test "parse: demoting prior drops match below the confidence floor" {
     try testing.expectEqual(@as(usize, 0), result.len);
 
     // Milder prior keeps it visible at reduced confidence, at or above the floor.
-    const patterns_mild = &[_]loader.Pattern{priorPattern(&seq, 0.8)};
+    const patterns_mild = &[_]grammar_model.Pattern{priorPattern(&seq, 0.8)};
     const auto_mild = try compiler.compile(patterns_mild, alloc);
     const result_mild = try parse(.{ .automaton = auto_mild, .tokens = stream.tokens, .source = stream.source, .patterns = patterns_mild, .vocab = null, .blocks = .{}, .weights = .{}, .resemble = false, .collect_alternatives = false }, alloc);
     try testing.expectEqual(@as(usize, 1), result_mild.len);
@@ -1023,15 +1023,15 @@ test "property: default prior is a no-op" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq: [2]loader.SequenceElement = undefined;
+            var seq: [2]grammar_model.SequenceElement = undefined;
             seq[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } };
             seq[1] = .{ .matcher = .{ .kind = .{ .one = .identifier } } };
-            const patterns_implicit = &[_]loader.Pattern{.{
+            const patterns_implicit = &[_]grammar_model.Pattern{.{
                 .type_name = "decl",
                 .sequence = &seq,
                 .captures = &.{},
             }};
-            const patterns_explicit = &[_]loader.Pattern{.{
+            const patterns_explicit = &[_]grammar_model.Pattern{.{
                 .type_name = "decl",
                 .sequence = &seq,
                 .captures = &.{},
@@ -1068,10 +1068,10 @@ test "property: monotonic demotion" {
             const alloc = arena.allocator();
 
             const prior: f32 = @as(f32, @floatFromInt(vals[0])) / 100.0;
-            var seq_p: [2]loader.SequenceElement = undefined;
-            var seq_b: [2]loader.SequenceElement = undefined;
-            const patterns_p = &[_]loader.Pattern{priorPattern(&seq_p, prior)};
-            const patterns_b = &[_]loader.Pattern{priorPattern(&seq_b, 1.0)};
+            var seq_p: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [2]grammar_model.SequenceElement = undefined;
+            const patterns_p = &[_]grammar_model.Pattern{priorPattern(&seq_p, prior)};
+            const patterns_b = &[_]grammar_model.Pattern{priorPattern(&seq_b, 1.0)};
             const auto_p = try compiler.compile(patterns_p, alloc);
             const auto_b = try compiler.compile(patterns_b, alloc);
 
@@ -1108,10 +1108,10 @@ test "property: bounded boost" {
             const alloc = arena.allocator();
 
             const prior: f32 = @as(f32, @floatFromInt(vals[0])) / 100.0;
-            var seq_p: [2]loader.SequenceElement = undefined;
-            var seq_b: [2]loader.SequenceElement = undefined;
-            const patterns_p = &[_]loader.Pattern{priorPattern(&seq_p, prior)};
-            const patterns_b = &[_]loader.Pattern{priorPattern(&seq_b, 1.0)};
+            var seq_p: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [2]grammar_model.SequenceElement = undefined;
+            const patterns_p = &[_]grammar_model.Pattern{priorPattern(&seq_p, prior)};
+            const patterns_b = &[_]grammar_model.Pattern{priorPattern(&seq_b, 1.0)};
             const auto_p = try compiler.compile(patterns_p, alloc);
             const auto_b = try compiler.compile(patterns_b, alloc);
 
@@ -1144,10 +1144,10 @@ test "property: threshold interaction" {
             const alloc = arena.allocator();
 
             const prior: f32 = @as(f32, @floatFromInt(vals[0])) / 100.0;
-            var seq_p: [2]loader.SequenceElement = undefined;
-            var seq_b: [2]loader.SequenceElement = undefined;
-            const patterns_p = &[_]loader.Pattern{priorPattern(&seq_p, prior)};
-            const patterns_b = &[_]loader.Pattern{priorPattern(&seq_b, 1.0)};
+            var seq_p: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [2]grammar_model.SequenceElement = undefined;
+            const patterns_p = &[_]grammar_model.Pattern{priorPattern(&seq_p, prior)};
+            const patterns_b = &[_]grammar_model.Pattern{priorPattern(&seq_b, 1.0)};
             const auto_p = try compiler.compile(patterns_p, alloc);
             const auto_b = try compiler.compile(patterns_b, alloc);
 

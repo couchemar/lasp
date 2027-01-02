@@ -90,7 +90,7 @@ Gates: each must pass before a change is done (`L=zig-out/bin/lasp`, freshly bui
 | Docs freshness | `zig build docs-check` | exit 0 |
 | Dead code | `./tools/dead_code.sh $L` | exit 0 (Sections 1 and 2 empty) |
 | Import cycles | `./tools/import_cycles.sh $L` | exit 0 |
-| TOML reads (when `src/grammar/` changed) | `bash ./tools/union_reads.sh $L src/grammar/loader.zig` | exit 0 |
+| TOML reads (when `src/grammar/` changed) | `bash ./tools/union_reads.sh $L src/grammar/loader.zig src/grammar/pattern_parser.zig` | exit 0 |
 
 Reports: read them after a non-trivial change and act on what the change made worse (a new duplicate body, a function that grew past its peers, a new wide function or parameter list). They always exit 0 on a report, so they are review aids, not gates. What each one measures, how to read its output and its limits: [docs/tools.md](docs/tools.md); full flags: the tool's `--help`.
 

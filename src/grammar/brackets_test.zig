@@ -2,6 +2,7 @@ const std = @import("std");
 const testing = std.testing;
 
 const brackets = @import("brackets.zig");
+const load_ctx = @import("load_ctx.zig");
 const LoadCtx = @import("load_ctx.zig").LoadCtx;
 const loader = @import("loader.zig");
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
@@ -16,7 +17,7 @@ test "the Preset returns c_family pairs" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     var diag: ta.Diagnostic = .{};
-    const pairs = (try loader.loadPreset(loader.LoadCtx.init(&diag, arena.allocator()), "c_family")).pairs;
+    const pairs = (try loader.loadPreset(load_ctx.LoadCtx.init(&diag, arena.allocator()), "c_family")).pairs;
     try testing.expectEqual(@as(usize, 3), pairs.len);
     try testing.expectEqualStrings("paren", pairs[0].name);
     try testing.expectEqualStrings("(", pairs[0].open);

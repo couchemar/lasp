@@ -1,6 +1,5 @@
 const build_options = @import("build_options");
 const events = @import("parser/events.zig");
-const grammar_loader = @import("grammar/loader.zig");
 const grammar_set = @import("cli/grammar_set.zig");
 const json = @import("output/json.zig");
 const line_render = @import("cli/line_render.zig");
@@ -13,7 +12,7 @@ const support = @import("test_support.zig");
 const tokenizer = @import("parser/tokenizer.zig");
 const tokenizer_helpers = @import("parser/tokenizer_test_helpers.zig");
 
-fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: grammar_loader.CommentConfig) ![]tokenizer.Token {
+fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u8, comments: types.CommentConfig) ![]tokenizer.Token {
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
     const aa = arena.allocator();
@@ -49,6 +48,7 @@ test "readSourceFile returns FileNotFound for missing file" {
 }
 
 const minish = @import("minish");
+const types = @import("grammar/types.zig");
 
 const gen = minish.gen;
 
@@ -1672,7 +1672,7 @@ test "characterize: malformed fixture grammars keep their error variant" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const cases = [_]struct { path: []const u8, err: grammar_loader.GrammarError }{
+    const cases = [_]struct { path: []const u8, err: types.GrammarError }{
         .{ .path = "tests/fixtures/grammars/malformed.toml", .err = error.InvalidToml },
         .{ .path = "tests/fixtures/grammars/invalid_position.toml", .err = error.InvalidPositionValue },
         .{ .path = "tests/fixtures/grammars/bad_prior.toml", .err = error.InvalidPriorValue },

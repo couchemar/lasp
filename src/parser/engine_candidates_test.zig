@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const CandidateEvent = helpers.CandidateEvent;
 const StructuralEvent = helpers.StructuralEvent;
@@ -7,7 +8,6 @@ const Token = helpers.Token;
 const compiler = helpers.compiler;
 const flushForTest = helpers.flushForTest;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const makeCandidate = helpers.makeCandidate;
 const minish = helpers.minish;
 const parse = helpers.parse;
@@ -160,7 +160,7 @@ test "parse: single pattern emitted normally with buffered emission (no regressi
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -195,7 +195,7 @@ test "parse: competing patterns with shared prefix, longer match wins" {
     // Both share prefix "fn" identifier. After matching "fn identifier",
     // Pattern A reaches terminal. With buffered emission, we continue
     // and Pattern B also reaches terminal after "(". The longer/higher-confidence wins.
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "fn_decl",
             .sequence = &.{
@@ -237,7 +237,7 @@ test "parse: competing patterns, shorter match emitted when longer doesn't compl
     // Pattern A: "fn" identifier → shorter
     // Pattern B: "fn" identifier "(" → longer
     // Input: "fn add ;" — only Pattern A matches
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "fn_decl",
             .sequence = &.{
@@ -280,7 +280,7 @@ test "parse: competing patterns, end of stream flushes buffered candidate" {
     // Pattern A: "fn" identifier → terminal after 2 tokens
     // Pattern B: "fn" identifier "(" → needs 3 tokens
     // Input: "fn add" — only 2 tokens, stream ends at terminal for A
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "fn_decl",
             .sequence = &.{

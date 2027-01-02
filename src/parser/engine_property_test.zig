@@ -1,10 +1,10 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const Token = helpers.Token;
 const compiler = helpers.compiler;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const minish = helpers.minish;
 const parse = helpers.parse;
 const scoring = helpers.scoring;
@@ -19,7 +19,7 @@ test "property: engine pattern match correctness" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "function",
                 .sequence = &.{
                     .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -58,7 +58,7 @@ test "property: engine skip token transparency" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "function",
                 .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } }, .{ .matcher = .{ .kind = .{ .one = .identifier } } } },
                 .captures = &.{},
@@ -93,7 +93,7 @@ test "property: event field invariants" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "call",
                 .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .identifier } } }, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } } },
                 .captures = &.{},
@@ -128,7 +128,7 @@ test "property: confidence computation correctness" {
             // Build a pattern of all keywords → each contributes 0.5
             const expected_score: f32 = 1.0; // all match perfectly
 
-            const w = loader.EvidenceWeights{};
+            const w = grammar_model.EvidenceWeights{};
             var max: f32 = 0.0;
             var matched_weights: f32 = 0.0;
             for (0..pattern_len) |_| {
@@ -155,7 +155,7 @@ test "property: position constraint enforcement" {
 
             const col: usize = @intCast(col_val);
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "function",
                 .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } }, .{ .matcher = .{ .kind = .{ .one = .identifier } } } },
                 .captures = &.{},

@@ -1,4 +1,3 @@
-const loader = @import("../grammar/loader.zig");
 const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const std = @import("std");
 const testing = std.testing;
@@ -15,6 +14,7 @@ const Token = tz.Token;
 const isWhitespace = tz.isWhitespace;
 const Scanner = tz.Scanner;
 const PositionTracker = tz.PositionTracker;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const H = @import("tokenizer_test_helpers.zig");
 const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const expectTokens = H.expectTokens;
@@ -1134,7 +1134,7 @@ test "vocab tokenize: hard cases (bases, sigils, operators)" {
     for (cases) |c| {
         const tokens = try tv.tokenize(c.input, &g.tokens, null, presetComments(), a, null);
         try testing.expectEqual(@as(usize, 1), tokens.len);
-        try testing.expectEqualStrings(c.name, loader.tokenTypeName(g, tokens[0]));
+        try testing.expectEqualStrings(c.name, grammar_model.tokenTypeName(g, tokens[0]));
         try testing.expectEqual(@as(usize, 0), tokens[0].start);
         try testing.expectEqual(c.end, tokens[0].end);
     }

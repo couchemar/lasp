@@ -1,12 +1,12 @@
 const automaton_mod = @import("../automaton.zig");
-const loader = @import("loader.zig");
+const grammar_model = @import("grammar_model.zig");
 const std = @import("std");
 const tokenizer = @import("../parser/tokenizer.zig");
 const types = @import("types.zig");
 
-const ComposableMatcher = loader.ComposableMatcher;
-const Capture = loader.Capture;
-const Pattern = loader.Pattern;
+const ComposableMatcher = grammar_model.ComposableMatcher;
+const Capture = grammar_model.Capture;
+const Pattern = grammar_model.Pattern;
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 
@@ -29,12 +29,12 @@ pub fn tokenView(token: Token, text: []const u8) TokenView {
 }
 
 pub const LaspMatcher = struct {
-    kind: loader.KindRef,
-    text: loader.TextConstraint,
+    kind: grammar_model.KindRef,
+    text: grammar_model.TextConstraint,
     has_capture: bool,
 };
 
-fn matchesKindText(mkind: loader.KindRef, mtext: loader.TextConstraint, kind: TokenKind, text: []const u8, kind_id: usize) MatchQuality {
+fn matchesKindText(mkind: grammar_model.KindRef, mtext: grammar_model.TextConstraint, kind: TokenKind, text: []const u8, kind_id: usize) MatchQuality {
     const kind_ok = switch (mkind) {
         .any => true,
         .one => |k| kind == k,
@@ -49,7 +49,7 @@ fn matchesKindText(mkind: loader.KindRef, mtext: loader.TextConstraint, kind: To
     if (kind_ok and text_ok) return .full_match;
     // Relaxed keyword fallback: a keyword-kind exact-text matcher also matches an
     // identifier token of equal text, at reduced confidence (preserved behavior).
-    if (loader.relaxable(mkind, mtext) and kind == .identifier and std.mem.eql(u8, text, mtext.exact))
+    if (grammar_model.relaxable(mkind, mtext) and kind == .identifier and std.mem.eql(u8, text, mtext.exact))
         return .relaxed_match;
     return .no_match;
 }

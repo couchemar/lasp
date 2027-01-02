@@ -2,13 +2,13 @@
 //! and `engine.skipOptionals` semantics. Never imported by a production module.
 
 const compiler = @import("grammar/compiler.zig");
-const loader = @import("grammar/loader.zig");
+const grammar_model = @import("grammar/grammar_model.zig");
 const std = @import("std");
 const tokenizer = @import("parser/tokenizer.zig");
 
-const ComposableMatcher = loader.ComposableMatcher;
-const Capture = loader.Capture;
-const Pattern = loader.Pattern;
+const ComposableMatcher = grammar_model.ComposableMatcher;
+const Capture = grammar_model.Capture;
+const Pattern = grammar_model.Pattern;
 const Token = tokenizer.Token;
 const TokenKind = tokenizer.TokenKind;
 

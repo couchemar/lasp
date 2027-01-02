@@ -1,8 +1,8 @@
-const loader = @import("loader.zig");
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const schema = @import("grammar_schema");
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("grammar_model.zig");
 const toml_access = @import("toml_access.zig");
 
 const minimal_pattern =
@@ -127,15 +127,15 @@ test "row defaults: struct defaults and the loaded empty grammar equal the pinne
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const g = try parseGrammar(minimal_pattern, arena.allocator());
-    const w = loader.EvidenceWeights{};
+    const w = grammar_model.EvidenceWeights{};
     try testing.expectEqual(@as(f32, 0.5), w.keyword);
     try testing.expectEqual(@as(f32, 0.2), w.identifier);
     try testing.expectEqual(@as(f32, 0.2), w.symbol);
     try testing.expectEqual(@as(f32, 0.1), w.relaxed_keyword);
     try testing.expectEqual(w, g.weights);
-    try testing.expectEqual(@as(f32, 1.0), (loader.Pattern{ .type_name = "t", .sequence = &.{}, .captures = &.{} }).prior);
+    try testing.expectEqual(@as(f32, 1.0), (grammar_model.Pattern{ .type_name = "t", .sequence = &.{}, .captures = &.{} }).prior);
     try testing.expectEqual(@as(f32, 1.0), g.patterns[0].prior);
-    try testing.expectEqual(loader.EmbedFrom.next_line, (loader.EmbedSpec{}).from);
+    try testing.expectEqual(grammar_model.EmbedFrom.next_line, (grammar_model.EmbedSpec{}).from);
     try testing.expect(g.blocks.open == null and g.blocks.close == null);
     try testing.expect(g.language == null and !g.prose_role);
     try testing.expectEqual(@as(usize, 0), g.extensions.len);
@@ -284,7 +284,7 @@ fn sampleFor(table: []const u8, key: []const u8) ?Sample {
 }
 
 /// The effective value of row `key` of section `table` in `g`, as text.
-fn effective(a: std.mem.Allocator, g: loader.Grammar, table: []const u8, key: []const u8) ![]const u8 {
+fn effective(a: std.mem.Allocator, g: grammar_model.Grammar, table: []const u8, key: []const u8) ![]const u8 {
     const eq = std.mem.eql;
     if (eq(u8, table, "weights")) {
         if (eq(u8, key, "min_confidence")) {

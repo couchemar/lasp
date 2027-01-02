@@ -6,7 +6,9 @@ const specificity = @import("../evidence/specificity.zig");
 const std = @import("std");
 const fatalError = diagnostics.fatalError;
 const grammarErrorDetail = diagnostics.grammarErrorDetail;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const readSourceFile = @import("source.zig").readSourceFile;
+const toml_access = @import("../grammar/toml_access.zig");
 /// Suffix match test in `--grammar-dir` extension matching. The dot-less form
 /// (e.g. `erl`) is the broader documented suffix.
 pub fn basenameMatchesExtension(basename: []const u8, ext: []const u8) bool {
@@ -24,7 +26,7 @@ pub const default_weights_path = ".lasp/weights.toml";
 
 pub const LoadedGrammar = struct {
     name: []const u8,
-    grammar: grammar_loader.Grammar,
+    grammar: grammar_model.Grammar,
     automaton: grammar_compiler.Automaton,
     /// Wyhash of the grammar file bytes, computed once in `loadGrammarFile`.
     hash: u64,
@@ -66,7 +68,7 @@ pub fn loadGrammarFile(io: std.Io, allocator: std.mem.Allocator, path: []const u
     const grammar_source = readSourceFile(io, allocator, path) catch {
         fatalError("failed to read grammar file: {s}", .{path});
     };
-    var diag: grammar_loader.Diagnostic = .{};
+    var diag: toml_access.Diagnostic = .{};
     const grammar = grammar_loader.parseGrammarDiag(grammar_source, allocator, &diag) catch |err| {
         var detail_buf: [256]u8 = undefined;
         const msg: []const u8 = grammarErrorDetail(err, &diag, &detail_buf);
@@ -84,7 +86,7 @@ pub fn loadGrammarFile(io: std.Io, allocator: std.mem.Allocator, path: []const u
 
 /// The only extension-match rule: a grammar with no extensions never matches;
 /// otherwise any extension that suffix-matches the basename.
-pub fn grammarMatches(grammar: grammar_loader.Grammar, basename: []const u8) bool {
+pub fn grammarMatches(grammar: grammar_model.Grammar, basename: []const u8) bool {
     for (grammar.extensions) |ext| {
         if (basenameMatchesExtension(basename, ext)) return true;
     }

@@ -2,7 +2,7 @@
 //! window, the block stack and the opt-in visible kinds. No dependency on
 //! `ParseState`; the parse loop (`engine.zig`) owns the state that uses them.
 
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const std = @import("std");
 const token_vocab = @import("../grammar/token_vocab.zig");
 const tokenizer = @import("tokenizer.zig");
@@ -178,7 +178,7 @@ pub fn shouldSkip(token: Token, visible: Visible) bool {
 /// reference whose Class is string. Those tokens then participate in
 /// matching; otherwise they are skipped exactly as before, preserving
 /// byte-identity.
-pub fn visibleKinds(patterns: []const loader.Pattern, vocab: ?*const token_vocab.Vocabulary) Visible {
+pub fn visibleKinds(patterns: []const grammar_model.Pattern, vocab: ?*const token_vocab.Vocabulary) Visible {
     var visible: Visible = .{ .strings = false, .comment_kinds = 0 };
     for (patterns) |p| {
         for (p.sequence) |elem| {

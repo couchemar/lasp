@@ -1,4 +1,4 @@
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const minish = @import("minish");
 const shape = @import("shape.zig");
 const std = @import("std");
@@ -9,7 +9,7 @@ const empty_vocab: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .di
 const testing = std.testing;
 const gen = minish.gen;
 
-const Element = loader.SequenceElement;
+const Element = grammar_model.SequenceElement;
 const Category = shape.ShapeCategory;
 
 fn word(text: []const u8) Element {
@@ -32,7 +32,7 @@ fn vocabKind(id: usize) Element {
     return .{ .matcher = .{ .kind = .{ .id = id } } };
 }
 
-fn pattern(sequence: []const Element) loader.Pattern {
+fn pattern(sequence: []const Element) grammar_model.Pattern {
     return .{ .type_name = "t", .sequence = sequence, .captures = &.{} };
 }
 

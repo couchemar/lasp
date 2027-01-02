@@ -6,7 +6,6 @@ const engine_candidates = @import("engine_candidates.zig");
 const events_mod = @import("events.zig");
 const json = @import("../output/json.zig");
 
-const loader = @import("../grammar/loader.zig");
 const minish = @import("minish");
 const parseGrammar = @import("../grammar/loader_test_helpers.zig").parseGrammar;
 const scan_ref = @import("scan_reference_test_helpers.zig");
@@ -21,6 +20,7 @@ fn presetTokens(a: std.mem.Allocator, source: []const u8, kt: ?[]const []const u
     const toks = try tv.tokenize(source, &preset, kt, comments, aa, null);
     return a.dupe(tokenizer.Token, toks);
 }
+const grammar_model = @import("../grammar/grammar_model.zig");
 const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const ta = @import("../grammar/toml_access.zig");
 const tv = @import("../grammar/token_vocab.zig");
@@ -31,7 +31,7 @@ const ScanStats = engine_candidates.ScanStats;
 const Token = tokenizer.Token;
 
 const Run = struct {
-    grammar: loader.Grammar,
+    grammar: grammar_model.Grammar,
     tokens: []const Token,
     events: []const StructuralEvent,
     stats: ScanStats,

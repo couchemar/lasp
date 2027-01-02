@@ -1,5 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const LPAREN_ITEM = helpers.LPAREN_ITEM;
 const SEP_ITEM = helpers.SEP_ITEM;
@@ -10,7 +11,6 @@ const buildStream = helpers.buildStream;
 const compiler = helpers.compiler;
 const distinctStrings = helpers.distinctStrings;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const minish = helpers.minish;
 const parse = helpers.parse;
 const setKwCaptureOptParenSeq = helpers.setKwCaptureOptParenSeq;
@@ -44,7 +44,7 @@ test "property: identical-sequence patterns coexist and route correctly" {
             // Two colliding patterns sharing identical sequence: IDENTIFIER "("
             // Pattern 0: function with position = "start"
             // Pattern 1: call without position
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{
                     .type_name = "function",
                     .sequence = &.{
@@ -123,7 +123,7 @@ test "preservation: non-colliding grammars event stream is preserved" {
             // Two non-colliding patterns with distinct terminal sequences:
             // "fn" <name> "(" => function
             // "struct" <name> "{" => struct_def
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{
                     .type_name = "function",
                     .sequence = &.{
@@ -185,7 +185,7 @@ test "preservation: single function pattern grammar event stream" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{.{
+    const patterns = &[_]grammar_model.Pattern{.{
         .type_name = "function",
         .sequence = &.{
             .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
@@ -220,7 +220,7 @@ test "parse: function vs call colliding grammar emits function for col 0 and cal
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "function",
             .sequence = &.{
@@ -294,7 +294,7 @@ test "parse: --node function on colliding grammar filters to only function heads
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "function",
             .sequence = &.{
@@ -383,14 +383,14 @@ test "property: union membership emits the shared type" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq_a: [2]loader.SequenceElement = undefined;
-            var seq_b: [2]loader.SequenceElement = undefined;
-            var seq_c: [2]loader.SequenceElement = undefined;
+            var seq_a: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [2]grammar_model.SequenceElement = undefined;
+            var seq_c: [2]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq_a, kw_a, "a");
             setKwCaptureSeq(&seq_b, kw_b, "b");
             setKwCaptureSeq(&seq_c, kw_c, "c");
 
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{ .type_name = shared_type, .sequence = &seq_a, .captures = &.{.{ .field_name = "a", .position = 1 }} },
                 .{ .type_name = shared_type, .sequence = &seq_b, .captures = &.{.{ .field_name = "b", .position = 1 }} },
                 .{ .type_name = shared_type, .sequence = &seq_c, .captures = &.{.{ .field_name = "c", .position = 1 }} },
@@ -454,12 +454,12 @@ test "property: disjoint same-type alternatives emit, carrying the matched alter
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq_a: [2]loader.SequenceElement = undefined;
-            var seq_b: [2]loader.SequenceElement = undefined;
+            var seq_a: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [2]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq_a, inp.kw_a, "a");
             setKwCaptureSeq(&seq_b, inp.kw_b, "b");
 
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{ .type_name = inp.shared_type, .sequence = &seq_a, .captures = &.{.{ .field_name = "a", .position = 1 }} },
                 .{ .type_name = inp.shared_type, .sequence = &seq_b, .captures = &.{.{ .field_name = "b", .position = 1 }} },
             };
@@ -512,12 +512,12 @@ test "property: prefix longest-wins" {
             const type_short = if (inp.same_type) "union" else "short";
             const type_long = if (inp.same_type) "union" else "long";
 
-            var seq_a: [2]loader.SequenceElement = undefined;
-            var seq_b: [3]loader.SequenceElement = undefined;
+            var seq_a: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [3]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq_a, inp.kw, "name");
             setKwCaptureParenSeq(&seq_b, inp.kw, "name");
 
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{ .type_name = type_short, .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
                 .{ .type_name = type_long, .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
             };
@@ -566,12 +566,12 @@ test "property: prefix short-only emits the shorter" {
             const type_short = if (inp.same_type) "union" else "short";
             const type_long = if (inp.same_type) "union" else "long";
 
-            var seq_a: [2]loader.SequenceElement = undefined;
-            var seq_b: [3]loader.SequenceElement = undefined;
+            var seq_a: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [3]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq_a, inp.kw, "name");
             setKwCaptureParenSeq(&seq_b, inp.kw, "name");
 
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{ .type_name = type_short, .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
                 .{ .type_name = type_long, .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
             };
@@ -612,9 +612,9 @@ test "property: non-overlapping matches are independent" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq: [2]loader.SequenceElement = undefined;
+            var seq: [2]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq, inp.kw, "name");
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "unit",
                 .sequence = &seq,
                 .captures = &.{.{ .field_name = "name", .position = 1 }},
@@ -658,9 +658,9 @@ test "property: optional-tail and union forms yield equivalent primaries" {
             const alloc = arena.allocator();
 
             // Optional-tail grammar: [kw, capture, "("?]
-            var seq_opt: [3]loader.SequenceElement = undefined;
+            var seq_opt: [3]grammar_model.SequenceElement = undefined;
             setKwCaptureOptParenSeq(&seq_opt, inp.kw, "name");
-            const opt_patterns = &[_]loader.Pattern{.{
+            const opt_patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "decl",
                 .sequence = &seq_opt,
                 .captures = &.{.{ .field_name = "name", .position = 1 }},
@@ -668,11 +668,11 @@ test "property: optional-tail and union forms yield equivalent primaries" {
             const opt_automaton = try compiler.compile(opt_patterns, alloc);
 
             // Union grammar: [kw, capture] and [kw, capture, "("] sharing one type
-            var seq_a: [2]loader.SequenceElement = undefined;
-            var seq_b: [3]loader.SequenceElement = undefined;
+            var seq_a: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [3]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq_a, inp.kw, "name");
             setKwCaptureParenSeq(&seq_b, inp.kw, "name");
-            const union_patterns = &[_]loader.Pattern{
+            const union_patterns = &[_]grammar_model.Pattern{
                 .{ .type_name = "decl", .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
                 .{ .type_name = "decl", .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
             };
@@ -730,14 +730,14 @@ test "property: different-type overlap collapses to one tiebreak-selected primar
 
             // A = [kw, capture]; B = [kw, capture, keyword_literal "?"] (A is a strict prefix).
             // B's trailing keyword can be relaxed by tokenizing it as an identifier.
-            var seq_a: [2]loader.SequenceElement = undefined;
-            var seq_b: [3]loader.SequenceElement = undefined;
+            var seq_a: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [3]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq_a, inp.kw, "name");
             seq_b[0] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = inp.kw } } };
             seq_b[1] = .{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "name", .position = 1 } } };
             seq_b[2] = .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "?" } } };
 
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{ .type_name = type_short, .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
                 .{ .type_name = type_long, .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
             };
@@ -799,11 +799,11 @@ test "property: backward compatibility for non-overlapping, non-prefix grammars"
             const alloc = arena.allocator();
 
             // Distinct types per pattern: identical to pre-feature behavior.
-            var seq_a: [2]loader.SequenceElement = undefined;
-            var seq_b: [2]loader.SequenceElement = undefined;
+            var seq_a: [2]grammar_model.SequenceElement = undefined;
+            var seq_b: [2]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq_a, inp.kw_a, "name");
             setKwCaptureSeq(&seq_b, inp.kw_b, "other");
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{ .type_name = "type_a", .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
                 .{ .type_name = "type_b", .sequence = &seq_b, .captures = &.{.{ .field_name = "other", .position = 1 }} },
             };
@@ -849,9 +849,9 @@ test "property: single-pattern grammar emits identically to pre-feature" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq: [2]loader.SequenceElement = undefined;
+            var seq: [2]grammar_model.SequenceElement = undefined;
             setKwCaptureSeq(&seq, inp.kw, "name");
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "single",
                 .sequence = &seq,
                 .captures = &.{.{ .field_name = "name", .position = 1 }},
@@ -887,12 +887,12 @@ test "property: identical-sequence union coexists via the shadowing fix" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            var seq_a: [1]loader.SequenceElement = undefined;
-            var seq_b: [1]loader.SequenceElement = undefined;
+            var seq_a: [1]grammar_model.SequenceElement = undefined;
+            var seq_b: [1]grammar_model.SequenceElement = undefined;
             setSingleCaptureSeq(&seq_a, "a");
             setSingleCaptureSeq(&seq_b, "b");
 
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{ .type_name = "same", .sequence = &seq_a, .captures = &.{.{ .field_name = "a", .position = 0 }} },
                 .{ .type_name = "same", .sequence = &seq_b, .captures = &.{.{ .field_name = "b", .position = 0 }} },
             };
@@ -924,11 +924,11 @@ test "parse: prefix pair emits the long form once on long input" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq_a: [2]loader.SequenceElement = undefined;
-    var seq_b: [3]loader.SequenceElement = undefined;
+    var seq_a: [2]grammar_model.SequenceElement = undefined;
+    var seq_b: [3]grammar_model.SequenceElement = undefined;
     setKwCaptureSeq(&seq_a, "fn", "name");
     setKwCaptureParenSeq(&seq_b, "fn", "name");
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "decl", .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
         .{ .type_name = "decl", .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
     };
@@ -949,11 +949,11 @@ test "parse: prefix pair emits the short form on short input" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq_a: [2]loader.SequenceElement = undefined;
-    var seq_b: [3]loader.SequenceElement = undefined;
+    var seq_a: [2]grammar_model.SequenceElement = undefined;
+    var seq_b: [3]grammar_model.SequenceElement = undefined;
     setKwCaptureSeq(&seq_a, "fn", "name");
     setKwCaptureParenSeq(&seq_b, "fn", "name");
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "decl", .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
         .{ .type_name = "decl", .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
     };
@@ -974,11 +974,11 @@ test "parse: same-type union with disjoint first tokens emits the shared type fo
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq_a: [2]loader.SequenceElement = undefined;
-    var seq_b: [2]loader.SequenceElement = undefined;
+    var seq_a: [2]grammar_model.SequenceElement = undefined;
+    var seq_b: [2]grammar_model.SequenceElement = undefined;
     setKwCaptureSeq(&seq_a, "def", "name");
     setKwCaptureSeq(&seq_b, "class", "name");
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "thing", .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
         .{ .type_name = "thing", .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
     };
@@ -1001,11 +1001,11 @@ test "parse: constraint-rejected terminal candidate does not produce a premature
 
     // A = [kw, capture] with a depth-0 constraint rejecting the captured value "bad".
     // B = [kw, capture, "("] — the longer same-start alternative.
-    var seq_a: [2]loader.SequenceElement = undefined;
-    var seq_b: [3]loader.SequenceElement = undefined;
+    var seq_a: [2]grammar_model.SequenceElement = undefined;
+    var seq_b: [3]grammar_model.SequenceElement = undefined;
     setKwCaptureSeq(&seq_a, "fn", "name");
     setKwCaptureParenSeq(&seq_b, "fn", "name");
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{
             .type_name = "decl",
             .sequence = &seq_a,
@@ -1045,11 +1045,11 @@ test "parse: arbitrary non-language type strings are treated opaquely" {
     defer arena.deinit();
     const alloc = arena.allocator();
 
-    var seq_a: [2]loader.SequenceElement = undefined;
-    var seq_b: [2]loader.SequenceElement = undefined;
+    var seq_a: [2]grammar_model.SequenceElement = undefined;
+    var seq_b: [2]grammar_model.SequenceElement = undefined;
     setKwCaptureSeq(&seq_a, "alpha", "name");
     setKwCaptureSeq(&seq_b, "beta", "name");
-    const patterns = &[_]loader.Pattern{
+    const patterns = &[_]grammar_model.Pattern{
         .{ .type_name = "xyzzy", .sequence = &seq_a, .captures = &.{.{ .field_name = "name", .position = 1 }} },
         .{ .type_name = "42type", .sequence = &seq_b, .captures = &.{.{ .field_name = "name", .position = 1 }} },
     };

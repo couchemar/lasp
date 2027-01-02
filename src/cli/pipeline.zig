@@ -13,6 +13,7 @@ const tv = @import("../grammar/token_vocab.zig");
 const Token = tokenizer.Token;
 const engine = @import("../parser/engine.zig");
 const events = @import("../parser/events.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const query_filter = @import("../query/filter.zig");
 const query_parser = @import("../query/parser.zig");
 const tokenizer = @import("../parser/tokenizer.zig");
@@ -103,7 +104,7 @@ pub fn grammarTokens(allocator: std.mem.Allocator, lg: LoadedGrammar, source: []
 /// The resolved output name of each token, one per token.
 pub fn tokenNames(allocator: std.mem.Allocator, lg: LoadedGrammar, tokens: []const Token) ![]const []const u8 {
     const names = try allocator.alloc([]const u8, tokens.len);
-    for (tokens, 0..) |tok, i| names[i] = loader.tokenTypeName(lg.grammar, tok);
+    for (tokens, 0..) |tok, i| names[i] = grammar_model.tokenTypeName(lg.grammar, tok);
     return names;
 }
 

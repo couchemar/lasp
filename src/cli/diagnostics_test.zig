@@ -1,9 +1,8 @@
 const std = @import("std");
 const testing = std.testing;
 const diag_mod = @import("diagnostics.zig");
-const loader = @import("../grammar/loader.zig");
 
-const Diagnostic = loader.Diagnostic;
+const Diagnostic = ta.Diagnostic;
 const fatalError = diag_mod.fatalError;
 const grammarErrorDetail = diag_mod.grammarErrorDetail;
 /// An empty diagnostic: with a zero-length buffer `grammarErrorDetail` returns

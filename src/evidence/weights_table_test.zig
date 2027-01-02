@@ -1,5 +1,5 @@
 const calibration = @import("calibration.zig");
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const minish = @import("minish");
 const shape = @import("shape.zig");
 const specificity = @import("specificity.zig");
@@ -45,13 +45,13 @@ fn sampleEntry(grammar: []const u8, hash: []const u8, index: u32, weight: ?f32) 
     };
 }
 
-const generic_pattern = loader.Pattern{
+const generic_pattern = grammar_model.Pattern{
     .type_name = "call",
     .sequence = &.{.{ .matcher = .{ .kind = .{ .one = .identifier }, .capture = .{ .field_name = "n", .position = 0 } } }},
     .captures = &.{},
 };
 
-const word_pattern = loader.Pattern{
+const word_pattern = grammar_model.Pattern{
     .type_name = "kw",
     .sequence = &.{.{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } }},
     .captures = &.{},

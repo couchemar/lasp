@@ -1,8 +1,8 @@
-const loader = @import("loader.zig");
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const schema = @import("grammar_schema");
 const std = @import("std");
 const testing = std.testing;
+const grammar_model = @import("grammar_model.zig");
 const token_vocab = @import("token_vocab.zig");
 const types = @import("types.zig");
 
@@ -193,8 +193,8 @@ fn rootSection(comptime row_name: []const u8) []const u8 {
 }
 
 /// Counts the top-level `Grammar` fields two models differ in (the model view).
-fn countGrammarFields(a: loader.Grammar, b: loader.Grammar) usize {
-    const fields = @typeInfo(loader.Grammar).@"struct".fields;
+fn countGrammarFields(a: grammar_model.Grammar, b: grammar_model.Grammar) usize {
+    const fields = @typeInfo(grammar_model.Grammar).@"struct".fields;
     var n: usize = 0;
     inline for (fields) |f| {
         if (!types.deepEql(f.type, @field(a, f.name), @field(b, f.name))) n += 1;

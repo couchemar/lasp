@@ -1,6 +1,7 @@
 //! Characterization tests for the grammar loader's TOML key reads.
 //!
-//! One row per `toml_access.Key` literal of `loader.zig` (49) plus the 11
+//! One row per `toml_access.Key` literal read by `loader.zig`, `pattern_parser.zig` and
+//! `load_ctx.zig`, plus the 11
 //! `has(...)` presence checks. Every row is a complete TOML document that is
 //! otherwise a valid grammar and sets one key to a wrong type or to the value
 //! that raises its specific error. The rows also carry the table name and the
@@ -13,9 +14,10 @@ const GrammarError = @import("types.zig").GrammarError;
 const LoadCtx = @import("load_ctx.zig").LoadCtx;
 const loader = @import("loader.zig");
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
+const ta = @import("toml_access.zig");
 const toml_access = @import("toml_access.zig");
 
-const Diagnostic = loader.Diagnostic;
+const Diagnostic = ta.Diagnostic;
 const Expected = toml_access.Expected;
 
 const DiagExpect = struct {

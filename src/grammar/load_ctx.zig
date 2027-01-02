@@ -62,6 +62,21 @@ pub const LoadCtx = struct {
     }
 };
 
+/// The `Key` of the Schema_Table row `name` in `table` (compile error for
+/// an unknown name).
+pub fn rowKey(comptime table: schema.Table, comptime name: []const u8) ta.Key {
+    return comptime LoadCtx.key(schema.get(table, name));
+}
+/// The `GrammarError` the Schema_Table row `name` in `table` raises when
+/// it is absent (its `missing` variant).
+pub fn rowMissing(comptime table: schema.Table, comptime name: []const u8) GrammarError {
+    return comptime @field(GrammarError, schema.get(table, name).missing);
+}
+/// True when `node` states the key of the Schema_Table row `name` in `table`.
+pub fn hasRow(node: ta.Node, comptime table: schema.Table, comptime name: []const u8) bool {
+    return node.has(comptime schema.get(table, name).name);
+}
+
 // Convert every row once, so a bad `err` name fails the build even for a
 // row the loader does not read yet.
 comptime {

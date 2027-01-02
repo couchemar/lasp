@@ -97,7 +97,7 @@ test "eqlSharedName: a name in both lists" {
 
 const comment_run_index = @import("../parser/comment_run_index.zig");
 const compiler = @import("compiler.zig");
-const loader = @import("loader.zig");
+const grammar_model = @import("grammar_model.zig");
 const parseGrammar = @import("loader_test_helpers.zig").parseGrammar;
 const scan_index = @import("../parser/scan_index.zig");
 const token_vocab = @import("token_vocab.zig");
@@ -184,7 +184,7 @@ fn walk(comptime type_roots: anytype) Walk {
 }
 
 const model_roots = [_]type{
-    loader.Grammar,
+    grammar_model.Grammar,
     scan_index.BalancedKey,
     scan_index.TerminatorKey,
     comment_run_index.RunKey,
@@ -192,7 +192,7 @@ const model_roots = [_]type{
 };
 
 const model_walk = walk(&model_roots);
-const pattern_walk = walk(&[_]type{loader.Pattern});
+const pattern_walk = walk(&[_]type{grammar_model.Pattern});
 
 fn inPatternSubtree(comptime T: type) bool {
     inline for (0..pattern_walk.len) |i| {
@@ -240,8 +240,8 @@ fn expectNames(comptime expected: []const []const u8, comptime actual: anytype) 
 const skip_pins = .{
     .{ .type = token_vocab.Kind, .model = &.{ "node", "program" }, .equivalence = &.{} },
     .{ .type = token_vocab.Vocabulary, .model = &.{"dispatch"}, .equivalence = &.{} },
-    .{ .type = loader.Pattern, .model = &.{}, .equivalence = &.{ "type_name", "captures", "position", "constraints", "prior", "derived_floor", "embed", "comment_runs" } },
-    .{ .type = loader.Capture, .model = &.{}, .equivalence = &.{"field_name"} },
+    .{ .type = grammar_model.Pattern, .model = &.{}, .equivalence = &.{ "type_name", "captures", "position", "constraints", "prior", "derived_floor", "embed", "comment_runs" } },
+    .{ .type = grammar_model.Capture, .model = &.{}, .equivalence = &.{"field_name"} },
     .{ .type = types.BracketPair, .model = &.{}, .equivalence = &.{"name"} },
 };
 
@@ -276,7 +276,7 @@ fn isMutable(comptime F: type) bool {
     };
 }
 
-fn loadCoverageGrammar(a: std.mem.Allocator) !loader.Grammar {
+fn loadCoverageGrammar(a: std.mem.Allocator) !grammar_model.Grammar {
     const source = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/grammars/model_coverage.toml", a, .limited(1 << 20));
     return parseGrammar(source, a);
 }
@@ -477,88 +477,88 @@ fn sampleValue(a: std.mem.Allocator, comptime F: type) ChangeError!F {
 /// One mutation case per compared field: the entry names the type and the field
 /// and says how to change it. A field without an entry fails the coverage test.
 const mutation_table = .{
-    // loader.Pattern
-    .{ .type = loader.Pattern, .field = "type_name", .mutate = mutateText },
-    .{ .type = loader.Pattern, .field = "sequence", .mutate = mutateGeneric },
-    .{ .type = loader.Pattern, .field = "captures", .mutate = mutateGeneric },
-    .{ .type = loader.Pattern, .field = "position", .mutate = mutateOptional },
-    .{ .type = loader.Pattern, .field = "constraints", .mutate = mutateGeneric },
-    .{ .type = loader.Pattern, .field = "prior", .mutate = mutateFloat },
-    .{ .type = loader.Pattern, .field = "derived_floor", .mutate = mutateFloat },
-    .{ .type = loader.Pattern, .field = "count_specs", .mutate = mutateGeneric },
-    .{ .type = loader.Pattern, .field = "extent", .mutate = mutateOptional },
-    .{ .type = loader.Pattern, .field = "embed", .mutate = mutateOptional },
-    .{ .type = loader.Pattern, .field = "comment_runs", .mutate = mutateGeneric },
-    // loader.SequenceElement
-    .{ .type = loader.SequenceElement, .field = "matcher", .mutate = mutateGeneric },
-    .{ .type = loader.SequenceElement, .field = "is_optional", .mutate = mutateBool },
-    // loader.ComposableMatcher
-    .{ .type = loader.ComposableMatcher, .field = "kind", .mutate = mutateGeneric },
-    .{ .type = loader.ComposableMatcher, .field = "text", .mutate = mutateGeneric },
-    .{ .type = loader.ComposableMatcher, .field = "capture", .mutate = mutateOptional },
-    // loader.KindRef
-    .{ .type = loader.KindRef, .field = "one", .mutate = mutateEnum },
-    .{ .type = loader.KindRef, .field = "id", .mutate = mutateInt },
-    .{ .type = loader.KindRef, .field = "comment_kind", .mutate = mutateInt },
-    // loader.TextConstraint
-    .{ .type = loader.TextConstraint, .field = "exact", .mutate = mutateText },
-    // loader.Capture
-    .{ .type = loader.Capture, .field = "field_name", .mutate = mutateText },
-    .{ .type = loader.Capture, .field = "position", .mutate = mutateInt },
-    .{ .type = loader.Capture, .field = "separator", .mutate = mutateText },
-    .{ .type = loader.Capture, .field = "suffix_set", .mutate = mutateText },
-    // loader.CountSpec
-    .{ .type = loader.CountSpec, .field = "field", .mutate = mutateText },
-    .{ .type = loader.CountSpec, .field = "open", .mutate = mutateText },
-    .{ .type = loader.CountSpec, .field = "close", .mutate = mutateText },
-    .{ .type = loader.CountSpec, .field = "separator", .mutate = mutateText },
-    .{ .type = loader.CountSpec, .field = "nest", .mutate = mutateGeneric },
-    // loader.ExtentSpec
-    .{ .type = loader.ExtentSpec, .field = "field", .mutate = mutateText },
-    .{ .type = loader.ExtentSpec, .field = "mode", .mutate = mutateGeneric },
-    // loader.ExtentMode.balanced
-    .{ .type = @FieldType(loader.ExtentMode, "balanced"), .field = "open", .mutate = mutateText },
-    .{ .type = @FieldType(loader.ExtentMode, "balanced"), .field = "close", .mutate = mutateText },
-    .{ .type = @FieldType(loader.ExtentMode, "balanced"), .field = "nest", .mutate = mutateGeneric },
-    // loader.ExtentMode.terminator
-    .{ .type = @FieldType(loader.ExtentMode, "terminator"), .field = "terminator", .mutate = mutateText },
-    .{ .type = @FieldType(loader.ExtentMode, "terminator"), .field = "capture", .mutate = mutateText },
-    .{ .type = @FieldType(loader.ExtentMode, "terminator"), .field = "at_column", .mutate = mutateOptional },
-    // loader.EmbedSpec
-    .{ .type = loader.EmbedSpec, .field = "label", .mutate = mutateText },
-    .{ .type = loader.EmbedSpec, .field = "from", .mutate = mutateEnum },
-    // loader.CommentRunSpec
-    .{ .type = loader.CommentRunSpec, .field = "field", .mutate = mutateText },
-    .{ .type = loader.CommentRunSpec, .field = "kind", .mutate = mutateText },
-    .{ .type = loader.CommentRunSpec, .field = "join", .mutate = mutateText },
-    .{ .type = loader.CommentRunSpec, .field = "kind_id", .mutate = mutateInt },
-    .{ .type = loader.CommentRunSpec, .field = "prefixes", .mutate = mutateGeneric },
-    // loader.Constraint
-    .{ .type = loader.Constraint, .field = "depth", .mutate = mutateInt },
-    .{ .type = loader.Constraint, .field = "field", .mutate = mutateText },
-    .{ .type = loader.Constraint, .field = "values", .mutate = mutateGeneric },
+    // grammar_model.Pattern
+    .{ .type = grammar_model.Pattern, .field = "type_name", .mutate = mutateText },
+    .{ .type = grammar_model.Pattern, .field = "sequence", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Pattern, .field = "captures", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Pattern, .field = "position", .mutate = mutateOptional },
+    .{ .type = grammar_model.Pattern, .field = "constraints", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Pattern, .field = "prior", .mutate = mutateFloat },
+    .{ .type = grammar_model.Pattern, .field = "derived_floor", .mutate = mutateFloat },
+    .{ .type = grammar_model.Pattern, .field = "count_specs", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Pattern, .field = "extent", .mutate = mutateOptional },
+    .{ .type = grammar_model.Pattern, .field = "embed", .mutate = mutateOptional },
+    .{ .type = grammar_model.Pattern, .field = "comment_runs", .mutate = mutateGeneric },
+    // grammar_model.SequenceElement
+    .{ .type = grammar_model.SequenceElement, .field = "matcher", .mutate = mutateGeneric },
+    .{ .type = grammar_model.SequenceElement, .field = "is_optional", .mutate = mutateBool },
+    // grammar_model.ComposableMatcher
+    .{ .type = grammar_model.ComposableMatcher, .field = "kind", .mutate = mutateGeneric },
+    .{ .type = grammar_model.ComposableMatcher, .field = "text", .mutate = mutateGeneric },
+    .{ .type = grammar_model.ComposableMatcher, .field = "capture", .mutate = mutateOptional },
+    // grammar_model.KindRef
+    .{ .type = grammar_model.KindRef, .field = "one", .mutate = mutateEnum },
+    .{ .type = grammar_model.KindRef, .field = "id", .mutate = mutateInt },
+    .{ .type = grammar_model.KindRef, .field = "comment_kind", .mutate = mutateInt },
+    // grammar_model.TextConstraint
+    .{ .type = grammar_model.TextConstraint, .field = "exact", .mutate = mutateText },
+    // grammar_model.Capture
+    .{ .type = grammar_model.Capture, .field = "field_name", .mutate = mutateText },
+    .{ .type = grammar_model.Capture, .field = "position", .mutate = mutateInt },
+    .{ .type = grammar_model.Capture, .field = "separator", .mutate = mutateText },
+    .{ .type = grammar_model.Capture, .field = "suffix_set", .mutate = mutateText },
+    // grammar_model.CountSpec
+    .{ .type = grammar_model.CountSpec, .field = "field", .mutate = mutateText },
+    .{ .type = grammar_model.CountSpec, .field = "open", .mutate = mutateText },
+    .{ .type = grammar_model.CountSpec, .field = "close", .mutate = mutateText },
+    .{ .type = grammar_model.CountSpec, .field = "separator", .mutate = mutateText },
+    .{ .type = grammar_model.CountSpec, .field = "nest", .mutate = mutateGeneric },
+    // grammar_model.ExtentSpec
+    .{ .type = grammar_model.ExtentSpec, .field = "field", .mutate = mutateText },
+    .{ .type = grammar_model.ExtentSpec, .field = "mode", .mutate = mutateGeneric },
+    // grammar_model.ExtentMode.balanced
+    .{ .type = @FieldType(grammar_model.ExtentMode, "balanced"), .field = "open", .mutate = mutateText },
+    .{ .type = @FieldType(grammar_model.ExtentMode, "balanced"), .field = "close", .mutate = mutateText },
+    .{ .type = @FieldType(grammar_model.ExtentMode, "balanced"), .field = "nest", .mutate = mutateGeneric },
+    // grammar_model.ExtentMode.terminator
+    .{ .type = @FieldType(grammar_model.ExtentMode, "terminator"), .field = "terminator", .mutate = mutateText },
+    .{ .type = @FieldType(grammar_model.ExtentMode, "terminator"), .field = "capture", .mutate = mutateText },
+    .{ .type = @FieldType(grammar_model.ExtentMode, "terminator"), .field = "at_column", .mutate = mutateOptional },
+    // grammar_model.EmbedSpec
+    .{ .type = grammar_model.EmbedSpec, .field = "label", .mutate = mutateText },
+    .{ .type = grammar_model.EmbedSpec, .field = "from", .mutate = mutateEnum },
+    // grammar_model.CommentRunSpec
+    .{ .type = grammar_model.CommentRunSpec, .field = "field", .mutate = mutateText },
+    .{ .type = grammar_model.CommentRunSpec, .field = "kind", .mutate = mutateText },
+    .{ .type = grammar_model.CommentRunSpec, .field = "join", .mutate = mutateText },
+    .{ .type = grammar_model.CommentRunSpec, .field = "kind_id", .mutate = mutateInt },
+    .{ .type = grammar_model.CommentRunSpec, .field = "prefixes", .mutate = mutateGeneric },
+    // grammar_model.Constraint
+    .{ .type = grammar_model.Constraint, .field = "depth", .mutate = mutateInt },
+    .{ .type = grammar_model.Constraint, .field = "field", .mutate = mutateText },
+    .{ .type = grammar_model.Constraint, .field = "values", .mutate = mutateGeneric },
     // types.BracketPair
     .{ .type = types.BracketPair, .field = "name", .mutate = mutateText },
     .{ .type = types.BracketPair, .field = "open", .mutate = mutateText },
     .{ .type = types.BracketPair, .field = "close", .mutate = mutateText },
-    // loader.Grammar, top level
-    .{ .type = loader.Grammar, .field = "language", .mutate = mutateOptional },
-    .{ .type = loader.Grammar, .field = "keyword_table", .mutate = mutateGeneric },
-    .{ .type = loader.Grammar, .field = "patterns", .mutate = mutateGeneric },
-    .{ .type = loader.Grammar, .field = "blocks", .mutate = mutateGeneric },
-    .{ .type = loader.Grammar, .field = "weights", .mutate = mutateGeneric },
-    .{ .type = loader.Grammar, .field = "min_confidence", .mutate = mutateOptional },
-    .{ .type = loader.Grammar, .field = "comments", .mutate = mutateGeneric },
-    .{ .type = loader.Grammar, .field = "tokens", .mutate = mutateGeneric },
-    .{ .type = loader.Grammar, .field = "brackets", .mutate = mutateGeneric },
-    .{ .type = loader.Grammar, .field = "extensions", .mutate = mutateGeneric },
-    .{ .type = loader.Grammar, .field = "prose_role", .mutate = mutateBool },
+    // grammar_model.Grammar, top level
+    .{ .type = grammar_model.Grammar, .field = "language", .mutate = mutateOptional },
+    .{ .type = grammar_model.Grammar, .field = "keyword_table", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Grammar, .field = "patterns", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Grammar, .field = "blocks", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Grammar, .field = "weights", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Grammar, .field = "min_confidence", .mutate = mutateOptional },
+    .{ .type = grammar_model.Grammar, .field = "comments", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Grammar, .field = "tokens", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Grammar, .field = "brackets", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Grammar, .field = "extensions", .mutate = mutateGeneric },
+    .{ .type = grammar_model.Grammar, .field = "prose_role", .mutate = mutateBool },
 };
 
 /// Runs the table entry for `T.field`. For a union variant `tag` is the variant
 /// name and the base value is one whose active tag it is, so the mutation
 /// never touches an inactive field.
-fn expectMutationCase(a: std.mem.Allocator, grammar: loader.Grammar, comptime T: type, comptime field: []const u8, comptime tag: ?[]const u8) !void {
+fn expectMutationCase(a: std.mem.Allocator, grammar: grammar_model.Grammar, comptime T: type, comptime field: []const u8, comptime tag: ?[]const u8) !void {
     const base = findValue(T, tag, grammar, 0) orelse {
         std.debug.print("no base value for {s}\n", .{@typeName(T)});
         return error.NoBaseValue;
@@ -593,7 +593,7 @@ test "deepEql: every compared pattern and Grammar field has a mutation case" {
     @setEvalBranchQuota(10_000_000);
     inline for (0..model_walk.len) |i| {
         const e = model_walk.entries[i];
-        if (comptime e.type == loader.Grammar or inPatternSubtree(e.type)) {
+        if (comptime e.type == grammar_model.Grammar or inPatternSubtree(e.type)) {
             if (comptime !isSkipped(.model, e.type, e.name) and isMutable(@FieldType(e.type, e.name))) {
                 // A variant whose payload is a struct is covered by that struct's field entries.
                 if (comptime e.kind == .field) {

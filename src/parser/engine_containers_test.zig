@@ -1,6 +1,7 @@
 const std = @import("std");
 const testing = std.testing;
 const containers = @import("engine_containers.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const helpers = @import("engine_test_helpers.zig");
 const BlockStack = containers.BlockStack;
 const LookbackBuffer = containers.LookbackBuffer;
@@ -9,7 +10,6 @@ const TokenKind = helpers.TokenKind;
 const compiler = helpers.compiler;
 const computeMaxConstraintDepth = helpers.computeMaxConstraintDepth;
 const gen = helpers.gen;
-const loader = helpers.loader;
 const minish = helpers.minish;
 const parse = helpers.parse;
 
@@ -225,7 +225,7 @@ test "property: block stack annotates events correctly" {
             defer arena.deinit();
             const alloc = arena.allocator();
 
-            const patterns = &[_]loader.Pattern{.{
+            const patterns = &[_]grammar_model.Pattern{.{
                 .type_name = "call",
                 .sequence = &.{ .{ .matcher = .{ .kind = .{ .one = .identifier } } }, .{ .matcher = .{ .kind = .punctuation, .text = .{ .exact = "(" } } } },
                 .captures = &.{},
@@ -288,34 +288,34 @@ test "property: dynamic LookbackBuffer capacity" {
 
             // Build three patterns, each with one constraint at the respective depth.
             // depth=0 constraints require a field, depth>0 constraints must not have a field.
-            const constraint1 = loader.Constraint{
+            const constraint1 = grammar_model.Constraint{
                 .type = .not,
                 .depth = depth1,
                 .field = if (depth1 == 0) "name" else null,
                 .values = dummy_values,
             };
-            const constraint2 = loader.Constraint{
+            const constraint2 = grammar_model.Constraint{
                 .type = .not,
                 .depth = depth2,
                 .field = if (depth2 == 0) "name" else null,
                 .values = dummy_values,
             };
-            const constraint3 = loader.Constraint{
+            const constraint3 = grammar_model.Constraint{
                 .type = .not,
                 .depth = depth3,
                 .field = if (depth3 == 0) "name" else null,
                 .values = dummy_values,
             };
 
-            const constraints1 = &[_]loader.Constraint{constraint1};
-            const constraints2 = &[_]loader.Constraint{constraint2};
-            const constraints3 = &[_]loader.Constraint{constraint3};
+            const constraints1 = &[_]grammar_model.Constraint{constraint1};
+            const constraints2 = &[_]grammar_model.Constraint{constraint2};
+            const constraints3 = &[_]grammar_model.Constraint{constraint3};
 
-            const dummy_seq = &[_]loader.SequenceElement{
+            const dummy_seq = &[_]grammar_model.SequenceElement{
                 .{ .matcher = .{ .kind = .{ .one = .keyword }, .text = .{ .exact = "fn" } } },
             };
 
-            const patterns = &[_]loader.Pattern{
+            const patterns = &[_]grammar_model.Pattern{
                 .{
                     .type_name = "p1",
                     .sequence = dummy_seq,

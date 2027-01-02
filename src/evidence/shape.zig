@@ -1,4 +1,4 @@
-const loader = @import("../grammar/loader.zig");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const token_vocab = @import("../grammar/token_vocab.zig");
 
 /// Corpus-free class of how distinctive a compiled pattern's shape is (decision D4).
@@ -7,10 +7,10 @@ pub const ShapeCategory = enum { word, opseq, @"struct", sigil, generic };
 /// Derives the category from the pattern's sequence elements and the grammar's
 /// token vocabulary, checked in the order word, opseq, struct, sigil, generic.
 /// This is the only place a Shape_Category is computed.
-pub fn shapeCategory(pattern: loader.Pattern, vocab: *const token_vocab.Vocabulary) ShapeCategory {
+pub fn shapeCategory(pattern: grammar_model.Pattern, vocab: *const token_vocab.Vocabulary) ShapeCategory {
     const seq = pattern.sequence;
     for (seq) |el| {
-        if (loader.isLiteralWord(el)) return .word;
+        if (grammar_model.isLiteralWord(el)) return .word;
     }
     if (seq.len >= 2) {
         for (seq[0 .. seq.len - 1], seq[1..]) |a, b| {
@@ -39,7 +39,7 @@ pub fn categoryName(category: ShapeCategory) []const u8 {
     return @tagName(category);
 }
 
-fn isLiteralPunct(el: loader.SequenceElement) bool {
+fn isLiteralPunct(el: grammar_model.SequenceElement) bool {
     const exact = switch (el.matcher.text) {
         .exact => true,
         .any => false,
@@ -47,7 +47,7 @@ fn isLiteralPunct(el: loader.SequenceElement) bool {
     return exact and el.matcher.kind == .punctuation;
 }
 
-fn isIdentifierCapture(el: loader.SequenceElement) bool {
+fn isIdentifierCapture(el: grammar_model.SequenceElement) bool {
     if (el.matcher.capture == null) return false;
     return switch (el.matcher.kind) {
         .one => |k| k == .identifier,
@@ -56,7 +56,7 @@ fn isIdentifierCapture(el: loader.SequenceElement) bool {
 }
 
 /// A built-in string or number kind, or a vocabulary kind recognized as a delimited span.
-fn isStructKind(el: loader.SequenceElement, vocab: *const token_vocab.Vocabulary) bool {
+fn isStructKind(el: grammar_model.SequenceElement, vocab: *const token_vocab.Vocabulary) bool {
     return switch (el.matcher.kind) {
         .one => |k| k == .string or k == .number,
         .id => |id| spanKind(id, vocab),

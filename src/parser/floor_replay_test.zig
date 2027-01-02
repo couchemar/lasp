@@ -11,9 +11,9 @@
 //! applies in `bufferPartialCandidates`) with those answers. Nothing here
 //! re-derives an expected value.
 const build_options = @import("build_options");
+const grammar_model = @import("../grammar/grammar_model.zig");
 const itf = @import("../regions/itf_test_helpers.zig");
 const json = @import("../json_test_helpers.zig");
-const loader = @import("../grammar/loader.zig");
 const scoring = @import("../grammar/scoring.zig");
 const std = @import("std");
 
@@ -47,13 +47,13 @@ fn traceFiles(arena: std.mem.Allocator, model: []const u8) ![]const []const u8 {
 }
 
 /// One model element form rebuilt as a loader element. A literal element gets
-/// exact text, so `loader.isLiteralWord` holds for every class except Wild
+/// exact text, so `grammar_model.isLiteralWord` holds for every class except Wild
 /// (`.any` is not a literal word), as in the model's admissibility facts.
-fn decodeElement(v: std.json.Value) !loader.SequenceElement {
+fn decodeElement(v: std.json.Value) !grammar_model.SequenceElement {
     const cls = try itf.variantTag(try itf.field(v, "cls"));
     const literal = try itf.boolean(try itf.field(v, "literal"));
     const optional = try itf.boolean(try itf.field(v, "optional"));
-    const kind: loader.KindRef = if (std.mem.eql(u8, cls, "Keyword"))
+    const kind: grammar_model.KindRef = if (std.mem.eql(u8, cls, "Keyword"))
         .{ .one = .keyword }
     else if (std.mem.eql(u8, cls, "Ident"))
         .{ .one = .identifier }
@@ -63,11 +63,11 @@ fn decodeElement(v: std.json.Value) !loader.SequenceElement {
         .any
     else
         return itf.invalid("unknown element class {s}", .{cls});
-    const text: loader.TextConstraint = if (literal) .{ .exact = "k" } else .any;
+    const text: grammar_model.TextConstraint = if (literal) .{ .exact = "k" } else .any;
     return .{ .matcher = .{ .kind = kind, .text = text }, .is_optional = optional };
 }
 
-fn decodeWeights(v: std.json.Value) !loader.EvidenceWeights {
+fn decodeWeights(v: std.json.Value) !grammar_model.EvidenceWeights {
     return .{
         .keyword = @floatFromInt(try itf.int(try itf.field(v, "wk"))),
         .identifier = @floatFromInt(try itf.int(try itf.field(v, "wi"))),
@@ -109,7 +109,7 @@ const floor_tolerance: f32 = 1e-5;
 /// null when they agree.
 fn floorDisagreement(arena: std.mem.Allocator, state: std.json.Value, want: Expected) !?[]const u8 {
     const pattern_v = try itf.field(state, "pattern");
-    var seq: std.ArrayList(loader.SequenceElement) = .empty;
+    var seq: std.ArrayList(grammar_model.SequenceElement) = .empty;
     for (try itf.list(try itf.field(pattern_v, "seq"))) |item| try seq.append(arena, try decodeElement(item));
     const weights = try decodeWeights(try itf.field(state, "weights"));
     const prior = try decodeRat(try itf.field(pattern_v, "prior"));
@@ -123,7 +123,7 @@ fn floorDisagreement(arena: std.mem.Allocator, state: std.json.Value, want: Expe
         null;
 
     // The loaded pattern, with its floor derived by the one post-load step.
-    const patterns = try arena.alloc(loader.Pattern, 1);
+    const patterns = try arena.alloc(grammar_model.Pattern, 1);
     patterns[0] = .{ .type_name = "p", .sequence = seq.items, .captures = &.{}, .prior = prior };
     scoring.applyDerivedFloors(patterns, weights);
     const pattern = patterns[0];
