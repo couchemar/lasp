@@ -22,6 +22,7 @@ const compiler = @import("grammar/compiler.zig");
 const enclosing = @import("cli/enclosing.zig");
 const engine = @import("parser/engine.zig");
 const events = @import("parser/events.zig");
+const grammar_types = @import("grammar/types.zig");
 const hints = @import("regions/hints.zig");
 const loader = @import("grammar/loader.zig");
 const parseGrammar = @import("grammar/loader_test_helpers.zig").parseGrammar;
@@ -545,68 +546,6 @@ fn synthKindPart(a: std.mem.Allocator, inst: alloy.Instance, kind_atom: []const 
     return .{ .seq = parts };
 }
 
-fn codePointSetsEqual(x: tp.CodePointSet, y: tp.CodePointSet) bool {
-    if (x.ranges.len != y.ranges.len) return false;
-    for (x.ranges, y.ranges) |xr, yr| {
-        if (xr.lo != yr.lo or xr.hi != yr.hi) return false;
-    }
-    return true;
-}
-
-fn partsEqual(x: tp.Part, y: tp.Part) bool {
-    if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
-    return switch (x) {
-        .text => std.mem.eql(u8, x.text, y.text),
-        .one_of => codePointSetsEqual(x.one_of, y.one_of),
-        .zero_or_more => codePointSetsEqual(x.zero_or_more, y.zero_or_more),
-        .one_or_more => codePointSetsEqual(x.one_or_more, y.one_or_more),
-        .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
-        .fragment => std.mem.eql(u8, x.fragment, y.fragment),
-        .optional => partsSliceEqual(x.optional, y.optional),
-        .seq => partsSliceEqual(x.seq, y.seq),
-        .choice => blk: {
-            if (x.choice.len != y.choice.len) break :blk false;
-            for (x.choice, y.choice) |xa, ya| {
-                if (!partsSliceEqual(xa, ya)) break :blk false;
-            }
-            break :blk true;
-        },
-    };
-}
-
-fn partsSliceEqual(x: []const tp.Part, y: []const tp.Part) bool {
-    if (x.len != y.len) return false;
-    for (x, y) |pa, pb| {
-        if (!partsEqual(pa, pb)) return false;
-    }
-    return true;
-}
-
-fn nodesEqual(x: *const tp.Node, y: *const tp.Node) bool {
-    if (std.meta.activeTag(x.*) != std.meta.activeTag(y.*)) return false;
-    return switch (x.*) {
-        .class => codePointSetsEqual(x.class, y.class),
-        .lit => std.mem.eql(u8, x.lit, y.lit),
-        .class_run => x.class_run.at_least_one == y.class_run.at_least_one and codePointSetsEqual(x.class_run.set, y.class_run.set),
-        .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
-        .opt => nodesEqual(x.opt, y.opt),
-        .seq => blk: {
-            if (x.seq.len != y.seq.len) break :blk false;
-            for (x.seq, y.seq) |*pa, *pb| {
-                if (!nodesEqual(pa, pb)) break :blk false;
-            }
-            break :blk true;
-        },
-        .alt => blk: {
-            if (x.alt.len != y.alt.len) break :blk false;
-            for (x.alt, y.alt) |*pa, *pb| {
-                if (!nodesEqual(pa, pb)) break :blk false;
-            }
-            break :blk true;
-        },
-    };
-}
-
 const TVExpectedKind = struct {
     atom: []const u8,
     src: []const u8,
@@ -782,7 +721,7 @@ fn replayTokenVocabCommon(a: std.mem.Allocator, inst: alloy.Instance, expect_cyc
         if (!want.is_implicit) {
             var exp_diag: ta.Diagnostic = .{};
             const want_node = try tp.resolvePart(a, expected.frags, try synthKindPart(a, inst, want.src), &exp_diag, want.name);
-            try expect(nodesEqual(&want_node, &have.node), "kind {s}: resolved node differs from the instance fragment table", .{want_name});
+            try expect(grammar_types.deepEql(tp.Node, want_node, have.node), "kind {s}: resolved node differs from the instance fragment table", .{want_name});
         }
     }
     try expect(got.frags.len == expected.frags.len, "merged fragment count: expected {d}, got {d}", .{ expected.frags.len, got.frags.len });
@@ -792,7 +731,7 @@ fn replayTokenVocabCommon(a: std.mem.Allocator, inst: alloy.Instance, expect_cyc
             if (std.mem.eql(u8, gf.name, want.name)) found = gf;
         }
         const have = found orelse return expect(false, "merged table lacks fragment {s}", .{want.name});
-        try expect(partsEqual(want.part, have.part), "fragment {s}: merged body differs", .{want.name});
+        try expect(grammar_types.deepEql(tp.Part, want.part, have.part), "fragment {s}: merged body differs", .{want.name});
     }
 }
 
@@ -1483,7 +1422,6 @@ fn replayBalancedRegion(a: std.mem.Allocator, inst: alloy.Instance, name: []cons
         }
     }
     const source = src.items;
-    const grammar_types = @import("grammar/types.zig");
     const token_vocab_mod = @import("grammar/token_vocab.zig");
     var diag: ta.Diagnostic = .{};
     const preset = (try presetHelper.presetVocabulary(a, &diag));

@@ -15,6 +15,7 @@ const rec = @import("../parser/recognizer.zig");
 const S = @import("token_parts_test_helpers.zig");
 const ta = @import("toml_access.zig");
 const tp = @import("token_parts.zig");
+const types = @import("types.zig");
 const utf8 = @import("../utf8.zig");
 const CharClass = tp.CharClass;
 const Part = tp.Part;
@@ -186,68 +187,6 @@ fn cs(a: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}!tp.CodePointSe
     return S.ofBytes(a, bytes);
 }
 
-fn codePointSetsEqual(x: tp.CodePointSet, y: tp.CodePointSet) bool {
-    if (x.ranges.len != y.ranges.len) return false;
-    for (x.ranges, y.ranges) |xr, yr| {
-        if (xr.lo != yr.lo or xr.hi != yr.hi) return false;
-    }
-    return true;
-}
-
-fn partsEqual(x: Part, y: Part) bool {
-    if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
-    return switch (x) {
-        .text => std.mem.eql(u8, x.text, y.text),
-        .one_of => codePointSetsEqual(x.one_of, y.one_of),
-        .zero_or_more => codePointSetsEqual(x.zero_or_more, y.zero_or_more),
-        .one_or_more => codePointSetsEqual(x.one_or_more, y.one_or_more),
-        .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
-        .fragment => std.mem.eql(u8, x.fragment, y.fragment),
-        .optional => partsListEqual(x.optional, y.optional),
-        .seq => partsListEqual(x.seq, y.seq),
-        .choice => blk: {
-            if (x.choice.len != y.choice.len) break :blk false;
-            for (x.choice, y.choice) |xa, ya| {
-                if (!partsListEqual(xa, ya)) break :blk false;
-            }
-            break :blk true;
-        },
-    };
-}
-
-fn partsListEqual(x: []const Part, y: []const Part) bool {
-    if (x.len != y.len) return false;
-    for (x, y) |a, b| {
-        if (!partsEqual(a, b)) return false;
-    }
-    return true;
-}
-
-fn nodesEqual(x: *const Node, y: *const Node) bool {
-    if (std.meta.activeTag(x.*) != std.meta.activeTag(y.*)) return false;
-    return switch (x.*) {
-        .class => codePointSetsEqual(x.class, y.class),
-        .lit => std.mem.eql(u8, x.lit, y.lit),
-        .class_run => x.class_run.at_least_one == y.class_run.at_least_one and codePointSetsEqual(x.class_run.set, y.class_run.set),
-        .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
-        .opt => nodesEqual(x.opt, y.opt),
-        .seq => blk: {
-            if (x.seq.len != y.seq.len) break :blk false;
-            for (x.seq, y.seq) |*a, *b| {
-                if (!nodesEqual(a, b)) break :blk false;
-            }
-            break :blk true;
-        },
-        .alt => blk: {
-            if (x.alt.len != y.alt.len) break :blk false;
-            for (x.alt, y.alt) |*a, *b| {
-                if (!nodesEqual(a, b)) break :blk false;
-            }
-            break :blk true;
-        },
-    };
-}
-
 // ---- random Part trees and the print/walk round trip -----------------------
 
 const Rng = struct {
@@ -318,7 +257,7 @@ test "print/walk: round trip over random normal-form Part trees" {
         const printed = try w.toOwnedSlice();
         const doc_src = try std.fmt.allocPrint(a, "p = {s}\n", .{printed});
         const back = try walkOk(a, doc_src, "p");
-        try testing.expect(partsEqual(part, back));
+        try testing.expect(types.deepEql(Part, part, back));
     }
 }
 
@@ -463,8 +402,8 @@ test "resolve: late binding (an override equals rewriting every reference)" {
     rewritten_seq[1] = .{ .text = "!" };
     const rewritten: Part = .{ .seq = rewritten_seq };
     const n3 = try tp.resolvePart(a, &frags_v1, rewritten, &diag, "k.match");
-    try testing.expect(!nodesEqual(&n1, &n2));
-    try testing.expect(nodesEqual(&n2, &n3));
+    try testing.expect(!types.deepEql(Node, n1, n2));
+    try testing.expect(types.deepEql(Node, n2, n3));
 }
 
 // ---- limits at compile time ------------------------------------------------
@@ -738,8 +677,8 @@ test "analyses: nullable, finiteLiteral, firstSet and runShape match brute force
         const got_shape = tp.runShape(tree);
         if (want_shape) |ws| {
             try testing.expect(got_shape != null);
-            try testing.expect(codePointSetsEqual(ws.start, got_shape.?.start));
-            try testing.expect(codePointSetsEqual(ws.cont, got_shape.?.cont));
+            try testing.expect(types.deepEql(tp.CodePointSet, ws.start, got_shape.?.start));
+            try testing.expect(types.deepEql(tp.CodePointSet, ws.cont, got_shape.?.cont));
         } else {
             try testing.expect(got_shape == null);
         }
@@ -752,12 +691,12 @@ test "runShape: the two run shapes and near misses" {
     const a = arena.allocator();
     const seq_node: Node = .{ .seq = &.{ .{ .class = try cs(a, "ab") }, .{ .class_run = .{ .set = try cs(a, "abc"), .at_least_one = false } } } };
     const s1 = tp.runShape(&seq_node) orelse return error.TestExpectedEqual;
-    try testing.expect(codePointSetsEqual(s1.start, try cs(a, "ab")));
-    try testing.expect(codePointSetsEqual(s1.cont, try cs(a, "abc")));
+    try testing.expect(types.deepEql(tp.CodePointSet, s1.start, try cs(a, "ab")));
+    try testing.expect(types.deepEql(tp.CodePointSet, s1.cont, try cs(a, "abc")));
     const run_node: Node = .{ .class_run = .{ .set = try cs(a, "xy"), .at_least_one = true } };
     const s2 = tp.runShape(&run_node) orelse return error.TestExpectedEqual;
-    try testing.expect(codePointSetsEqual(s2.start, try cs(a, "xy")));
-    try testing.expect(codePointSetsEqual(s2.cont, try cs(a, "xy")));
+    try testing.expect(types.deepEql(tp.CodePointSet, s2.start, try cs(a, "xy")));
+    try testing.expect(types.deepEql(tp.CodePointSet, s2.cont, try cs(a, "xy")));
     const run0: Node = .{ .class_run = .{ .set = try cs(a, "xy"), .at_least_one = false } };
     try testing.expect(tp.runShape(&run0) == null);
     const seq3: Node = .{ .seq = &.{ .{ .class = try cs(a, "a") }, .{ .class = try cs(a, "b") }, .{ .class_run = .{ .set = try cs(a, "c"), .at_least_one = false } } } };
@@ -881,7 +820,7 @@ test "print/walk: a code-point spec round-trips through the printer" {
     try printer.printPart(&w.writer, part);
     const doc_src = try std.fmt.allocPrint(a, "p = {s}\n", .{try w.toOwnedSlice()});
     const back = try walkOk(a, doc_src, "p");
-    try testing.expect(partsEqual(part, back));
+    try testing.expect(types.deepEql(Part, part, back));
 }
 
 test "firstSet: the exact first bytes of the encodings of the members" {

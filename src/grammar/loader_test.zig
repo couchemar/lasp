@@ -47,6 +47,7 @@ fn compileCharSet(_: std.mem.Allocator, spec: []const u8) !CompiledSet {
     return .{ .set = set, .ascii = set_helpers.asciiView(set), .ranges = set.ranges };
 }
 const parseSequenceElementK = loader.parseSequenceElementK;
+const grammar_types = @import("types.zig");
 const token_parts = @import("token_parts.zig");
 const token_vocab = @import("token_vocab.zig");
 const empty_vocab: token_vocab.Vocabulary = .{ .kinds = &.{}, .frags = &.{}, .dispatch = .{} };
@@ -4416,43 +4417,6 @@ fn expectFormatRoundTrip(source: []const u8, a: std.mem.Allocator) ![]const u8 {
     return text1;
 }
 
-fn partsListEqualTp(x: []const token_parts.Part, y: []const token_parts.Part) bool {
-    if (x.len != y.len) return false;
-    for (x, y) |a, b| {
-        if (!partsEqualTp(a, b)) return false;
-    }
-    return true;
-}
-
-fn codePointSetsEqualTp(x: token_parts.CodePointSet, y: token_parts.CodePointSet) bool {
-    if (x.ranges.len != y.ranges.len) return false;
-    for (x.ranges, y.ranges) |xr, yr| {
-        if (xr.lo != yr.lo or xr.hi != yr.hi) return false;
-    }
-    return true;
-}
-
-fn partsEqualTp(x: token_parts.Part, y: token_parts.Part) bool {
-    if (std.meta.activeTag(x) != std.meta.activeTag(y)) return false;
-    return switch (x) {
-        .text => std.mem.eql(u8, x.text, y.text),
-        .one_of => codePointSetsEqualTp(x.one_of, y.one_of),
-        .zero_or_more => codePointSetsEqualTp(x.zero_or_more, y.zero_or_more),
-        .one_or_more => codePointSetsEqualTp(x.one_or_more, y.one_or_more),
-        .until => std.mem.eql(u8, x.until.close, y.until.close) and x.until.escape == y.until.escape,
-        .fragment => std.mem.eql(u8, x.fragment, y.fragment),
-        .optional => partsListEqualTp(x.optional, y.optional),
-        .seq => partsListEqualTp(x.seq, y.seq),
-        .choice => blk: {
-            if (x.choice.len != y.choice.len) break :blk false;
-            for (x.choice, y.choice) |xa, ya| {
-                if (!partsListEqualTp(xa, ya)) break :blk false;
-            }
-            break :blk true;
-        },
-    };
-}
-
 test "property: formatGrammar round-trips random [tokens] grammars, declared and resolved" {
     const cfg_gen = comptime gen.tuple2(u64, u64, gen.intRange(u64, 0, std.math.maxInt(u64)), gen.intRange(u64, 0, std.math.maxInt(u64)));
     try minish.check(testing.allocator, cfg_gen, struct {
@@ -4528,12 +4492,12 @@ test "property: formatGrammar round-trips random [tokens] grammars, declared and
                 try testing.expectEqualStrings(k1.name, k2.name);
                 try testing.expectEqual(k1.class == null, k2.class == null);
                 if (k1.class) |c1| try testing.expectEqual(c1, k2.class.?);
-                try testing.expect(partsEqualTp(k1.part, k2.part));
+                try testing.expect(grammar_types.deepEql(token_parts.Part, k1.part, k2.part));
             }
             try testing.expectEqual(d1.frags.len, d2.frags.len);
             for (d1.frags, d2.frags) |f1, f2| {
                 try testing.expectEqualStrings(f1.name, f2.name);
-                try testing.expect(partsEqualTp(f1.part, f2.part));
+                try testing.expect(grammar_types.deepEql(token_parts.Part, f1.part, f2.part));
             }
             try testing.expectEqual(g1.grammar.tokens.kinds.len, g2.grammar.tokens.kinds.len);
             for (g1.grammar.tokens.kinds, g2.grammar.tokens.kinds) |k1, k2| {
@@ -4545,7 +4509,7 @@ test "property: formatGrammar round-trips random [tokens] grammars, declared and
             try testing.expectEqual(g1.grammar.tokens.frags.len, g2.grammar.tokens.frags.len);
             for (g1.grammar.tokens.frags, g2.grammar.tokens.frags) |f1, f2| {
                 try testing.expectEqualStrings(f1.name, f2.name);
-                try testing.expect(partsEqualTp(f1.part, f2.part));
+                try testing.expect(grammar_types.deepEql(token_parts.Part, f1.part, f2.part));
             }
         }
     }.prop, .{ .num_runs = 100 });
