@@ -48,7 +48,8 @@ def invented(message, allowed):
     """Names and paths of the message that occur nowhere in the commit's diff and paths."""
     return facts_mod.unknown_identifiers(message, allowed)
 def run(cmd, cwd, inp=None, env=None, timeout=900):
-    return subprocess.run(cmd, cwd=cwd, input=inp, capture_output=True, text=True, timeout=timeout, env=env)
+    stdin = None if inp is not None else subprocess.DEVNULL  # a closed stdin would break the child interpreter
+    return subprocess.run(cmd, cwd=cwd, input=inp, stdin=stdin, capture_output=True, text=True, timeout=timeout, env=env)
 def git(repo, *a, inp=None):
     p = run(["git", "-C", repo] + list(a), None, inp)
     if p.returncode:
