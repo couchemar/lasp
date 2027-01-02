@@ -435,8 +435,19 @@ def _comment_kinds_for_gset(gset):
     return rr.comment_kinds_for_gset(gset)
 
 
-def collect_items(scans, gset, cfg):
-    """Collect Definitions and File_Items."""
+def _region_name(ev, def_fields):
+    """A test-region event's name from the definition field, without the quotes of a string literal."""
+    for f in def_fields:
+        v = ev.get(f)
+        if isinstance(v, str) and v:
+            return v[1:-1] if len(v) > 2 and v[0] == v[-1] and v[0] in "\"'" else v
+    return None
+
+
+def collect_items(scans, gset, cfg, within="outside"):
+    """Collect Definitions and File_Items. `within` picks the definitions by test region: "outside" (the map and
+    impact default), "inside" (the regions' own definitions and the named events of the regions grammar) or "all"
+    (a test file: every definition, plus the named region events)."""
     def_fields = cfg.definition_field if isinstance(cfg.definition_field, list) else [cfg.definition_field]
     ref_field = cfg.reference_field
     items = []
@@ -459,7 +470,7 @@ def collect_items(scans, gset, cfg):
             if ref_field in ev:
                 continue
             start = ev.get("start", 0)
-            if in_test(start):
+            if within != "all" and in_test(start) != (within == "inside"):
                 continue
             # scope rule
             ptype = ev.get("type")
@@ -490,6 +501,12 @@ def collect_items(scans, gset, cfg):
                 except Exception:
                     source_line = ""
             file_items.append(Item(scan.path, name, ptype or "unknown", line, start, end, 0.0, source_line, ev.get("col") or 0))
+        if within != "outside":
+            for ev in (getattr(scan, "test_events", None) or []):
+                name = _region_name(ev, def_fields)
+                if name is not None:
+                    file_items.append(Item(scan.path, name, ev.get("type") or "test", ev.get("line", 1),
+                                           ev.get("start", 0), ev.get("end", 0), 0.0, "", ev.get("col") or 0))
 
         if not file_items:
             items.append(Item(scan.path, "(file)", "file", 1, 0, 0, 0.0, ""))
@@ -499,12 +516,12 @@ def collect_items(scans, gset, cfg):
     items.sort(key=lambda it: (it.path, it.line, it.start, it.name, it.kind))
     return items
 
-def build_items(scans, gset, cfg):
+def build_items(scans, gset, cfg, within="outside"):
     """Collect items across scans and dedupe by (path, start, kind, name)."""
     items = []
     for scan in scans:
         matched = grammars_for(scan.path, gset)
-        items.extend(collect_items([scan], matched, cfg))
+        items.extend(collect_items([scan], matched, cfg, within))
     seen = set()
     deduped = []
     for it in items:
@@ -921,6 +938,7 @@ class Scan:
         self.events = []
         self.tokens = []
         self.test_regions = []
+        self.test_events = []  # the regions grammar's events (a named test block is a name of the change)
         self.edge_events = []  # (grammar_path, events)
         self.grammar_names = []
         self.has_grammar = False
@@ -997,6 +1015,7 @@ def _scan_one(env, rel, repo_paths=None):
                 return scan
             # regions span [start, largest extent field value of the event)
             scan.test_regions = _regions_from_events(recs, rg_path)
+            scan.test_events = list(recs)
 
     # configured edge events
     for row in (getattr(env.cfg, "edges", None) or []):
@@ -2028,8 +2047,17 @@ def _impact_graph(prod_scans, items_now, surface, cfg):
                        extra_nodes=list(surface.deleted_paths))
 
 
-def _run_impact(env, opts, cwd, prov_line, out):
-    """Run `impact`. `env` is the ScanEnv `main` built; stdout lines go to `out`."""
+def _test_items_of(by_path, changes, gset, cfg):
+    """The test items of the changed files: every definition of a test file, and the definitions and named blocks
+    inside the test regions of a production file."""
+    test_scans = [by_path[c.path] for c in changes if c.kind == "test" and c.path in by_path]
+    prod_scans = [by_path[c.path] for c in changes if c.kind == "prod" and c.path in by_path]
+    return build_items(test_scans, gset, cfg, "all") + build_items(prod_scans, gset, cfg, "inside")
+
+
+def compute_impact(env, opts, cwd):
+    """Run `impact` and return the structured `repomap_impact.ImpactResult` (nothing is printed). `env` is a
+    ScanEnv; `opts` the option dict of `_parse_args`. This is the function other tools import (commit_msg)."""
     import repomap_impact as imp
     root, cfg, lasp = env.root, env.cfg, env.lasp
     jobs = opts["jobs"] or min(8, os.cpu_count() or 1)
@@ -2043,9 +2071,11 @@ def _run_impact(env, opts, cwd, prov_line, out):
     base_items = []
     repo_paths = {}
     changed_prod = [c for c in cs.changes if getattr(c, "kind", None) == "prod"]
-    need_base = [c for c in changed_prod if c.status in ("M", "D", "A") or c.whole or opts.get("whole_file")]
+    changed_mapped = [c for c in cs.changes if getattr(c, "kind", None) in ("prod", "test")]
+    need_base = [c for c in changed_mapped if c.status in ("M", "D", "A") or c.whole or opts.get("whole_file")]
     if opts.get("whole_file"):
         need_base = list(changed_prod)
+    tests_base = []
     try:
         scans_all, failed = scan_fileset(env, file_set, jobs, opts["keep_going"], repo_paths=None)
         scans_prod = [s for s in scans_all if not rr.is_test_file(s.path, cfg)]
@@ -2055,7 +2085,7 @@ def _run_impact(env, opts, cwd, prov_line, out):
         if need_base:
             tmpdir = tempfile.mkdtemp(prefix="repomap-impact-")
             try:
-                pairs = imp.write_base_blobs(root, cs.base_rev, need_base, tmpdir)
+                pairs = imp.write_base_blobs(root, cs.base_rev, need_base, tmpdir, ("prod", "test"))
                 for orig, blob in pairs:
                     repo_paths[blob] = orig
                 blob_paths = [blob for (_orig, blob) in pairs]
@@ -2067,7 +2097,8 @@ def _run_impact(env, opts, cwd, prov_line, out):
                         s.path = repo_paths.get(s.path, s.path)
                         remapped.append(s)
                     base_scans = {s.path: s for s in remapped}
-                    base_items = build_items(remapped, env.gset, cfg)
+                    base_items = build_items([s for s in remapped if not rr.is_test_file(s.path, cfg)], env.gset, cfg)
+                    tests_base = _test_items_of(base_scans, changed_mapped, env.gset, cfg)
             finally:
                 import shutil
                 shutil.rmtree(tmpdir, ignore_errors=True)
@@ -2114,16 +2145,51 @@ def _run_impact(env, opts, cwd, prov_line, out):
         "untracked": len(cs.untracked),
         "excluded": sum(1 for c in changes if getattr(c, "reason", None) == "excluded"),
         "not_in_set": sum(1 for c in changes if getattr(c, "reason", None) == "not in file set"),
+        "scan_failed": failed,
+        "base_scans": len(base_scans),
+        "diff_calls": sum(1 for c in cs.changes if c.kind == "prod" and c.status in ("M", "T")),
     }
+    scans_by_path = {s.path: s for s in scans_all}
+    tests_now = _test_items_of(scans_by_path, [c for c in changes if c.kind in ("prod", "test")], env.gset, cfg)
+    details = imp.change_details(changes, surface, items_prod, base_items, tests_now, tests_base, scans_by_path, base_scans)
 
+    def inside_root(path):
+        abs_p = path if os.path.isabs(path) else os.path.join(root, path)
+        try:
+            return os.path.commonpath([abs_p, root]) == root
+        except ValueError:
+            return False
+
+    def display(path):
+        return os.path.relpath(path, root) if os.path.isabs(path) and inside_root(path) else path
+    grammar_display = {}
+    for d in dependents:
+        scan_d = scans_now.get(d.path)
+        if scan_d and getattr(scan_d, "gset", None):
+            gpath = getattr(scan_d.gset[0], "path", "")
+            if gpath:
+                grammar_display[d.path] = display(gpath)
+    return imp.ImpactResult(changes, list(cs.untracked or []), surface, dependents, guards, details, stats,
+                            list(surface.notes), display(lasp), grammar_display, ref_field)
+
+
+def _run_impact(env, opts, cwd, prov_line, out):
+    """Run `impact` and print its report. `env` is the ScanEnv `main` built; stdout lines go to `out`."""
+    res = compute_impact(env, opts, cwd)
+    changes, surface, dependents, guards, stats = res.changes, res.surface, res.dependents, res.guards, res.stats
+    cs_untracked, ref_field, lasp_display, grammar_display = res.untracked, res.ref_field, res.lasp_display, res.grammar_display
+    mapped = stats["mapped"]
+    details = {d.path: d for d in res.details}
     changed_rows = []
     for c in changes:
         kind = getattr(c, "kind", None)
         if kind == "unmapped":
             changed_rows.append("  %s  not mapped: %s" % (c.path, c.reason or "not in file set"))
             continue
+        det = details.get(c.path)
+        tsuf = impact.tests_suffix(det.tests, "test ") if det else ""
         if kind == "test":
-            changed_rows.append("  %s  %s  [test]" % (c.path, c.status))
+            changed_rows.append("  %s  %s  [test]%s" % (c.path, c.status, "  " + impact.tests_suffix(det.tests) if tsuf else ""))
             continue
         t = surface.per_change.get(c.path)
         if t is None:
@@ -2141,35 +2207,16 @@ def _run_impact(env, opts, cwd, prov_line, out):
         suffix = "  ".join(parts) if parts else "no definition touched"
         if t.region_only:
             suffix = "test region only"
-        changed_rows.append("  %s  %s  %s" % (c.path, c.status, suffix))
-    for u in (cs.untracked or []):
+        changed_rows.append("  %s  %s  %s%s" % (c.path, c.status, suffix, "  " + tsuf if tsuf else ""))
+    for u in cs_untracked:
         changed_rows.append("  %s  not mapped: untracked" % u)
 
-    dep_rows = [imp.dependent_row(d, surface.files_defining) for d in dependents]
-    guard_rows = [imp.guard_row(g) for g in guards]
-
-    def inside_root(path):
-        abs_p = path if os.path.isabs(path) else os.path.join(root, path)
-        try:
-            return os.path.commonpath([abs_p, root]) == root
-        except ValueError:
-            return False
-
-    def display(path):
-        return os.path.relpath(path, root) if os.path.isabs(path) and inside_root(path) else path
-
-    grammar_display = {}
-    for d in dependents:
-        scan_d = scans_now.get(d.path)
-        if scan_d and getattr(scan_d, "gset", None):
-            gpath = getattr(scan_d.gset[0], "path", "")
-            if gpath:
-                grammar_display[d.path] = display(gpath)
-    lasp_display = display(lasp)
+    dep_rows = [impact.dependent_row(d, surface.files_defining) for d in dependents]
+    guard_rows = [impact.guard_row(g) for g in guards]
 
     def confirm_rows(shown_dependents):
         # only the dependents that were printed count
-        return ["  " + c for c in imp.confirm_commands(dependents[:shown_dependents], ref_field, lasp_display, grammar_display)]
+        return ["  " + c for c in impact.confirm_commands(dependents[:shown_dependents], ref_field, lasp_display, grammar_display)]
 
     report = impact.Report(changed_rows, dep_rows, guard_rows, confirm_rows, stats)
     lines = impact.render(report, opts.get("budget", 1024))
@@ -2178,12 +2225,11 @@ def _run_impact(env, opts, cwd, prov_line, out):
     for line in lines:
         print(line)
 
-    for n in surface.notes:
+    for n in res.notes:
         eprint(n)
     if mapped > impact.MANY_CHANGES:
-        diff_calls = sum(1 for c in cs.changes if c.kind == "prod" and c.status in ("M", "T"))
-        eprint("note: impact: %d changed files: %d diff calls and %d base scans" % (mapped, diff_calls, len(base_scans)))
-    if failed and not opts.get("keep_going"):
+        eprint("note: impact: %d changed files: %d diff calls and %d base scans" % (mapped, stats["diff_calls"], stats["base_scans"]))
+    if stats["scan_failed"] and not opts.get("keep_going"):
         return 2
     return 0
 
@@ -2207,15 +2253,9 @@ def _run_cache(action, cfg, root, env):
     return 0
 
 
-def main(argv):
-    tk.sigpipe_guard()
-    lasp_pos, sub, opts = _parse_args(argv)
-    if sub == "impact":
-        # every git child of an impact run (this module's, repomap_rules' and repomap_impact's) inherits it
-        os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+def _load_root_config(opts):
+    """(top level, Config, config path) of the repository the process runs in."""
     root = _git_toplevel(os.getcwd())
-
-    # config
     cfg_path = opts["config"]
     if cfg_path:
         if not os.path.isabs(cfg_path):
@@ -2228,11 +2268,13 @@ def main(argv):
         cfg = load_config(cfg_path)
     else:
         cfg = Config()
+    return root, cfg, cfg_path
 
+
+def _open_scan_env(sub, opts, lasp_pos, root, cfg, cfg_path):
+    """The scan environment of a run: lasp, grammar set, provenance and cache. Returns a namespace with `scan_env`,
+    `gset`, `files`, `drops`, `jobs`, `include_tests`, `prov_line`, `prov_base` and `cache_obj`."""
     env = os.environ
-    if sub == "cache":
-        return _run_cache(opts["cache_action"], cfg, root, env)
-    # resolve lasp
     lasp = resolve_lasp(lasp_pos, env, cfg, root)
 
     include_tests = opts["include_tests"]
@@ -2291,6 +2333,42 @@ def main(argv):
         cache_obj = cache.NullCache()
 
     scan_env = ScanEnv(lasp, root, gset, cfg, not include_tests, cache_obj, digests, ident_obj)
+    return types.SimpleNamespace(scan_env=scan_env, gset=gset, files=files, drops=drops, jobs=jobs, include_tests=include_tests,
+                                 prov_line=prov_line, prov_base=prov_base, cache_obj=cache_obj)
+
+
+def impact_result(argv=(), cwd=None, lasp=None):
+    """The structured result of `impact` for the repository at `cwd` (default: the current directory): a
+    `repomap_impact.ImpactResult`. `argv` takes the options of `repomap.sh impact` (for example `--base REV`,
+    `--no-cache`), `lasp` the binary (default: $LASP, the config, PATH). Nothing is printed except the notes and
+    warnings `impact` writes to stderr. The caller reads changes, details (names per file and kind), guards and
+    dependents instead of parsing the text report."""
+    lasp_pos, sub, opts = _parse_args(([lasp] if lasp else []) + ["impact"] + list(argv))
+    os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+    here = os.getcwd()
+    try:
+        if cwd:
+            os.chdir(cwd)
+        root, cfg, cfg_path = _load_root_config(opts)
+        ctx = _open_scan_env(sub, opts, lasp_pos, root, cfg, cfg_path)
+        return compute_impact(ctx.scan_env, opts, os.getcwd())
+    finally:
+        os.chdir(here)
+
+
+def main(argv):
+    tk.sigpipe_guard()
+    lasp_pos, sub, opts = _parse_args(argv)
+    if sub == "impact":
+        # every git child of an impact run (this module's, repomap_rules' and repomap_impact's) inherits it
+        os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+    root, cfg, cfg_path = _load_root_config(opts)
+
+    if sub == "cache":
+        return _run_cache(opts["cache_action"], cfg, root, os.environ)
+    ctx = _open_scan_env(sub, opts, lasp_pos, root, cfg, cfg_path)
+    scan_env, gset, files, drops, jobs, include_tests = ctx.scan_env, ctx.gset, ctx.files, ctx.drops, ctx.jobs, ctx.include_tests
+    prov_line, prov_base, cache_obj = ctx.prov_line, ctx.prov_base, ctx.cache_obj
     if sub == "impact":
         return _run_impact(scan_env, opts, os.getcwd(), prov_line, sys.stdout)
     scans, failed = scan_fileset(scan_env, files, jobs, opts["keep_going"])

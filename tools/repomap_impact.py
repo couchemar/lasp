@@ -304,11 +304,12 @@ def resolve_changes(root, cfg, base, paths, idents, file_set, cwd, env=None):
         if kind == "unmapped":
             changes.append(Change(pth, st0, "unmapped", reason, False, (), ()))
             continue
-        # only modified production files are read hunk by hunk; every other change is whole-file
+        # only modified files are read hunk by hunk (a test file's hunks name the test names it changed);
+        # every other change is whole-file
         whole = True
         new_ranges = ()
         old_ranges = ()
-        if st0 in ("M", "T") and kind == "prod":
+        if st0 in ("M", "T"):
             (nr, orr), is_whole, err = read_hunks(root, base_rev, pth, env=env)
             if not err:
                 whole = is_whole
@@ -323,11 +324,11 @@ def resolve_changes(root, cfg, base, paths, idents, file_set, cwd, env=None):
     return ChangeSet(changes, untracked, base_rev, base_label)
 
 
-def write_base_blobs(root, base_rev, changes, tmpdir):
+def write_base_blobs(root, base_rev, changes, tmpdir, kinds=("prod",)):
     out = []
     n = 0
     for ch in changes:
-        if getattr(ch, "kind", None) != "prod":
+        if getattr(ch, "kind", None) not in kinds:
             continue
         status = getattr(ch, "status", None)
         whole = getattr(ch, "whole", False)
@@ -401,9 +402,9 @@ def _range_fully_in_regions(start, end, spans):
     return remaining == []
 
 
-def _touched_for_ranges(ranges, scan, items):
+def _touched_for_ranges(ranges, scan, items, use_regions=True):
     # returns (names_set, file_level_bool, any_inside_region, all_in_regions)
-    spans = rr.region_line_spans(scan) if scan is not None else []
+    spans = rr.region_line_spans(scan) if (scan is not None and use_regions) else []
     starts = _attr_starts(scan, items)
     attr_pairs = [(s, getattr(it, "name", None)) for (s, it) in starts]
     attr = tk.make_attributor(attr_pairs)
@@ -644,6 +645,114 @@ def build_surface(changes, items_now, items_base, scans_now, scans_base, idents)
 
 
 
+NameDelta = namedtuple("NameDelta", "added removed modified")
+Span = namedtuple("Span", "name side start end")
+Detail = namedtuple("Detail", "path status kind names tests spans")
+ImpactResult = namedtuple("ImpactResult", "changes untracked surface dependents guards details stats notes "
+                                          "lasp_display grammar_display ref_field")
+EMPTY_DELTA = NameDelta((), (), ())
+FILE_END = 10 ** 9
+def _clip_to_regions(start, end, spans):
+    """The parts of the line range [start, end] that lie inside a test region."""
+    parts = []
+    for rs, re_, _l in spans:
+        s, e = max(start, rs), min(end, re_)
+        if s <= e:
+            parts.append((s, e))
+    return parts
+def _scope_touch(ranges, scan, items, within):
+    """Names the line ranges touch among `items`. `within`: "outside" (production definitions, the rule of the walk),
+    "inside" (the definitions of the test regions, a range attributed only to an item of its own region) or "all"
+    (a test file)."""
+    if within == "outside":
+        return _touched_for_ranges(ranges, scan, items)[0]
+    if within == "all":
+        return _touched_for_ranges(ranges, scan, items, use_regions=False)[0]
+    names = set()
+    for rs, re_, _l in (rr.region_line_spans(scan) if scan is not None else []):
+        own = [it for it in items if rs <= (getattr(it, "line", 0) or 0) <= re_]
+        parts = [p for (s, e) in ranges for p in _clip_to_regions(s, e, [(rs, re_, _l)])]
+        if own and parts:
+            names |= _touched_for_ranges(parts, scan, own, use_regions=False)[0]
+    return names
+def _delta(touched, now_names, base_names):
+    """Touched names split by where they exist: only now (added), only at the base (removed), both (modified)."""
+    return NameDelta(tuple(sorted(n for n in touched if n in now_names and n not in base_names)),
+                     tuple(sorted(n for n in touched if n in base_names and n not in now_names)),
+                     tuple(sorted(n for n in touched if n in now_names and n in base_names)))
+def _name_spans(names, scan, items, side, within):
+    """Line spans (first attributed line .. last) of the items called `names`, so a hunk can be matched to a name."""
+    starts = _attr_starts(scan, items)
+    regions = rr.region_line_spans(scan) if scan is not None else []
+    out = []
+    for k, (s, it) in enumerate(starts):
+        if it.name not in names:
+            continue
+        e = starts[k + 1][0] - 1 if k + 1 < len(starts) else FILE_END
+        if within == "outside":
+            later = [rs for rs, _re, _l in regions if rs > s]
+            e = min([e] + [rs - 1 for rs in later])
+        elif within == "inside":
+            own = [re_ for rs, re_, _l in regions if rs <= s <= re_]
+            e = min([e] + own)
+        out.append(Span(it.name, side, s, e))
+    return out
+def _names_in(items):
+    return _names_of_items(items)
+def _group(items):
+    by = {}
+    for it in items:
+        by.setdefault(it.path, []).append(it)
+    return by
+def _detail_scope(change, within, items_now, items_base, scan_now, scan_base, touched_prod=None):
+    """(NameDelta, spans) of one change for one scope. Production names come from the walk's own touch
+    (`touched_prod`), test names from the ranges."""
+    items_now, items_base = items_now or [], items_base or []
+    now_names, base_names = _names_in(items_now), _names_in(items_base)
+    if touched_prod is not None:
+        touched = set(touched_prod)
+    elif getattr(change, "whole", False) or change.status in ("A", "D"):
+        touched = now_names | base_names
+    else:
+        touched = (_scope_touch(list(change.new_ranges or ()), scan_now, items_now, within)
+                   | _scope_touch(list(change.old_ranges or ()), scan_base, items_base, within))
+    spans = (_name_spans(touched, scan_now, items_now, "new", within)
+             + _name_spans(touched, scan_base, items_base, "old", within))
+    return _delta(touched, now_names, base_names), spans
+def change_details(changes, surface, prod_now, prod_base, tests_now, tests_base, scans_now, scans_base):
+    """One Detail per mapped change: the production names (the walk's touch) and the test names (test files, and the
+    test regions of production files) added, removed and modified, and the line spans of those names on the new and
+    the old side. `prod_*` are production items outside test regions, `tests_*` the test items of every changed
+    file (`within="all"` for a test file, `"inside"` for the regions of a production file)."""
+    pn, pb, tn, tb = _group(prod_now), _group(prod_base), _group(tests_now), _group(tests_base)
+    details = []
+    for ch in changes:
+        kind = getattr(ch, "kind", None)
+        if kind not in ("prod", "test"):
+            continue
+        path = ch.path
+        sn, sb = scans_now.get(path), scans_base.get(path)
+        names, spans = EMPTY_DELTA, []
+        if kind == "prod":
+            t = surface.per_change.get(path)
+            touched = (set(t.names) | set(t.removed)) if t else set()
+            names, spans = _detail_scope(ch, "outside", pn.get(path), pb.get(path), sn, sb, touched)
+        within = "all" if kind == "test" else "inside"
+        tests, tspans = _detail_scope(ch, within, tn.get(path), tb.get(path), sn, sb)
+        details.append(Detail(path, ch.status, kind, names, tests, tuple(spans + tspans)))
+    return details
+def touched_of(delta):
+    """Every name of a NameDelta, sorted."""
+    return sorted(set(delta.added) | set(delta.removed) | set(delta.modified))
+def tests_suffix(delta, label=""):
+    """`[label ]names a, b (+k)  removed c` for the test names of a change; empty when it touched none."""
+    names = touched_of(delta)
+    if not names:
+        return ""
+    parts = ["%snames %s" % (label, _capped(names))]
+    if delta.removed:
+        parts.append("%sremoved %s" % (label, _capped(list(delta.removed))))
+    return "  ".join(parts)
 def walk(graph, changed_paths_or_surface, frontier_pairs=None, frontier_files=None, files_defining=None, walked_names=None, prod_set=None, depth=1, scans_now=None, ref_field=None):
     # support both simplified test signature and design signature
     # design: walk(graph, surface, depth, scans_now, ref_field) -> WalkResult

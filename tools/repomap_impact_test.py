@@ -1534,8 +1534,58 @@ def test_review_test_definitions_do_not_count():
           r.returncode == 0 and "note: no definition named helper in production files" in r.stderr.splitlines(), repr((r.returncode, r.stderr[:200])))
 
 
+def test_change_details(imp):
+    """Names added, removed and modified per change, in production code, test files and test regions."""
+    if imp is None:
+        T("change_details", False, "no module")
+        return
+    import repomap_rules as rr
+
+    def item(path, name, line):
+        return rr.Item(path, name, "function", line, line * 10, line * 10 + 5)
+    tokens = [{"type": "identifier", "text": "x", "start": n * 10, "end": n * 10 + 1, "line": n} for n in range(1, 71)]
+    scan = mk_scan("a.py", tokens=tokens, test_regions=[(400, 600, 40)])
+    plain = mk_scan("a_test.py", tokens=tokens)
+    prod_now = [item("a.py", "f", 1), item("a.py", "g", 20), item("a_test.py", "unused", 1)]
+    prod_base = [item("a.py", "f", 1), item("a.py", "g", 20), item("a.py", "h", 30)]
+    tests_now = [item("a.py", "t1", 41), item("a.py", "t2", 50), item("a_test.py", "helper", 1), item("a_test.py", "extra", 20),
+                 item("b_test.py", "fresh", 1)]
+    tests_base = [item("a.py", "t0", 41), item("a.py", "t2", 50), item("a_test.py", "helper", 1), item("a_test.py", "oldhelper", 20)]
+    Change = imp.Change
+    changes = [
+        Change("a.py", "M", "prod", None, False, ((2, 2), (41, 41), (51, 51)), ((2, 2), (31, 31), (41, 41))),
+        Change("a_test.py", "M", "test", None, False, ((2, 2), (20, 20)), ((2, 2), (20, 20))),
+        Change("b_test.py", "A", "test", None, True, (), ()),
+        Change("c.py", "D", "prod", None, True, (), ()),
+        Change("d.md", "M", "unmapped", "not in file set", False, (), ()),
+    ]
+    prod_base = prod_base + [item("c.py", "gone", 1)]
+    scans_now = {"a.py": scan, "a_test.py": plain}
+    scans_base = {"a.py": scan, "a_test.py": plain}
+    surface = imp.build_surface(changes, prod_now, prod_base, scans_now, scans_base, [])
+    details = imp.change_details(changes, surface, prod_now, prod_base, tests_now, tests_base, scans_now, scans_base)
+    by = {d.path: d for d in details}
+    T("details skip unmapped", sorted(by) == ["a.py", "a_test.py", "b_test.py", "c.py"], repr(sorted(by)))
+    a = by["a.py"]
+    T("details prod names", a.names == imp.NameDelta((), ("h",), ("f",)), repr(a.names))
+    T("details test-region names", a.tests == imp.NameDelta(("t1",), ("t0",), ("t2",)), repr(a.tests))
+    spans = {(s.name, s.side): (s.start, s.end) for s in a.spans}
+    T("details prod span ends at the next definition", spans[("f", "new")] == (1, 19) and spans[("f", "old")] == (1, 19), repr(spans))
+    T("details last prod span ends before the test region", spans[("h", "old")] == (30, 39), repr(spans))
+    T("details removed test name has an old span", ("t0", "old") in spans and ("g", "new") not in spans, repr(spans))
+    T("details region span stays in the region", spans[("t1", "new")] == (41, 49) and spans[("t2", "new")] == (50, 59), repr(spans))
+    t = by["a_test.py"]
+    T("details test file names", t.names == imp.EMPTY_DELTA and t.tests == imp.NameDelta(("extra",), ("oldhelper",), ("helper",)), repr(t))
+    T("details added test file", by["b_test.py"].tests == imp.NameDelta(("fresh",), (), ()), repr(by["b_test.py"]))
+    T("details deleted prod file", by["c.py"].names == imp.NameDelta((), ("gone",), ()), repr(by["c.py"]))
+    T("details test kind has no prod names", by["a_test.py"].names == imp.EMPTY_DELTA)
+    T("details empty when no hunks match", imp.change_details([Change("e.py", "M", "test", None, False, (), ())], surface, [], [], [], [], {}, {})[0].tests == imp.EMPTY_DELTA)
+    T("clip to regions", imp._clip_to_regions(35, 45, [(40, 59, 40)]) == [(40, 45)] and imp._clip_to_regions(1, 10, [(40, 59, 40)]) == [])
+    T("tests_suffix", imp.tests_suffix(a.tests) == "names t0, t1, t2  removed t0" and imp.tests_suffix(imp.EMPTY_DELTA) == ""
+      and imp.tests_suffix(a.tests, "test ").startswith("test names t0"), imp.tests_suffix(a.tests))
 def main():
     imp = test_imports_and_shapes()
+    test_change_details(imp)
     test_parse_hunk_header(imp)
     test_render_and_budget(imp)
     test_confirm_commands(imp)
