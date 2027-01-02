@@ -32,8 +32,9 @@ IDENT_RES = (
     re.compile(r"\b[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*\b"),
     re.compile(r"\b[A-Za-z_]\w{2,}(?:\.[A-Za-z_]\w{2,})+\b"),
 )
-CONNECTORS = frozenset(("and", "or", "with", "to", "from", "in", "into", "for", "of", "by", "the", "a", "an", "on",
-                        "at", "as", "via", "using", "use", "instead"))
+CONNECTORS = frozenset(("and", "or", "&", "the", "a", "an"))
+RELATIONS = frozenset(("with", "to", "from", "in", "into", "for", "of", "by", "on", "at", "as", "via", "using",
+                       "instead", "over", "than"))
 
 
 def clip(text, max_bytes):
@@ -495,16 +496,18 @@ def identifier_like(word):
 
 
 def names_only(text, names):
-    """True when the first line of text says nothing but at least two names: after the leading verb and the
-    connectors (`with`, `and`, `to`, ...) every word is an identifier-like token or one of `names` (the changed names
-    and file stems). `add JOBS, run_one` and `update subject, p, diff` are name lists; `remove partsEqual` (one
-    name) and `remove unused helpers` are not."""
+    """True when the first line of text says nothing but at least two names: after the leading verb, `and`, `or`
+    and articles every word is an identifier-like token or one of `names` (the changed names and file stems).
+    `add JOBS, run_one` and `update subject, p, diff` are name lists; `remove partsEqual` (one name), `remove unused
+    helpers` and `replace partsEqual with deepEql` (a relation: `with`, `to`, `from`, ...) are not."""
     words = [w for w in re.split(r"[\s,;]+", text.split("\n", 1)[0].strip()) if w]
     known = set(_bare(n).lower() for n in names)
 
     def is_name(w):
         return identifier_like(w) or _bare(w).lower() in known
     body = words[1:] if words and not is_name(words[0]) else words
+    if any(_bare(w).lower() in RELATIONS for w in body):
+        return False
     body = [w for w in body if _bare(w).lower() not in CONNECTORS]
     return len(body) >= 2 and all(is_name(w) for w in body)
 

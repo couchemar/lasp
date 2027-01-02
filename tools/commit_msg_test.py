@@ -291,6 +291,8 @@ def test_prompt():
     T("draft from the facts without a CHANGELOG entry, never a name list",
       "Draft from the facts (reword it into what the change does; keep at most one or two identifiers):\nRemove partsEqual and 3 more definitions" in user, user)
     with_entry = cm.build_messages(make_ctx(facts=refactor_facts([("Changed", "compare with deepEql")])), 72, False)[-1]["content"]
+    docs = cm.build_messages(make_ctx(facts=fm.build_facts([F("docs/a.md"), F("docs/b.md")], [])), 72, False)[-1]["content"]
+    T("no draft without names or an entry", "Draft from" not in docs, docs)
     T("draft from the CHANGELOG entry", "Draft from the CHANGELOG entry (reword it to fit the limit):\ncompare with deepEql" in with_entry, with_entry)
     T("no map or labels in the prompt", "Repository map" not in user and "Repository labels" not in user)
     T("no history dump in the prompt", "Recent commit messages" not in user)
@@ -319,7 +321,8 @@ def test_check():
     T("check ok", cm.check("replace duplicated helpers with types.deepEql", 72, allowed) == [])
     names = fm.known_names(refactor_facts())
     T("names only: two names", any("list of names" in p for p in cm.check("add partsEqual, nodesEqual", 72, allowed, names)))
-    T("names only: replace x with y", any("list of names" in p for p in cm.check("replace partsEqual with types.deepEql", 72, allowed, names)))
+    T("names only: a relation is not a list", cm.check("replace partsEqual with types.deepEql", 72, allowed, names) == [])
+    T("names only: joined by and", any("list of names" in p for p in cm.check("update partsEqual and nodesEqual", 72, allowed, names)))
     T("names only: one name is fine", cm.check("remove partsEqual", 72, allowed, names) == [])
     T("copied subject rejected", any("repeats" in p for p in cm.check("Tidy X", 72, allowed, names, ["tidy x"])))
     T("copied subject ignores the prefix", any("repeats" in p for p in cm.check("tidy x.", 72, allowed, names, ["fix: Tidy x"])))
@@ -359,7 +362,7 @@ def test_main_ok():
     code, out, err, reqs = run_main([], ["Replace duplicated helpers with types.deepEql\n"])
     T("ok exit", code == 0, err)
     T("ok stdout is prefix and text", out == "refactor: replace duplicated helpers with types.deepEql\n", repr(out))
-    _, _, err2, reqs2 = run_main([], ["Replace partsEqual with types.deepEql\n", "Replace duplicated helpers with types.deepEql\n"])
+    _, _, err2, reqs2 = run_main([], ["Remove partsEqual, nodesEqual\n", "Replace duplicated helpers with types.deepEql\n"])
     T("a list of names is retried", len(reqs2) == 2 and "list of names" in err2 and "list of names" in reqs2[1]["messages"][-1]["content"], err2)
     _, out3, err3, reqs3 = run_main([], ["Tidy x\n", "Tidy y\n"])
     T("a copied example is retried", len(reqs3) == 2 and "repeats an earlier commit message" in err3 and out3 == "refactor: tidy y\n", err3 + out3)

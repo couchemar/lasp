@@ -119,7 +119,7 @@ def build_messages(ctx, max_len, body):
     draft = facts_mod.rules_draft(ctx["facts"], text_budget(ctx, max_len))
     if ctx["facts"]["entries"]:
         parts.append("Draft from the CHANGELOG entry (reword it to fit the limit):\n" + draft)
-    elif draft:
+    elif draft and facts_mod.all_names(ctx["facts"]):
         parts.append("Draft from the facts (reword it into what the change does; keep at most one or two "
                      "identifiers):\n" + draft)
     parts.append("Write the commit subject text for the change: its purpose and effect, not a list of names.")
