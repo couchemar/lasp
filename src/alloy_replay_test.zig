@@ -21,6 +21,7 @@ const automaton_mod = @import("automaton.zig");
 const compiler = @import("grammar/compiler.zig");
 const enclosing = @import("cli/enclosing.zig");
 const engine = @import("parser/engine.zig");
+const engine_candidates = @import("parser/engine_candidates.zig");
 const events = @import("parser/events.zig");
 const grammar_types = @import("grammar/types.zig");
 const hints = @import("regions/hints.zig");
@@ -1198,7 +1199,7 @@ fn replayEngineCursorExpected(a: std.mem.Allocator, inst: alloy.Instance) !void 
     const built = try buildSourceAndTokens(a, inst, pos_atoms);
     const patterns = try engineCursorPatterns(a, inst, state_atoms);
     const automaton = try compiler.compile(patterns, a);
-    var stats: engine.ScanStats = .{};
+    var stats: engine_candidates.ScanStats = .{};
     const emitted = try engine.parseImpl(true, .{
         .automaton = automaton,
         .tokens = built.tokens,

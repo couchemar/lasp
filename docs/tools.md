@@ -252,4 +252,4 @@ Lists direct TOML union reads outside test blocks, using `tools/grammars/zig_uni
 ```bash
 ./tools/scale_check.sh .bin/lasp zig-out/bin/lasp
 ```
-Times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines for an old and a new binary and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). It compares timing only, never output. Run it after engine changes that touch per-candidate bookkeeping. Timing is noisy, so it is a human check, not a gate; the `ScanStats` counter tests in `src/parser/engine.zig` are the gate.
+Times `parse --jsonl` on generated Zig files of 20k, 40k and 80k lines for an old and a new binary and prints the time ratio per doubling (near 2 is linear, near 4 is quadratic). It compares timing only, never output. Run it after engine changes that touch per-candidate bookkeeping. Timing is noisy, so it is a human check, not a gate; the `ScanStats` counter tests in `src/parser/engine_*_test.zig` are the gate.

@@ -1,5 +1,5 @@
 const comment_run_index = @import("comment_run_index.zig");
-const engine = @import("engine.zig");
+const engine_candidates = @import("engine_candidates.zig");
 const minish = @import("minish");
 const presetHelper = @import("../grammar/preset_comments_test_helpers.zig");
 const std = @import("std");
@@ -219,7 +219,7 @@ fn runsProperty(comptime impl: RunsFn) type {
                 const got = try impl(a, tokens, kind_id);
                 tok: for (tokens, 0..) |t, i| {
                     if (t.kind == .newline or t.kind == .indent) continue :tok;
-                    const want = engine.referenceCommentRun(tokens, i, t.line, kind_id);
+                    const want = engine_candidates.referenceCommentRun(tokens, i, t.line, kind_id);
                     const g = got[i];
                     if ((want == null) != (g == null)) return error.RunDiffersFromReference;
                     if (want) |w| {

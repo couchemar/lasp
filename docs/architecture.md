@@ -11,7 +11,7 @@ Source bytes → Tokenizer → Automaton Engine → Events → JSON Output
 
 - Tokenizer: language-agnostic; keywords, comments and optionally the whole token vocabulary (`[tokens]`) come from the grammar.
 - Grammar loader and compiler: TOML grammar to a deterministic prefix-trie automaton. No backtracking in the automaton; on a failed attempt the engine resumes from the root at a token after the attempt's start.
-- Engine: follows transitions, buffers candidate events, picks one winner per region, emits events as a stream (not a tree). There is no separate index stage. Inside the engine, `Scan_Index` (`BalancedIndex`, `TerminatorIndex`, `CommentRunIndex`) is built lazily, once per distinct count, extent or leading-comment spec, and `BlockStack` tracks the grammar's `[blocks]` delimiters per token.
+- Engine: follows transitions, buffers candidate events, picks one winner per region, emits events as a stream (not a tree). There is no separate index stage. Inside the engine side (`engine.zig` loop/state, `engine_candidates.zig` candidate building, `engine_containers.zig` containers/visibility), `Scan_Index` (`BalancedIndex`, `TerminatorIndex`, `CommentRunIndex`) is built lazily, once per distinct count, extent or leading-comment spec, and `BlockStack` tracks the grammar's `[blocks]` delimiters per token.
 - `--resemble` adds advisory candidates between candidate production and winner selection. It never changes the tokenizer, automaton or match loop.
 
 ## Module map
@@ -33,7 +33,7 @@ src/
  │              scoring (confidence/floor arithmetic: weights, admissibility, derived floor),
  │              lint (grammar lints over a loaded Grammar: undeclaredKeywords),
  │              grammar_print_test_helpers (test-side printer), presets/ (the embedded c_family Preset)
- ├─ parser/     tokenizer, recognizer (kind matcher), engine, events, resemblance, scan_index, comment_run_index
+ ├─ parser/     tokenizer, recognizer (kind matcher), engine, engine_containers, engine_candidates, events, resemblance, scan_index, comment_run_index
  ├─ query/      types, filter, parser, evaluator
  ├─ regions/    types, evidence, window, outcome, output (pure discovery model)
  └─ output/     json

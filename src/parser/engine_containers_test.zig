@@ -1,13 +1,13 @@
 const std = @import("std");
 const testing = std.testing;
+const containers = @import("engine_containers.zig");
 const helpers = @import("engine_test_helpers.zig");
-const BlockStack = helpers.BlockStack;
-const LookbackBuffer = helpers.LookbackBuffer;
+const BlockStack = containers.BlockStack;
+const LookbackBuffer = containers.LookbackBuffer;
 const Token = helpers.Token;
 const TokenKind = helpers.TokenKind;
 const compiler = helpers.compiler;
 const computeMaxConstraintDepth = helpers.computeMaxConstraintDepth;
-const engine = helpers.engine;
 const gen = helpers.gen;
 const loader = helpers.loader;
 const minish = helpers.minish;
@@ -358,10 +358,10 @@ test "property: dynamic LookbackBuffer capacity" {
 test "shouldSkip and isTrivia over all kinds and comment kind ids" {
     const kinds = [_]TokenKind{ .identifier, .keyword, .symbol, .string, .number, .operator, .delimiter, .newline, .indent, .comment };
     for (kinds) |k| {
-        const v_none = engine.Visible{ .strings = false, .comment_kinds = 0 };
-        const v_str = engine.Visible{ .strings = true, .comment_kinds = 0 };
-        const skipped_none = engine.shouldSkip(.{ .kind = k, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = 0 }, v_none);
-        const skipped_str = engine.shouldSkip(.{ .kind = k, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = 0 }, v_str);
+        const v_none = containers.Visible{ .strings = false, .comment_kinds = 0 };
+        const v_str = containers.Visible{ .strings = true, .comment_kinds = 0 };
+        const skipped_none = containers.shouldSkip(.{ .kind = k, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = 0 }, v_none);
+        const skipped_str = containers.shouldSkip(.{ .kind = k, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = 0 }, v_str);
         switch (k) {
             .newline, .indent => {
                 try testing.expect(skipped_none);
@@ -382,10 +382,10 @@ test "shouldSkip and isTrivia over all kinds and comment kind ids" {
     }
     for (0..10) |kid| {
         const token = Token{ .kind = .comment, .start = 0, .end = 1, .line = 1, .col = 0, .kind_id = @intCast(kid) };
-        const v_all = engine.Visible{ .strings = false, .comment_kinds = 0xff };
-        const v_none = engine.Visible{ .strings = false, .comment_kinds = 0 };
-        const skipped_all = engine.shouldSkip(token, v_all);
-        const skipped_none = engine.shouldSkip(token, v_none);
+        const v_all = containers.Visible{ .strings = false, .comment_kinds = 0xff };
+        const v_none = containers.Visible{ .strings = false, .comment_kinds = 0 };
+        const skipped_all = containers.shouldSkip(token, v_all);
+        const skipped_none = containers.shouldSkip(token, v_none);
         if (kid == 0 or kid > 8) {
             try testing.expect(skipped_all);
             try testing.expect(skipped_none);

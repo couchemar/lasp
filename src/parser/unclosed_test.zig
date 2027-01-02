@@ -2,6 +2,7 @@ const std = @import("std");
 const testing = std.testing;
 const compiler = @import("../grammar/compiler.zig");
 const engine = @import("engine.zig");
+const engine_candidates = @import("engine_candidates.zig");
 const events_mod = @import("events.zig");
 const json = @import("../output/json.zig");
 
@@ -26,7 +27,7 @@ const tv = @import("../grammar/token_vocab.zig");
 const gen = minish.gen;
 
 const StructuralEvent = events_mod.StructuralEvent;
-const ScanStats = engine.ScanStats;
+const ScanStats = engine_candidates.ScanStats;
 const Token = tokenizer.Token;
 
 const Run = struct {
@@ -144,7 +145,7 @@ test "property: unclosed equals not-closed of the reference scan" {
                 const r = try run(a, g, src, false);
                 var unclosed_events: usize = 0;
                 for (r.events) |ev| {
-                    const search_from = engine.referenceSearchFrom(r.tokens, ev.end);
+                    const search_from = engine_candidates.referenceSearchFrom(r.tokens, ev.end);
                     const ext = r.grammar.patterns[0].extent.?;
                     const want_end = scan_ref.computeExtent(ext, r.tokens, src, search_from);
                     const want_closed = switch (ext.mode) {
@@ -328,7 +329,7 @@ test "property: a captured terminator equals the reference scan with the capture
                 const t = r.grammar.patterns[0].extent.?.mode.terminator;
                 for (r.events) |ev| {
                     const text = events_mod.captureValue(ev.captures, t.capture.?).?;
-                    const search_from = engine.referenceSearchFrom(r.tokens, ev.end);
+                    const search_from = engine_candidates.referenceSearchFrom(r.tokens, ev.end);
                     const want_end = scan_ref.terminatorScan(r.tokens, src, search_from, text, t.at_column);
                     const want_closed = terminatorClosed(r.tokens, src, search_from, text, t.at_column);
                     try testing.expectEqual(!want_closed, ev.unclosed);
@@ -426,7 +427,7 @@ test "property: unclosed equals the OR of not-closed over the count and the exte
             const src = try countSourceFrom(a, seed);
             const r = try run(a, grammar_count_extent, src, false);
             for (r.events) |ev| {
-                const search_from = engine.referenceSearchFrom(r.tokens, ev.end);
+                const search_from = engine_candidates.referenceSearchFrom(r.tokens, ev.end);
                 var match_last: usize = 0;
                 for (r.tokens, 0..) |t, i| {
                     if (t.end == ev.end) match_last = i;
