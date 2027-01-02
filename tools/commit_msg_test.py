@@ -19,14 +19,14 @@ def T(name, ok, detail=""):
     else:
         fail_count += 1
         print("FAIL: %s %s" % (name, detail))
-NAMES0 = {"added": [], "removed": [], "modified": [], "tests_added": [], "tests_removed": []}
-def F(path, status="M", added=1, removed=1, kind=None, names=None):
+NAMES0 = {k: [] for k in fm.NAME_KEYS}
+def F(path, status="M", added=1, removed=1, kind=None, names=None, spans=()):
     """A per-file fact record."""
     n = dict(NAMES0)
     n.update(names or {})
     is_test = path.endswith("_test.zig") or path.startswith("tests/")
     return {"status": status, "path": path, "old_path": None, "added": added, "removed": removed,
-            "kind": kind or fm.file_kind(path, lambda p: is_test), "names": n}
+            "kind": kind or fm.file_kind(path, "test" if is_test else "prod"), "names": n, "spans": list(spans)}
 def refactor_files():
     return [
         F("src/alloy_replay_test.zig", added=5, removed=62, names={"removed": ["partsEqual", "nodesEqual"], "modified": ["replay"]}),
@@ -34,17 +34,19 @@ def refactor_files():
         F("src/grammar/token_parts_test.zig", added=7, removed=65, names={"removed": ["partsEqualTp"]}),
     ]
 def refactor_facts(entries=()):
-    return fm.build_facts(refactor_files(), (["grammar/types.zig"], []), list(entries))
+    return fm.build_facts(refactor_files(), list(entries))
 ARGS = cm.make_parser().parse_args([])
 HISTORY_PLAIN = ["Remove dead helper", "Add widget"]
 HISTORY_PREFIXED = ["fix: address review findings", "feat: add widget", "Remove dead helper"]
 HISTORY_SCOPED = ["fix(test): a", "feat(tools): b", "refactor(grammar): c"]
 def make_ctx(history=HISTORY_PREFIXED, facts=None, diff="", impact="", examples=(("Changed files:\n  M src/x.zig", "tidy x"),)):
-    return cm.assemble(facts or refactor_facts(), diff, impact, list(examples), history, ARGS)
+    facts = dict(facts or refactor_facts())
+    facts["related"] = impact
+    return cm.assemble(facts, diff, list(examples), history, ARGS)
 CTX_DIFF = ("diff --git a/src/alloy_replay_test.zig b/src/alloy_replay_test.zig\n--- a/src/alloy_replay_test.zig\n"
             "+++ b/src/alloy_replay_test.zig\n@@ -1,3 +1,3 @@ fn replay\n-fn partsEqual() void {}\n+const t = types.deepEql;\n")
 CTX = make_ctx(diff=CTX_DIFF,
-               impact="# impact: 3 changed files")
+               impact="Code that uses the changed names:\n  src/x.zig  d1 1.000  refs partsEqual")
 def run_main(argv, outputs, ctx=CTX):
     """Run main with a stub generator returning outputs in turn; return (code, stdout, stderr, requests)."""
     reqs = []
@@ -120,43 +122,34 @@ def test_history_style():
     T("prefix only beyond the window: plain", fm.history_style(old_prefix)[0] is False)
     T("unknown type word is not a prefix", fm.history_style(["tools: test_times report"])[0] is False)
     T("empty history", fm.history_style([]) == (False, False))
-def test_name_changes():
-    old_src = "fn a() {}\nfn gone() {}\nfn same() { x }\ntest \"old t\" {}\n"
-    new_src = "fn a() {}\nfn same() { y }\nfn fresh() {}\ntest \"new t\" {}\n"
-    def ev(src):
-        out = []
-        for name in ("a", "gone", "same", "fresh"):
-            i = src.find("fn %s(" % name)
-            if i >= 0:
-                out.append({"type": "function", "start": i, "name": name})
-        out.append({"type": "call", "start": 0, "callee": "zz"})
-        return out
-    r = fm.name_changes(old_src, new_src, ev)
-    T("added", r["added"] == ["fresh"], str(r))
-    T("removed", r["removed"] == ["gone"], str(r))
-    T("modified", r["modified"] == ["same"], str(r))
-    T("tests", r["tests_added"] == ['"new t"'] and r["tests_removed"] == ['"old t"'], str(r))
-    r = fm.name_changes("x", "y", lambda s: None)
-    T("no grammar: no names", r["added"] == [] and r["removed"] == [])
-    r = fm.name_changes("", "fn a() {}\n", lambda s: ev(s) if s else [])
-    T("new file: all added", r["added"] == ["a"], str(r))
-    r = fm.name_changes("fn a() {}\n", "", lambda s: ev(s) if s else [])
-    T("deleted file: all removed", r["removed"] == ["a"], str(r))
-def test_imports():
-    diff = ("--- a/x.zig\n+++ b/x.zig\n@@ -1 +1 @@\n+const t = @import(\"grammar/types.zig\");\n-import os\n"
-            "+from a.b import c\n+#include <stdio.h>\n context\n-x = 1\n")
-    a, r = fm.diff_imports(diff)
-    T("imports added", a == ["grammar/types.zig", "a.b", "stdio.h"], str(a))
-    T("imports removed", r == ["os"], str(r))
-    moved = "+const t = @import(\"a.zig\");\n-const t = @import(\"a.zig\");\n+const u = @import(\"b.zig\");\n"
-    T("moved import cancels", fm.diff_imports(moved) == (["b.zig"], []), str(fm.diff_imports(moved)))
-    calls = ("--- a/x\n+++ b/x\n+try testing.expect(types.deepEql(Part, a, b));\n+try testing.expect(types.deepEql(Node, a, b));\n"
-             "-try testing.expect(partsEqual(a, b));\n-try testing.expect(nodesEqual(a, b));\n-if (x) return foo();\n+if (y) return foo();\n")
-    T("call delta", fm.call_delta(calls) == ["types.deepEql"], str(fm.call_delta(calls)))
-    T("call delta none", fm.call_delta("") == [])
-    src = "const t = @import(\"grammar/types.zig\");\nfn f() {}\n"
-    evs = [{"type": "const", "start": 0, "name": "t"}, {"type": "function", "start": 40, "name": "f"}]
-    T("an import is not a definition", list(fm.definitions(src, evs)) == ["f"], str(list(fm.definitions(src, evs))))
+def test_impact_names():
+    import repomap_impact as imp
+    d = imp.Detail("a.zig", "M", "prod", imp.NameDelta(("n1",), ("r1",), ("m1",)), imp.NameDelta(("t1",), (), ("t2",)), ())
+    n = fm.impact_names(d)
+    T("impact names map", n == {"added": ["n1"], "removed": ["r1"], "modified": ["m1"], "tests_added": ["t1"],
+                                "tests_removed": [], "tests_modified": ["t2"]}, str(n))
+    T("no detail, no names", fm.impact_names(None) == NAMES0)
+    res = imp.ImpactResult([], [], imp.Surface(frozenset(), frozenset(), frozenset(), [], {"n1": frozenset(["a.zig"])},
+                                               frozenset(), frozenset(), {}, []),
+                           [imp.Dependent("b.zig", 1, 1.0, (("n1", 1.0),), (), False, 0.0)],
+                           [imp.Guard("a_test.zig", None, (("n1", 2),), False)], [], {}, [], "", {}, "callee")
+    rel = fm.related_block(res)
+    T("related dependents", "Code that uses the changed names:\n  b.zig  d1 1.000  refs n1" in rel, rel)
+    T("related guards", "Tests that mention the changed names or files:\n  a_test.zig  n1 x2" in rel, rel)
+    T("related none", fm.related_block(imp.ImpactResult([], [], res.surface, [], [], [], {}, [], "", {}, "callee")) == "")
+HUNK = "@@ -10,3 +10,4 @@ ctx\n context\n-old line\n+new line\n+second\n context2"
+def test_hunk_names():
+    import repomap_impact as imp
+    T("changed lines", fm.changed_lines(HUNK) == ([11, 12], [11]), str(fm.changed_lines(HUNK)))
+    T("bad header", fm.changed_lines("@@ nope\n+x") == ([], []))
+    spans = [imp.Span("f", "new", 1, 11), imp.Span("g", "new", 12, 40), imp.Span("gone", "old", 11, 20), imp.Span("far", "new", 50, 60)]
+    T("hunk names by side", fm.hunk_names(HUNK, spans) == ["f", "g", "gone"], str(fm.hunk_names(HUNK, spans)))
+    ctx_only = "@@ -1,2 +1,2 @@\n ctx\n+x"
+    T("context lines do not count", fm.hunk_names(ctx_only, [imp.Span("a", "new", 1, 1)]) == [])
+    T("no spans", fm.hunk_names(HUNK, []) == [])
+    T("rank none", fm._hunk_rank([]) == 0 and fm._hunk_rank(["a"]) == 2 and fm._hunk_rank(list("abcdefgh")) == 6)
+    T("annotate", fm._annotate(HUNK, ["f", "g"]).split("\n")[0] == "@@ -10,3 +10,4 @@ ctx  [changes: f, g]")
+    T("annotate none", fm._annotate(HUNK, []) == HUNK)
 DIFF = """diff --git a/src/a.zig b/src/a.zig
 index 1..2 100644
 --- a/src/a.zig
@@ -179,32 +172,35 @@ index 3..4 100644
 +fn helperTwo() void {}
 """
 def test_diff_excerpt():
-    big = fm.diff_excerpt(DIFF, ["helperOne"], 100000)
+    import repomap_impact as imp
+    spans = {"src/a.zig": [imp.Span("other", "old", 40, 60), imp.Span("helperTwo", "new", 51, 60)],
+             "src/b.zig": [imp.Span("helperOne", "old", 1, 20)]}
+    big = fm.diff_excerpt(DIFF, spans, 100000)
     T("excerpt has no diff headers", "diff --git" not in big and "index 1" not in big and "+++" not in big, big)
     T("excerpt file markers", "== src/a.zig" in big and "== src/b.zig" in big)
     T("excerpt keeps all hunks when it fits", big.count("@@") == 8 and "more hunks" not in big, big)
-    small = fm.diff_excerpt(DIFF, ["helperOne"], 230)
+    T("names attached to the hunk header", "[changes: other, helperTwo]" in big and "[changes: helperOne]" in big, big)
+    small = fm.diff_excerpt(DIFF, spans, 230)
     T("excerpt within budget", len(small.encode()) <= 230 + 40, str(len(small)))
-    T("name hunk before import hunk", "helperOne" in small and "@import" not in small, small)
+    T("name hunks before the import hunk", "helperOne" in small and "[changes: other, helperTwo]" in small and "@import" not in small, small)
     T("every file present when it fits", "== src/b.zig" in small, small)
     T("omitted hunks counted", "more hunks omitted" in small, small)
-    T("empty diff", fm.diff_excerpt("", [], 100) == "")
-    T("zero budget", fm.diff_excerpt(DIFF, [], 0) == "")
+    T("empty diff", fm.diff_excerpt("", {}, 100) == "")
+    T("zero budget", fm.diff_excerpt(DIFF, spans, 0) == "")
+    T("no spans: every hunk equal, file order", fm.diff_excerpt(DIFF, {}, 100000).count("@@") == 8)
     huge = "diff --git a/p.txt b/p.txt\n--- a/p.txt\n+++ b/p.txt\n@@ -1 +1,20000 @@\n" + "+%s\n" * 20000 % tuple(range(20000))
-    one = fm.diff_excerpt(huge, [], 6000)
+    one = fm.diff_excerpt(huge, {}, 6000)
     T("one huge hunk is clipped to the budget", len(one.encode()) <= 6000 + 40 and "[truncated]" in one, str(len(one)))
-    T("import-only hunk last", fm._hunk_rank("@@\n+const t = @import(\"x.zig\");", ["a"]) == 0)
 def test_render_facts():
     text = fm.render_facts(refactor_facts())
     T("facts type", "Change kind: refactor" in text, text)
     T("facts all tests", "all are tests" in text, text)
-    T("facts calls", "Now called more often (added lines minus removed lines): none" in text, text)
-    withc = fm.render_facts(fm.build_facts(refactor_files(), ([], []), [], ["types.deepEql"]))
-    T("facts calls listed", "removed lines): types.deepEql" in withc, withc)
+    T("facts carry no import or call lists", "Imports" not in text and "called more often" not in text, text)
     T("facts counts", "+18 -177 lines" in text, text)
     T("facts files with status", "  M src/grammar/loader_test.zig (+6 -50)" in text, text)
     T("facts removed names", "removed: partsEqual, nodesEqual" in text, text)
-    T("facts imports", "Imports added: grammar/types.zig" in text and "Imports removed: none" in text, text)
+    tm = fm.render_facts(fm.build_facts([F("src/a_test.zig", names={"tests_added": ["one"], "tests_modified": ["two"]})], []))
+    T("facts tests added and modified", "tests added: one" in tm and "tests modified: two" in tm, tm)
     T("facts no entries", "CHANGELOG entries added: none" in text, text)
     with_entry = fm.render_facts(refactor_facts([("Changed", "compare with deepEql")]))
     T("facts entries", "[Changed] compare with deepEql" in with_entry, with_entry)
@@ -236,18 +232,14 @@ def test_text_helpers():
 def test_rules_draft():
     T("draft from entry", fm.rules_draft(refactor_facts([("Changed", "`src/x.zig`: compare with deepEql. More.")]), 72) == "compare with deepEql")
     d = fm.rules_draft(refactor_facts(), 72)
-    T("draft replace", d == "Replace partsEqual, nodesEqual, partsListEqualTp with grammar/types.zig" or d.startswith("Replace partsEqual"), d)
+    T("draft remove", d == "Remove partsEqual, nodesEqual, partsListEqualTp", d)
     T("draft limit", len(fm.rules_draft(refactor_facts(), 20)) <= 20)
-    with_calls = fm.build_facts(refactor_files(), ([], []), [], ["types.deepEql"])
-    d = fm.rules_draft(with_calls, 62)
-    T("draft names the replacement", d == "Replace partsEqual, nodesEqual with types.deepEql", d)
-    T("draft fits the limit", len(d) <= 62)
-    T("draft without duplicates", fm.rules_draft(with_calls, 200).count("partsEqual") == 1)
-    added = fm.build_facts([F("src/a.zig", names={"added": ["f", "g"]})], ([], []), [])
+    T("draft without duplicates", fm.rules_draft(refactor_facts(), 200).count("partsEqual") == 1)
+    added = fm.build_facts([F("src/a.zig", names={"added": ["f", "g"]})], [])
     T("draft add", fm.rules_draft(added, 72) == "Add f, g")
-    mod = fm.build_facts([F("src/a.zig", names={"modified": ["f"]})], ([], []), [])
+    mod = fm.build_facts([F("src/a.zig", names={"modified": ["f"]})], [])
     T("draft update", fm.rules_draft(mod, 72) == "Update f")
-    none = fm.build_facts([F("src/a.zig")], ([], []), [])
+    none = fm.build_facts([F("src/a.zig")], [])
     T("draft stems", fm.rules_draft(none, 72) == "Update a")
 def test_examples():
     T("example input", fm.example_input([("M", "src/a.zig"), ("A", "b.md")]) == "Changed files:\n  M src/a.zig\n  A b.md")
@@ -275,34 +267,46 @@ def test_prompt():
     T("prompt roles", [m["role"] for m in msgs] == ["system", "user", "assistant", "user"], str([m["role"] for m in msgs]))
     T("few-shot pair", msgs[1]["content"].startswith("Changed files:\n  M src/x.zig") and msgs[2]["content"] == "tidy x")
     user = msgs[-1]["content"]
-    for needle in ("Change kind: refactor", "removed: partsEqual", "Imports added: grammar/types.zig",
-                   "Diff excerpt:", "-fn partsEqual", "Impact report:", "# impact: 3 changed files"):
+    for needle in ("Change kind: refactor", "removed: partsEqual", "Diff excerpt (hunks of changed names first):",
+                   "-fn partsEqual", "Related code and tests:", "Code that uses the changed names:",
+                   "its purpose and effect, not a list of names"):
         T("prompt has " + needle, needle in user)
     T("prompt orders diff after facts", user.index("Diff excerpt") > user.index("Change kind"))
-    T("prompt has the rules draft", "Draft from the facts (improve the wording, keep the names):\nReplace partsEqual" in user, user)
+    T("no name-list draft without a CHANGELOG entry", "Draft from" not in user, user)
+    with_entry = cm.build_messages(make_ctx(facts=refactor_facts([("Changed", "compare with deepEql")])), 72, False)[-1]["content"]
+    T("draft from the CHANGELOG entry", "Draft from the CHANGELOG entry (reword it to fit the limit):\ncompare with deepEql" in with_entry, with_entry)
     T("no map or labels in the prompt", "Repository map" not in user and "Repository labels" not in user)
     T("no history dump in the prompt", "Recent commit messages" not in user)
     system = msgs[0]["content"]
     T("system carries text limit", "at most %d characters" % (60 - len("refactor: ")) in system, system)
     T("system names the prefix", "'refactor: '" in system)
     T("system subject only", "subject line only" in system)
+    T("system asks for purpose, not names", "purpose and the effect" in system and "Do not list identifiers" in system
+      and "at most one or two identifiers" in system, system)
     T("system body on", "at most 3 short body lines" in cm.build_messages(CTX, 60, True)[0]["content"])
     plain = make_ctx(history=HISTORY_PLAIN, examples=())
     pm = cm.build_messages(plain, 72, False)
     T("plain system forbids prefix", "Do not write a type prefix" in pm[0]["content"] and len(pm) == 2)
     empty = make_ctx(examples=())
-    T("empty sections are omitted", "Impact report" not in cm.build_messages(empty, 72, False)[-1]["content"])
+    T("empty sections are omitted", "Related code" not in cm.build_messages(make_ctx(examples=(), impact=""), 72, False)[-1]["content"])
 def test_assemble_prefix():
     T("prefixed, unscoped", make_ctx(history=HISTORY_PREFIXED)["prefix"] == "refactor: ")
     T("prefixed, scoped", make_ctx(history=HISTORY_SCOPED)["prefix"] == "refactor(test): ")
     T("plain history: no prefix", make_ctx(history=HISTORY_PLAIN)["prefix"] == "")
     T("no history: no prefix", make_ctx(history=[])["prefix"] == "")
-    code = fm.build_facts([F("src/grammar/a.zig", names={"added": ["f"]})], ([], []), [("Added", "x")])
+    code = fm.build_facts([F("src/grammar/a.zig", names={"added": ["f"]})], [("Added", "x")])
     T("feat scope from directory", make_ctx(history=HISTORY_SCOPED, facts=code)["prefix"] == "feat(grammar): ")
     T("scope is never a path", "/" not in make_ctx(history=HISTORY_SCOPED, facts=code)["prefix"])
 def test_check():
     allowed = cm.context_text(CTX)
-    T("check ok", cm.check("replace partsEqual with types.deepEql", 72, allowed) == [])
+    T("check ok", cm.check("replace duplicated helpers with types.deepEql", 72, allowed) == [])
+    names = fm.known_names(refactor_facts())
+    T("names only: two names", any("list of names" in p for p in cm.check("add partsEqual, nodesEqual", 72, allowed, names)))
+    T("names only: replace x with y", any("list of names" in p for p in cm.check("replace partsEqual with types.deepEql", 72, allowed, names)))
+    T("names only: one name is fine", cm.check("remove partsEqual", 72, allowed, names) == [])
+    T("copied subject rejected", any("repeats" in p for p in cm.check("Tidy X", 72, allowed, names, ["tidy x"])))
+    T("copied subject ignores the prefix", any("repeats" in p for p in cm.check("tidy x.", 72, allowed, names, ["fix: Tidy x"])))
+    T("a different subject passes", cm.check("Tidy Y", 72, allowed, names, ["tidy x"]) == [])
     T("check empty", cm.check("", 72, allowed) == ["the message is empty"])
     T("check too long", any("limit is 10" in p for p in cm.check("x" * 11, 10, allowed)))
     T("check at limit", cm.check("x" * 10, 10, allowed) == [])
@@ -322,7 +326,6 @@ def test_clip_extract_compose():
     c = cm.clip("line1\nline2\nline3\n", 12)
     T("clip at line", c == "line1\nline2\n[truncated]" or c == "line1\n[truncated]", repr(c))
     T("clip marks", cm.clip("x" * 50, 10).endswith("[truncated]"))
-    T("tokens to bytes", cm.tokens_to_bytes(10) == 40)
     T("extract plain", cm.extract("Add widget\n", False) == "Add widget")
     T("extract fence", cm.extract("```\nAdd widget\n```", False) == "Add widget")
     T("extract quotes", cm.extract('"Add widget"', False) == "Add widget")
@@ -336,9 +339,13 @@ def test_clip_extract_compose():
     plain = make_ctx(history=HISTORY_PLAIN)
     T("compose plain", cm.compose(plain, "replace helpers") == "Replace helpers")
 def test_main_ok():
-    code, out, err, reqs = run_main([], ["Replace partsEqual with types.deepEql\n"])
+    code, out, err, reqs = run_main([], ["Replace duplicated helpers with types.deepEql\n"])
     T("ok exit", code == 0, err)
-    T("ok stdout is prefix and text", out == "refactor: replace partsEqual with types.deepEql\n", repr(out))
+    T("ok stdout is prefix and text", out == "refactor: replace duplicated helpers with types.deepEql\n", repr(out))
+    _, _, err2, reqs2 = run_main([], ["Replace partsEqual with types.deepEql\n", "Replace duplicated helpers with types.deepEql\n"])
+    T("a list of names is retried", len(reqs2) == 2 and "list of names" in err2 and "list of names" in reqs2[1]["messages"][-1]["content"], err2)
+    _, out3, err3, reqs3 = run_main([], ["Tidy x\n", "Tidy y\n"])
+    T("a copied example is retried", len(reqs3) == 2 and "repeats an earlier commit message" in err3 and out3 == "refactor: tidy y\n", err3 + out3)
     T("ok one request", len(reqs) == 1)
     T("ok defaults", reqs[0]["model"] == cm.DEFAULT_MODEL and reqs[0]["temperature"] == 0.2)
     code, out, err, _ = run_main([], ["refactor: replace partsEqual\n", "Replace partsEqual\n"])
@@ -362,6 +369,7 @@ def test_dump_prompt():
     T("dump stdout only message", out == "refactor: replace partsEqual\n", repr(out))
     T("dump prompt on stderr", "----- user -----" in err and "-fn partsEqual" in err, err)
     T("dump decision on stderr", "type=refactor" in err and "scope=test" in err and "prefix='refactor: '" in err, err)
+    T("dump names on stderr", "commit_msg: names=partsEqual\tnodesEqual\treplay" in err, err)
     T("dump sizes on stderr", "facts_text=" in err and "examples=1" in err and "history=3 messages" in err, err)
     code, out, err, reqs = run_main([], ["Replace partsEqual\n"])
     T("no dump by default", "----- user -----" not in err)
@@ -393,7 +401,7 @@ def test_cut_after_retry():
 def test_draft_after_retry():
     code, out, err, reqs = run_main([], ["Update src/ghost.zig", "Update src/ghost.zig again"])
     T("draft exit 0", code == 0, err)
-    T("draft is rules-only with the prefix", out.startswith("refactor: replace partsEqual"), repr(out))
+    T("draft is rules-only with the prefix", out.startswith("refactor: remove partsEqual"), repr(out))
     T("draft two requests", len(reqs) == 2)
     T("draft note", "rules-only draft" in err, err)
     code, out, err, reqs = run_main([], ["", ""])
@@ -487,13 +495,21 @@ def test_eval_scoring():
       and ev.type_verdict("test", "fix", "only tests changed and nothing was removed") == "not-knowable"
       and ev.type_verdict("test", "test", "only tests changed and nothing was removed") == "yes")
     failed = ev.score("(exit 2) boom", "feat", "CHANGELOG [Unreleased] section Added", "feat", "")
-    T("eval failed run", failed["path_scope"] == "n/a" and failed["invented"] == "n/a")
+    T("eval failed run", failed["path_scope"] == "n/a" and failed["invented"] == "n/a"
+      and failed["names_list"] == "n/a" and failed["copied"] == "n/a")
+    lst = ev.score("feat(x): add JOBS, run_one", "feat", "", "feat", "JOBS run_one", ["JOBS", "run_one"], ["add a thing"])
+    T("eval names list", lst["names_list"] == "yes" and lst["copied"] == "no", str(lst))
+    cp = ev.score("fix: Add a thing.", "fix", "", "fix", "", [], ["feat: add a thing"])
+    T("eval copied", cp["copied"] == "yes" and cp["names_list"] == "no", str(cp))
     T("eval invented", ev.invented("Use deepEql in loader_test.zig", "deepEql src/grammar/loader_test.zig") == []
       and ev.invented("Add grammar types.zig", "src/grammar/loader_test.zig") == ["types.zig"])
-    rows = [{"old": {"type": "no", "path_scope": "yes", "invented": "no"}, "new": {"type": "yes", "path_scope": "no", "invented": "no"}},
-            {"old": {"type": "not-knowable", "path_scope": "no", "invented": "yes"}, "new": {"type": "not-knowable", "path_scope": "no", "invented": "no"}}]
-    T("eval counts", ev.counts(rows, "old") == {"type_correct": 0, "type_knowable": 1, "no_path_scope": 1, "no_invented": 1, "total": 2, "failed": 0}
-      and ev.counts(rows, "new")["no_invented"] == 2)
+    rows = [{"old": {"type": "no", "path_scope": "yes", "invented": "no", "names_list": "yes", "copied": "no"},
+             "new": {"type": "yes", "path_scope": "no", "invented": "no", "names_list": "no", "copied": "yes"}},
+            {"old": {"type": "not-knowable", "path_scope": "no", "invented": "yes", "names_list": "no", "copied": "no"},
+             "new": {"type": "not-knowable", "path_scope": "no", "invented": "no", "names_list": "no", "copied": "no"}}]
+    T("eval counts", ev.counts(rows, "old") == {"type_correct": 0, "type_knowable": 1, "no_path_scope": 1, "no_invented": 1,
+                                                "names_list": 1, "copied": 0, "total": 2, "failed": 0}
+      and ev.counts(rows, "new")["no_invented"] == 2 and ev.counts(rows, "new")["copied"] == 1)
 def test_gather_git():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
@@ -524,15 +540,18 @@ def test_gather_git():
             T("gather no changes", False)
         except cm.Failure as e:
             T("gather no changes", "no changes" in str(e))
-        real_parser = cm.Repo.parser_for
-        def stub_parser(self, path):
-            if not path.endswith(".py"):
-                return None
-            def parse(src):
-                return [{"type": "function", "start": src.find("def %s" % n), "name": n}
-                        for n in ("helper_one", "keep", "b") if "def %s" % n in src]
-            return parse
-        cm.Repo.parser_for = stub_parser
+        import repomap_impact as imp
+        real_impact = cm.impact_of
+        def stub_impact(root, a):
+            """What `repomap impact` reports for the change in the test repository."""
+            surface = imp.Surface(frozenset(), frozenset(), frozenset(), [], {}, frozenset(), frozenset(), {}, [])
+            rc, ns = cm.git_text(root, ["diff", "--cached", "--name-only"])
+            paths = ns.split() or ["src/a_test.py"]
+            changes = [imp.Change(p, "M", "test" if p.endswith("_test.py") else "prod", None, False, (), ()) for p in paths]
+            details = [imp.Detail(p, "M", "test", imp.EMPTY_DELTA, imp.NameDelta((), ("helper_one",), ()),
+                                  (imp.Span("helper_one", "old", 1, 2),)) for p in paths if p.endswith("_test.py")]
+            return imp.ImpactResult(changes, [], surface, [], [], details, {}, [], "", {}, "callee")
+        cm.impact_of = stub_impact
         try:
             write("src/a_test.py", "def keep():\n    pass\n" + "\n".join("x%d = 1" % i for i in range(30)) + "\n")
             git("add", "src/a_test.py")
@@ -540,7 +559,8 @@ def test_gather_git():
             f = ctx["facts"]
             T("gather type", f["type"] == "refactor" and f["scope"] == "test", str((f["type"], f["scope"], f["rule"])))
             T("gather file facts", [(x["status"], x["path"], x["added"], x["removed"], x["kind"]) for x in f["files"]] == [("M", "src/a_test.py", 0, 2, "test")], str(f["files"]))
-            T("gather names", f["files"][0]["names"]["removed"] == ["helper_one"], str(f["files"][0]["names"]))
+            T("gather names come from impact", f["files"][0]["names"]["tests_removed"] == ["helper_one"], str(f["files"][0]["names"]))
+            T("gather spans come from impact", ctx["diff"].count("[changes: helper_one]") == 1, ctx["diff"])
             T("gather prefix from history", ctx["prefix"] == "refactor(test): ", ctx["prefix"])
             T("gather examples", len(ctx["examples"]) == 2 and ctx["examples"][-1][1] == "second", str(ctx["examples"]))
             T("gather no impact for tests only", ctx["impact"] == "")
@@ -556,15 +576,15 @@ def test_gather_git():
             ctx = cm.gather(args, d)
             T("gather working tree fallback note", ctx["facts"]["files"][0]["path"] == "src/a_test.py")
         finally:
-            cm.Repo.parser_for = real_parser
+            cm.impact_of = real_impact
 def main():
     test_name_status_and_numstat()
     test_changelog()
     test_type_rules()
     test_scope_rule()
     test_history_style()
-    test_name_changes()
-    test_imports()
+    test_impact_names()
+    test_hunk_names()
     test_diff_excerpt()
     test_render_facts()
     test_validator()

@@ -16,6 +16,7 @@ sys.path.insert(0, HERE)
 import commit_msg_facts as facts_mod  # noqa: E402
 KNOWN_TYPES = ("feat", "fix", "refactor", "docs", "test", "chore", "perf")
 DUMP_RE = re.compile(r"commit_msg: type=(\w+) \(([^)]*)\)")
+NAMES_RE = re.compile(r"^commit_msg: names=(.*)$", re.M)
 KNOWABLE_SECTIONS = tuple("CHANGELOG [Unreleased] section " + s for s in ("Added", "Fixed", "Security"))
 def parse_golden(text):
     """[(sha, expected type or '?')] from lines '<sha> <type|?>' ('#' starts a comment)."""
@@ -81,37 +82,48 @@ def write_message(tool_dir, scratch, args, dump, env):
     p = run(cmd, scratch, env=env, timeout=args.timeout)
     msg = p.stdout.strip()
     m = DUMP_RE.search(p.stderr) if dump else None
-    return (msg if p.returncode == 0 else "(exit %d) %s" % (p.returncode, p.stderr.strip()[-200:])), m
-def score(message, expected, rule, got_type, allowed):
-    """Verdicts for one message; 'n/a' for path scope and invented when the run failed (message starts with '(exit')."""
+    nm = NAMES_RE.search(p.stderr) if dump else None
+    names = [n for n in nm.group(1).split("\t") if n] if nm else []
+    return (msg if p.returncode == 0 else "(exit %d) %s" % (p.returncode, p.stderr.strip()[-200:])), m, names
+def score(message, expected, rule, got_type, allowed, names=(), pool=()):
+    """Verdicts for one message; 'n/a' for the rest when the run failed (message starts with '(exit'). `names` are
+    the change's changed names and file stems, `pool` the recent subjects the message must not repeat."""
     failed = message.startswith("(exit")
+    text = facts_mod.split_subject(message.splitlines()[0] if message else "")[2]
     return {"type": type_verdict(got_type, expected, rule),
             "path_scope": "n/a" if failed else "yes" if scope_is_path(message) else "no",
-            "invented": "n/a" if failed else "yes" if invented(message, allowed) else "no"}
+            "invented": "n/a" if failed else "yes" if invented(message, allowed) else "no",
+            "names_list": "n/a" if failed else "yes" if facts_mod.names_only(text, names) else "no",
+            "copied": "n/a" if failed else "yes" if facts_mod.copied_subject(text, pool) else "no"}
 def counts(rows, side):
     """Counts over the rows for one side ('old' or 'new')."""
     known = [r for r in rows if r[side]["type"] != "not-knowable"]
     return {"type_correct": sum(1 for r in known if r[side]["type"] == "yes"), "type_knowable": len(known),
             "no_path_scope": sum(1 for r in rows if r[side]["path_scope"] == "no"),
             "no_invented": sum(1 for r in rows if r[side]["invented"] == "no"),
+            "names_list": sum(1 for r in rows if r[side]["names_list"] == "yes"),
+            "copied": sum(1 for r in rows if r[side]["copied"] == "yes"),
             "total": sum(1 for r in rows if r[side]["invented"] != "n/a"), "failed": sum(1 for r in rows if r[side]["invented"] == "n/a")}
 def cell(text):
     return "`%s`" % text.replace("|", "\\|").replace("\n", " / ") if text else ""
 def render(rows, model, old_rev, new_rev):
     out = ["# commit_msg golden-set replay", "",
            "Model `%s`, temperature 0. Old tool: `%s`, new tool: `%s`." % (model, old_rev, new_rev), "",
-           "| commit | real subject | expected | derived (new) | old output | new output | type old/new | path scope old/new | invented old/new |",
-           "|---|---|---|---|---|---|---|---|---|"]
+           "| commit | real subject | expected | derived (new) | old output | new output | type old/new | path scope old/new | invented old/new | names list old/new | copied old/new |",
+           "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         o, n = r["old"], r["new"]
-        out.append("| %s | %s | %s | %s | %s | %s | %s / %s | %s / %s | %s / %s |" % (
+        out.append("| %s | %s | %s | %s | %s | %s | %s / %s | %s / %s | %s / %s | %s / %s | %s / %s |" % (
             r["id"], cell(r["subject"]), r["expected"], cell(r["derived"]), cell(r["old_out"]), cell(r["new_out"]),
-            o["type"], n["type"], o["path_scope"], n["path_scope"], o["invented"], n["invented"]))
+            o["type"], n["type"], o["path_scope"], n["path_scope"], o["invented"], n["invented"],
+            o["names_list"], n["names_list"], o["copied"], n["copied"]))
     out += ["", "| count | old | new |", "|---|---|---|"]
     co, cn = counts(rows, "old"), counts(rows, "new")
     out.append("| type correct (of knowable) | %d/%d | %d/%d |" % (co["type_correct"], co["type_knowable"], cn["type_correct"], cn["type_knowable"]))
     out.append("| no path scope | %d/%d | %d/%d |" % (co["no_path_scope"], co["total"], cn["no_path_scope"], cn["total"]))
     out.append("| no invented name | %d/%d | %d/%d |" % (co["no_invented"], co["total"], cn["no_invented"], cn["total"]))
+    out.append("| list-of-names subjects (lower is better) | %d/%d | %d/%d |" % (co["names_list"], co["total"], cn["names_list"], cn["total"]))
+    out.append("| copied from an earlier subject (lower is better) | %d/%d | %d/%d |" % (co["copied"], co["total"], cn["copied"], cn["total"]))
     out.append("| failed runs (not scored) | %d | %d |" % (co["failed"], cn["failed"]))
     return "\n".join(out) + "\n"
 def make_parser():
@@ -172,14 +184,15 @@ def main(argv):
             env = dict(os.environ, LASP=os.path.join(work, ".bin", "lasp"))
             prepare(work, e["base"], e["patch"], lasp)
             allowed = e["patch"] + "\n" + git(work, "diff", "--cached", "--name-only")
-            new_out, m = write_message(HERE, work, args, True, env)
+            pool = git(work, "log", "-n", "200", "--format=%s").splitlines()
+            new_out, m, names = write_message(HERE, work, args, True, env)
             got, rule = (m.group(1), m.group(2)) if m else (None, "")
-            old_out, _ = write_message(old_tools, work, args, False, env)
+            old_out, _, _ = write_message(old_tools, work, args, False, env)
             sys.stderr.write("commit_msg_eval: %s done\n" % e["id"])
             return {"id": e["id"], "subject": e["subject"], "expected": e["expected"], "old_out": old_out, "new_out": new_out,
                     "derived": "%s: %s" % (got, rule) if m else "",
-                    "old": score(old_out, e["expected"], rule, prefix_type(old_out), allowed),
-                    "new": score(new_out, e["expected"], rule, got, allowed)}
+                    "old": score(old_out, e["expected"], rule, prefix_type(old_out), allowed, names, pool),
+                    "new": score(new_out, e["expected"], rule, got, allowed, names, pool)}
         finally:
             clones.put(work)
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Commit message writer: the type and scope come from rules, a local MLX model writes the text after them.
-Inputs: facts derived from the diff (files, A/M/D, line counts, changed names, imports, CHANGELOG entries), a
-bounded diff excerpt, the repomap impact report for code changes, and few-shot examples from the repository's history.
+Inputs: the structure of the change from `repomap impact` (files, A/M/D, names added, removed and modified, test
+names, dependents, guards), the CHANGELOG [Unreleased] lines the diff adds, a bounded diff excerpt ordered by those
+names, and few-shot examples from the repository's history.
 stdout is the message only; diagnostics go to stderr. Exit 0 on success, 2 on a usage error or a tool failure.
 Rules, facts and validation: tools/commit_msg_facts.py. Not part of LASP. Not part of `zig build test`.
 Full usage: --help. Unit tests: tools/commit_msg_test.py.
@@ -18,7 +19,6 @@ import commit_msg_facts as facts_mod  # noqa: E402
 DEFAULT_MODEL = "mlx-community/Qwen2.5-1.5B-Instruct-4bit"
 POOL_COMMITS = 200
 POOL_MAX_FILES = facts_mod.MAX_FILES
-MAX_SOURCE_BYTES = 1048576
 HELP_EPILOG = """\
 What M is: the longest allowed subject line (first line), in characters (default 72), prefix included. With --body
 the message may add a blank line and at most 3 body lines of at most 72 characters; without it only the subject is printed.
@@ -34,14 +34,17 @@ Prefix and scope: the message gets 'type: ' only when one of the newest 5 commit
 never a path: 'test' for a tests-only change, else the directory component (below src, lib, ...) shared by all changed
 code files, else none. The model writes only the text after the prefix.
 Facts: changed files with A/M/D and line counts, whether all are tests or docs, definitions and tests added, removed
-and modified per file (lasp on the old and new file, with the grammars of .repomap.toml), imports added and removed, the
-CHANGELOG lines the diff adds, then a diff excerpt (--diff-bytes) that prefers hunks around changed names and puts
-import-only hunks last. The repomap impact report is added for changes that touch non-test code.
+and modified per file (all from `repomap impact`, see repomap.impact_result; this tool extracts no names itself), the
+CHANGELOG lines the diff adds, the dependents and guards impact found, then a diff excerpt (--diff-bytes): hunks that
+change a name impact reported come first and carry the names on their header; hunks in no changed name (imports, file
+headers, prose) come last. Impact reads the working tree against HEAD; when the index differs from the working tree
+a note says the names come from the working tree.
 Examples: --shots K (default 3) older commits of this repository as few-shot pairs, the K nearest to this change by the
 repomap static embedding (changed paths plus CHANGELOG text) when numpy, tokenizers and the model of
 `repomap.sh embed --fetch-model` are available, else the K most recent.
-Check: the text must be non-empty, the subject within M characters, carry no type prefix of its own, and name no path
-or identifier that is absent from the facts, the diff excerpt and the impact report. A rejected text is retried once
+Check: the text must be non-empty, the subject within M characters, carry no type prefix of its own, name no path
+or identifier that is absent from the facts, the diff excerpt and the impact report, not be only a list of names or
+files (`add JOBS, run_one`), and not repeat a few-shot example or a recent subject. A rejected text is retried once
 with the reason. If the retry is only too long, it is cut at the last word boundary; any other second rejection
 prints a rules-only draft (CHANGELOG entry, else the changed names) with a note on stderr.
 Model: --model is a Hugging Face id or a local directory, run with mlx-lm in a child process of --python. Run the
@@ -66,10 +69,13 @@ SYSTEM = (
     "Rules:\n"
     "- {prefix}\n"
     "- Text: one line, at most {m} characters, imperative English (Add, Fix, Remove, Replace, Use), no trailing period.\n"
-    "- Say what the facts say happened: names under 'removed' were removed, names under 'added' were added. An import "
-    "that is added is not a new module, it is a dependency of the changed code. Names under 'Now called more often' "
-    "are what the changed code uses now, often instead of the removed names.\n"
-    "- Use only names and paths that appear in the input. Never invent names. Do not put a path or scope in front.\n"
+    "- Describe the purpose and the effect of the change in one clause: what it does and why. Do not list "
+    "identifiers or files. Name at most one or two identifiers, and only when they are the point of the change.\n"
+    "- Say what the facts say happened: names under 'removed' were removed, names under 'added' were added, "
+    "'modified' names were edited. A hunk marked 'changes: a, b' edits those names. The CHANGELOG lines, when "
+    "present, state the intent.\n"
+    "- Use only names and paths that appear in the input. Never invent names. Do not put a path or scope in front. "
+    "Do not repeat an earlier example.\n"
     "- {body}\n"
     "- Output the text and nothing else: no quotes, no code fences, no explanation."
 )
@@ -79,7 +85,6 @@ BODY_ON = "After the subject you may add a blank line and at most 3 short body l
 BODY_OFF = "Output the subject line only, no body."
 BODY_LINES = 3
 BODY_WIDTH = 72
-DEFAULT_TEST_GLOBS = ("*_test.*", "test_*", "*.test.*", "*_spec.*", "tests/*", "test/*")
 clip = facts_mod.clip
 
 
@@ -89,10 +94,6 @@ class Failure(Exception):
 
 def eprint(msg):
     print(msg, file=sys.stderr)
-
-
-def tokens_to_bytes(tokens):
-    return tokens * 4
 
 
 def text_budget(ctx, max_len):
@@ -110,13 +111,13 @@ def build_messages(ctx, max_len, body):
         messages.append({"role": "user", "content": inp + "\n\nWrite the commit subject text."})
         messages.append({"role": "assistant", "content": out})
     parts = ["Facts about the change:\n" + ctx["facts_text"].rstrip()]
-    for title, key in (("Diff excerpt", "diff"), ("Impact report", "impact")):
+    for title, key in (("Diff excerpt (hunks of changed names first)", "diff"), ("Related code and tests", "impact")):
         if ctx[key].strip():
             parts.append("%s:\n%s" % (title, ctx[key].rstrip()))
-    draft = facts_mod.rules_draft(ctx["facts"], text_budget(ctx, max_len))
-    if draft:
-        parts.append("Draft from the facts (improve the wording, keep the names):\n" + draft)
-    parts.append("Write the commit subject text for the change.")
+    if ctx["facts"]["entries"]:
+        draft = facts_mod.rules_draft(ctx["facts"], text_budget(ctx, max_len))
+        parts.append("Draft from the CHANGELOG entry (reword it to fit the limit):\n" + draft)
+    parts.append("Write the commit subject text for the change: its purpose and effect, not a list of names.")
     messages.append({"role": "user", "content": "\n\n".join(parts)})
     return messages
 
@@ -154,8 +155,9 @@ def compose(ctx, text):
     return "\n".join(lines)
 
 
-def check(text, limit, allowed, prefixed=False):
-    """Problems with the model's text (no prefix), as a list of strings (empty list: accepted)."""
+def check(text, limit, allowed, names=(), copies=()):
+    """Problems with the model's text (no prefix), as a list of strings (empty list: accepted). `names` are the
+    changed names and file stems, `copies` the messages the text must not repeat."""
     if not text.strip():
         return ["the message is empty"]
     problems = []
@@ -171,6 +173,11 @@ def check(text, limit, allowed, prefixed=False):
     invented = facts_mod.unknown_identifiers(text, allowed)
     if invented:
         problems.append("it names paths or identifiers that are not in the facts: " + ", ".join(invented))
+    if facts_mod.names_only(text, names):
+        problems.append("it is only a list of names or files; say what the change does and why, with at most one "
+                        "or two identifiers")
+    if facts_mod.copied_subject(text, copies):
+        problems.append("it repeats an earlier commit message; describe this change")
     return problems
 
 
@@ -198,6 +205,8 @@ def generate_with_retry(generate, ctx, args):
     draft. Returns the final message (prefix and text)."""
     messages = build_messages(ctx, args.max_len, args.body)
     allowed = context_text(ctx)
+    names = facts_mod.known_names(ctx["facts"])
+    copies = [out for _, out in ctx["examples"]] + list(ctx["history"])
     limit = text_budget(ctx, args.max_len)
     max_tokens = 200 if args.body else 80
     last = []
@@ -206,13 +215,13 @@ def generate_with_retry(generate, ctx, args):
                "max_tokens": max_tokens, "seed": args.seed + attempt}
         raw = generate(req, args)
         text = extract(raw, args.body)
-        last = check(text, limit, allowed)
+        last = check(text, limit, allowed, names, copies)
         if not last:
             return compose(ctx, text)
         eprint("commit_msg: attempt %d rejected (%s): %r" % (attempt + 1, "; ".join(last), text.split("\n")[0]))
         if attempt == 1 and text.strip():
             cut = shorten(text, limit)
-            if cut and not check(cut, limit, allowed):
+            if cut and not check(cut, limit, allowed, names, copies):
                 eprint("commit_msg: subject cut to %d characters at a word boundary" % len(cut.split("\n")[0]))
                 return compose(ctx, cut)
         messages = messages + [
@@ -255,68 +264,21 @@ def git_text(root, git_args):
     return p.returncode, p.stdout
 
 
-def repomap(root, args, sub, sub_args):
-    cmd = [os.path.join(HERE, "repomap.sh")]
-    if args.lasp:
-        cmd.append(args.lasp)
-    cmd += [sub] + sub_args
-    p = run_cmd(cmd, root, "repomap " + sub)
-    if p.returncode != 0:
-        lines = [ln for ln in p.stderr.strip().splitlines() if ln.strip()]
-        raise Failure("repomap %s failed: %s" % (sub, lines[-1] if lines else "exit %d" % p.returncode))
-    return p.stdout
-
-
 class Repo:
-    """What the facts need from the repository: test-file rule, per-file lasp parser, static embedding.
-    Every part degrades to 'unknown' with one stderr note instead of failing."""
+    """What the few-shot selection needs from the repository: the static embedding. It degrades to 'unavailable'
+    instead of failing. The structure of the change comes from `repomap impact`, see `impact_of`."""
 
     def __init__(self, root, args):
         self.root = root
         self.cfg = None
-        self.gset = []
-        self.lasp = None
         self.rm = None
         try:
             import repomap as rm
             cfg_path = os.path.join(root, ".repomap.toml")
             self.cfg = rm.load_config(cfg_path) if os.path.isfile(cfg_path) else rm.Config()
-            self.gset = rm.load_grammar_set(root, self.cfg)
-            self.lasp = rm.resolve_lasp(args.lasp, os.environ, self.cfg, root)
             self.rm = rm
         except (Exception, SystemExit) as e:
-            eprint("commit_msg: note: no changed names (repomap setup failed: %s)" % (e if str(e) else type(e).__name__))
-
-    def is_test(self, path):
-        globs = list(getattr(getattr(self.cfg, "tests", None), "files", None) or []) or list(DEFAULT_TEST_GLOBS)
-        import fnmatch
-        return any(fnmatch.fnmatchcase(os.path.basename(path) if "/" not in g else path, g) for g in globs)
-
-    def parser_for(self, path):
-        """parse(src) -> events, or None for a path no grammar covers; the function itself is None then."""
-        if self.rm is None:
-            return None
-        matched = self.rm.grammars_for(path, self.gset)
-        if not matched:
-            return None
-
-        def parse(src):
-            merged, seen = [], set()
-            for g in matched:
-                p = run_cmd([self.lasp, "parse", "-", "-g", g.path, "--jsonl"], self.root, "lasp", src)
-                if p.returncode != 0:
-                    return None
-                for ln in p.stdout.splitlines():
-                    try:
-                        ev = json.loads(ln)
-                    except ValueError:
-                        continue
-                    key = (ev.get("start"), ev.get("type"), ev.get("name"))
-                    if key not in seen:
-                        seen.add(key)
-                        merged.append(ev)
-            return merged
-        return parse
+            eprint("commit_msg: note: no static embedding (repomap setup failed: %s)" % (e if str(e) else type(e).__name__))
 
     def embedder(self):
         """texts -> list of unit vectors, or None when the static embedding is unavailable."""
@@ -333,34 +295,21 @@ class Repo:
             return None
 
 
-def file_facts(root, repo, rev_args, staged, status, path, old_path, counts):
-    """The per-file facts: status, path, line counts, kind and changed names."""
+def impact_of(root, args):
+    """The structured `repomap impact` of the change (repomap.impact_result). Failure: Failure."""
+    try:
+        import repomap as rm
+        return rm.impact_result([], cwd=root, lasp=args.lasp)
+    except SystemExit as e:
+        raise Failure("repomap impact failed (exit %s)" % e.code)
+    except Exception as e:
+        raise Failure("repomap impact failed: %s" % (str(e) or type(e).__name__))
+def file_facts(status, path, old_path, counts, change, detail):
+    """The per-file facts: status, path, line counts, kind, and the names and spans impact reported."""
     a, r = counts.get(path, (0, 0))
-    entry = {"status": status, "path": path, "old_path": old_path, "added": a, "removed": r,
-             "kind": facts_mod.file_kind(path, repo.is_test),
-             "names": {"added": [], "removed": [], "modified": [], "tests_added": [], "tests_removed": []}}
-    parse = repo.parser_for(path)
-    if parse is None:
-        return entry
-    old = ""
-    if status != "A":
-        rc, out = git_text(root, ["show", "HEAD:" + (old_path or path)])
-        old = out if rc == 0 else ""
-    new = ""
-    if status != "D":
-        if staged:
-            rc, out = git_text(root, ["show", ":" + path])
-            new = out if rc == 0 else ""
-        else:
-            try:
-                with open(os.path.join(root, path), encoding="utf-8", errors="replace") as f:
-                    new = f.read()
-            except OSError:
-                new = ""
-    if max(len(old), len(new)) > MAX_SOURCE_BYTES:
-        return entry
-    entry["names"] = facts_mod.name_changes(old, new, parse)
-    return entry
+    return {"status": status, "path": path, "old_path": old_path, "added": a, "removed": r,
+            "kind": facts_mod.file_kind(path, getattr(change, "kind", None)),
+            "names": facts_mod.impact_names(detail), "spans": list(detail.spans) if detail else []}
 
 
 def changelog_entries(root, staged):
@@ -413,16 +362,17 @@ def pick_examples(pool, target_files, entries, shots, prefixed, embed):
     return out
 
 
-def assemble(facts, diff_text, impact, examples, history, args):
+def assemble(facts, diff_text, examples, history, args):
     """The prompt context from facts and raw inputs (pure)."""
     prefixed, scoped = facts_mod.history_style(history)
     prefix = ""
     if prefixed:
         scope = facts["scope"] if scoped else None
         prefix = "%s(%s): " % (facts["type"], scope) if scope else "%s: " % facts["type"]
+    spans = {f["path"]: f.get("spans", ()) for f in facts["files"]}
     return {"facts": facts, "facts_text": facts_mod.render_facts(facts),
-            "diff": facts_mod.diff_excerpt(diff_text, facts_mod.all_names(facts), args.diff_bytes),
-            "impact": impact, "examples": examples, "prefix": prefix, "history": history}
+            "diff": facts_mod.diff_excerpt(diff_text, spans, args.diff_bytes),
+            "impact": facts["related"], "examples": examples, "prefix": prefix, "history": history}
 
 
 def gather(args, cwd):
@@ -442,13 +392,18 @@ def gather(args, cwd):
             raise Failure("no changes: nothing is staged and the working tree matches HEAD")
         eprint("commit_msg: nothing staged; using the working tree against HEAD")
         rev, staged = ["HEAD"], False
-    _, ns = git_text(root, ["diff"] + rev + ["--name-status", "--no-ext-diff"])
-    _, numstat = git_text(root, ["diff"] + rev + ["--numstat", "--no-ext-diff"])
+    if staged and git_text(root, ["diff", "--name-only"])[1].strip():
+        eprint("commit_msg: note: the working tree differs from the index; changed names come from the working tree")
+    _, ns = git_text(root, ["diff"] + rev + ["--name-status", "--no-renames", "--no-ext-diff"])
+    _, numstat = git_text(root, ["diff"] + rev + ["--numstat", "--no-renames", "--no-ext-diff"])
     counts = facts_mod.parse_numstat(numstat)
     repo = Repo(root, args)
-    files = [file_facts(root, repo, rev, staged, s, p, o, counts) for s, p, o in facts_mod.parse_name_status(ns)]
+    res = impact_of(root, args)
+    changes = {c.path: c for c in res.changes}
+    details = {d.path: d for d in res.details}
+    files = [file_facts(s, p, o, counts, changes.get(p), details.get(p)) for s, p, o in facts_mod.parse_name_status(ns)]
     entries = changelog_entries(root, staged) if any(f["path"] == facts_mod.CHANGELOG for f in files) else []
-    facts = facts_mod.build_facts(files, facts_mod.diff_imports(diff), entries, facts_mod.call_delta(diff))
+    facts = facts_mod.build_facts(files, entries, facts_mod.related_block(res))
     history = []
     if args.commits > 0:
         rc, log = git_text(root, ["log", "-n", str(args.commits), "--format=%B%x00"])
@@ -460,10 +415,7 @@ def gather(args, cwd):
     if pool and embed is None:
         eprint("commit_msg: note: no static embedding; few-shot examples are the most recent commits")
     examples = pick_examples(pool, [(f["status"], f["path"]) for f in files], entries, args.shots, prefixed, embed)
-    impact = ""
-    if any(f["kind"] == "code" for f in files):
-        impact = clip(repomap(root, args, "impact", ["--budget", str(args.impact_budget)]), tokens_to_bytes(args.impact_budget))
-    return assemble(facts, diff, impact, examples, history, args)
+    return assemble(facts, diff, examples, history, args)
 
 
 def bounded(lo, hi, conv):
@@ -510,8 +462,6 @@ def make_parser():
     p.add_argument("--seed", type=bounded(0, 2 ** 31, int), default=0, help="sampling seed (default 0)")
     p.add_argument("--lasp", default=None, metavar="BINARY",
                    help="lasp binary for repomap (default: $LASP, .repomap.toml, or lasp on PATH)")
-    p.add_argument("--impact-budget", type=bounded(0, 100000, int), default=600, metavar="TOKENS",
-                   help="token budget of the impact report, used for code changes (default 600)")
     p.add_argument("--diff-bytes", type=bounded(0, 10 ** 7, int), default=6000, metavar="BYTES",
                    help="bytes of the diff excerpt given to the model (default 6000)")
     p.add_argument("--dump-prompt", action="store_true",
@@ -524,6 +474,7 @@ def dump_prompt(ctx, args):
     f = ctx["facts"]
     sizes = ["%s=%d bytes" % (k, len(ctx[k].encode("utf-8"))) for k in ("facts_text", "impact", "diff")]
     eprint("commit_msg: type=%s (%s), scope=%s, prefix=%r" % (f["type"], f["rule"], f["scope"], ctx["prefix"]))
+    eprint("commit_msg: names=" + "\t".join(facts_mod.known_names(f)))
     eprint("commit_msg: inputs: history=%d messages, examples=%d, %s"
            % (len(ctx["history"]), len(ctx["examples"]), ", ".join(sizes)))
     for m in build_messages(ctx, args.max_len, args.body):

@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Facts of a change for tools/commit_msg.py: pure functions, no model, no git, no lasp run.
+The structure of the change (files, status, names added, removed and modified, test names, spans of the names in
+the files) comes from `repomap impact` (repomap_impact.Detail), passed in as data; nothing here extracts names.
 The commit type and scope come from rules here; the model only writes the text after the prefix.
-Git and lasp calls live in commit_msg.py and are passed in as data or as functions, so the tests stub them.
+Git and impact calls live in commit_msg.py, so the tests stub them.
 Not part of LASP. Unit tests: tools/commit_msg_test.py.
 """
+import bisect
 import re
 from collections import OrderedDict
+
+import repomap_impact as imp
 
 TYPES = ("feat", "fix", "refactor", "docs", "test", "chore", "perf")
 CONVENTIONAL_RE = re.compile(r"^(?P<type>[a-z]+)(?:\((?P<scope>[^)\s]*)\))?!?:\s+(?P<text>.*)$")
@@ -15,21 +20,10 @@ GENERIC_ROOTS = ("src", "lib", "pkg", "app", "source", "internal", "cmd")
 CHANGELOG = "CHANGELOG.md"
 SECTION_TYPES = OrderedDict([("added", "feat"), ("fixed", "fix"), ("security", "fix"),
                              ("changed", "refactor"), ("removed", "refactor"), ("deprecated", "refactor")])
-IMPORT_RES = (
-    re.compile(r"@import\(\s*\"([^\"]+)\"\s*\)"),
-    re.compile(r"^\s*from\s+([\w.]+)\s+import\b"),
-    re.compile(r"^\s*import\s+([\w.]+)"),
-    re.compile(r"^\s*#\s*include\s*[<\"]([^>\"]+)[>\"]"),
-    re.compile(r"^\s*use\s+([\w:]+)"),
-    re.compile(r"\brequire\(\s*['\"]([^'\"]+)['\"]\s*\)"),
-)
-CALL_RE = re.compile(r"\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\(")
-CALL_STOPWORDS = frozenset(("if", "for", "while", "switch", "return", "fn", "def", "test", "catch", "and", "or",
-                            "not", "in", "is", "print", "len", "range", "str", "int"))
-TEST_DECL_RE = re.compile(r"^\s*test\s+(\"[^\"]+\")")
-NON_DEFINITION_TYPES = ("call", "import")
+NAME_KEYS = ("added", "removed", "modified", "tests_added", "tests_removed", "tests_modified")
 MAX_LISTED = 8
 MAX_FILES = 12
+MAX_HUNK_NAMES = 5
 PATH_RE = re.compile(r"[\w.\-]+(?:/[\w.\-]+)+|\b[\w\-]+\.(?:zig|py|sh|md|toml|json|feature|txt|yml|yaml|c|h|rs|go|js|ts)\b")
 IDENT_RES = (
     re.compile(r"`([^`\n]+)`"),
@@ -37,6 +31,8 @@ IDENT_RES = (
     re.compile(r"\b[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*\b"),
     re.compile(r"\b[A-Za-z_]\w{2,}(?:\.[A-Za-z_]\w{2,})+\b"),
 )
+CONNECTORS = frozenset(("and", "or", "with", "to", "from", "in", "into", "for", "of", "by", "the", "a", "an", "on",
+                        "at", "as", "via", "using", "use", "instead"))
 
 
 def clip(text, max_bytes):
@@ -76,10 +72,11 @@ def history_style(messages, window=PREFIX_WINDOW):
     return prefixed, scoped
 
 
-def file_kind(path, is_test):
+def file_kind(path, impact_kind):
+    """docs, test or code. `impact_kind` is the kind impact gave the file (prod, test, unmapped, or None)."""
     if path.lower().endswith(DOC_EXTS) or path.startswith("docs/"):
         return "docs"
-    return "test" if is_test(path) else "code"
+    return "test" if impact_kind == "test" else "code"
 
 
 def parse_name_status(text):
@@ -144,87 +141,15 @@ def added_entries(old_text, new_text):
     return [(s, t) for s, t in unreleased_entries(new_text) if t not in old]
 
 
-def import_names(line):
-    for rx in IMPORT_RES:
-        m = rx.search(line)
-        if m:
-            return m.group(1)
-    return None
-
-
-def diff_imports(diff):
-    """(added, removed) import targets seen on + and - lines of a unified diff, in first-seen order. A target
-    on both sides (an import moved between files) is in neither list."""
-    added, removed = [], []
-    for ln in diff.splitlines():
-        if ln.startswith(("+++", "---")) or ln[:1] not in ("+", "-"):
-            continue
-        name = import_names(ln[1:])
-        if name:
-            bucket = added if ln[0] == "+" else removed
-            if name not in bucket:
-                bucket.append(name)
-    both = set(added) & set(removed)
-    return [n for n in added if n not in both], [n for n in removed if n not in both]
-
-
-def call_delta(diff, top=5):
-    """Callee names (`name(` or `a.b(`) that occur more often on added lines than on removed lines of a unified
-    diff, most added first: what the change started to use."""
-    delta = {}
-    for ln in diff.splitlines():
-        if ln.startswith(("+++", "---")) or ln[:1] not in ("+", "-"):
-            continue
-        sign = 1 if ln[0] == "+" else -1
-        for m in CALL_RE.finditer(ln[1:]):
-            name = m.group(1)
-            if name not in CALL_STOPWORDS:
-                delta[name] = delta.get(name, 0) + sign
-    ranked = sorted(((-d, n) for n, d in delta.items() if d > 0))
-    return [n for _, n in ranked[:top]]
-
-
-def definitions(src, events):
-    """{name: text} of the definitions lasp found in src. The text runs from the definition's start to the
-    start of the next definition, so a changed body changes the text. Import declarations are not definitions."""
-    data = src.encode("utf-8", "replace")
-    found = sorted(((e["start"], e["name"]) for e in events
-                    if isinstance(e.get("name"), str) and e.get("type") not in NON_DEFINITION_TYPES
-                    and isinstance(e.get("start"), int)), key=lambda p: p[0])
-    out = OrderedDict()
-    for i, (start, name) in enumerate(found):
-        end = found[i + 1][0] if i + 1 < len(found) else len(data)
-        text = data[start:end].decode("utf-8", "replace")
-        if import_names(text.split("\n", 1)[0]):
-            continue
-        out[name] = out.get(name, "") + text
-    return out
-
-
-def test_names(src):
-    return [m.group(1) for m in (TEST_DECL_RE.match(ln) for ln in src.splitlines()) if m]
-
-
-def _norm(text):
-    return " ".join(text.split())
-
-
-def name_changes(old_src, new_src, parse):
-    """{'added','removed','modified','tests_added','tests_removed'} lists of names between two versions of one file.
-    parse(src) -> lasp events, or None when no grammar covers the file (then no names are reported)."""
-    out = {"added": [], "removed": [], "modified": [], "tests_added": [], "tests_removed": []}
-    old_events = parse(old_src) if old_src else []
-    new_events = parse(new_src) if new_src else []
-    if old_events is None or new_events is None:
+def impact_names(detail):
+    """The names dict of a file from its impact Detail (None: no detail, no names). Test names come from test
+    files and the test regions of code files."""
+    out = {k: [] for k in NAME_KEYS}
+    if detail is None:
         return out
-    old = definitions(old_src or "", old_events)
-    new = definitions(new_src or "", new_events)
-    out["added"] = [n for n in new if n not in old]
-    out["removed"] = [n for n in old if n not in new]
-    out["modified"] = [n for n in new if n in old and _norm(new[n]) != _norm(old[n])]
-    old_t, new_t = test_names(old_src or ""), test_names(new_src or "")
-    out["tests_added"] = [t for t in new_t if t not in old_t]
-    out["tests_removed"] = [t for t in old_t if t not in new_t]
+    for prefix, delta in (("", detail.names), ("tests_", detail.tests)):
+        for key in ("added", "removed", "modified"):
+            out[prefix + key] = list(getattr(delta, key))
     return out
 
 
@@ -285,12 +210,11 @@ def derive_scope(files):
     return word if word and re.fullmatch(r"[A-Za-z0-9_-]+", word) else None
 
 
-def build_facts(files, imports, entries, calls=()):
-    """files: [{status, path, old_path, added, removed, kind, names}]; imports: (added, removed); entries: CHANGELOG
-    entries the diff adds; calls: callee names the change started to use (`call_delta`)."""
+def build_facts(files, entries, related=""):
+    """files: [{status, path, old_path, added, removed, kind, names, spans}] (names from `impact_names`); entries:
+    CHANGELOG entries the diff adds; related: the text of impact's dependents and guards."""
     typ, rule = derive_type(files, entries)
-    return {"files": files, "imports": {"added": imports[0], "removed": imports[1]}, "entries": entries,
-            "calls": list(calls),
+    return {"files": files, "entries": entries, "related": related,
             "type": typ, "rule": rule, "scope": derive_scope(files),
             "added": sum(f["added"] for f in files), "removed": sum(f["removed"] for f in files)}
 
@@ -299,11 +223,30 @@ def all_names(facts):
     """Every changed definition and test name of the change."""
     out = []
     for f in facts["files"]:
-        for k in ("added", "removed", "modified", "tests_added", "tests_removed"):
+        for k in NAME_KEYS:
             for n in f["names"][k]:
                 if n not in out:
                     out.append(n)
     return out
+
+
+def known_names(facts):
+    """What a subject may name without saying anything: the changed names and the stems of the changed files."""
+    stems = [f["path"].rsplit("/", 1)[-1].rsplit(".", 1)[0] for f in facts["files"]]
+    return all_names(facts) + stems
+
+
+def related_block(result, limit=5):
+    """Impact's dependents (code that uses the changed names) and guards (tests that mention them) as rows, at
+    most `limit` of each; empty when there are none. `result` is a repomap_impact.ImpactResult."""
+    lines = []
+    if result.dependents:
+        lines.append("Code that uses the changed names:")
+        lines += [imp.dependent_row(d, result.surface.files_defining) for d in result.dependents[:limit]]
+    if result.guards:
+        lines.append("Tests that mention the changed names or files:")
+        lines += [imp.guard_row(g) for g in result.guards[:limit]]
+    return "\n".join(lines)
 
 
 def _listed(items):
@@ -337,12 +280,10 @@ def render_facts(facts):
         if any(n[k] for k in n):
             lines.append("%s:" % f["path"])
             for label, key in (("removed", "removed"), ("added", "added"), ("modified", "modified"),
-                               ("tests removed", "tests_removed"), ("tests added", "tests_added")):
+                               ("tests removed", "tests_removed"), ("tests added", "tests_added"),
+                               ("tests modified", "tests_modified")):
                 if n[key]:
                     lines.append("  %s: %s" % (label, _listed(n[key])))
-    lines.append("Imports added: %s" % _listed(facts["imports"]["added"]))
-    lines.append("Imports removed: %s" % _listed(facts["imports"]["removed"]))
-    lines.append("Now called more often (added lines minus removed lines): %s" % _listed(facts["calls"]))
     if facts["entries"]:
         lines.append("CHANGELOG entries added:")
         lines += ["  [%s] %s" % (s or "?", clip(t, 400)) for s, t in facts["entries"][:4]]
@@ -352,7 +293,7 @@ def render_facts(facts):
 
 
 def _hunks(diff):
-    """[(path, header lines, [hunk text])] from a unified diff."""
+    """[(path, [hunk text])] from a unified diff; a hunk's first line is its '@@' header."""
     files = []
     cur = None
     hunk = None
@@ -372,27 +313,73 @@ def _hunks(diff):
     return [(p, ["\n".join(h) for h in hs]) for p, hs in files]
 
 
-def _hunk_rank(text, names):
-    """0 for a hunk whose changed lines are all imports; else 1 plus the changed names it mentions (at most 5)."""
-    changed = [ln[1:] for ln in text.splitlines()[1:] if ln[:1] in ("+", "-")]
-    if changed and all(import_names(c) or not c.strip() for c in changed):
-        return 0
-    return 1 + min(5, sum(1 for n in names if n.strip('"') in text))
+def changed_lines(hunk):
+    """(new line numbers, old line numbers) of the added and removed lines of one hunk, sorted."""
+    try:
+        old_at, _oc, new_at, _nc = imp.parse_hunk_header(hunk.split("\n", 1)[0])
+    except imp.ImpactError:
+        return [], []
+    new, old = [], []
+    for ln in hunk.split("\n")[1:]:
+        if ln.startswith("+"):
+            new.append(new_at)
+            new_at += 1
+        elif ln.startswith("-"):
+            old.append(old_at)
+            old_at += 1
+        elif ln.startswith(" ") or ln == "":
+            new_at += 1
+            old_at += 1
+    return new, old
 
 
-def diff_excerpt(diff, names, budget):
-    """A diff excerpt within budget bytes. No diff headers; a '== path' line per file. Every file gets an equal
-    share first, hunks that mention changed names come before other hunks and import-only hunks come last."""
+def hunk_names(hunk, spans):
+    """Names, in first-seen order, whose impact span contains a changed line of the hunk (added lines against
+    spans of the new file, removed lines against spans of the old file)."""
+    new, old = changed_lines(hunk)
+    out = []
+    for sp in spans:
+        lines = new if sp.side == "new" else old
+        i = bisect.bisect_left(lines, sp.start)
+        if i < len(lines) and lines[i] <= sp.end and sp.name not in out:
+            out.append(sp.name)
+    return out
+
+
+def _hunk_rank(names):
+    """0 for a hunk in no changed name (imports, file headers, prose); else 1 plus the number of names (at most 5)."""
+    return 1 + min(MAX_HUNK_NAMES, len(names)) if names else 0
+
+
+def _annotate(hunk, names):
+    """The hunk with the names it changes appended to its header, so the model knows what each hunk is about."""
+    if not names:
+        return hunk
+    head, _, rest = hunk.partition("\n")
+    shown = ", ".join(names[:MAX_HUNK_NAMES]) + (" (+%d)" % (len(names) - MAX_HUNK_NAMES) if len(names) > MAX_HUNK_NAMES else "")
+    return "%s  [changes: %s]%s" % (head, shown, "\n" + rest if rest else "")
+
+
+def diff_excerpt(diff, spans, budget):
+    """A diff excerpt within budget bytes. `spans` is {path: [impact Span]}. No diff headers; a '== path' line per
+    file. Every file gets an equal share first; hunks that change a name impact reported come before the others
+    (more names first) and carry those names on their header; hunks in no changed name (imports, file headers)
+    come last."""
     files = _hunks(diff)
     if not files or budget <= 0:
         return ""
     share = max(budget // len(files), 300)
-    # A hunk larger than one file's share is clipped, so no single hunk can exceed the budget.
-    files = [(p, [clip(h, min(share, budget)) for h in hs]) for p, hs in files]
     ranked = []
-    for fi, (_, hunks) in enumerate(files):
+    shaped = []
+    for fi, (path, hunks) in enumerate(files):
+        row = []
         for hi, h in enumerate(hunks):
-            ranked.append((-_hunk_rank(h, names), fi, hi))
+            names = hunk_names(h, spans.get(path, ()))
+            # A hunk larger than one file's share is clipped, so no single hunk can exceed the budget.
+            row.append(clip(_annotate(h, names), min(share, budget)))
+            ranked.append((-_hunk_rank(names), fi, hi))
+        shaped.append((path, row))
+    files = shaped
     ranked.sort()
     chosen = set()
     used = 0
@@ -446,6 +433,44 @@ def unknown_identifiers(text, allowed):
     return bad
 
 
+def _bare(word):
+    return word.strip("`'\".,;:()[]")
+
+
+def identifier_like(word):
+    """A token that names code or a file: single letter, `_`, `.`, `/` or a digit inside, camelCase, ALLCAPS."""
+    w = _bare(word)
+    if not w:
+        return True
+    return bool(len(w) == 1 or re.search(r"[_./\\\d]", w) or re.search(r"[a-z][A-Z]", w) or (w.isupper() and w.isalpha()))
+
+
+def names_only(text, names):
+    """True when the first line of text says nothing but at least two names: after the leading verb and the
+    connectors (`with`, `and`, `to`, ...) every word is an identifier-like token or one of `names` (the changed names
+    and file stems). `add JOBS, run_one` and `update subject, p, diff` are name lists; `remove partsEqual` (one
+    name) and `remove unused helpers` are not."""
+    words = [w for w in re.split(r"[\s,;]+", text.split("\n", 1)[0].strip()) if w]
+    known = set(_bare(n).lower() for n in names)
+
+    def is_name(w):
+        return identifier_like(w) or _bare(w).lower() in known
+    body = words[1:] if words and not is_name(words[0]) else words
+    body = [w for w in body if _bare(w).lower() not in CONNECTORS]
+    return len(body) >= 2 and all(is_name(w) for w in body)
+
+
+def _norm_subject(text):
+    return re.sub(r"[\W_]+", " ", split_subject(subject_of(text))[2].lower()).strip()
+
+
+def copied_subject(text, pool):
+    """True when the text equals, ignoring case, punctuation and type prefix, a message of `pool` (the few-shot
+    outputs and the recent subjects)."""
+    norm = _norm_subject(text)
+    return bool(norm) and any(norm == _norm_subject(p) for p in pool)
+
+
 def fit_case(text, prefixed):
     """Lowercase the first word after a prefix unless it looks like an identifier; capitalize it without one."""
     if not text:
@@ -485,17 +510,16 @@ def rules_draft(facts, limit):
             out += [n for n in f["names"][key] if n not in out]
         return out
     added, removed, modified = gather("added"), gather("removed"), gather("modified")
-    uses = (facts["calls"] + facts["imports"]["added"])[:1]
 
-    def fit(template, items, tail=()):
+    def fit(template, items):
         """The template with as many of the items (at most 3) as fit the limit, at least one."""
         for k in (3, 2, 1):
-            text = template % (", ".join(i.strip('"') for i in items[:k]), *tail)
+            text = template % ", ".join(i.strip('"') for i in items[:k])
             if len(text) <= limit:
                 return text
         return text
     if removed and not added:
-        text = fit("Replace %s with %s", removed, uses) if uses else fit("Remove %s", removed)
+        text = fit("Remove %s", removed)
     elif added and not removed:
         text = fit("Add %s", added)
     elif modified or names:
