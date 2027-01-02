@@ -145,6 +145,13 @@ pub fn build(b: *std.Build) void {
     // The command table and its renderers are named modules so that the `lasp`
     // executable, the tests and the `tools/gen_usage_docs.zig` generator share
     // one compilation of each file (a file may belong to one module only).
+    // The Markdown table escape is shared by the command renderer and the
+    // grammar key schema, so it is a std-only named module too.
+    const markdown_module = b.createModule(.{
+        .root_source_file = b.path("src/markdown.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
     const command_table_module = b.createModule(.{
         .root_source_file = b.path("src/cli/command_table.zig"),
         .target = target,
@@ -156,6 +163,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     help_render_module.addImport("command_table", command_table_module);
+    help_render_module.addImport("markdown", markdown_module);
     exe.root_module.addImport("command_table", command_table_module);
     exe.root_module.addImport("help_render", help_render_module);
     // The grammar key Schema_Table: read by the loader (`load_ctx.zig`) and
@@ -165,6 +173,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    grammar_schema_module.addImport("markdown", markdown_module);
     exe.root_module.addImport("grammar_schema", grammar_schema_module);
     // The consumer guide that `lasp agents` prints: a non-Zig file is the root
     // of one shared module, embedded with `@embedFile("agents_template")`, so
@@ -220,6 +229,7 @@ pub fn build(b: *std.Build) void {
     test_module.addImport("toml", toml_module);
     test_module.addImport("command_table", command_table_module);
     test_module.addImport("help_render", help_render_module);
+    test_module.addImport("markdown", markdown_module);
     test_module.addImport("usage_docs", usage_docs_module);
     test_module.addImport("grammar_schema", grammar_schema_module);
     test_module.addImport("agents_template", agents_template_module);
@@ -254,6 +264,7 @@ pub fn build(b: *std.Build) void {
     features_module.addImport("toml", toml_module);
     features_module.addImport("command_table", command_table_module);
     features_module.addImport("help_render", help_render_module);
+    features_module.addImport("markdown", markdown_module);
     features_module.addImport("usage_docs", usage_docs_module);
     features_module.addImport("grammar_schema", grammar_schema_module);
     features_module.addImport("agents_template", agents_template_module);

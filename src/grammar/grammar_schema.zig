@@ -13,6 +13,7 @@
 //! `GrammarError` value on the loader side, where a wrong name is a compile
 //! error.
 //! @alloy_model tests/alloy/grammar_schema.als
+const markdown = @import("markdown");
 const std = @import("std");
 
 /// The TOML type a key holds. Documents the key; it does not select the
@@ -389,19 +390,11 @@ fn kindLabel(kind: ValueKind) []const u8 {
     };
 }
 
-fn replaceByte(comptime s: []const u8, comptime byte: u8, comptime with: []const u8) []const u8 {
-    comptime {
-        var out: []const u8 = "";
-        for (s) |c| out = out ++ if (c == byte) with else &[_]u8{c};
-        return out;
-    }
-}
-
-/// One Markdown table line: the key in a code span, `|` escaped in every
-/// cell and `<` in the meaning (the rule of `help_render.markdownRow`).
+/// One Markdown table line: the key in a code span (`|` escaped), `|` and
+/// `<` escaped in the meaning (through the shared `markdown` rule).
 fn markdownRow(comptime key: []const u8, comptime kind: ValueKind, comptime default_cell: []const u8, comptime doc: []const u8) []const u8 {
-    const meaning = replaceByte(replaceByte(doc, '|', "\\|"), '<', "\\<");
-    return "| `" ++ replaceByte(key, '|', "\\|") ++ "` | " ++ kindLabel(kind) ++ " | " ++ default_cell ++ " | " ++ meaning ++ " |\n";
+    const meaning = markdown.escapeText(doc);
+    return "| `" ++ markdown.escapeCell(key) ++ "` | " ++ kindLabel(kind) ++ " | " ++ default_cell ++ " | " ++ meaning ++ " |\n";
 }
 
 /// The generated key table of `table` in `AGENT_USAGE.md`: one row per key

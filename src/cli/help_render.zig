@@ -2,6 +2,7 @@
 //! Every function is evaluated at compile time: help is a constant, so
 //! `helpText` needs no allocation. Visibility is decided in one place
 //! (`table.isVisibleFlag`); both formatters read the same rows.
+const markdown = @import("markdown");
 const table = @import("command_table");
 
 comptime {
@@ -199,21 +200,10 @@ pub fn generalHelp() []const u8 {
     }
 }
 
-/// `s` with every `from` byte replaced by `to`.
-fn replaceByte(comptime s: []const u8, comptime from: u8, comptime to: []const u8) []const u8 {
-    comptime {
-        var out: []const u8 = "";
-        for (s) |c| {
-            out = out ++ if (c == from) to else &[_]u8{c};
-        }
-        return out;
-    }
-}
-
-/// One Markdown table line: the cell in a code span (`|` escaped), the summary (`<` escaped).
+/// One Markdown table line: the cell in a code span (`|` escaped), the summary (`|` and `<` escaped).
 pub fn markdownRow(comptime row: Row) []const u8 {
-    const cell = replaceByte(row.cell, '|', "\\|");
-    const summary = replaceByte(row.summary, '<', "\\<");
+    const cell = markdown.escapeCell(row.cell);
+    const summary = markdown.escapeText(row.summary);
     return "| `" ++ cell ++ "` | " ++ summary ++ " |\n";
 }
 

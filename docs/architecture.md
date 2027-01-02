@@ -20,6 +20,7 @@ src/
  ├─ main.zig, main_test.zig   # CLI dispatch; integration tests and the .feature runner
  ├─ automaton.zig            # std-only generic prefix-trie automaton (Core_Automaton)
  ├─ utf8.zig                 # one UTF-8 primitive: sequence/maximal-subpart, range lowering, the ASCII check (std-only)
+ ├─ markdown.zig             # one Markdown table escape: escapeCell (`|`), escapeText (`|` and `<`) (std-only named module)
  ├─ feature.zig, feature_test.zig  # test-only .feature model and decoding
  ├─ test_support.zig          # shared test fixtures (Sandbox, runLasp*, ...)
  ├─ automaton_reference_test_helpers.zig  # test-only frozen reference automaton (compile/step/skipOptionals)
