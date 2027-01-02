@@ -647,7 +647,7 @@ def build_surface(changes, items_now, items_base, scans_now, scans_base, idents)
 
 NameDelta = namedtuple("NameDelta", "added removed modified")
 Span = namedtuple("Span", "name side start end")
-Detail = namedtuple("Detail", "path status kind names tests spans")
+Detail = namedtuple("Detail", "path status kind names tests spans refs", defaults=((),))
 ImpactResult = namedtuple("ImpactResult", "changes untracked surface dependents guards details stats notes "
                                           "lasp_display grammar_display ref_field")
 EMPTY_DELTA = NameDelta((), (), ())
@@ -719,11 +719,37 @@ def _detail_scope(change, within, items_now, items_base, scan_now, scan_base, to
     spans = (_name_spans(touched, scan_now, items_now, "new", within)
              + _name_spans(touched, scan_base, items_base, "old", within))
     return _delta(touched, now_names, base_names), spans
-def change_details(changes, surface, prod_now, prod_base, tests_now, tests_base, scans_now, scans_base):
+def _refs_on(scan, ranges, ref_field):
+    """{referenced name: count} of the non-partial reference events (`ref_field`) on the lines of `ranges`."""
+    out = {}
+    if scan is None or not ref_field:
+        return out
+    for ev in (getattr(scan, "events", None) or []):
+        val = ev.get(ref_field)
+        line = ev.get("line")
+        if ev.get("partial") is True or not isinstance(val, str) or not isinstance(line, int):
+            continue
+        if any(s <= line <= e for s, e in ranges):
+            out[val] = out.get(val, 0) + 1
+    return out
+def ref_delta(change, scan_now, scan_base, ref_field):
+    """The references a modified file's hunks gained and lost: (name, +k) where the new lines reference a name k
+    times more than the old lines, then (name, -k) for names referenced less, most first. Empty for a whole-file
+    change (an added or deleted file references everything it has)."""
+    if getattr(change, "whole", False) or change.status in ("A", "D"):
+        return ()
+    new = _refs_on(scan_now, list(change.new_ranges or ()), ref_field)
+    old = _refs_on(scan_base, list(change.old_ranges or ()), ref_field)
+    delta = [(n, new.get(n, 0) - old.get(n, 0)) for n in set(new) | set(old)]
+    gained = sorted(((n, d) for n, d in delta if d > 0), key=lambda x: (-x[1], x[0]))
+    lost = sorted(((n, d) for n, d in delta if d < 0), key=lambda x: (x[1], x[0]))
+    return tuple(gained + lost)
+def change_details(changes, surface, prod_now, prod_base, tests_now, tests_base, scans_now, scans_base, ref_field=None):
     """One Detail per mapped change: the production names (the walk's touch) and the test names (test files, and the
-    test regions of production files) added, removed and modified, and the line spans of those names on the new and
-    the old side. `prod_*` are production items outside test regions, `tests_*` the test items of every changed
-    file (`within="all"` for a test file, `"inside"` for the regions of a production file)."""
+    test regions of production files) added, removed and modified, the line spans of those names on the new and
+    the old side, and the references the hunks gained and lost (`ref_delta`). `prod_*` are production items outside
+    test regions, `tests_*` the test items of every changed file (`within="all"` for a test file, `"inside"` for
+    the regions of a production file)."""
     pn, pb, tn, tb = _group(prod_now), _group(prod_base), _group(tests_now), _group(tests_base)
     details = []
     for ch in changes:
@@ -739,7 +765,7 @@ def change_details(changes, surface, prod_now, prod_base, tests_now, tests_base,
             names, spans = _detail_scope(ch, "outside", pn.get(path), pb.get(path), sn, sb, touched)
         within = "all" if kind == "test" else "inside"
         tests, tspans = _detail_scope(ch, within, tn.get(path), tb.get(path), sn, sb)
-        details.append(Detail(path, ch.status, kind, names, tests, tuple(spans + tspans)))
+        details.append(Detail(path, ch.status, kind, names, tests, tuple(spans + tspans), ref_delta(ch, sn, sb, ref_field)))
     return details
 def touched_of(delta):
     """Every name of a NameDelta, sorted."""

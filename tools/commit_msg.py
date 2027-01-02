@@ -72,8 +72,10 @@ SYSTEM = (
     "- Describe the purpose and the effect of the change in one clause: what it does and why. Do not list "
     "identifiers or files. Name at most one or two identifiers, and only when they are the point of the change.\n"
     "- Say what the facts say happened: names under 'removed' were removed, names under 'added' were added, "
-    "'modified' names were edited. A hunk marked 'changes: a, b' edits those names. The CHANGELOG lines, when "
-    "present, state the intent.\n"
+    "'modified' names were edited. A hunk marked '[removes: a; edits: b]' removes a and edits b. When definitions "
+    "are removed and the changed lines now reference something else more often ('now more'), the change replaces "
+    "them with it: name that one identifier, not 'unused code'. The CHANGELOG "
+    "lines, when present, state the intent.\n"
     "- Use only names and paths that appear in the input. Never invent names. Do not put a path or scope in front. "
     "Do not repeat an earlier example.\n"
     "- {body}\n"
@@ -114,9 +116,12 @@ def build_messages(ctx, max_len, body):
     for title, key in (("Diff excerpt (hunks of changed names first)", "diff"), ("Related code and tests", "impact")):
         if ctx[key].strip():
             parts.append("%s:\n%s" % (title, ctx[key].rstrip()))
+    draft = facts_mod.rules_draft(ctx["facts"], text_budget(ctx, max_len))
     if ctx["facts"]["entries"]:
-        draft = facts_mod.rules_draft(ctx["facts"], text_budget(ctx, max_len))
         parts.append("Draft from the CHANGELOG entry (reword it to fit the limit):\n" + draft)
+    elif draft:
+        parts.append("Draft from the facts (reword it into what the change does; keep at most one or two "
+                     "identifiers):\n" + draft)
     parts.append("Write the commit subject text for the change: its purpose and effect, not a list of names.")
     messages.append({"role": "user", "content": "\n\n".join(parts)})
     return messages
@@ -146,6 +151,14 @@ def extract(raw, body):
     if not rest:
         return subject
     return subject + "\n\n" + "\n".join(rest)
+
+
+def strip_own_prefix(text, prefix):
+    """The text without a leading copy of the tool's own prefix (the model repeating `refactor: `); a different type
+    prefix stays, and the check rejects it."""
+    if prefix and text[:len(prefix)].lower() == prefix.lower():
+        return text[len(prefix):].lstrip()
+    return text
 
 
 def compose(ctx, text):
@@ -214,7 +227,7 @@ def generate_with_retry(generate, ctx, args):
         req = {"model": args.model, "messages": messages, "temperature": args.temperature,
                "max_tokens": max_tokens, "seed": args.seed + attempt}
         raw = generate(req, args)
-        text = extract(raw, args.body)
+        text = strip_own_prefix(extract(raw, args.body), ctx["prefix"])
         last = check(text, limit, allowed, names, copies)
         if not last:
             return compose(ctx, text)
@@ -309,7 +322,8 @@ def file_facts(status, path, old_path, counts, change, detail):
     a, r = counts.get(path, (0, 0))
     return {"status": status, "path": path, "old_path": old_path, "added": a, "removed": r,
             "kind": facts_mod.file_kind(path, getattr(change, "kind", None)),
-            "names": facts_mod.impact_names(detail), "spans": list(detail.spans) if detail else []}
+            "names": facts_mod.impact_names(detail), "spans": list(detail.spans) if detail else [],
+            "refs": list(detail.refs) if detail else []}
 
 
 def changelog_entries(root, staged):
@@ -370,8 +384,9 @@ def assemble(facts, diff_text, examples, history, args):
         scope = facts["scope"] if scoped else None
         prefix = "%s(%s): " % (facts["type"], scope) if scope else "%s: " % facts["type"]
     spans = {f["path"]: f.get("spans", ()) for f in facts["files"]}
+    verbs = {f["path"]: facts_mod.name_verbs(f["names"]) for f in facts["files"]}
     return {"facts": facts, "facts_text": facts_mod.render_facts(facts),
-            "diff": facts_mod.diff_excerpt(diff_text, spans, args.diff_bytes),
+            "diff": facts_mod.diff_excerpt(diff_text, spans, args.diff_bytes, verbs),
             "impact": facts["related"], "examples": examples, "prefix": prefix, "history": history}
 
 

@@ -24,6 +24,7 @@ NAME_KEYS = ("added", "removed", "modified", "tests_added", "tests_removed", "te
 MAX_LISTED = 8
 MAX_FILES = 12
 MAX_HUNK_NAMES = 5
+REMOVAL_BYTES = 400
 PATH_RE = re.compile(r"[\w.\-]+(?:/[\w.\-]+)+|\b[\w\-]+\.(?:zig|py|sh|md|toml|json|feature|txt|yml|yaml|c|h|rs|go|js|ts)\b")
 IDENT_RES = (
     re.compile(r"`([^`\n]+)`"),
@@ -249,6 +250,18 @@ def related_block(result, limit=5):
     return "\n".join(lines)
 
 
+def ref_totals(files, top=5):
+    """(gained, lost): the references impact counted on the changed lines, summed over the files, at most `top`
+    each, most first (gained counts positive, lost counts negative)."""
+    total = {}
+    for f in files:
+        for n, d in f.get("refs", ()):
+            total[n] = total.get(n, 0) + d
+    gained = sorted(((n, d) for n, d in total.items() if d > 0), key=lambda x: (-x[1], x[0]))[:top]
+    lost = sorted(((n, d) for n, d in total.items() if d < 0), key=lambda x: (x[1], x[0]))[:top]
+    return gained, lost
+
+
 def _listed(items):
     if not items:
         return "none"
@@ -280,10 +293,14 @@ def render_facts(facts):
         if any(n[k] for k in n):
             lines.append("%s:" % f["path"])
             for label, key in (("removed", "removed"), ("added", "added"), ("modified", "modified"),
-                               ("tests removed", "tests_removed"), ("tests added", "tests_added"),
-                               ("tests modified", "tests_modified")):
+                               ("test code removed", "tests_removed"), ("test code added", "tests_added"),
+                               ("test code modified", "tests_modified")):
                 if n[key]:
                     lines.append("  %s: %s" % (label, _listed(n[key])))
+    gained, lost = ref_totals(files)
+    if gained or lost:
+        lines.append("References on the changed lines: now more %s; now fewer %s"
+                     % (_listed(["%s (+%d)" % nd for nd in gained]), _listed(["%s (%d)" % nd for nd in lost])))
     if facts["entries"]:
         lines.append("CHANGELOG entries added:")
         lines += ["  [%s] %s" % (s or "?", clip(t, 400)) for s, t in facts["entries"][:4]]
@@ -346,25 +363,50 @@ def hunk_names(hunk, spans):
     return out
 
 
-def _hunk_rank(names):
-    """0 for a hunk in no changed name (imports, file headers, prose); else 1 plus the number of names (at most 5)."""
-    return 1 + min(MAX_HUNK_NAMES, len(names)) if names else 0
+def _hunk_rank(names, adds=True):
+    """0 for a hunk in no changed name (imports, file headers, prose); else a hunk that adds lines ranks above one that
+    only removes lines (what the change writes says more than what it deletes, whose names the facts list), and more
+    names (at most 5) rank higher within each group."""
+    if not names:
+        return 0
+    return 1 + min(MAX_HUNK_NAMES, len(names)) + (MAX_HUNK_NAMES + 1 if adds else 0)
 
 
-def _annotate(hunk, names):
-    """The hunk with the names it changes appended to its header, so the model knows what each hunk is about."""
+def _annotate(hunk, names, verbs=None):
+    """The hunk with the names it touches appended to its header, grouped by what impact says happened to each name
+    (`verbs`: {name: "adds" | "removes" | "edits"}, default "edits"), so the model knows what each hunk is about."""
     if not names:
         return hunk
+    verbs = verbs or {}
+    groups = OrderedDict()
+    for n in names:
+        groups.setdefault(verbs.get(n, "edits"), []).append(n)
+    parts = []
+    for verb, ns in groups.items():
+        shown = ", ".join(ns[:MAX_HUNK_NAMES]) + (" (+%d)" % (len(ns) - MAX_HUNK_NAMES) if len(ns) > MAX_HUNK_NAMES else "")
+        parts.append("%s: %s" % (verb, shown))
     head, _, rest = hunk.partition("\n")
-    shown = ", ".join(names[:MAX_HUNK_NAMES]) + (" (+%d)" % (len(names) - MAX_HUNK_NAMES) if len(names) > MAX_HUNK_NAMES else "")
-    return "%s  [changes: %s]%s" % (head, shown, "\n" + rest if rest else "")
+    return "%s  [%s]%s" % (head, "; ".join(parts), "\n" + rest if rest else "")
 
 
-def diff_excerpt(diff, spans, budget):
-    """A diff excerpt within budget bytes. `spans` is {path: [impact Span]}. No diff headers; a '== path' line per
+def name_verbs(names):
+    """{name: "adds" | "removes" | "edits"} from a file's names dict (`impact_names`)."""
+    out = {}
+    for verb, keys in (("adds", ("added", "tests_added")), ("removes", ("removed", "tests_removed")),
+                       ("edits", ("modified", "tests_modified"))):
+        for k in keys:
+            for n in names.get(k, ()):
+                out.setdefault(n, verb)
+    return out
+
+
+def diff_excerpt(diff, spans, budget, verbs=None):
+    """A diff excerpt within budget bytes. `spans` is {path: [impact Span]}, `verbs` {path: name_verbs(...)}.
+    No diff headers; a '== path' line per
     file. Every file gets an equal share first; hunks that change a name impact reported come before the others
-    (more names first) and carry those names on their header; hunks in no changed name (imports, file headers)
-    come last."""
+    and carry those names on their header, hunks that add lines before hunks that only remove lines (those are cut
+    to REMOVAL_BYTES), more names first, an edit before a pure addition; hunks in no changed name (imports, file
+    headers) come last. Within a file the chosen hunks are printed in that order."""
     files = _hunks(diff)
     if not files or budget <= 0:
         return ""
@@ -375,16 +417,21 @@ def diff_excerpt(diff, spans, budget):
         row = []
         for hi, h in enumerate(hunks):
             names = hunk_names(h, spans.get(path, ()))
-            # A hunk larger than one file's share is clipped, so no single hunk can exceed the budget.
-            row.append(clip(_annotate(h, names), min(share, budget)))
-            ranked.append((-_hunk_rank(names), fi, hi))
+            adds = bool(changed_lines(h)[0])
+            # A hunk larger than one file's share is clipped, so no single hunk can exceed the budget; a hunk that
+            # only removes lines is clipped shorter, since the facts already name what it removed.
+            cap = min(share, budget) if adds else min(share, budget, REMOVAL_BYTES)
+            row.append(clip(_annotate(h, names, (verbs or {}).get(path)), cap))
+            new, old = changed_lines(h)
+            # ties: a hunk that both removes and adds lines (an edit) before a pure addition, then file order
+            ranked.append((-_hunk_rank(names, adds), -(1 if new and old else 0), fi, hi))
         shaped.append((path, row))
     files = shaped
-    ranked.sort()
+    ranked = [(fi, hi) for *_, fi, hi in sorted(ranked)]
     chosen = set()
     used = 0
     per_file = {}
-    for _, fi, hi in ranked:
+    for fi, hi in ranked:
         size = len(files[fi][1][hi].encode("utf-8")) + 1
         if per_file.get(fi, 0) + size > share and per_file.get(fi, 0) > 0:
             continue
@@ -393,7 +440,7 @@ def diff_excerpt(diff, spans, budget):
         chosen.add((fi, hi))
         per_file[fi] = per_file.get(fi, 0) + size
         used += size
-    for _, fi, hi in ranked:
+    for fi, hi in ranked:
         if (fi, hi) in chosen:
             continue
         size = len(files[fi][1][hi].encode("utf-8")) + 1
@@ -401,15 +448,17 @@ def diff_excerpt(diff, spans, budget):
             chosen.add((fi, hi))
             used += size
     out = []
+    order = {key: k for k, key in enumerate(ranked)}
     for fi, (path, hunks) in enumerate(files):
-        picked = [h for hi, h in enumerate(hunks) if (fi, hi) in chosen]
+        # within a file the hunks come in rank order, so the model reads what the change writes first
+        picked = [hunks[hi] for hi in sorted(range(len(hunks)), key=lambda hi: order[(fi, hi)]) if (fi, hi) in chosen]
         if not picked:
             continue
         out.append("== " + path)
         out += picked
     text = "\n".join(out)
     if not text and ranked:
-        _, fi, hi = ranked[0]
+        fi, hi = ranked[0]
         return clip("== %s\n%s" % (files[fi][0], files[fi][1][hi]), budget)
     dropped = sum(len(h) for _, h in files) - len(chosen)
     return text + ("\n[%d more hunks omitted]" % dropped if dropped else "")
@@ -499,26 +548,30 @@ def first_clause(text, limit):
 
 
 def rules_draft(facts, limit):
-    """A subject text from the facts alone (no model): the first CHANGELOG entry, else the changed names."""
+    """A subject text from the facts alone (no model): the first CHANGELOG entry, else the first changed name and how
+    many more changed (`Remove partsEqual and 3 more definitions`), with the reference the changed lines gained most
+    when definitions were removed (`Replace partsEqual and 3 more definitions with deepEql`)."""
     if facts["entries"]:
         return first_clause(facts["entries"][0][1], limit)
     names = all_names(facts)
 
     def gather(key):
+        """The names of one kind over all files, production and test code."""
         out = []
         for f in facts["files"]:
-            out += [n for n in f["names"][key] if n not in out]
+            out += [n for n in f["names"][key] + f["names"]["tests_" + key] if n not in out]
         return out
     added, removed, modified = gather("added"), gather("removed"), gather("modified")
 
     def fit(template, items):
-        """The template with as many of the items (at most 3) as fit the limit, at least one."""
-        for k in (3, 2, 1):
-            text = template % ", ".join(i.strip('"') for i in items[:k])
-            if len(text) <= limit:
-                return text
-        return text
-    if removed and not added:
+        """The template with the first item and a count of the rest, so the draft is never a list of names."""
+        rest = len(items) - 1
+        more = " and %d more definition%s" % (rest, "" if rest == 1 else "s") if rest > 0 else ""
+        return template % (items[0].strip('"') + more)
+    gained = ref_totals(facts["files"], 1)[0]
+    if removed and gained:
+        text = fit("Replace %s", removed) + " with " + gained[0][0]
+    elif removed and not added:
         text = fit("Remove %s", removed)
     elif added and not removed:
         text = fit("Add %s", added)
@@ -526,7 +579,7 @@ def rules_draft(facts, limit):
         text = fit("Update %s", modified or names)
     else:
         stems = [f["path"].rsplit("/", 1)[-1].rsplit(".", 1)[0] for f in facts["files"]]
-        text = fit("Update %s", stems or ["files"])
+        text = "Update %s" % (stems[0] if len(stems) == 1 else "%d files" % len(stems)) if stems else "Update files"
     return first_clause(text, limit)
 
 

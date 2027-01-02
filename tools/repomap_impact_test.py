@@ -1580,12 +1580,39 @@ def test_change_details(imp):
     T("details deleted prod file", by["c.py"].names == imp.NameDelta((), ("gone",), ()), repr(by["c.py"]))
     T("details test kind has no prod names", by["a_test.py"].names == imp.EMPTY_DELTA)
     T("details empty when no hunks match", imp.change_details([Change("e.py", "M", "test", None, False, (), ())], surface, [], [], [], [], {}, {})[0].tests == imp.EMPTY_DELTA)
+    calls_now = mk_scan("a.py", events=[{"callee": "deepEql", "line": 2}, {"callee": "deepEql", "line": 3},
+                                        {"callee": "keep", "line": 2}, {"callee": "far", "line": 30},
+                                        {"callee": "deepEql", "line": 2, "partial": True}])
+    calls_old = mk_scan("a.py", events=[{"callee": "partsEqual", "line": 2}, {"callee": "keep", "line": 2}])
+    rch = Change("a.py", "M", "prod", None, False, ((2, 3),), ((2, 2),))
+    T("ref_delta gained then lost, unchanged and out-of-hunk refs skipped",
+      imp.ref_delta(rch, calls_now, calls_old, "callee") == (("deepEql", 2), ("partsEqual", -1)), repr(imp.ref_delta(rch, calls_now, calls_old, "callee")))
+    T("ref_delta whole file is empty", imp.ref_delta(Change("a.py", "A", "prod", None, True, (), ()), calls_now, None, "callee") == ())
+    T("ref_delta without a reference field", imp.ref_delta(rch, calls_now, calls_old, None) == ())
+    T("details carry refs", imp.change_details([rch], surface, [], [], [], [], {"a.py": calls_now}, {"a.py": calls_old}, "callee")[0].refs
+      == (("deepEql", 2), ("partsEqual", -1)))
     T("clip to regions", imp._clip_to_regions(35, 45, [(40, 59, 40)]) == [(40, 45)] and imp._clip_to_regions(1, 10, [(40, 59, 40)]) == [])
     T("tests_suffix", imp.tests_suffix(a.tests) == "names t0, t1, t2  removed t0" and imp.tests_suffix(imp.EMPTY_DELTA) == ""
       and imp.tests_suffix(a.tests, "test ").startswith("test names t0"), imp.tests_suffix(a.tests))
+def test_test_items():
+    """collect_items `within`: production definitions outside regions, region definitions and named blocks inside."""
+    import repomap as rm
+    cfg = rm.Config()
+    events = [{"type": "function", "start": 0, "end": 5, "line": 1, "col": 0, "name": "prod"},
+              {"type": "function", "start": 60, "end": 65, "line": 6, "col": 0, "name": "inner"}]
+    blocks = [{"type": "test_block", "start": 50, "end": 58, "line": 5, "col": 0, "name": "\"a test\""},
+              {"type": "test_block_anon", "start": 80, "end": 84, "line": 8, "col": 0}]
+    scan = mk_scan("a.zig", events=events, test_regions=[(50, 90, 5)])
+    scan.test_events = blocks
+    names = lambda within: [it.name for it in rm.collect_items([scan], [], cfg, within)]
+    T("items outside regions", names("outside") == ["prod"], repr(names("outside")))
+    T("items inside regions, quotes dropped, anonymous block skipped", sorted(names("inside")) == ["a test", "inner"], repr(names("inside")))
+    T("items of a test file: all", sorted(names("all")) == ["a test", "inner", "prod"], repr(names("all")))
+    T("region name from an identifier", rm._region_name({"name": "plain"}, ["name"]) == "plain" and rm._region_name({}, ["name"]) is None)
 def main():
     imp = test_imports_and_shapes()
     test_change_details(imp)
+    test_test_items()
     test_parse_hunk_header(imp)
     test_render_and_budget(imp)
     test_confirm_commands(imp)

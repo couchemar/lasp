@@ -946,6 +946,45 @@ class Scan:
         self.error = None
 
 
+def _test_block_events(env, rel, full, fsha):
+    """The events of the `[tests] regions_grammar` for one file: (events or None when no regions grammar covers the
+    file, grammar path, None) or (None, grammar path, (error, rc, cmd)) when the lasp run fails."""
+    rg = getattr(env.cfg.tests, "regions_grammar", None)
+    if not rg:
+        return None, None, None
+    rg_path = rg if os.path.isabs(rg) else os.path.join(env.root, rg)
+    # run only when the regions grammar's extensions match the file
+    try:
+        import tomllib
+        with open(rg_path, "rb") as f:
+            rg_data = tomllib.load(f)
+        rg_exts = ((rg_data.get("language") or {}).get("extensions") or [])
+    except Exception:
+        rg_exts = []
+    if not any(os.path.basename(rel).endswith(ext) for ext in rg_exts):
+        return None, rg_path, None
+    recs, err, rc, cmd = run_call(env, cache.Call_Spec(options=("--jsonl",), grammar=rg_path, isolated=False), full, fsha)
+    if err is not None:
+        return None, rg_path, (err, rc, cmd)
+    return recs, rg_path, None
+
+
+def _add_test_block_events(env, scans):
+    """Give changed test files the named blocks of the regions grammar (`test_events`), as a production file's
+    regions get them in `_scan_one`, so a test file's named tests are names of the change. Their test_regions stay
+    empty: a test file has no production definitions to exclude."""
+    for scan in scans:
+        full = os.path.join(env.root, scan.path)
+        try:
+            with open(full, "rb") as f:
+                fsha = hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            continue
+        recs, _rg, failure = _test_block_events(env, scan.path, full, fsha)
+        if recs is not None and failure is None:
+            scan.test_events = list(recs)
+
+
 def _scan_one(env, rel, repo_paths=None):
     scan = Scan(rel)
     full = os.path.join(env.root, rel)
@@ -994,25 +1033,12 @@ def _scan_one(env, rel, repo_paths=None):
     scan.tokens = recs
 
     # test regions
-    rg = getattr(env.cfg.tests, "regions_grammar", None)
-    if rg and env.with_regions and not rr.is_test_file(repo_path, env.cfg):
-        rg_path = rg if os.path.isabs(rg) else os.path.join(env.root, rg)
-        # run only when the regions grammar's extensions match the file
-        try:
-            import tomllib
-            with open(rg_path, "rb") as f:
-                rg_data = tomllib.load(f)
-            rg_exts = ((rg_data.get("language") or {}).get("extensions") or [])
-        except Exception:
-            rg_exts = []
-        base = os.path.basename(rel)
-        if any(base.endswith(ext) for ext in rg_exts):
-            recs, err, rc, cmd = run_call(env, cache.Call_Spec(options=("--jsonl",), grammar=rg_path, isolated=False), full, fsha)
-            if err is not None:
-                scan.error = err
-                scan._rc = rc
-                scan._cmd = cmd
-                return scan
+    if env.with_regions and not rr.is_test_file(repo_path, env.cfg):
+        recs, rg_path, failure = _test_block_events(env, rel, full, fsha)
+        if failure is not None:
+            scan.error, scan._rc, scan._cmd = failure
+            return scan
+        if recs is not None:
             # regions span [start, largest extent field value of the event)
             scan.test_regions = _regions_from_events(recs, rg_path)
             scan.test_events = list(recs)
@@ -2092,6 +2118,7 @@ def compute_impact(env, opts, cwd):
                 if blob_paths:
                     base_scan_list, base_failed = scan_fileset(env, blob_paths, jobs, opts["keep_going"], repo_paths=repo_paths)
                     failed += base_failed
+                    _add_test_block_events(env, [s for s in base_scan_list if rr.is_test_file(repo_paths.get(s.path, s.path), cfg)])
                     remapped = []
                     for s in base_scan_list:
                         s.path = repo_paths.get(s.path, s.path)
@@ -2150,8 +2177,10 @@ def compute_impact(env, opts, cwd):
         "diff_calls": sum(1 for c in cs.changes if c.kind == "prod" and c.status in ("M", "T")),
     }
     scans_by_path = {s.path: s for s in scans_all}
+    _add_test_block_events(env, [scans_by_path[c.path] for c in changes if c.kind == "test" and c.path in scans_by_path])
     tests_now = _test_items_of(scans_by_path, [c for c in changes if c.kind in ("prod", "test")], env.gset, cfg)
-    details = imp.change_details(changes, surface, items_prod, base_items, tests_now, tests_base, scans_by_path, base_scans)
+    details = imp.change_details(changes, surface, items_prod, base_items, tests_now, tests_base, scans_by_path, base_scans,
+                                 ref_field)
 
     def inside_root(path):
         abs_p = path if os.path.isabs(path) else os.path.join(root, path)
