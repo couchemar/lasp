@@ -386,6 +386,9 @@ def diff_excerpt(diff, names, budget):
     files = _hunks(diff)
     if not files or budget <= 0:
         return ""
+    share = max(budget // len(files), 300)
+    # A hunk larger than one file's share is clipped, so no single hunk can exceed the budget.
+    files = [(p, [clip(h, min(share, budget)) for h in hs]) for p, hs in files]
     ranked = []
     for fi, (_, hunks) in enumerate(files):
         for hi, h in enumerate(hunks):
@@ -393,7 +396,6 @@ def diff_excerpt(diff, names, budget):
     ranked.sort()
     chosen = set()
     used = 0
-    share = max(budget // len(files), 300)
     per_file = {}
     for _, fi, hi in ranked:
         size = len(files[fi][1][hi].encode("utf-8")) + 1

@@ -190,6 +190,9 @@ def test_diff_excerpt():
     T("omitted hunks counted", "more hunks omitted" in small, small)
     T("empty diff", fm.diff_excerpt("", [], 100) == "")
     T("zero budget", fm.diff_excerpt(DIFF, [], 0) == "")
+    huge = "diff --git a/p.txt b/p.txt\n--- a/p.txt\n+++ b/p.txt\n@@ -1 +1,20000 @@\n" + "+%s\n" * 20000 % tuple(range(20000))
+    one = fm.diff_excerpt(huge, [], 6000)
+    T("one huge hunk is clipped to the budget", len(one.encode()) <= 6000 + 40 and "[truncated]" in one, str(len(one)))
     T("import-only hunk last", fm._hunk_rank("@@\n+const t = @import(\"x.zig\");", ["a"]) == 0)
 def test_render_facts():
     text = fm.render_facts(refactor_facts())
@@ -470,6 +473,27 @@ def test_timeout():
         T("timeout message", "timed out after 7 s" in str(e) and "\n" not in str(e), str(e))
     finally:
         cm.subprocess.run = real
+def test_eval_scoring():
+    import commit_msg_eval as ev
+    T("eval golden", ev.parse_golden("# c\nabc1234 feat # x\n\ndef5678\n") == [("abc1234", "feat"), ("def5678", "?")])
+    T("eval prefix type", ev.prefix_type("fix(src): a") == "fix" and ev.prefix_type("add a") is None)
+    T("eval path scope", ev.scope_is_path("feat(src/grammar): a") and ev.scope_is_path("fix(a.b): x")
+      and not ev.scope_is_path("feat(grammar): a") and not ev.scope_is_path("add (src/x) a"))
+    T("eval knowable", ev.type_verdict("docs", "docs", "only documentation files changed") == "yes"
+      and ev.type_verdict("feat", "docs", "CHANGELOG [Unreleased] section Added") == "no"
+      and ev.type_verdict("feat", "feat", "no CHANGELOG entry; existing code changed") == "not-knowable"
+      and ev.type_verdict("test", "?", "only tests changed and nothing was removed") == "not-knowable"
+      and ev.type_verdict("refactor", "feat", "CHANGELOG [Unreleased] section Changed") == "not-knowable"
+      and ev.type_verdict("test", "fix", "only tests changed and nothing was removed") == "not-knowable"
+      and ev.type_verdict("test", "test", "only tests changed and nothing was removed") == "yes")
+    failed = ev.score("(exit 2) boom", "feat", "CHANGELOG [Unreleased] section Added", "feat", "")
+    T("eval failed run", failed["path_scope"] == "n/a" and failed["invented"] == "n/a")
+    T("eval invented", ev.invented("Use deepEql in loader_test.zig", "deepEql src/grammar/loader_test.zig") == []
+      and ev.invented("Add grammar types.zig", "src/grammar/loader_test.zig") == ["types.zig"])
+    rows = [{"old": {"type": "no", "path_scope": "yes", "invented": "no"}, "new": {"type": "yes", "path_scope": "no", "invented": "no"}},
+            {"old": {"type": "not-knowable", "path_scope": "no", "invented": "yes"}, "new": {"type": "not-knowable", "path_scope": "no", "invented": "no"}}]
+    T("eval counts", ev.counts(rows, "old") == {"type_correct": 0, "type_knowable": 1, "no_path_scope": 1, "no_invented": 1, "total": 2, "failed": 0}
+      and ev.counts(rows, "new")["no_invented"] == 2)
 def test_gather_git():
     import tempfile
     with tempfile.TemporaryDirectory() as d:
@@ -564,6 +588,7 @@ def main():
     test_help()
     test_run_mlx_without_mlx()
     test_timeout()
+    test_eval_scoring()
     test_gather_git()
     print("%d passed, %d failed" % (pass_count, fail_count))
     return 1 if fail_count else 0

@@ -1,0 +1,24 @@
+# Golden set for tools/commit_msg_eval.py: '<sha> <expected type|?>'.
+# The expected type comes from the real subject only: its type prefix, or a verb that names the type (Add -> feat).
+# '?' when the subject names none. The harness scores a commit only when the rules can know its type from the diff
+# (docs-only, a CHANGELOG Added/Fixed/Security entry, tests-only); all others are reported as not-knowable.
+c5cc050 feat      # add configurable confidence floor for grammar scoring
+65ed740 ?         # clean up
+28770f1 ?         # Inferend confidence and grammar lint
+333a6e1 fix       # fix: address commit_msg review findings
+8c03b3e feat      # feat(tools): add commit_msg.sh, a local MLX commit-message writer
+5060c02 fix       # fix: label the scenario loop in runFeatureDir (require_labeled_continue)
+468c7da ?         # tools: test_times report; gates: alloy_instances checks changed models only; docs
+f635d58 test      # test: filters for one unit test, feature file or scenario
+d2db70e ?         # tools: run alloy_instances commands in parallel
+c086573 ?         # alloy: own smaller scope for balanced MutantStartAfterTail
+0cdd3d4 feat      # feat(grammar): undeclared-keyword lint core (S0 tasks 1-2.2)
+f58acda refactor  # refactor: split runEvents into phase functions, add dirResult constructor
+1415abb feat      # feat: count generic parameters in blood/rattle; unclosed marks counts
+9858cbc fix       # fix: block comment close longer than the rest of the source no longer overflows
+680da66 docs      # Propose ADR 0007
+dd12731 refactor  # Get rid of some test only functions
+22604ba feat      # Add repomap impact
+678a33a docs      # Split agents.md
+f1beb3b docs      # ADRs for repomap
+9cf718f docs      # Adopt lightweight ADRs under docs/decisions (ADR-0001)
