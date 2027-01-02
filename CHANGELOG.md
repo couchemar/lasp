@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+
+## [0.15.0] -- 2027-01-02
 ### Added
 - `[weights] min_confidence` (0..1): optional explicit confidence floor for a grammar. When absent, the floor is derived per pattern from the cheapest admissible prefix (`min(cap, c_min * prior)`, cap 0.3) and applied once at load; an explicit value overrides it for the whole grammar.
 - New command `lasp check <grammar>`: lints a grammar for undeclared keyword literals (a keyword literal element whose word is not declared in any `[keywords]` group and that tokenizes under the grammar's own vocabulary as exactly one `identifier` token). It prints one `WARNING ...` line per distinct word to stdout in first-use order with the first pattern's index and type and the use count, exits 0 with empty stdout when clean and 1 on findings, reports load errors like the other commands, and changes no parsed event, `confidence` or match set. The relaxed-match predicate lives in `loader.relaxable`, shared with the engine.
